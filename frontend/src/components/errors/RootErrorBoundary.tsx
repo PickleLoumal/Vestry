@@ -1,19 +1,86 @@
 import { Button } from '@/components/ui/Button'
 import { Alert02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { Component, type ErrorInfo, type ReactNode, useState } from 'react'
 
 type RootErrorBoundaryProps = {
   children: ReactNode
-  onError?: (error: Error, errorInfo: ErrorInfo) => void
+  onError?: (error: unknown, errorInfo: ErrorInfo) => void
 }
 
 type RootErrorBoundaryState = {
-  error: Error | null
+  failed: boolean
+  error: unknown
+  componentStack?: string | null
 }
 
-export function RootFatalErrorScreen({ onReload }: { onReload?: () => void }) {
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) return `${error.name}: ${error.message}`
+  if (typeof error === 'string') return error
+  if (error == null) return 'No error details were provided.'
+  try {
+    return JSON.stringify(error) ?? String(error)
+  } catch {
+    return String(error)
+  }
+}
+
+function errorTrace(error: unknown): string {
+  const seen = new Set<unknown>()
+  const traces: string[] = []
+  let current = error
+  while (!seen.has(current)) {
+    seen.add(current)
+    traces.push(
+      current instanceof Error ? current.stack || errorMessage(current) : errorMessage(current)
+    )
+    if (!(current instanceof Error) || current.cause === undefined) break
+    current = current.cause
+  }
+  return traces.join('\n\nCaused by:\n')
+}
+
+export function RootFatalErrorScreen({
+  error,
+  componentStack,
+  stage = 'render',
+  onReload,
+}: {
+  error?: unknown
+  componentStack?: string | null
+  stage?: 'startup' | 'render'
+  onReload?: () => void
+}) {
   const reload = onReload ?? (() => window.location.reload())
+  const [copyStatus, setCopyStatus] = useState('')
+  const phase = stage === 'startup' ? 'Application startup' : 'Rendering this view'
+  const component = componentStack?.trim().split('\n')[0]?.trim()
+  const location =
+    error instanceof Error
+      ? error.stack
+          ?.split('\n')
+          .slice(1)
+          .find((line) => line.trim())
+          ?.trim()
+      : undefined
+  const trace = errorTrace(error)
+  const diagnostics = [
+    `Vestry — ${phase}`,
+    `Page: ${window.location.pathname}`,
+    trace,
+    componentStack?.trim() ? `Component stack:\n${componentStack.trim()}` : null,
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+
+  const copyDetails = async () => {
+    try {
+      await navigator.clipboard.writeText(diagnostics)
+      setCopyStatus('Copied')
+    } catch {
+      setCopyStatus('Could not copy. Select the text in Diagnostic details to copy it manually.')
+    }
+  }
 
   return (
     <main
@@ -22,41 +89,85 @@ export function RootFatalErrorScreen({ onReload }: { onReload?: () => void }) {
       style={{ pointerEvents: 'auto' }}
       data-testid="root-fatal-error"
     >
-      <section className="relative flex w-full max-w-[320px] flex-col items-center text-center">
+      <section className="relative flex w-full min-w-0 max-w-2xl flex-col items-center text-center">
         <HugeiconsIcon icon={Alert02Icon} size={32} strokeWidth={1.5} className="text-zinc-400" />
         <h1 className="mt-3 text-[20px] font-medium tracking-[-0.02em] text-zinc-900 text-balance">
           Something interrupted this view.
         </h1>
         <p className="mt-3 text-[13px] leading-5 tracking-tight text-zinc-500">
-          Your data is safe. Reload Vestry to restore the application. If this keeps happening, the
-          error has been recorded for diagnosis.
+          {phase} failed. Review the details below, then reload Vestry to try again.
         </p>
-        <Button
-          className="mt-6 h-8 min-w-28 rounded-full px-4 text-[13px] tracking-tight"
-          type="button"
-          onClick={reload}
-        >
-          Reload Vestry
-        </Button>
+        <div className="mt-5 w-full min-w-0 rounded-xl border border-zinc-200 bg-white p-4 text-left text-[13px]">
+          <p className="whitespace-pre-wrap break-words font-mono text-zinc-900" role="alert">
+            {errorMessage(error)}
+          </p>
+          <dl className="mt-4 space-y-2 break-words text-zinc-600">
+            <div>
+              <dt className="font-medium text-zinc-900">Page</dt>
+              <dd>{window.location.pathname}</dd>
+            </div>
+            {component ? (
+              <div>
+                <dt className="font-medium text-zinc-900">Component</dt>
+                <dd className="font-mono">{component}</dd>
+              </div>
+            ) : null}
+            {location ? (
+              <div>
+                <dt className="font-medium text-zinc-900">Reported location</dt>
+                <dd className="font-mono">{location}</dd>
+              </div>
+            ) : null}
+          </dl>
+          <details className="mt-4">
+            <summary className="cursor-pointer font-medium text-zinc-900">
+              Diagnostic details
+            </summary>
+            <pre className="mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words text-xs leading-5 text-zinc-600">
+              {diagnostics}
+            </pre>
+          </details>
+        </div>
+        <div className="mt-6 flex flex-wrap justify-center gap-2">
+          <Button
+            className="h-8 min-w-28 rounded-full px-4 text-[13px] tracking-tight"
+            type="button"
+            onClick={reload}
+          >
+            Reload Vestry
+          </Button>
+          <Button
+            variant="outline"
+            className="h-8 rounded-full px-4 text-[13px]"
+            type="button"
+            onClick={() => void copyDetails()}
+          >
+            Copy details
+          </Button>
+        </div>
+        {copyStatus ? <output className="mt-3 text-xs text-zinc-500">{copyStatus}</output> : null}
       </section>
     </main>
   )
 }
 
 export class RootErrorBoundary extends Component<RootErrorBoundaryProps, RootErrorBoundaryState> {
-  state: RootErrorBoundaryState = { error: null }
+  state: RootErrorBoundaryState = { failed: false, error: null }
 
-  static getDerivedStateFromError(error: Error): RootErrorBoundaryState {
-    return { error }
+  static getDerivedStateFromError(error: unknown): RootErrorBoundaryState {
+    return { failed: true, error }
   }
 
-  componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+  componentDidCatch(error: unknown, errorInfo: ErrorInfo) {
+    this.setState({ componentStack: errorInfo.componentStack })
     this.props.onError?.(error, errorInfo)
   }
 
   render() {
-    if (this.state.error) {
-      return <RootFatalErrorScreen />
+    if (this.state.failed) {
+      return (
+        <RootFatalErrorScreen error={this.state.error} componentStack={this.state.componentStack} />
+      )
     }
 
     return this.props.children

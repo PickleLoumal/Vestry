@@ -67,6 +67,6 @@ void bootstrap().catch((error) => {
 
   const root = document.getElementById('root')
   if (root) {
-    createRoot(root).render(<RootFatalErrorScreen />)
+    createRoot(root).render(<RootFatalErrorScreen error={error} stage="startup" />)
   }
 })
