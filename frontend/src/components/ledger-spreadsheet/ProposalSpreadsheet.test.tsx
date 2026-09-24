@@ -410,3 +410,52 @@ describe('spreadsheet confirmation handoff', () => {
     expect(edit).not.toHaveBeenCalled()
   })
 })
+
+it.each([true, false])(
+  'compares transaction revision fields before saving (conflict=%s)',
+  async (conflict) => {
+    const group = fixture()
+    group.kind = 'transaction_change'
+    group.items = [group.items[0]]
+    const item = group.items[0]
+    item.action_type = 'revise_transaction'
+    item.current_revision.details = { after: { amount: '1', description: 'Lunch' } }
+    item.current_revision.payload = {
+      transaction_id: 'tx',
+      expected_journal_entry_id: 'journal',
+      patch: { amount: '1' },
+    }
+    remote = structuredClone(group)
+    workbook = proposalWorkbook(group, proposalSheets(group), {}) as IWorkbookData
+    workbook.sheets.revise_transaction.cellData[1][2] = { v: 10 }
+    // An unrelated remote edit is mergeable; an amount edit must never be overwritten.
+    const field = conflict ? 'amount' : 'description'
+    ;(remote.items[0].current_revision.details.after as Record<string, unknown>)[field] =
+      'Changed elsewhere'
+    const edit = vi.fn(async () => {
+      const saved = structuredClone(remote)
+      saved.version += 1
+      saved.items[0].current_revision.revision_id = 'saved-revision'
+      saved.items[0].current_revision.details.after = {
+        ...(saved.items[0].current_revision.details.after as Record<string, unknown>),
+        amount: '10',
+      }
+      return saved
+    })
+    render(
+      <ProposalSpreadsheet
+        proposalGroup={group}
+        messageId={1}
+        canAct
+        onEditProposalGroupItem={edit}
+      />
+    )
+    await act(async () => {
+      if (conflict)
+        await expect(flushLedgerEditor('save-test', 1)).rejects.toThrow('“amount” changed in Chat')
+      else await flushLedgerEditor('save-test', 1)
+    })
+    if (conflict) expect(edit).not.toHaveBeenCalled()
+    else expect(edit).toHaveBeenCalledWith(1, 'save-test', 'a', 1, { patch: { amount: '10' } })
+  }
+)

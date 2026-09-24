@@ -1,3 +1,4 @@
+import { proposalCsv } from '@/pages/ChatPage/chatWorkspaceFiles'
 import type { ProposalGroupView } from '@/components/tool-permission/proposals/types'
 import type { IWorkbookData } from '@univerjs/presets'
 import { describe, expect, it } from 'vitest'
@@ -82,4 +83,32 @@ describe('ledger workbook adapter', () => {
     data[1][9] = { v: 'Food' }
     expect(() => workbookPatches(workbook, sheets, lookup)).toThrow('dropdown')
   })
+})
+
+it('edits a transaction revision from its resulting snapshot without replacing its identity', () => {
+  const revisionGroup = structuredClone(group)
+  revisionGroup.kind = 'transaction_change'
+  revisionGroup.items = [revisionGroup.items[0]]
+  const item = revisionGroup.items[0]
+  item.action_type = 'revise_transaction'
+  item.current_revision.details = { after: { ...item.current_revision.payload, amount: '120.00' } }
+  item.current_revision.payload = {
+    transaction_id: 'tx',
+    expected_journal_entry_id: 'journal',
+    patch: { amount: '120.00' },
+  }
+  const sheets = proposalSheets(revisionGroup)
+  const workbook = proposalWorkbook(revisionGroup, sheets, lookup) as IWorkbookData
+  const data = workbook.sheets.revise_transaction.cellData
+  expect(data[1][2]?.v).toBe(120)
+  expect(proposalCsv(revisionGroup)).toContain('120.00')
+  expect(proposalCsv(revisionGroup)).toContain('Sample a')
+  expect(workbookPatches(workbook, sheets, lookup)).toEqual([])
+  data[1][2] = { v: '150.25' }
+  data[1][9] = { v: '' }
+  expect(workbookPatches(workbook, sheets, lookup)).toEqual([
+    { itemId: 'a', patch: { patch: { amount: '150.25', category_id: null } } },
+  ])
+  item.status = 'approved'
+  expect(() => workbookPatches(workbook, sheets, lookup)).toThrow('Only pending')
 })

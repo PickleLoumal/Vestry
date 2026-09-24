@@ -43,7 +43,8 @@ vi.mock('@/shared/api', () => ({
   useListCategoriesCategoriesGet: sharedApiMocks.useListCategoriesCategoriesGet,
 }))
 
-vi.mock('@/components/transactions/useTransactionBusinessTags', () => ({
+vi.mock('@/components/transactions/useTransactionBusinessTags', async (original) => ({
+  ...(await original<typeof import('@/components/transactions/useTransactionBusinessTags')>()),
   useTransactionBusinessTags: businessTagsMocks.useTransactionBusinessTags,
   resolveBusinessTagOptions: (payload?: { tags?: Array<{ tag: string }> }) => {
     const apiTags = payload?.tags?.map((entry) => entry.tag).filter(Boolean) ?? []

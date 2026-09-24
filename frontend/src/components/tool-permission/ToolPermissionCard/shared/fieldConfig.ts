@@ -41,6 +41,11 @@ export const EDITABLE_FIELDS_BY_ACTION: Record<string, readonly ProposalFieldCon
     { key: 'parent_id', label: 'Parent category', kind: 'text' },
   ],
   create_transaction: TRANSACTION_FIELDS,
+  revise_transaction: [
+    ...TRANSACTION_FIELDS,
+    { key: 'exclude_from_budget', label: 'Exclude from budget', kind: 'boolean' },
+    { key: 'exclude_from_ei', label: 'Exclude from income / expenses', kind: 'boolean' },
+  ],
   create_subscription: [
     { key: 'name', label: 'Name', kind: 'text' },
     { key: 'amount', label: 'Amount', kind: 'number' },

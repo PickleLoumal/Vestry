@@ -436,8 +436,9 @@ def test_domain_owned_transactions_require_their_workflow(
     with pytest.raises(ValueError, match="managed by a domain workflow"):
         LedgerTransactionModule(
             market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-        )._assert_transaction_user_mutable(
-            SimpleNamespace(source_type=source_type, entry_kind=entry_kind)
+        )._assert_transaction_user_revisable(
+            SimpleNamespace(source_type=source_type, entry_kind=entry_kind),
+            {"description": "Updated"},
         )
 
 
@@ -445,7 +446,9 @@ def test_reconciliation_can_be_deleted_but_not_revised() -> None:
     transaction = SimpleNamespace(
         source_type="transaction", entry_kind="reconciliation"
     )
-    module = LedgerTransactionModule()
+    module = LedgerTransactionModule(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     module._assert_transaction_user_deletable(transaction)
     with pytest.raises(ValueError, match="cannot be edited directly"):
@@ -463,6 +466,7 @@ def test_posted_subscription_allows_only_metadata_revision() -> None:
         transaction,
         {
             "description": "Spotify Premium",
+            "expected_journal_entry_id": str(uuid4()),
             "category_id": str(uuid4()),
             "tags": ["Fixed Expenses"],
             "exclude_from_budget": False,
@@ -490,3 +494,46 @@ def test_source_claim_uniqueness_is_account_scoped() -> None:
         "external_id",
     ]
     assert index.dialect_options["postgresql"]["nulls_not_distinct"] is True
+
+
+async def test_revision_write_preserves_reviewed_fx_rate_after_rounding(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    module = LedgerTransactionModule(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    monkeypatch.setattr(
+        module._fx_service, "get_rate", AsyncMock(return_value=Decimal("8"))
+    )
+    payload = {
+        "amount": "17.74",
+        "currency": "USD",
+        "date": "2026-09-22",
+        "original_amount": "17.74",
+        "original_currency": "USD",
+        "settled_amount": "138.37",
+        "settled_currency": "HKD",
+        "executed_fx_rate": "7.8",
+        "fx_rate_source": "fx_rates",
+    }
+    normalized = await module._payload_with_automatic_fx(
+        session=object(),
+        ledger_id=uuid4(),
+        payload=payload,
+        transaction_type="expense",
+        source_row=SimpleNamespace(currency="HKD"),
+        destination_row=None,
+    )
+    assert normalized["executed_fx_rate"] == Decimal("7.8")
+    assert normalized["settled_amount"] == Decimal("138.37")
+    # A reference rate may change; it must not replace the reviewed posting rate.
+    assert normalized["reference_fx_rate"] == Decimal("8")
+    with pytest.raises(ValueError, match="Frozen FX quote"):
+        await module._payload_with_automatic_fx(
+            session=object(),
+            ledger_id=uuid4(),
+            payload={**payload, "executed_fx_rate": "8"},
+            transaction_type="expense",
+            source_row=SimpleNamespace(currency="HKD"),
+            destination_row=None,
+        )

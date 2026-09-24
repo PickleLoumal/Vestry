@@ -134,7 +134,7 @@ const SESSION_DATE_GROUP_LABELS: Record<string, string> = {
 
 export const CHAT_SESSION_TAG_FILTERS = [
   { value: 'automation', label: 'Automation', kinds: [] as string[] },
-  { value: 'transaction', label: 'Transaction', kinds: ['transaction_batch'] },
+  { value: 'transaction', label: 'Transaction', kinds: ['transaction_batch', 'transaction_change'] },
   { value: 'budget', label: 'Budget', kinds: ['budget_plan'] },
   { value: 'goal', label: 'Goal', kinds: ['goal', 'goal_funds'] },
   {

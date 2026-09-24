@@ -207,6 +207,7 @@
     "ledger_transactions_query",
     "propose_category_change",
     "propose_transaction",
+    "propose_transaction_change",
     "propose_transactions",
     "quant_account_snapshot",
     "quant_get_balance",
@@ -254,6 +255,7 @@
     "propose_installment",
     "propose_subscription_change",
     "propose_transaction",
+    "propose_transaction_change",
     "propose_transactions",
     "quant_account_snapshot",
     "quant_deep_scan",
@@ -302,6 +304,7 @@
     "propose_installment",
     "propose_subscription_change",
     "propose_transaction",
+    "propose_transaction_change",
     "propose_transactions",
     "quant_account_snapshot",
     "quant_deep_scan",
@@ -4938,6 +4941,300 @@
             "date",
             "source_account_id"
           ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "ledger",
+        "permission_class": "write",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:3a5e1ad410b801d97fc7a8330d8a15442664eb70f5e8d223760062c80b7abcd1",
+        "tool_ref": "propose_transaction_change@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
+        "collapse_kind": "default",
+        "group": "proposal",
+        "interaction_kind": "proposal",
+        "result_kind": "approval",
+        "result_surface": "answer_body",
+        "user_facing_name": "Propose Transaction Change"
+      },
+      "evidence": {
+        "default_summary": "",
+        "extractors": [],
+        "source_override": null
+      },
+      "is_native": false,
+      "name": "propose_transaction_change",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "model_view": "interaction_ref",
+        "never_persist": true,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Prepare a revision of one posted transaction for approval. Locate the exact transaction with ledger_transactions_query or an explicit selected record first. Copy transaction_id and journal_entry_id; never invent IDs or treat top-1 fuzzy ranking as identity. Supply only changed fields in patch. Existing proposal approval performs the write; never use propose_transaction to replace a posted transaction. No memo required.",
+        "name": "propose_transaction_change",
+        "parameters": {
+          "$defs": {
+            "TransactionChangePatch": {
+              "additionalProperties": false,
+              "properties": {
+                "amount": {
+                  "anyOf": [
+                    {
+                      "exclusiveMinimum": 0.0,
+                      "type": "number"
+                    },
+                    {
+                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Amount"
+                },
+                "category_id": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Category Id"
+                },
+                "currency": {
+                  "anyOf": [
+                    {
+                      "maxLength": 3,
+                      "minLength": 3,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Currency"
+                },
+                "date": {
+                  "anyOf": [
+                    {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Date"
+                },
+                "description": {
+                  "anyOf": [
+                    {
+                      "maxLength": 500,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Description"
+                },
+                "destination_account_id": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Destination Account Id"
+                },
+                "exclude_from_budget": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Exclude From Budget"
+                },
+                "exclude_from_ei": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Exclude From Ei"
+                },
+                "fx_fee_amount": {
+                  "anyOf": [
+                    {
+                      "minimum": 0.0,
+                      "type": "number"
+                    },
+                    {
+                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Fx Fee Amount"
+                },
+                "fx_fee_currency": {
+                  "anyOf": [
+                    {
+                      "maxLength": 3,
+                      "minLength": 3,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Fx Fee Currency"
+                },
+                "settled_amount": {
+                  "anyOf": [
+                    {
+                      "exclusiveMinimum": 0.0,
+                      "type": "number"
+                    },
+                    {
+                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Settled Amount"
+                },
+                "settled_currency": {
+                  "anyOf": [
+                    {
+                      "maxLength": 3,
+                      "minLength": 3,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Settled Currency"
+                },
+                "source_account_id": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Source Account Id"
+                },
+                "tags": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Tags"
+                },
+                "type": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "expense",
+                        "income",
+                        "transfer"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Type"
+                }
+              },
+              "title": "TransactionChangePatch",
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "properties": {
+            "expected_journal_entry_id": {
+              "format": "uuid",
+              "title": "Expected Journal Entry Id",
+              "type": "string"
+            },
+            "patch": {
+              "$ref": "#/$defs/TransactionChangePatch"
+            },
+            "transaction_id": {
+              "format": "uuid",
+              "title": "Transaction Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "transaction_id",
+            "expected_journal_entry_id",
+            "patch"
+          ],
+          "title": "TransactionChangeArguments",
           "type": "object"
         },
         "strict": false,

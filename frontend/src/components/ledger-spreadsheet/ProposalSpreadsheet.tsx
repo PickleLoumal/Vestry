@@ -8,7 +8,13 @@ import { customFetch } from '@/shared/api/fetcher'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import LedgerWorkbook, { type LedgerWorkbookHandle } from './LedgerWorkbook'
-import { type Lookup, proposalSheets, proposalWorkbook, workbookPatches } from './model'
+import {
+  type Lookup,
+  proposalRowValues,
+  proposalSheets,
+  proposalWorkbook,
+  workbookPatches,
+} from './model'
 import { registerLedgerEditor } from './pendingEdits'
 
 type Props = ProposalCardProps
@@ -141,10 +147,14 @@ function WorkbookPanel({
           const remote = current.items.find((item) => item.item_id === change.itemId)
           if (!remote || remote.status !== 'pending')
             throw new Error('A proposal changed status. Reopen the table to review it.')
-          for (const key of Object.keys(change.patch)) {
+          const fieldPatch =
+            before.action_type === 'revise_transaction'
+              ? (change.patch.patch as Record<string, unknown>)
+              : change.patch
+          for (const key of Object.keys(fieldPatch)) {
             if (
-              JSON.stringify(remote.current_revision.payload[key]) !==
-              JSON.stringify(before.current_revision.payload[key])
+              JSON.stringify(proposalRowValues(remote)[key]) !==
+              JSON.stringify(proposalRowValues(before)[key])
             ) {
               throw new Error(
                 `“${key}” changed in Chat while you were editing. Reopen the table to review the latest value.`

@@ -178,6 +178,8 @@ const proposalActivityNoun = (group: ProposalGroup): string => {
   const count = Math.max(1, group.items.length)
   const plural = count === 1 ? '' : 's'
   switch (group.kind) {
+    case 'transaction_change':
+      return `${count} transaction ${count === 1 ? 'change' : 'changes'}`
     case 'transaction_batch':
       return `${count} transaction proposal${plural}`
     case 'budget_plan':

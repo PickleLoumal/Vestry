@@ -34,6 +34,7 @@ export function hasWorkbookPicker(field: ProposalFieldConfig) {
 }
 
 export type WorkbookCellPickerProps = {
+  previousValue?: string
   disabled?: boolean
   field: ProposalFieldConfig
   values: Record<string, string>
@@ -41,7 +42,13 @@ export type WorkbookCellPickerProps = {
 }
 
 /** Uses the transaction dialog's actual pickers; this component only maps cell values. */
-export function WorkbookCellPicker({ disabled, field, values, onChange }: WorkbookCellPickerProps) {
+export function WorkbookCellPicker({
+  previousValue,
+  disabled,
+  field,
+  values,
+  onChange,
+}: WorkbookCellPickerProps) {
   const pickerId = useId()
   const type: TransactionType =
     values.type === 'income' || values.type === 'transfer' ? values.type : 'expense'
@@ -63,10 +70,18 @@ export function WorkbookCellPicker({ disabled, field, values, onChange }: Workbo
   }
 
   if (field.key === 'type')
-    return <TypePicker disabled={disabled} value={type} onValueChange={select} />
+    return (
+      <TypePicker
+        previousValue={previousValue}
+        disabled={disabled}
+        value={type}
+        onValueChange={select}
+      />
+    )
   if (field.key === 'currency' || field.key === 'settled_currency')
     return (
       <CurrencyPicker
+        previousValue={previousValue}
         disabled={disabled}
         id={pickerId}
         value={value}
@@ -79,10 +94,18 @@ export function WorkbookCellPicker({ disabled, field, values, onChange }: Workbo
       />
     )
   if (field.kind === 'date')
-    return <DatePickerChip disabled={disabled} value={value} onValueChange={select} />
+    return (
+      <DatePickerChip
+        previousValue={previousValue}
+        disabled={disabled}
+        value={value}
+        onValueChange={select}
+      />
+    )
   if (field.key === 'category_id')
     return (
       <CategoryPicker
+        previousValue={previousValue}
         disabled={disabled}
         value={value}
         categories={((categories.data?.items ?? []) as CategoryRecord[]).filter(
@@ -94,6 +117,7 @@ export function WorkbookCellPicker({ disabled, field, values, onChange }: Workbo
   if (field.key === 'tags')
     return (
       <TagPicker
+        previousValue={previousValue}
         disabled={disabled}
         value={resolveFormTagFromTags(currentTags, tagOptions)}
         options={tagOptions}
@@ -107,6 +131,7 @@ export function WorkbookCellPicker({ disabled, field, values, onChange }: Workbo
     const choices = destination ? destinationAccounts : sourceAccounts
     return (
       <AccountPicker
+        previousValue={previousValue}
         disabled={disabled}
         label={field.label}
         value={value}
@@ -120,6 +145,7 @@ export function WorkbookCellPicker({ disabled, field, values, onChange }: Workbo
   const options = field.options ?? ['TRUE', 'FALSE']
   return (
     <TransactionActionPicker
+      previousValue={previousValue}
       disabled={disabled}
       label={field.label}
       value={value}

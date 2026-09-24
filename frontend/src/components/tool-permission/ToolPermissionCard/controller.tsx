@@ -1,3 +1,4 @@
+import { TransactionChangeProposal } from './transaction/change'
 import { CategoryProposal } from './category'
 import { ChatSourceAttachment } from '@/pages/ChatPage/ChatCsvPreview'
 import { proposalSource } from '@/pages/ChatPage/chatWorkspaceFiles'
@@ -158,7 +159,8 @@ export function useProposalGroupController({
     proposalGroup.kind === 'goal_archive'
   const isSubscriptionGroup =
     proposalGroup.kind === 'subscription_change' || proposalGroup.kind === 'create_subscription'
-  const isTransactionGroup = proposalGroup.kind === 'transaction_batch'
+  const isTransactionGroup =
+    proposalGroup.kind === 'transaction_batch' || proposalGroup.kind === 'transaction_change'
   const isCreditCardPaymentGroup = proposalGroup.kind === 'credit_card_payment'
   const isAccountReconciliationGroup = proposalGroup.kind === 'account_reconciliation'
   const hasPendingItems = items.some((item) => item.status === 'pending')
@@ -257,6 +259,30 @@ export function useProposalGroupController({
         patch
       )
       cancelEdit()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not save the edit.')
+    } finally {
+      setSavingEdit(false)
+    }
+  }
+
+  const patchTransactionChange = async (item: ProposalItemView, patch: Record<string, unknown>) => {
+    if (
+      !canEdit ||
+      item.status !== 'pending' ||
+      savingEdit ||
+      pendingAction ||
+      !onEditProposalGroupItem
+    ) return
+    setSavingEdit(true)
+    try {
+      await onEditProposalGroupItem(
+        messageId,
+        proposalGroup.group_id,
+        item.item_id,
+        proposalGroup.version,
+        { patch }
+      )
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not save the edit.')
     } finally {
@@ -686,6 +712,7 @@ export function useProposalGroupController({
     cancelEdit,
     toggleInstallmentPolicyField,
     saveEdit,
+    patchTransactionChange,
     handleGroupDecision,
     handleBudgetPlanApprove,
     handleBudgetPlanReject,
@@ -771,6 +798,7 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
     cancelEdit,
     toggleInstallmentPolicyField,
     saveEdit,
+    patchTransactionChange,
     handleGroupDecision,
     handleBudgetPlanApprove,
     handleBudgetPlanReject,
@@ -854,7 +882,9 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
                       : isInstallmentGroup
                         ? `Vestry would like to create ${items.length} installment ${items.length === 1 ? 'plan' : 'plans'}.`
                         : isTransactionGroup
-                          ? `Vestry would like to write ${items.length} ${items.length === 1 ? 'transaction' : 'transactions'}.`
+                          ? proposalGroup.kind === 'transaction_change'
+                            ? 'Vestry would like to update this transaction.'
+                            : `Vestry would like to write ${items.length} ${items.length === 1 ? 'transaction' : 'transactions'}.`
                           : 'Vestry would like to apply this proposal.'
             }
             secondaryText={isCategoryGroup ? categoryDecisionSummary : proposalGroup.title}
@@ -1034,6 +1064,28 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
       ) : (
         <VestryCard padding="md" className="space-y-3">
           {rows}
+        </VestryCard>
+      )
+    }
+
+    if (proposalGroup.kind === 'transaction_change') {
+      return (
+        <VestryCard className="divide-y divide-zinc-100">
+          {items.map((item) => (
+            <TransactionChangeProposal
+              key={item.item_id}
+              item={item}
+              onPatch={
+                canEdit && item.status === 'pending'
+                  ? (patch) => patchTransactionChange(item, patch)
+                  : undefined
+              }
+              disabled={savingEdit || pendingAction !== null}
+              status={
+                item.status === 'pending' && !isPendingGroup ? proposalGroup.status : item.status
+              }
+            />
+          ))}
         </VestryCard>
       )
     }

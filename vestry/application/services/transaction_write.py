@@ -328,6 +328,34 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             )
         )
 
+    async def revision_snapshot(
+        self,
+        transaction_id: str,
+        expected_journal_entry_id: str,
+        patch: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Read an eligible, revision-bound baseline without writing ledger data."""
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            current = await self._load_current_transaction(
+                session, self._coerce_uuid(transaction_id)
+            )
+            if current is None or current.ledger_id != ledger_id:
+                raise ValueError(
+                    "Transaction revision conflict; transaction is unavailable"
+                )
+            if str(current.journal_entry_id) != expected_journal_entry_id:
+                raise ValueError(
+                    "Transaction revision conflict; prepare a new proposal"
+                )
+            await self._assert_not_installment_contract_source(
+                session=session,
+                ledger_id=ledger_id,
+                transaction_id=current.id,
+            )
+            self._assert_transaction_user_revisable(current, patch)
+            return await self._payload_from_existing_row(session, current)
+
     async def revise(
         self,
         transaction_id: str,
@@ -1165,10 +1193,26 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             executed_rate_source = payload.get("fx_rate_source") or "fx_rates"
         else:
             settled_amount = self._to_decimal(explicit_settled_amount)
-            executed_rate = (settled_amount / amount).quantize(
-                Decimal("0.0000000001"),
-                rounding=ROUND_HALF_UP,
-            )
+            if (
+                payload.get("fx_rate_source") == "fx_rates"
+                and payload.get("executed_fx_rate") is not None
+            ):
+                # Keep the reviewed quote, not a rate back-calculated from a
+                # rounded settlement. The live reference rate is tracked below.
+                executed_rate = self._to_decimal(payload["executed_fx_rate"])
+                if (
+                    executed_rate <= 0
+                    or quantize_currency_amount(
+                        amount * executed_rate, settlement_currency
+                    )
+                    != settled_amount
+                ):
+                    raise ValueError("Frozen FX quote does not match the settlement")
+            else:
+                executed_rate = (settled_amount / amount).quantize(
+                    Decimal("0.0000000001"),
+                    rounding=ROUND_HALF_UP,
+                )
             executed_rate_source = (
                 payload.get("fx_rate_source") or "actual_received_amount"
             )
@@ -1414,7 +1458,9 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             )
         if source_type == "subscription":
             accounting_fields = sorted(
-                set(payload) - POSTED_SUBSCRIPTION_EDITABLE_METADATA_FIELDS
+                set(payload)
+                - {"expected_journal_entry_id"}
+                - POSTED_SUBSCRIPTION_EDITABLE_METADATA_FIELDS
             )
             if accounting_fields:
                 raise ValueError(

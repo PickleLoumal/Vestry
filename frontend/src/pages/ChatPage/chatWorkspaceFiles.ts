@@ -1,5 +1,5 @@
 import type { ChatFileAttachment } from '@/components/chat/chatTurnQueue'
-import { proposalSheets } from '@/components/ledger-spreadsheet/model'
+import { proposalRowValues, proposalSheets } from '@/components/ledger-spreadsheet/model'
 import type { ProposalCardProps } from '@/components/tool-permission/ToolPermissionCard/types'
 import { csvFormatRows } from 'd3-dsv'
 
@@ -45,7 +45,7 @@ export function proposalCsv(source: ProposalCardProps['proposalGroup']): string 
       sheet.items.map((item) => [
         item.item_id,
         item.action_type,
-        ...fields.map((field) => value(item.current_revision.payload[field.key])),
+        ...fields.map((field) => value(proposalRowValues(item)[field.key])),
       ])
     ),
   ])

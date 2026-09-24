@@ -1,3 +1,4 @@
+import { asRecord } from '@/components/tool-permission/ToolPermissionCard/shared/formatters'
 import { editableFieldsForItem } from '@/components/tool-permission/ToolPermissionCard/shared/fieldConfig'
 import type { ProposalFieldConfig } from '@/components/tool-permission/ToolPermissionCard/shared/types'
 import type {
@@ -17,9 +18,16 @@ export type LedgerPatch = { itemId: string; patch: Record<string, unknown> }
 
 const names: Record<string, string> = {
   create_transaction: 'Transactions',
+  revise_transaction: 'Transaction changes',
   create_subscription: 'Subscriptions',
   update_subscription: 'Subscription changes',
   create_installment: 'Installments',
+}
+
+export function proposalRowValues(item: ProposalItemView): Record<string, unknown> {
+  return item.action_type === 'revise_transaction'
+    ? asRecord(item.current_revision.details.after)
+    : item.current_revision.payload
 }
 
 export function proposalSheets(group: ProposalGroupView): LedgerSheet[] {
@@ -87,7 +95,7 @@ export function proposalWorkbook(
             sheet.fields.map((field, col) => [
               col,
               {
-                v: displayValue(item.current_revision.payload[field.key], field, lookup),
+                v: displayValue(proposalRowValues(item)[field.key], field, lookup),
                 ...(field.kind === 'number' ? { s: { ht: 3 } } : {}),
               },
             ])
@@ -217,13 +225,17 @@ export function workbookPatches(
       const patch: Record<string, unknown> = {}
       sheet.fields.forEach((field, col) => {
         const cell = cells[col]
-        const original = item.current_revision.payload[field.key]
+        const original = proposalRowValues(item)[field.key]
         if (cell?.f || cell?.t === 4) parseValue(cell, field, lookup)
         if (String(cell?.v ?? '') === String(displayValue(original, field, lookup))) return
         if (item.status !== 'pending') throw new Error('Only pending proposal rows can be edited.')
         patch[field.key] = parseValue(cell, field, lookup)
       })
-      if (Object.keys(patch).length) patches.push({ itemId: id, patch })
+      if (Object.keys(patch).length)
+        patches.push({
+          itemId: id,
+          patch: item.action_type === 'revise_transaction' ? { patch } : patch,
+        })
     }
     if (remaining.size) throw new Error('Restore deleted proposal rows before confirming.')
   }

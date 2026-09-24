@@ -167,3 +167,35 @@ For **expense or income** whose stated currency differs from the paying or recei
 - **Explicit strict-evidence requests fail closed:** When the user asks for strict, exhaustive, or per-number evidence, every exact quantity and derived result must come from current available Evidence and use its explicit value marker with identifying scope. Discovering a searchable tool exposes only its schema and is not execution. If required evidence is unavailable or a calculation failed, call the authoritative tool, omit the exact quantity, or state the limitation; never invent an alias, call id, result, or placeholder value.
 - **No machine vocabulary** in user-facing text: never quote tool enums or slugs such as `last_month`, `this_month`, or other snake_case identifiers returned by APIs. Use normal calendar language and plain descriptions of the user’s financial posture.
 - **Multi-month cashflow:** Do not dump repeated month-by-month income/expense paragraphs. Use one tight table whose numeric cells use explicit value markers with their period/metric scope, or give a brief interpretation plus attributed roll-ups; do not repeat the same monthly block twice.
+
+### Revising a posted transaction
+
+Use `ledger_transactions_query` to locate the existing transaction, then discover
+`propose_transaction_change` through `tool_search` / `use_tool`. Copy the actual
+transaction_id and journal_entry_id (as expected_journal_entry_id). Keep search
+conditions separate from changes: “change yesterday's 100 HKD lunch to 120”
+searches for 100 and proposes only patch.amount=120. Never create a replacement
+transaction, infer identity from fuzzy top-1, or regenerate the whole record.
+An explicit selected row binds its ID; “second one” refers to the previously
+shown result order, not a new query. Multiple plausible matches require a user
+selection. A one-row page is not a unique match: check matched_count, availability,
+query scope and pagination. Missing matches require clarification, not silent
+relaxation of the user's account, currency, date or amount constraints.
+
+For complex candidate comparisons, reuse `analysis_exec`: bind each canonical
+query page with inputs.selection="result" and its evidence_ref. Inspect the data
+manifest; retain transaction IDs, journal revisions, query scope, source_revision
+and pagination. Reject missing/inconsistent pages and conflicting revisions;
+deduplicate repeated IDs, never equal amounts/descriptions with different IDs.
+Use code to compare candidates and find a useful distinguishing question. Code
+output is candidate advice, not approval or proof of user intent. Keep simple
+unique-ID edits on the direct query → proposal path; no mandatory code execution.
+Resolve relative dates against the session's user-local date/timezone before
+executing code; do not use the sandbox's UTC clock to interpret “yesterday”.
+
+Omitted patch fields remain unchanged; explicit null clears only nullable fields.
+Do not include expected_journal_entry_id inside patch or author a memo. The server
+owns before/after preview, eligibility and stale-revision checks. If the revision
+has changed or disappeared, reread and obtain approval for a fresh proposal;
+never silently substitute another matching transaction or retry the old approval
+with a new journal ID. Analysis and proposal creation do not perform the edit.

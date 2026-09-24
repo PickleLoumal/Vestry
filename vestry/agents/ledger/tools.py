@@ -17,7 +17,13 @@ from functools import partial
 from typing import Any
 
 import structlog
-from pydantic import ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    ValidationError,
+    create_model,
+    field_validator,
+)
 from pydantic_core import to_jsonable_python
 
 from vestry.application.services.bookkeeping_defaults import BookkeepingDefaultsService
@@ -123,6 +129,7 @@ from vestry.presentation.schemas.subscriptions import (
     SubscriptionMetadataPatch,
     SubscriptionUpdateRequest,
 )
+from vestry.presentation.schemas.transactions import TransactionUpdateRequest
 
 logger = structlog.get_logger(__name__)
 
@@ -941,6 +948,7 @@ _SUBSCRIPTION_CJK_PATTERN = re.compile(
 
 
 PROPOSAL_EDITABLE_FIELDS: dict[str, tuple[str, ...]] = {
+    "revise_transaction": ("patch",),
     "category_change": ("change",),
     "create_transaction": TRANSACTION_EDITABLE_FIELDS,
     "save_budget_plan": ("scope",),
@@ -1165,6 +1173,186 @@ def _budget_plan_display_content(
         "tag_allocated_amount": round(tag_total, 2),
     }
     return details, impact
+
+
+# Expose the existing update contract's user-editable fields. Journal/FX-derived
+# fields remain server-owned; do not advertise parameters the normalizer replaces.
+TransactionChangePatch = create_model(
+    "TransactionChangePatch",
+    __config__=TransactionUpdateRequest.model_config,
+    **{
+        key: (field.annotation, field)
+        for key, field in TransactionUpdateRequest.model_fields.items()
+        if (field.alias or key)
+        in {
+            *TRANSACTION_EDITABLE_FIELDS,
+            "exclude_from_budget",
+            "exclude_from_ei",
+        }
+    },
+)
+
+
+class TransactionChangeArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    transaction_id: uuid.UUID
+    expected_journal_entry_id: uuid.UUID
+    patch: TransactionChangePatch
+
+    @field_validator("patch")
+    @classmethod
+    def require_changes(cls, patch):
+        if not patch.model_fields_set:
+            raise ValueError("Provide at least one changed field")
+        for key in patch.model_fields_set:
+            if getattr(patch, key) is None and key not in {
+                "category_id",
+                "destination_account_id",
+                "settled_amount",
+                "settled_currency",
+                "fx_fee_amount",
+                "fx_fee_currency",
+            }:
+                raise ValueError(f"{key} cannot be cleared")
+        TransactionUpdateRequest.model_validate(
+            patch.model_dump(exclude_unset=True, by_alias=True)
+        )
+        return patch
+
+
+def _revision_patch(payload: dict[str, Any]) -> dict[str, Any]:
+    before, after = payload["_before"], payload["_after"]
+    keys = {
+        field.alias or key
+        for key, field in TransactionUpdateRequest.model_fields.items()
+    }
+    numeric = {
+        "amount",
+        "original_amount",
+        "settled_amount",
+        "executed_fx_rate",
+        "fx_fee_amount",
+    }
+    return {
+        key: after.get(key)
+        for key in sorted(keys - {"expected_journal_entry_id"})
+        if (
+            Decimal(str(before[key]))
+            if key in numeric and before.get(key) is not None
+            else before.get(key)
+        )
+        != (
+            Decimal(str(after[key]))
+            if key in numeric and after.get(key) is not None
+            else after.get(key)
+        )
+    }
+
+
+async def _prepare_transaction_change(arguments, *, market_data_provider):
+    request = TransactionChangeArguments.model_validate(arguments)
+    public = request.model_dump(mode="json", by_alias=True, exclude_unset=True)
+    patch = public["patch"]
+    before = await LedgerTransactionModule(
+        market_data_provider=market_data_provider
+    ).revision_snapshot(
+        public["transaction_id"],
+        public["expected_journal_entry_id"],
+        patch,
+    )
+    before["amount"] = before.get("original_amount", before["amount"])
+    before["currency"] = before.get("original_currency", before["currency"])
+    before.pop("transaction_date", None)
+    before = to_jsonable_python(before)
+    after = {**before, **patch}
+    financial = set(patch) - {
+        "description",
+        "category_id",
+        "tags",
+        "exclude_from_budget",
+        "exclude_from_ei",
+    }
+    if financial:
+        after = await _normalize_transaction_patched_payload(
+            after,
+            before,
+            patch,
+            market_data_provider=market_data_provider,
+        )
+    elif patch.get("category_id") is not None and patch["category_id"] != before.get(
+        "category_id"
+    ):
+        await _assert_category_exists(
+            str(patch["category_id"]),
+            market_data_provider=market_data_provider,
+            expected_type=str(after["type"]),
+        )
+
+    def canonical(values):
+        known = {
+            field.alias or key
+            for key, field in TransactionUpdateRequest.model_fields.items()
+        }
+        typed = TransactionUpdateRequest.model_validate(
+            {key: value for key, value in values.items() if key in known}
+        ).model_dump(mode="json", by_alias=True, exclude_unset=True)
+        return {**values, **typed}
+
+    payload = {**public, "_before": canonical(before), "_after": canonical(after)}
+    if not _revision_patch(payload):
+        raise ValueError("The proposed values are unchanged")
+    return payload
+
+
+async def _normalize_transaction_change(payload):
+    if not isinstance(payload.get("_before"), dict) or not isinstance(
+        payload.get("_after"), dict
+    ):
+        raise ValueError("Transaction change lacks its reviewed snapshot")
+    TransactionChangeArguments.model_validate(
+        {
+            key: payload[key]
+            for key in ("transaction_id", "expected_journal_entry_id", "patch")
+        }
+    )
+    # revise owns the locked version/eligibility check; re-reading here would
+    # duplicate it without closing the race before the write.
+    return payload
+
+
+async def _patch_transaction_change(
+    payload, previous_payload, patch, *, market_data_provider
+):
+    del previous_payload, patch
+    return await _prepare_transaction_change(
+        {
+            key: payload[key]
+            for key in ("transaction_id", "expected_journal_entry_id", "patch")
+        },
+        market_data_provider=market_data_provider,
+    )
+
+
+async def _transaction_change_content(
+    payload, previous_revision, *, market_data_provider
+):
+    del previous_revision
+    repo = LedgerTransactionRepository(market_data_provider=market_data_provider)
+    accounts, categories = await repo.get_all_accounts(), await repo.get_categories()
+    return ProposalRevisionContent(
+        summary=str(payload["_after"].get("description") or "Transaction change"),
+        details={
+            "before": payload["_before"],
+            "after": payload["_after"],
+            "changed_fields": list(_revision_patch(payload)),
+            "before_display": _build_transaction_display_details(
+                payload["_before"], accounts=accounts, categories=categories
+            ),
+            "after_display": _build_transaction_display_details(
+                payload["_after"], accounts=accounts, categories=categories
+            ),
+        },
+    )
 
 
 async def _transaction_revision_content(
@@ -2625,6 +2813,23 @@ def create_default_proposal_service(
     *,
     market_data_provider: MarketDataProvider,
 ) -> ProposalService:
+    async def _revise_transaction(payload: dict[str, Any]) -> dict[str, Any]:
+        execution = require_proposal_execution_context()
+        if execution.session is None:
+            raise RuntimeError(
+                "Ledger proposal approval requires a PostgreSQL unit of work"
+            )
+        return await LedgerTransactionModule(
+            market_data_provider=market_data_provider
+        ).revise(
+            payload["transaction_id"],
+            {
+                **_revision_patch(payload),
+                "expected_journal_entry_id": payload["expected_journal_entry_id"],
+            },
+            session=execution.session,
+        )
+
     async def _create_transaction(payload: dict[str, Any]) -> dict[str, Any]:
         execution = require_proposal_execution_context()
         if execution.session is None:
@@ -3025,6 +3230,7 @@ def create_default_proposal_service(
         executors={
             "category_change": execute_category_change,
             "create_transaction": _create_transaction,
+            "revise_transaction": _revise_transaction,
             "reconcile_account_balance": _reconcile_account_balance,
             "save_budget_plan": _save_budget_plan,
             "create_subscription": _create_subscription,
@@ -3043,6 +3249,7 @@ def create_default_proposal_service(
             "pay_credit_card_statement": _pay_credit_card_statement,
         },
         revision_builders={
+            "revise_transaction": partial(_transaction_change_content, market_data_provider=market_data_provider),
             "category_change": category_revision_content,
             "create_transaction": partial(
                 _transaction_revision_content,
@@ -3081,6 +3288,7 @@ def create_default_proposal_service(
             ),
         },
         payload_normalizers={
+            "revise_transaction": _normalize_transaction_change,
             "category_change": normalize_category_payload,
             "create_transaction": partial(
                 _normalize_transaction_payload,
@@ -3126,6 +3334,7 @@ def create_default_proposal_service(
             "pay_credit_card_statement": _normalize_credit_card_payment_payload,
         },
         payload_patch_normalizers={
+            "revise_transaction": partial(_patch_transaction_change, market_data_provider=market_data_provider),
             "category_change": patch_category_payload,
             "create_transaction": partial(
                 _normalize_transaction_patched_payload,
@@ -3183,6 +3392,11 @@ def create_ledger_proposal_tools(
     market_data_provider: MarketDataProvider,
 ) -> tuple[list[dict[str, Any]], dict[str, ProposalToolHandler]]:
     tools = [
+        _function_tool(
+            name="propose_transaction_change",
+            description="Prepare a revision of one posted transaction for approval. Locate the exact transaction with ledger_transactions_query or an explicit selected record first. Copy transaction_id and journal_entry_id; never invent IDs or treat top-1 fuzzy ranking as identity. Supply only changed fields in patch. Existing proposal approval performs the write; never use propose_transaction to replace a posted transaction. No memo required.",
+            parameters=TransactionChangeArguments.model_json_schema(),
+        ),
         _function_tool(
             name="propose_category_change",
             description="Prepare a category creation, rename, reparent, income/expense type change, or deletion for approval. Read ledger_categories_read for current IDs first. Structural changes clear affected category budget allocations from this month forward, preserving totals, tags, other categories and past months. Existing transactions retain their booking-time ancestry. Referenced categories are archived; active subscriptions/installments and child categories block deletion. Never change the type of a category with financial history.",
@@ -4259,6 +4473,30 @@ def create_ledger_proposal_tools(
             },
         )
 
+    async def propose_transaction_change(arguments, *, session_id=None, actor=None):
+        context = ProposalRuntimeContext(
+            session_id=session_id or _current_runtime_context().session_id,
+            actor=actor or _current_runtime_context().actor,
+        )
+        payload = await _prepare_transaction_change(
+            arguments, market_data_provider=market_data_provider
+        )
+        content = await _transaction_change_content(
+            payload, None, market_data_provider=market_data_provider
+        )
+        return await _grouped_single_item_result(
+            context=context,
+            action_type="revise_transaction",
+            kind="transaction_change",
+            title="Transaction change",
+            group_summary="",
+            item_summary=content.summary,
+            tool_summary="Prepared transaction change",
+            payload=payload,
+            details=content.details,
+            impact_snapshot=content.impact_snapshot,
+        )
+
     async def propose_transactions(
         arguments: dict[str, Any],
         *,
@@ -5290,6 +5528,7 @@ def create_ledger_proposal_tools(
         "propose_credit_card_payment": propose_credit_card_payment,
         "propose_account_reconciliation": propose_account_reconciliation,
         "propose_transactions": propose_transactions,
+        "propose_transaction_change": propose_transaction_change,
         "propose_transaction": propose_transaction,
         "propose_budget_plan": propose_budget_plan,
         "propose_goal_definition_change": propose_goal_definition_change,
