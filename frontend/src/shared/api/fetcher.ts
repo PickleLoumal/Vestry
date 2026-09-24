@@ -1,6 +1,7 @@
+import { captureTelemetryError } from '@/lib/telemetry'
+import { dispatchUserUnauthorized } from '@/lib/userClient'
 import { sha256 } from '@noble/hashes/sha256'
 import { bytesToHex } from '@noble/hashes/utils'
-import { captureTelemetryError } from '@/lib/telemetry'
 /**
  * Custom Fetch Mutator for Orval
  *
@@ -163,6 +164,9 @@ export async function customFetch<TResponse>(
     const response = await fetch(`${baseUrl}${url}`, requestInit)
 
     responseStatus = response.status
+    if (response.status === 401 && !isAdminPath(url)) {
+      dispatchUserUnauthorized(`${baseUrl}${url}`, startedAt)
+    }
 
     // Handle errors
     if (!response.ok) {

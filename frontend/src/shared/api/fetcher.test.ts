@@ -9,6 +9,7 @@ vi.mock('@/lib/supabaseClient', () => ({
   getSupabaseAccessToken: getSupabaseAccessTokenMock,
 }))
 
+import { onUserUnauthorized } from '@/lib/userClient'
 import { type ApiError, ArtifactIntegrityError, customFetch, customFetchBlob } from './fetcher'
 
 const ORIGINAL_FETCH = globalThis.fetch
@@ -37,6 +38,36 @@ function captureFetch(impl: (url: string, init: RequestInit) => Promise<Response
 }
 
 describe('customFetch', () => {
+  it('does not expire the user session for a separate admin authorization failure', async () => {
+    const unauthorized = vi.fn()
+    const unsubscribe = onUserUnauthorized(unauthorized)
+    captureFetch(async () => makeJsonResponse(401, { detail: 'Admin session required' }))
+    try {
+      await expect(customFetch('/admin/accounts')).rejects.toMatchObject({ status: 401 })
+      expect(unauthorized).not.toHaveBeenCalled()
+    } finally {
+      unsubscribe()
+    }
+  })
+  it.each([401, 403, 503])(
+    'only HTTP 401 invalidates the shared user session (%s)',
+    async (status) => {
+      const unauthorized = vi.fn()
+      const unsubscribe = onUserUnauthorized(unauthorized)
+      captureFetch(async () => makeJsonResponse(status, { detail: 'request rejected' }))
+      try {
+        await expect(customFetch('/market/dashboard')).rejects.toMatchObject({ status })
+        expect(unauthorized).toHaveBeenCalledTimes(status === 401 ? 1 : 0)
+        if (status === 401)
+          expect(unauthorized).toHaveBeenCalledWith({
+            url: 'https://railway.test/market/dashboard',
+            requestStartedAt: expect.any(Number),
+          })
+      } finally {
+        unsubscribe()
+      }
+    }
+  )
   it('reports handled HTTP failures with the same request id sent to the backend', async () => {
     const { calls } = captureFetch(async () =>
       makeJsonResponse(503, { detail: 'Database unavailable' })

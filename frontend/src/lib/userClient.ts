@@ -6,6 +6,7 @@ const USER_UNAUTHORIZED_EVENT = 'user:unauthorized' as const
 
 export interface UserUnauthorizedDetail {
   url: string
+  requestStartedAt: number
 }
 
 export class UserApiError extends Error {
@@ -44,9 +45,11 @@ function serializeUserFetchBody(body: unknown): BodyInit | undefined {
   return JSON.stringify(body)
 }
 
-export function dispatchUserUnauthorized(url: string) {
+export function dispatchUserUnauthorized(url: string, requestStartedAt: number) {
   if (typeof window === 'undefined') return
-  window.dispatchEvent(new CustomEvent(USER_UNAUTHORIZED_EVENT, { detail: { url } }))
+  window.dispatchEvent(
+    new CustomEvent(USER_UNAUTHORIZED_EVENT, { detail: { url, requestStartedAt } })
+  )
 }
 
 type UserFetchOptions = Omit<RequestInit, 'body'> & {
@@ -97,7 +100,7 @@ export async function userFetch<T>(url: string, options: UserFetchOptions = {}) 
       ...(resolvedBody !== undefined && { body: resolvedBody }),
     })
     responseStatus = response.status
-    if (response.status === 401 && !silentOn401) dispatchUserUnauthorized(fullUrl)
+    if (response.status === 401 && !silentOn401) dispatchUserUnauthorized(fullUrl, startedAt)
     if (!response.ok) {
       const errorBody = await parseError(response)
       throw new UserApiError(

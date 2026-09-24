@@ -18,7 +18,9 @@ const userClientMocks = vi.hoisted(() => ({
   patch: vi.fn(),
   postForm: vi.fn(),
   syncLocalSession: vi.fn(),
-  onUserUnauthorized: vi.fn(() => () => undefined),
+  onUserUnauthorized: vi.fn(
+    (_handler: (detail: { url: string; requestStartedAt: number }) => void) => () => undefined
+  ),
 }))
 
 vi.mock('@/lib/supabaseClient', () => ({
@@ -110,6 +112,23 @@ function deferred<T>() {
 }
 
 describe('UserAuthContext Supabase auth', () => {
+  it('ignores an old request 401 after a new login but expires the current session on a new 401', async () => {
+    render(
+      <UserAuthProvider>
+        <Harness />
+      </UserAuthProvider>
+    )
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('authed'))
+    const oldRequestStartedAt = performance.now()
+    await act(async () => {
+      screen.getByText('login').click()
+    })
+    const handler = userClientMocks.onUserUnauthorized.mock.calls.at(-1)![0]
+    act(() => handler({ url: '/accounts', requestStartedAt: oldRequestStartedAt }))
+    expect(screen.getByTestId('status').textContent).toBe('authed')
+    act(() => handler({ url: '/accounts', requestStartedAt: performance.now() }))
+    expect(screen.getByTestId('status').textContent).toBe('expired')
+  })
   beforeEach(() => {
     vi.clearAllMocks()
     vi.unstubAllEnvs()
