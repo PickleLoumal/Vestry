@@ -212,3 +212,28 @@ body:has(.vestry-ledger-workbook)
   color: var(--color-destructive);
   --univer-primary-600: var(--color-destructive);
 }
+
+/* Real transaction controls cover canvas text only within their cell. The canvas
+   still owns data, formulas and gridlines; menu portals remain unclipped. */
+.vestry-workbook-cell-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 9; /* Univer's canvas is at 8. */
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.vestry-workbook-cell-picker {
+  position: absolute;
+  pointer-events: auto;
+  overflow: hidden;
+  background: white;
+  font-family: var(--font-family-sans);
+}
+
+.vestry-workbook-cell-picker-content {
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  transform-origin: top left;
+}

@@ -1,12 +1,27 @@
 import type { ProposalGroupView } from '@/components/tool-permission/proposals/types'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { Toaster } from '@/components/ui/sonner'
+import { ChatCsvPreviewProvider, ChatSourceAttachment } from '@/pages/ChatPage/ChatCsvPreview'
+import { proposalSource } from '@/pages/ChatPage/chatWorkspaceFiles'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { IWorkbookData } from '@univerjs/presets'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ProposalSpreadsheet from './ProposalSpreadsheet'
 import { proposalSheets, proposalWorkbook } from './model'
 import { flushLedgerEditor } from './pendingEdits'
 
-const mocks = vi.hoisted(() => ({ read: vi.fn(), fetch: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  read: vi.fn(),
+  fetch: vi.fn(),
+  blob: vi.fn(),
+  toast: vi.fn(),
+  dismiss: vi.fn(),
+}))
+vi.mock('sonner', async () => {
+  const actual = await vi.importActual<typeof import('sonner')>('sonner')
+  mocks.toast.mockImplementation(actual.toast.error)
+  mocks.dismiss.mockImplementation(actual.toast.dismiss)
+  return { ...actual, toast: { error: mocks.toast, dismiss: mocks.dismiss } }
+})
 vi.mock('@/components/transactions/api', () => ({
   useAccountsForType: () => ({
     isPending: false,
@@ -16,16 +31,31 @@ vi.mock('@/components/transactions/api', () => ({
 vi.mock('@/shared/api', () => ({
   useListCategoriesCategoriesGet: () => ({ isPending: false, data: { items: [] } }),
 }))
-vi.mock('@/shared/api/fetcher', () => ({ customFetch: mocks.fetch }))
+vi.mock('@/shared/api/fetcher', () => ({ customFetch: mocks.fetch, customFetchBlob: mocks.blob }))
 vi.mock('./LedgerWorkbook', async () => {
   const { useEffect } = await import('react')
   return {
-    default: ({ onReady }: { onReady: (handle: unknown) => void }) => {
+    default: ({
+      onReady,
+      editable,
+      onChange,
+    }: {
+      onReady: (handle: unknown) => void
+      editable: boolean
+      onChange?: () => void
+    }) => {
       useEffect(() => {
         onReady({ read: mocks.read, setEditable: vi.fn() })
         return () => onReady(null)
       }, [onReady])
-      return <div>Workbook test boundary</div>
+      return (
+        <div data-testid="proposal-workbook" data-editable={editable}>
+          Workbook test boundary
+          <button type="button" onClick={onChange}>
+            Edit cell
+          </button>
+        </div>
+      )
     },
   }
 })
@@ -58,6 +88,15 @@ function fixture(): ProposalGroupView {
 let remote: ProposalGroupView
 let workbook: IWorkbookData
 beforeEach(() => {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn().mockImplementation((media: string) => ({
+      media,
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }))
+  )
   vi.clearAllMocks()
   remote = fixture()
   workbook = proposalWorkbook(remote, proposalSheets(remote), {}) as IWorkbookData
@@ -66,9 +105,181 @@ beforeEach(() => {
   mocks.read.mockImplementation(async () => workbook)
   mocks.fetch.mockImplementation(async () => ({ proposal_group: structuredClone(remote) }))
 })
-afterEach(cleanup)
+afterEach(() => {
+  mocks.dismiss()
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 describe('spreadsheet confirmation handoff', () => {
+  it('renders an autosave failure through the real Sonner host until resolved', async () => {
+    render(
+      <>
+        <Toaster />
+        <ProposalSpreadsheet
+          proposalGroup={fixture()}
+          messageId={1}
+          canAct
+          onEditProposalGroupItem={vi.fn().mockRejectedValue(new Error('Autosave failed'))}
+        />
+      </>
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Edit cell' }))
+    expect(await screen.findByText('Autosave failed', {}, { timeout: 2500 })).toBeInTheDocument()
+    expect(mocks.toast).toHaveBeenCalledWith(
+      'Autosave failed',
+      expect.objectContaining({ duration: Number.POSITIVE_INFINITY })
+    )
+    expect(screen.getByRole('button', { name: 'Retry' })).toHaveClass(
+      'vestry-action-button',
+      'rounded-full'
+    )
+    expect(screen.getByRole('button', { name: 'Discard edits' })).toHaveClass(
+      'rounded-full',
+      'border-border'
+    )
+  })
+
+  it('reports the first edit against a terminal proposal without closing the workbook', async () => {
+    const group = fixture()
+    group.status = 'rejected'
+    group.items.forEach((item) => {
+      item.status = 'rejected'
+    })
+    render(
+      <>
+        <Toaster />
+        <ProposalSpreadsheet
+          proposalGroup={group}
+          messageId={1}
+          canAct
+          onEditProposalGroupItem={vi.fn()}
+        />
+      </>
+    )
+    // A value-change event can already be queued when the proposal becomes read-only.
+    fireEvent.click(screen.getByRole('button', { name: 'Edit cell' }))
+    expect(
+      await screen.findByText('Only pending proposal rows can be edited.', {}, { timeout: 2200 })
+    ).toBeInTheDocument()
+    expect(mocks.read).toHaveBeenCalledTimes(1)
+  })
+
+  it('uses the Sources panel with no proposal card, keeps one editor through hiding, and exports saved CSV', async () => {
+    const edit = vi.fn(
+      async (
+        _message: number,
+        _group: string,
+        id: string,
+        version: number,
+        patch: Record<string, unknown>
+      ) => {
+        expect(version).toBe(remote.version)
+        const item = remote.items.find((item) => item.item_id === id)!
+        item.current_revision = {
+          ...item.current_revision,
+          revision_id: `${id}-${++remote.version}`,
+          payload: { ...item.current_revision.payload, ...patch },
+        }
+        return structuredClone(remote)
+      }
+    )
+    const source = proposalSource({
+      proposalGroup: fixture(),
+      messageId: 1,
+      canAct: true,
+      onEditProposalGroupItem: edit,
+    })!
+    const { container, rerender } = render(
+      <ChatCsvPreviewProvider sessionId="source-test" files={[source]}>
+        <p>Chat</p>
+      </ChatCsvPreviewProvider>
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Environment and sources' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Review.csv' }))
+    const panel = screen.getByRole('complementary', { name: 'CSV preview: Review.csv' })
+    expect(await within(panel).findByTestId('proposal-workbook')).toHaveAttribute(
+      'data-editable',
+      'true'
+    )
+    expect(container).toContainElement(panel)
+    expect(mocks.blob).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Open table' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Close CSV preview' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open side panel' }))
+    expect(screen.getAllByTestId('proposal-workbook')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'View source' }))
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(panel.querySelector('.cw-raw')).toHaveTextContent('a,create_transaction,a,,10')
+    )
+    expect(edit.mock.calls.map((call) => call.slice(0, 4))).toEqual([
+      [1, 'save-test', 'a', 1],
+      [1, 'save-test', 'b', 2],
+    ])
+    // Removing the persisted source also removes its editor; no stale tab can approve it.
+    rerender(
+      <ChatCsvPreviewProvider sessionId="source-test" files={[]}>
+        <p>Chat</p>
+      </ChatCsvPreviewProvider>
+    )
+    expect(screen.queryByTestId('proposal-workbook')).not.toBeInTheDocument()
+    expect(await flushLedgerEditor('save-test', 9)).toBe(9)
+    rerender(
+      <ChatCsvPreviewProvider sessionId="different-session" files={[source]}>
+        <p>New chat</p>
+      </ChatCsvPreviewProvider>
+    )
+    expect(screen.queryByRole('tab', { name: 'Review.csv' })).not.toBeInTheDocument()
+    expect(screen.queryByTestId('proposal-workbook')).not.toBeInTheDocument()
+  })
+
+  it('keeps a failed save open on tab close and refreshes terminal sources without duplicate tabs', async () => {
+    const edit = vi.fn().mockRejectedValue(new Error('Save unavailable'))
+    const group = fixture()
+    const source = proposalSource({
+      proposalGroup: group,
+      messageId: 1,
+      canAct: true,
+      onEditProposalGroupItem: edit,
+    })!
+    const { rerender } = render(
+      <ChatCsvPreviewProvider sessionId="close-test" files={[source]}>
+        <ChatSourceAttachment file={source} />
+      </ChatCsvPreviewProvider>
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Preview Review.csv' }))
+    await screen.findByTestId('proposal-workbook')
+    fireEvent.click(screen.getByRole('button', { name: 'Close Review.csv tab' }))
+    await waitFor(() =>
+      expect(mocks.toast).toHaveBeenCalledWith(
+        'Save unavailable',
+        expect.objectContaining({ action: expect.any(Object), cancel: expect.any(Object) })
+      )
+    )
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/Unsaved changes|Saving draft|Loading spreadsheet/)
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Review.csv' })).toBeInTheDocument()
+    const rejected = proposalSource({
+      ...source.proposal,
+      proposalGroup: {
+        ...group,
+        status: 'rejected',
+        version: 2,
+        items: group.items.map((item) => ({ ...item, status: 'rejected' })),
+      },
+    })!
+    rerender(
+      <ChatCsvPreviewProvider sessionId="close-test" files={[rejected]}>
+        <ChatSourceAttachment file={rejected} />
+      </ChatCsvPreviewProvider>
+    )
+    expect(screen.getByTestId('proposal-workbook')).toHaveAttribute('data-editable', 'false')
+    expect(screen.getAllByRole('tab', { name: 'Review.csv' })).toHaveLength(1)
+  })
+
   it('keeps saved rows after a later failure and retries only remaining edits', async () => {
     let failSecond = true
     const edit = vi.fn(
@@ -99,14 +310,15 @@ describe('spreadsheet confirmation handoff', () => {
         messageId={1}
         canAct
         onEditProposalGroupItem={edit}
-        onClose={vi.fn()}
-        confirmation={null}
       />
     )
     await act(async () => {
       await expect(flushLedgerEditor('save-test', 1)).rejects.toThrow('Temporary failure')
     })
-    expect(screen.getByRole('alert')).toHaveTextContent('Temporary failure')
+    expect(mocks.toast).toHaveBeenCalledWith(
+      'Temporary failure',
+      expect.objectContaining({ id: 'proposal-save:save-test' })
+    )
     expect(remote.items[0].current_revision.payload.amount).toBe('10')
     let version = 0
     await act(async () => {
@@ -120,6 +332,46 @@ describe('spreadsheet confirmation handoff', () => {
     expect(edit).toHaveBeenCalledTimes(3)
   })
 
+  it('opens terminal proposals read-only without trying to save or showing status text', async () => {
+    const group = fixture()
+    group.status = 'rejected'
+    for (const item of group.items) item.status = 'rejected'
+    render(<ProposalSpreadsheet proposalGroup={group} messageId={1} canAct />)
+    expect(screen.getByTestId('proposal-workbook')).toHaveAttribute('data-editable', 'false')
+    await act(async () => expect(await flushLedgerEditor('save-test', 1)).toBe(1))
+    expect(mocks.read).not.toHaveBeenCalled()
+    expect(mocks.toast).not.toHaveBeenCalled()
+    expect(
+      screen.queryByText(/Unsaved changes|Saving draft|Loading spreadsheet/)
+    ).not.toBeInTheDocument()
+  })
+
+  it('offers retry and discard in the error toast without an inline error panel', async () => {
+    const edit = vi.fn().mockRejectedValue(new Error('Save unavailable'))
+    render(
+      <ProposalSpreadsheet
+        proposalGroup={fixture()}
+        messageId={1}
+        canAct
+        onEditProposalGroupItem={edit}
+      />
+    )
+    await act(async () => {
+      await expect(flushLedgerEditor('save-test', 1)).rejects.toThrow('Save unavailable')
+    })
+    const notification = mocks.toast.mock.calls.at(-1)![1]
+    expect(notification.action.props.children).toBe('Retry')
+    await act(async () => {
+      notification.action.props.onClick()
+    })
+    expect(edit).toHaveBeenCalledTimes(2)
+    expect(notification.cancel.props.children).toBe('Discard edits')
+    act(() => notification.cancel.props.onClick())
+    expect(mocks.dismiss).toHaveBeenCalledWith('proposal-save:save-test')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByText('Discard unsaved table edits')).not.toBeInTheDocument()
+  })
+
   it('does not overwrite a conflicting agent edit', async () => {
     const edit = vi.fn()
     render(
@@ -128,8 +380,6 @@ describe('spreadsheet confirmation handoff', () => {
         messageId={1}
         canAct
         onEditProposalGroupItem={edit}
-        onClose={vi.fn()}
-        confirmation={null}
       />
     )
     remote.items[0].current_revision.payload.amount = '99'
@@ -148,8 +398,6 @@ describe('spreadsheet confirmation handoff', () => {
         messageId={1}
         canAct
         onEditProposalGroupItem={edit}
-        onClose={vi.fn()}
-        confirmation={null}
       />
     )
     await act(async () => {
