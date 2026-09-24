@@ -47,6 +47,8 @@ import type { RunTimelineRenderContext } from './RunActivityTimeline'
 import { ThinkingBlock, ToolActivityRow, webSearchActivityAction } from './ThinkingBlock'
 import { ThinkingTimelineRow } from './ThinkingTimelineRow'
 import { ToolPermissionCard } from './ToolPermissionCard'
+import { ChatSourceAttachment } from './ChatCsvPreview'
+import { proposalSource } from './chatWorkspaceFiles'
 import { SteeringUserMessageBubble } from './TranscriptRow'
 import { resolveTimelineToolPermission } from './chatStreamUtils'
 import { copyTextToClipboard } from './clipboard'
@@ -1373,6 +1375,13 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
     [runTimeline]
   )
 
+  const csvSource = proposalSource(msg.id, displayedProposalGroups.map((proposalGroup) => ({
+    proposalGroup,
+    messageId: msg.id,
+    canAct: canActOnProposalGroups,
+    onEditProposalGroupItem,
+  })))
+
   return (
     <div className="relative py-1">
       {showLogo ? (
@@ -1405,6 +1414,12 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
         messageId={msg.id}
         onToolPermissionDecision={onToolPermissionDecision}
       />
+
+      {csvSource && (
+        <div className="mt-4 max-w-3xl" data-reply-csv="">
+          <ChatSourceAttachment file={csvSource} />
+        </div>
+      )}
 
       <MessageFooterToolbar
         sourceUrls={sourceUrls}

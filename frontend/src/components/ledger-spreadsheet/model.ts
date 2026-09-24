@@ -30,11 +30,13 @@ export function proposalRowValues(item: ProposalItemView): Record<string, unknow
     : item.current_revision.payload
 }
 
-export function proposalSheets(group: ProposalGroupView): LedgerSheet[] {
+export function proposalSheets(groups: readonly ProposalGroupView[]): LedgerSheet[] {
   return Object.entries(names).flatMap(([action, name]) => {
-    const items = group.items
-      .filter((item) => item.action_type === action)
-      .sort((a, b) => a.display_order - b.display_order)
+    const items = groups.flatMap((group) =>
+      group.items
+        .filter((item) => item.action_type === action)
+        .sort((a, b) => a.display_order - b.display_order)
+    )
     return items.length
       ? [{ id: action, name, items, fields: editableFieldsForItem(items[0]) }]
       : []
@@ -72,7 +74,7 @@ function displayValue(
 }
 
 export function proposalWorkbook(
-  group: ProposalGroupView,
+  group: Pick<ProposalGroupView, 'group_id' | 'title'>,
   sheets: LedgerSheet[],
   lookup: Lookup
 ): Partial<IWorkbookData> {

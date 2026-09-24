@@ -619,15 +619,18 @@ export default function ChatPage({
   const workspaceFiles = useMemo(
     () => [
       ...workspaceAttachments,
-      ...[...proposalDecisionSources.values()].flatMap((entry) => {
-        const source = proposalSource({
-          ...entry,
+      ...chatHistory.flatMap((message) => {
+        if (message.role !== 'strategist') return []
+        const source = proposalSource(message.id, mergeProposalGroupsForDisplay(
+          message.runTimeline ?? [], message.proposalGroups ?? []
+        ).map((group) => ({
+          ...proposalDecisionSources.get(group.group_id)!,
           onEditProposalGroupItem: handleEditProposalGroupItem,
-        })
+        })))
         return source ? [source] : []
       }),
     ],
-    [workspaceAttachments, proposalDecisionSources, handleEditProposalGroupItem]
+    [workspaceAttachments, chatHistory, proposalDecisionSources, handleEditProposalGroupItem]
   )
   const hasPendingProposals = [...proposalDecisionSources.values()].some(
     ({ proposalGroup }) =>

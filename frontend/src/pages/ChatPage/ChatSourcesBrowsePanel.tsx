@@ -55,7 +55,7 @@ export function ChatSourcesBrowsePanel({
             onClick={() => onOpenFile?.(file)}
           >
             <span className="cw-source-icon cw-source-file-icon">
-              {!('proposal' in file) && file.mediaType.startsWith('image/') ? (
+              {!('proposals' in file) && file.mediaType.startsWith('image/') ? (
                 <AttachmentThumbnail file={file} />
               ) : (
                 <WorkspaceIcon
@@ -71,7 +71,7 @@ export function ChatSourcesBrowsePanel({
               <span className="cw-source-title">{file.name}</span>
               <span className="cw-source-address">{file.relativePath}</span>
               <span className="cw-source-description">
-                {'proposal' in file ? 'Generated from proposal' : 'Attached to the conversation'}
+                {'proposals' in file ? 'Generated from chat reply' : 'Attached to the conversation'}
               </span>
             </span>
           </button>

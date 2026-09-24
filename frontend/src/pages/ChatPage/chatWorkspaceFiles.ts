@@ -7,31 +7,38 @@ export type ProposalSource = Pick<
   ChatFileAttachment,
   'id' | 'name' | 'mediaType' | 'relativePath'
 > & {
-  proposal: ProposalCardProps
+  proposals: ProposalCardProps[]
 }
 export type ChatWorkspaceFile = ChatFileAttachment | ProposalSource
 
-export function proposalSource(proposal: ProposalCardProps): ProposalSource | null {
-  const group = proposal.proposalGroup
-  const sheets = proposalSheets(group)
-  if (
-    !sheets.length ||
-    sheets.reduce((count, sheet) => count + sheet.items.length, 0) !== group.items.length
-  )
-    return null
-  const name = `${group.title || 'Ledger draft'}.csv`
+export function proposalSource(
+  messageId: number,
+  candidates: ProposalCardProps[]
+): ProposalSource | null {
+  const proposals = [
+    ...new Map(candidates.map((proposal) => [proposal.proposalGroup.group_id, proposal])).values(),
+  ].filter(({ proposalGroup: group }) => {
+    const sheets = proposalSheets([group])
+    return (
+      sheets.length > 0 &&
+      sheets.reduce((count, sheet) => count + sheet.items.length, 0) === group.items.length
+    )
+  })
+  if (!proposals.length) return null
+  const titles = new Set(proposals.map(({ proposalGroup }) => proposalGroup.title))
+  const name = `${titles.size === 1 ? proposals[0].proposalGroup.title || 'Ledger draft' : 'Ledger proposals'}.csv`
   return {
-    id: `proposal:${group.group_id}`,
+    id: `reply:${messageId}`,
     name,
     mediaType: 'text/csv',
-    relativePath: `proposals/${group.group_id}/${name}`,
-    proposal,
+    relativePath: `replies/${messageId}/${name}`,
+    proposals,
   }
 }
 
 /** CSV is derived from the persisted proposal, never a second mutable ledger draft. */
-export function proposalCsv(source: ProposalCardProps['proposalGroup']): string {
-  const sheets = proposalSheets(source)
+export function proposalCsv(groups: ProposalCardProps['proposalGroup'][]): string {
+  const sheets = proposalSheets(groups)
   const fields = [
     ...new Map(
       sheets.flatMap((sheet) => sheet.fields.map((field) => [field.key, field] as const))

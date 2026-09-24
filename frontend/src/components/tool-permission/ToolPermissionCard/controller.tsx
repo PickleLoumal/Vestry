@@ -1,7 +1,6 @@
 import { TransactionChangeProposal } from './transaction/change'
 import { CategoryProposal } from './category'
-import { ChatSourceAttachment } from '@/pages/ChatPage/ChatCsvPreview'
-import { proposalSource } from '@/pages/ChatPage/chatWorkspaceFiles'
+import { proposalSheets } from '@/components/ledger-spreadsheet/model'
 import { flushLedgerEditor } from '@/components/ledger-spreadsheet/pendingEdits'
 import {
   Fragment,
@@ -744,19 +743,14 @@ export function useProposalGroupController({
 }
 
 export const ProposalGroupCard = (props: ProposalCardProps) => {
-  const source = proposalSource(props)
+  const sheets = proposalSheets([props.proposalGroup])
+  const hasSpreadsheet =
+    sheets.reduce((count, sheet) => count + sheet.items.length, 0) === props.proposalGroup.items.length
   return (
-    <>
-      <ProposalGroupCardContent
-        {...props}
-        summaryOnly={!!source && props.proposalGroup.items.length >= 20}
-      />
-      {source && (
-        <div className="mt-2">
-          <ChatSourceAttachment file={source} />
-        </div>
-      )}
-    </>
+    <ProposalGroupCardContent
+      {...props}
+      summaryOnly={hasSpreadsheet && props.proposalGroup.items.length >= 20}
+    />
   )
 }
 

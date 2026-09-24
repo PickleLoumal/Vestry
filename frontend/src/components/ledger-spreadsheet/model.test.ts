@@ -42,7 +42,7 @@ const lookup = {
   ],
 }
 function setup() {
-  const sheets = proposalSheets(structuredClone(group))
+  const sheets = proposalSheets([structuredClone(group)])
   const workbook = proposalWorkbook(group, sheets, lookup) as IWorkbookData
   return { sheets, workbook, data: workbook.sheets.create_transaction.cellData }
 }
@@ -97,12 +97,12 @@ it('edits a transaction revision from its resulting snapshot without replacing i
     expected_journal_entry_id: 'journal',
     patch: { amount: '120.00' },
   }
-  const sheets = proposalSheets(revisionGroup)
+  const sheets = proposalSheets([revisionGroup])
   const workbook = proposalWorkbook(revisionGroup, sheets, lookup) as IWorkbookData
   const data = workbook.sheets.revise_transaction.cellData
   expect(data[1][2]?.v).toBe(120)
-  expect(proposalCsv(revisionGroup)).toContain('120.00')
-  expect(proposalCsv(revisionGroup)).toContain('Sample a')
+  expect(proposalCsv([revisionGroup])).toContain('120.00')
+  expect(proposalCsv([revisionGroup])).toContain('Sample a')
   expect(workbookPatches(workbook, sheets, lookup)).toEqual([])
   data[1][2] = { v: '150.25' }
   data[1][9] = { v: '' }

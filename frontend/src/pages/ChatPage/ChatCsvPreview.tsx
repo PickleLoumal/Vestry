@@ -178,13 +178,13 @@ function ChatWorkspace({
   const resolvedTabs = tabs.flatMap((tab) => {
     if (!tab.file) return [tab]
     const file = sources.find((source) => source.id === tab.id)
-    if (!file && 'proposal' in tab.file) return []
+    if (!file && 'proposals' in tab.file) return []
     return [{ ...tab, file: file ?? tab.file }]
   })
   const tabsRef = useRef(resolvedTabs)
   tabsRef.current = resolvedTabs
   const active = resolvedTabs.find((tab) => tab.id === activeId)
-  const proposalTabs = resolvedTabs.filter((tab) => tab.file && 'proposal' in tab.file)
+  const proposalTabs = resolvedTabs.filter((tab) => tab.file && 'proposals' in tab.file)
   const open = useCallback((file: ChatWorkspaceFile) => {
     lastOpener.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -209,10 +209,11 @@ function ChatWorkspace({
   }
   const closeTab = async (id: string) => {
     const tab = resolvedTabs.find((tab) => tab.id === id)
-    if (tab?.file && 'proposal' in tab.file) {
-      const group = tab.file.proposal.proposalGroup
+    if (tab?.file && 'proposals' in tab.file) {
       try {
-        await flushLedgerEditor(group.group_id, group.version)
+        for (const { proposalGroup: group } of tab.file.proposals) {
+          await flushLedgerEditor(group.group_id, group.version)
+        }
       } catch {
         setActiveId(id)
         setVisible(true)
@@ -593,7 +594,7 @@ function ChatWorkspace({
                         </div>
                       ))}
                       {active?.file ? (
-                        !('proposal' in active.file) && <FilePreview key={`${active.file.id}:${active.file.sha256}`} file={active.file} />
+                        !('proposals' in active.file) && <FilePreview key={`${active.file.id}:${active.file.sha256}`} file={active.file} />
                       ) : (
                         <div className="cw-file-content overflow-auto!">
                           <ChatSourcesBrowsePanel entries={webSources ?? []} files={sources} onOpenFile={open} />
@@ -621,10 +622,9 @@ function ChatWorkspace({
                             <>
                               <dt>Path</dt>
                               <dd>{active.file.relativePath}</dd>
-                              {'proposal' in active.file ? <>
-                                <dt>Source</dt><dd>Generated from proposal</dd>
-                                <dt>Version</dt><dd>{active.file.proposal.proposalGroup.version}</dd>
-                                <dt>Status</dt><dd>{active.file.proposal.proposalGroup.status}</dd>
+                              {'proposals' in active.file ? <>
+                                <dt>Source</dt><dd>Chat reply</dd>
+                                <dt>Proposals</dt><dd>{active.file.proposals.length}</dd>
                               </> : <>
                                 <dt>File size</dt><dd>{active.file.byteLength.toLocaleString()} bytes</dd>
                                 <dt>SHA-256</dt><dd>{active.file.sha256}</dd>
@@ -692,8 +692,8 @@ function FilePreview({ file }: { file: ChatWorkspaceFile }) {
   const [url, setUrl] = useState<string | null>(null)
   const [sourceText, setSourceText] = useState<string | null>(null)
   const generatedData = useMemo(() => {
-    if (!('proposal' in file)) return null
-    const text = proposalCsv(file.proposal.proposalGroup)
+    if (!('proposals' in file)) return null
+    const text = proposalCsv(file.proposals.map((proposal) => proposal.proposalGroup))
     return { text, blob: new Blob([text], { type: 'text/csv;charset=utf-8' }), csv: null }
   }, [file])
   const data = generatedData ?? loadedData
@@ -702,7 +702,7 @@ function FilePreview({ file }: { file: ChatWorkspaceFile }) {
   const pdf = file.mediaType === 'application/pdf'
   // biome-ignore lint/correctness/useExhaustiveDependencies: attempt deliberately restarts the same authenticated read on retry.
   useEffect(() => {
-    if ('proposal' in file) return
+    if ('proposals' in file) return
     const controller = new AbortController()
     setData(null)
     setError(false)
@@ -742,18 +742,21 @@ function FilePreview({ file }: { file: ChatWorkspaceFile }) {
     }
   }
   const exportData = async () => {
-    if (!('proposal' in file)) return data
-    const group = file.proposal.proposalGroup
+    if (!('proposals' in file)) return data
     try {
-      await flushLedgerEditor(group.group_id, group.version)
+      for (const { proposalGroup: group } of file.proposals) {
+        await flushLedgerEditor(group.group_id, group.version)
+      }
     } catch {
       // The editor owns the persistent error toast and its retry/discard actions.
       return null
     }
-    const current = await customFetch<{ proposal_group: ProposalGroupView }>(
-      `/agents/proposal-groups/${encodeURIComponent(group.group_id)}`
-    )
-    const text = proposalCsv(current.proposal_group)
+    const current = await Promise.all(file.proposals.map(async ({ proposalGroup: group }) =>
+      (await customFetch<{ proposal_group: ProposalGroupView }>(
+        `/agents/proposal-groups/${encodeURIComponent(group.group_id)}`
+      )).proposal_group
+    ))
+    const text = proposalCsv(current)
     return { text, blob: new Blob([text], { type: 'text/csv;charset=utf-8' }) }
   }
   const exportFile = async (download: boolean) => {
@@ -772,7 +775,7 @@ function FilePreview({ file }: { file: ChatWorkspaceFile }) {
     }
   }
   const toggleSource = () => {
-    if (source || !('proposal' in file)) { setSource(!source); return }
+    if (source || !('proposals' in file)) { setSource(!source); return }
     void exportData().then((current) => {
       if (!current) return
       setSourceText(current.text)
@@ -786,7 +789,7 @@ function FilePreview({ file }: { file: ChatWorkspaceFile }) {
         <nav className="cw-breadcrumb" aria-label="File path">
           <span>Chat</span>
           <WorkspaceIcon name="right" />
-          <span>{'proposal' in file ? 'proposals' : 'attachments'}</span>
+          <span>{'proposals' in file ? 'proposals' : 'attachments'}</span>
           <WorkspaceIcon name="right" />
           <span title={file.relativePath}>{file.name}</span>
         </nav>
@@ -822,7 +825,7 @@ function FilePreview({ file }: { file: ChatWorkspaceFile }) {
                 <div className="cw-island-content">
                   <WorkspaceSection title={file.name}>
                     <WorkspaceRow icon="folder" disabled={!data} onClick={() => void exportFile(true)}>
-                      {'proposal' in file ? 'Download CSV' : 'Download original'}
+                      {'proposals' in file ? 'Download CSV' : 'Download original'}
                     </WorkspaceRow>
                     <WorkspaceRow icon="copy" onClick={() => void copy(file.relativePath)}>
                       Copy path
@@ -835,10 +838,10 @@ function FilePreview({ file }: { file: ChatWorkspaceFile }) {
         </Popover.Root>
       </div>
       <div className="cw-file-content">
-        {'proposal' in file ? (
+        {'proposals' in file ? (
           <>
             <div className="h-full min-h-0 flex-col" style={{ display: source ? 'none' : 'flex' }}>
-              <Suspense fallback={null}><ProposalSpreadsheet {...file.proposal} /></Suspense>
+              <Suspense fallback={null}><ProposalSpreadsheet {...file} /></Suspense>
             </div>
             {source && <pre className="cw-raw">{sourceText ?? data?.text}</pre>}
           </>

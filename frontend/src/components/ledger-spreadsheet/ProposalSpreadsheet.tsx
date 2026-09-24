@@ -1,4 +1,4 @@
-import type { ProposalCardProps } from '@/components/tool-permission/ToolPermissionCard/types'
+import type { ProposalSource } from '@/pages/ChatPage/chatWorkspaceFiles'
 import type { ProposalGroupView } from '@/components/tool-permission/proposals/types'
 import { useAccountsForType } from '@/components/transactions/api'
 import type { CategoryOption } from '@/components/transactions/types'
@@ -17,7 +17,7 @@ import {
 } from './model'
 import { registerLedgerEditor } from './pendingEdits'
 
-type Props = ProposalCardProps
+type Props = ProposalSource
 
 function uniqueLabels(options: { id: string; label: string }[]) {
   const unique = [...new Map(options.map((option) => [option.id, option])).values()]
@@ -59,11 +59,11 @@ export default function ProposalSpreadsheet(props: Props) {
   const lookupError = accounts.isError || categories.isError
   useEffect(() => {
     if (!lookupError) {
-      toast.dismiss(`proposal-lookup:${props.proposalGroup.group_id}`)
+      toast.dismiss(`proposal-lookup:${props.id}`)
       return
     }
     toast.error('Could not load account or category choices.', {
-      id: `proposal-lookup:${props.proposalGroup.group_id}`,
+      id: `proposal-lookup:${props.id}`,
       duration: Number.POSITIVE_INFINITY,
       action: (
         <Button
@@ -78,7 +78,7 @@ export default function ProposalSpreadsheet(props: Props) {
         </Button>
       ),
     })
-  }, [lookupError, accounts.refetch, categories.refetch, props.proposalGroup.group_id])
+  }, [lookupError, accounts.refetch, categories.refetch, props.id])
   const ready = !accounts.isPending && !categories.isPending
   return <WorkbookPanel {...props} lookup={lookup} ready={ready} lookupError={lookupError} />
 }
@@ -91,40 +91,51 @@ function WorkbookPanel({
 }: Props & { lookup: Lookup; ready: boolean; lookupError: boolean }) {
   const propsRef = useRef(props)
   propsRef.current = props
-  const [initialGroup, setInitialGroup] = useState(() => structuredClone(props.proposalGroup))
-  const sheets = useMemo(() => proposalSheets(initialGroup), [initialGroup])
+  const [initialGroups, setInitialGroups] = useState(() =>
+    structuredClone(props.proposals.map((proposal) => proposal.proposalGroup))
+  )
+  const sheets = useMemo(() => proposalSheets(initialGroups), [initialGroups])
   const baseline = useRef(sheets)
-  const savedVersion = useRef(props.proposalGroup.version)
+  const savedVersions = useRef(
+    new Map(initialGroups.map((group) => [group.group_id, group.version]))
+  )
   const handle = useRef<LedgerWorkbookHandle | null>(null)
-  const inFlight = useRef<Promise<number> | null>(null)
+  const inFlight = useRef<Promise<void> | null>(null)
   const autosave = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [saving, setSaving] = useState(false)
   const dirty = useRef(false)
   const [resetCount, setResetCount] = useState(0)
-  const editable =
-    props.canAct && props.proposalGroup.status === 'pending' && !!props.onEditProposalGroupItem
+  const editable = props.proposals.some(
+    (proposal) =>
+      proposal.canAct &&
+      !!proposal.onEditProposalGroupItem &&
+      proposal.proposalGroup.items.some((item) => item.status === 'pending')
+  )
 
   const reset = useCallback(() => {
     if (autosave.current) clearTimeout(autosave.current)
-    const group = structuredClone(propsRef.current.proposalGroup)
-    baseline.current = proposalSheets(group)
-    savedVersion.current = group.version
-    setInitialGroup(group)
+    const groups = structuredClone(
+      propsRef.current.proposals.map((proposal) => proposal.proposalGroup)
+    )
+    baseline.current = proposalSheets(groups)
+    savedVersions.current = new Map(groups.map((group) => [group.group_id, group.version]))
+    setInitialGroups(groups)
     setResetCount((value) => value + 1)
     dirty.current = false
-    toast.dismiss(`proposal-save:${initialGroup.group_id}`)
-  }, [initialGroup.group_id])
+    toast.dismiss(`proposal-save:${props.id}`)
+  }, [props.id])
 
-  const flush = useCallback(async (): Promise<number> => {
+  const flush = useCallback(async (): Promise<void> => {
     if (inFlight.current) return inFlight.current
     // No workbook means there cannot be local edits to save.
     const currentProps = propsRef.current
-    const readOnly =
-      !currentProps.canAct ||
-      currentProps.proposalGroup.status !== 'pending' ||
-      !currentProps.onEditProposalGroupItem
-    if (!handle.current || (readOnly && !dirty.current))
-      return Math.max(savedVersion.current, currentProps.proposalGroup.version)
+    const readOnly = !currentProps.proposals.some(
+      (proposal) =>
+        proposal.canAct &&
+        proposal.onEditProposalGroupItem &&
+        proposal.proposalGroup.items.some((item) => item.status === 'pending')
+    )
+    if (!handle.current || (readOnly && !dirty.current)) return
     const run = async () => {
       setSaving(true)
       try {
@@ -132,15 +143,25 @@ function WorkbookPanel({
         const changes = workbookPatches(snapshot, baseline.current, lookup)
         if (!changes.length) {
           dirty.current = false
-          toast.dismiss(`proposal-save:${initialGroup.group_id}`)
-          return Math.max(savedVersion.current, propsRef.current.proposalGroup.version)
+          toast.dismiss(`proposal-save:${props.id}`)
+          return
         }
-        if (!propsRef.current.onEditProposalGroupItem || !propsRef.current.canAct)
-          throw new Error('This proposal is read-only.')
-        const endpoint = `/agents/proposal-groups/${encodeURIComponent(initialGroup.group_id)}`
-        let current = (await customFetch<{ proposal_group: ProposalGroupView }>(endpoint))
-          .proposal_group
+        const currentGroups = new Map<string, ProposalGroupView>()
         for (const change of changes) {
+          const owner = propsRef.current.proposals.find((proposal) =>
+            proposal.proposalGroup.items.some((item) => item.item_id === change.itemId)
+          )
+          if (!owner?.onEditProposalGroupItem || !owner.canAct)
+            throw new Error('This proposal is read-only.')
+          const groupId = owner.proposalGroup.group_id
+          let current = currentGroups.get(groupId)
+          if (!current) {
+            current = (
+              await customFetch<{ proposal_group: ProposalGroupView }>(
+                `/agents/proposal-groups/${encodeURIComponent(groupId)}`
+              )
+            ).proposal_group
+          }
           const before = baseline.current
             .flatMap((sheet) => sheet.items)
             .find((item) => item.item_id === change.itemId)!
@@ -161,9 +182,9 @@ function WorkbookPanel({
               )
             }
           }
-          const savedGroup = await propsRef.current.onEditProposalGroupItem(
-            propsRef.current.messageId,
-            initialGroup.group_id,
+          const savedGroup = await owner.onEditProposalGroupItem(
+            owner.messageId,
+            groupId,
             change.itemId,
             current.version,
             change.patch
@@ -171,6 +192,7 @@ function WorkbookPanel({
           if (!savedGroup)
             throw new Error('The edit did not return a saved proposal. Please retry.')
           current = savedGroup
+          currentGroups.set(groupId, current)
           const saved = current.items.find((item) => item.item_id === change.itemId)
           if (
             !saved ||
@@ -180,14 +202,13 @@ function WorkbookPanel({
           }
           // Update only acknowledged rows; successful edits survive a later row failure.
           before.current_revision = saved.current_revision
-          savedVersion.current = current.version
+          savedVersions.current.set(groupId, current.version)
         }
         dirty.current = false
-        toast.dismiss(`proposal-save:${initialGroup.group_id}`)
-        return current.version
+        toast.dismiss(`proposal-save:${props.id}`)
       } catch (reason) {
         toast.error(reason instanceof Error ? reason.message : 'Could not save the table.', {
-          id: `proposal-save:${initialGroup.group_id}`,
+          id: `proposal-save:${props.id}`,
           duration: Number.POSITIVE_INFINITY,
           action: (
             <Button
@@ -214,35 +235,52 @@ function WorkbookPanel({
       inFlight.current = null
     })
     return inFlight.current
-  }, [initialGroup.group_id, lookup, reset])
+  }, [props.id, lookup, reset])
 
-  useEffect(
-    () => registerLedgerEditor(initialGroup.group_id, flush),
-    [initialGroup.group_id, flush]
-  )
+  useEffect(() => {
+    const unregister = props.proposals.map(({ proposalGroup }) =>
+      registerLedgerEditor(proposalGroup.group_id, async () => {
+        await flush()
+        const latest = propsRef.current.proposals.find(
+          (proposal) => proposal.proposalGroup.group_id === proposalGroup.group_id
+        )!.proposalGroup
+        return Math.max(savedVersions.current.get(latest.group_id) ?? 0, latest.version)
+      })
+    )
+    return () => unregister.forEach((remove) => remove())
+  }, [props.proposals, flush])
   useEffect(
     () => () => {
       if (autosave.current) clearTimeout(autosave.current)
-      toast.dismiss(`proposal-save:${initialGroup.group_id}`)
-      toast.dismiss(`proposal-lookup:${initialGroup.group_id}`)
+      toast.dismiss(`proposal-save:${props.id}`)
+      toast.dismiss(`proposal-lookup:${props.id}`)
     },
-    [initialGroup.group_id]
+    [props.id]
   )
 
   useEffect(() => {
-    if (dirty.current || saving || props.proposalGroup.version <= savedVersion.current) return
-    const group = structuredClone(props.proposalGroup)
-    baseline.current = proposalSheets(group)
-    savedVersion.current = group.version
-    setInitialGroup(group)
-  }, [props.proposalGroup, saving])
+    if (dirty.current || saving) return
+    const groups = props.proposals.map((proposal) => proposal.proposalGroup)
+    if (
+      groups.length === initialGroups.length &&
+      groups.every(
+        (group, index) =>
+          group.group_id === initialGroups[index].group_id &&
+          group.version === initialGroups[index].version
+      )
+    )
+      return
+    baseline.current = proposalSheets(structuredClone(groups))
+    savedVersions.current = new Map(groups.map((group) => [group.group_id, group.version]))
+    setInitialGroups(structuredClone(groups))
+  }, [props.proposals, initialGroups, saving])
 
   return (
     <div className="min-h-0 flex-1">
       {ready && !lookupError && (
         <LedgerWorkbook
-          key={`${initialGroup.version}:${resetCount}`}
-          initialData={proposalWorkbook(initialGroup, sheets, lookup)}
+          key={`${initialGroups.map((group) => `${group.group_id}:${group.version}`).join(',')}:${resetCount}`}
+          initialData={proposalWorkbook({ group_id: props.id, title: props.name }, sheets, lookup)}
           sheets={sheets}
           lookup={lookup}
           editable={editable && !saving}

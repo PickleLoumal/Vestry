@@ -52,7 +52,7 @@ function Demo() {
   const [visible, setVisible] = useState(true)
   const handle = useRef<LedgerWorkbookHandle | null>(null)
   const [result, setResult] = useState('Edit cells, try =SUM(10,20), then read the draft.')
-  const sheets = useMemo(() => proposalSheets(sample), [])
+  const sheets = useMemo(() => proposalSheets([sample]), [])
   return (
     <div className="flex h-screen flex-col bg-zinc-50 p-4">
       <h1 className="mb-3 text-sm font-medium tracking-tight">Ledger draft · sample data</h1>

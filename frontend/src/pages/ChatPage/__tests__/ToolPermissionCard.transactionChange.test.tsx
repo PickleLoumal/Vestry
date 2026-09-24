@@ -89,7 +89,7 @@ it('shows the actual difference and uses the existing source workbook for editin
   expect(screen.getByLabelText('120 HKD')).toBeInTheDocument()
   expect(screen.getByLabelText('100 HKD')).toBeInTheDocument()
   expect(screen.queryByText('Memo')).not.toBeInTheDocument()
-  expect(screen.getByText('Transaction change.csv')).toBeInTheDocument()
+  expect(screen.queryByText('Transaction change.csv')).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /Edit transaction/ })).not.toBeInTheDocument()
 })
 

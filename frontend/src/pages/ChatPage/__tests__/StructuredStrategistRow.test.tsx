@@ -777,6 +777,24 @@ describe('StructuredStrategistRow', () => {
     )
   })
 
+  it('places one combined CSV after the entire reply instead of after each proposal', () => {
+    const first = proposalGroup()
+    const second = proposalGroup({ group_id: 'group-2', items: first.items.map((item) => ({ ...item, item_id: 'item-2' })) })
+    const answer = answerWithBlocks('Review both proposals.', [
+      { type: 'proposal_ref', block_id: 'first', group_id: first.group_id },
+      { type: 'proposal_ref', block_id: 'second', group_id: second.group_id },
+    ])
+    const { container } = renderRow(buildMessage({ ...answer, proposalGroups: [first, second] }))
+    const attachment = container.querySelector('[data-reply-csv]')!
+    expect(container.querySelectorAll('[data-reply-csv]')).toHaveLength(1)
+    expect(within(attachment as HTMLElement).getByText('Spreadsheet · CSV')).toBeInTheDocument()
+    const body = container.querySelector('[data-final-answer-body]')!
+    expect(body.contains(attachment)).toBe(false)
+    expect(body.compareDocumentPosition(attachment) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(container.querySelector('[data-proposal-ref="group-1"]')).not.toContainElement(attachment as HTMLElement)
+    expect(container.querySelector('[data-proposal-ref="group-2"]')).not.toContainElement(attachment as HTMLElement)
+  })
+
   it('delegates proposal actions from an attributed proposal block', () => {
     const group = proposalGroup()
     const answer = answerWithBlocks('Review this proposal.', [

@@ -5,7 +5,12 @@ import { proposalSource } from '@/pages/ChatPage/chatWorkspaceFiles'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { IWorkbookData } from '@univerjs/presets'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import ProposalSpreadsheet from './ProposalSpreadsheet'
+import ReplySpreadsheet from './ProposalSpreadsheet'
+import type { ProposalCardProps } from '@/components/tool-permission/ToolPermissionCard/types'
+
+function ProposalSpreadsheet(props: ProposalCardProps) {
+  return <ReplySpreadsheet {...proposalSource(props.messageId, [props])!} />
+}
 import { proposalSheets, proposalWorkbook } from './model'
 import { flushLedgerEditor } from './pendingEdits'
 
@@ -99,7 +104,7 @@ beforeEach(() => {
   )
   vi.clearAllMocks()
   remote = fixture()
-  workbook = proposalWorkbook(remote, proposalSheets(remote), {}) as IWorkbookData
+  workbook = proposalWorkbook(remote, proposalSheets([remote]), {}) as IWorkbookData
   workbook.sheets.create_transaction.cellData[1][2] = { v: 10 }
   workbook.sheets.create_transaction.cellData[2][2] = { v: 20 }
   mocks.read.mockImplementation(async () => workbook)
@@ -112,6 +117,111 @@ afterEach(() => {
 })
 
 describe('spreadsheet confirmation handoff', () => {
+  it('edits one combined workbook using each group version and retries only unsaved rows', async () => {
+    const first = fixture()
+    const second = fixture()
+    second.group_id = 'second'
+    second.version = 7
+    second.items.forEach((item) => {
+      item.item_id = `second-${item.item_id}`
+    })
+    const groups = new Map([first, second].map((group) => [group.group_id, group]))
+    const sheets = proposalSheets([first, second])
+    workbook = proposalWorkbook(
+      { group_id: 'reply:1', title: 'Review' },
+      sheets,
+      {}
+    ) as IWorkbookData
+    for (let row = 1; row <= 4; row++)
+      workbook.sheets.create_transaction.cellData[row][2] = { v: row * 10 }
+    mocks.fetch.mockImplementation(async (endpoint: string) => ({
+      proposal_group: structuredClone(groups.get(endpoint.split('/').at(-1)!)),
+    }))
+    let failSecond = true
+    const edit = vi.fn(
+      async (
+        _message: number,
+        groupId: string,
+        itemId: string,
+        version: number,
+        patch: Record<string, unknown>
+      ) => {
+        if (groupId === 'second' && failSecond) throw new Error('Second group unavailable')
+        const group = groups.get(groupId)!
+        expect(version).toBe(group.version)
+        const item = group.items.find((item) => item.item_id === itemId)!
+        item.current_revision = {
+          ...item.current_revision,
+          revision_id: `${itemId}-${++group.version}`,
+          payload: { ...item.current_revision.payload, ...patch },
+        }
+        return structuredClone(group)
+      }
+    )
+    const source = proposalSource(
+      1,
+      [first, second].map((proposalGroup) => ({
+        proposalGroup: structuredClone(proposalGroup),
+        messageId: 1,
+        canAct: true,
+        onEditProposalGroupItem: edit,
+      }))
+    )!
+    render(<ReplySpreadsheet {...source} />)
+    expect(screen.getAllByTestId('proposal-workbook')).toHaveLength(1)
+    await act(async () => {
+      await expect(flushLedgerEditor('second', 7)).rejects.toThrow('Second group unavailable')
+    })
+    failSecond = false
+    await act(async () => {
+      expect(await flushLedgerEditor('second', 7)).toBe(9)
+      expect(await flushLedgerEditor('save-test', 1)).toBe(3)
+    })
+    expect(edit.mock.calls.map((call) => call.slice(1, 4))).toEqual([
+      ['save-test', 'a', 1],
+      ['save-test', 'b', 2],
+      ['second', 'second-a', 7],
+      ['second', 'second-a', 7],
+      ['second', 'second-b', 8],
+    ])
+  })
+
+  it('exports all latest groups from one reply file and keeps approved rows read-only', async () => {
+    const first = fixture()
+    const second = fixture()
+    second.group_id = 'second'
+    second.items.forEach((item) => {
+      item.item_id = `second-${item.item_id}`
+    })
+    const groups = [first, second].map((group) => ({
+      ...group,
+      status: 'approved' as const,
+      items: group.items.map((item) => ({ ...item, status: 'approved' as const })),
+    }))
+    mocks.fetch.mockImplementation(async (endpoint: string) => ({
+      proposal_group: groups.find((group) => endpoint.endsWith(group.group_id)),
+    }))
+    const source = proposalSource(
+      1,
+      groups.map((proposalGroup) => ({ proposalGroup, messageId: 1, canAct: true }))
+    )!
+    render(
+      <ChatCsvPreviewProvider sessionId="combined-export" files={[source]}>
+        <ChatSourceAttachment file={source} />
+      </ChatCsvPreviewProvider>
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Open Review.csv' }))
+    expect(await screen.findByTestId('proposal-workbook')).toHaveAttribute('data-editable', 'false')
+    fireEvent.click(screen.getByRole('button', { name: 'View source' }))
+    await waitFor(() =>
+      expect(document.querySelector('.cw-raw')).toHaveTextContent('second-b,create_transaction')
+    )
+    expect(document.querySelector('.cw-raw')).toHaveTextContent('a,create_transaction')
+    expect(screen.getAllByTestId('proposal-workbook')).toHaveLength(1)
+    expect(mocks.fetch).toHaveBeenCalledWith('/agents/proposal-groups/save-test')
+    expect(mocks.fetch).toHaveBeenCalledWith('/agents/proposal-groups/second')
+  })
+
   it('renders an autosave failure through the real Sonner host until resolved', async () => {
     render(
       <>
@@ -184,12 +294,14 @@ describe('spreadsheet confirmation handoff', () => {
         return structuredClone(remote)
       }
     )
-    const source = proposalSource({
-      proposalGroup: fixture(),
-      messageId: 1,
-      canAct: true,
-      onEditProposalGroupItem: edit,
-    })!
+    const source = proposalSource(1, [
+      {
+        proposalGroup: fixture(),
+        messageId: 1,
+        canAct: true,
+        onEditProposalGroupItem: edit,
+      },
+    ])!
     const { container, rerender } = render(
       <ChatCsvPreviewProvider sessionId="source-test" files={[source]}>
         <p>Chat</p>
@@ -237,12 +349,14 @@ describe('spreadsheet confirmation handoff', () => {
   it('keeps a failed save open on tab close and refreshes terminal sources without duplicate tabs', async () => {
     const edit = vi.fn().mockRejectedValue(new Error('Save unavailable'))
     const group = fixture()
-    const source = proposalSource({
-      proposalGroup: group,
-      messageId: 1,
-      canAct: true,
-      onEditProposalGroupItem: edit,
-    })!
+    const source = proposalSource(1, [
+      {
+        proposalGroup: group,
+        messageId: 1,
+        canAct: true,
+        onEditProposalGroupItem: edit,
+      },
+    ])!
     const { rerender } = render(
       <ChatCsvPreviewProvider sessionId="close-test" files={[source]}>
         <ChatSourceAttachment file={source} />
@@ -265,15 +379,17 @@ describe('spreadsheet confirmation handoff', () => {
       screen.queryByText(/Unsaved changes|Saving draft|Loading spreadsheet/)
     ).not.toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'Review.csv' })).toBeInTheDocument()
-    const rejected = proposalSource({
-      ...source.proposal,
-      proposalGroup: {
-        ...group,
-        status: 'rejected',
-        version: 2,
-        items: group.items.map((item) => ({ ...item, status: 'rejected' })),
+    const rejected = proposalSource(1, [
+      {
+        ...source.proposals[0],
+        proposalGroup: {
+          ...group,
+          status: 'rejected',
+          version: 2,
+          items: group.items.map((item) => ({ ...item, status: 'rejected' })),
+        },
       },
-    })!
+    ])!
     rerender(
       <ChatCsvPreviewProvider sessionId="close-test" files={[rejected]}>
         <ChatSourceAttachment file={rejected} />
@@ -320,7 +436,7 @@ describe('spreadsheet confirmation handoff', () => {
     })
     expect(mocks.toast).toHaveBeenCalledWith(
       'Temporary failure',
-      expect.objectContaining({ id: 'proposal-save:save-test' })
+      expect.objectContaining({ id: 'proposal-save:reply:1' })
     )
     expect(remote.items[0].current_revision.payload.amount).toBe('10')
     let version = 0
@@ -370,7 +486,7 @@ describe('spreadsheet confirmation handoff', () => {
     expect(edit).toHaveBeenCalledTimes(2)
     expect(notification.cancel.props.children).toBe('Discard')
     act(() => notification.cancel.props.onClick())
-    expect(mocks.dismiss).toHaveBeenCalledWith('proposal-save:save-test')
+    expect(mocks.dismiss).toHaveBeenCalledWith('proposal-save:reply:1')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.queryByText('Discard unsaved table edits')).not.toBeInTheDocument()
   })
@@ -426,7 +542,7 @@ it.each([true, false])(
       patch: { amount: '1' },
     }
     remote = structuredClone(group)
-    workbook = proposalWorkbook(group, proposalSheets(group), {}) as IWorkbookData
+    workbook = proposalWorkbook(group, proposalSheets([group]), {}) as IWorkbookData
     workbook.sheets.revise_transaction.cellData[1][2] = { v: 10 }
     // An unrelated remote edit is mergeable; an amount edit must never be overwritten.
     const field = conflict ? 'amount' : 'description'
