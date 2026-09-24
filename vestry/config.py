@@ -812,7 +812,7 @@ class Settings(BaseSettings):
         description="Legacy/custom SQLAlchemy pool_pre_ping override.",
     )
     ledger_db_local_pool_pre_ping: bool = Field(
-        default=False,
+        default=True,
         validation_alias=AliasChoices(
             "ledger_db_local_pool_pre_ping",
             "LEDGER_DB_LOCAL_POOL_PRE_PING",
