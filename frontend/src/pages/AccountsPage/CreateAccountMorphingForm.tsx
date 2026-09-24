@@ -1,6 +1,7 @@
 import { ACCOUNT_LIQUIDITY_CLASS_OPTIONS, ACCOUNT_DEBT_CLASS_OPTIONS, type AccountLiquidityClass, type AccountDebtClass } from '@/components/accounts/accountClassification'
 import { AccountCardColorPicker } from '@/components/accounts/AccountCardColorPicker'
 import { AccountCardInteractive } from '@/components/accounts/AccountCardInteractive'
+import { AccountLabelWithLast4 } from '@/components/accounts/AccountLabelWithLast4'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestrySelectionOption'
 import type { AccountCardColor } from '@/components/accounts/accountCardColor'
@@ -1060,8 +1061,11 @@ export function CreateAccountMorphingFormSurface({
               </SummaryRow>
             ) : null}
             <SummaryRow label="Card">
-              {CARD_NETWORK_OPTIONS.find((option) => option.value === cardNetwork)?.label} ••••{' '}
-              {cardLast4}
+              <AccountLabelWithLast4 last4={cardLast4}>
+                <span>
+                  {CARD_NETWORK_OPTIONS.find((option) => option.value === cardNetwork)?.label}
+                </span>
+              </AccountLabelWithLast4>
             </SummaryRow>
             <SummaryRow label="Currency">{currencyCode}</SummaryRow>
             <SummaryRow label={isCreditCard ? 'Current owed' : 'Balance'} emphasized>
