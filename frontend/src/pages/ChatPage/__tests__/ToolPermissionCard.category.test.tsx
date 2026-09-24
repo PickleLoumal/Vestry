@@ -93,8 +93,62 @@ describe('Category proposal review', () => {
     const dock = screen.getByTestId('proposal-composer-actions')
     expect(within(dock).getByRole('img', { name: 'Categories' })).toBeInTheDocument()
     expect(dock).toHaveTextContent('Vestry would like to update your categories.')
-    expect(dock).toHaveTextContent('1 category change')
+    expect(dock).toHaveTextContent('Update: Daily / Coffee')
     expect(dock).not.toHaveTextContent('apply this proposal')
+  })
+
+  it('identifies each new root or child category in its floating approval', () => {
+    const root = categoryGroup('create')
+    root.items[0].current_revision.details.after = {
+      name: '探索',
+      full_path: '探索',
+      type: 'expense',
+      parent_id: null,
+    }
+    const props = {
+      messageId: 42,
+      canAct: true,
+      onApproveProposalGroup: vi.fn(),
+      onRejectProposalGroup: vi.fn(),
+    }
+    const child = categoryGroup('create')
+    child.group_id = 'grp_2'
+    child.items[0].current_revision.details.after = {
+      name: '数码',
+      full_path: '购物 / 数码',
+      type: 'expense',
+      parent_id: 'shopping',
+    }
+    render(
+      <>
+        <ToolPermissionCard {...props} proposalGroup={root} />
+        <ToolPermissionCard {...props} proposalGroup={child} />
+      </>
+    )
+    const docks = screen.getAllByTestId('proposal-composer-actions')
+    expect(docks).toHaveLength(2)
+    expect(docks[0]).toHaveTextContent('Add: 探索')
+    expect(docks[1]).toHaveTextContent('Add: 购物 / 数码')
+  })
+
+  it('updates the floating label when the reviewed category revision changes', () => {
+    const group = categoryGroup('create')
+    const props = { proposalGroup: group, messageId: 42, canAct: true }
+    const { rerender } = render(<ToolPermissionCard {...props} />)
+    const dock = screen.getByTestId('proposal-composer-actions')
+    expect(dock).toHaveTextContent('Add: Daily / Coffee')
+
+    const revised = structuredClone(group)
+    revised.version += 1
+    revised.items[0].current_revision.details.after = {
+      name: 'Tea',
+      full_path: 'Daily / Tea',
+      type: 'expense',
+      parent_id: 'daily',
+    }
+    rerender(<ToolPermissionCard {...props} proposalGroup={revised} />)
+    expect(dock).toHaveTextContent('Add: Daily / Tea')
+    expect(dock).not.toHaveTextContent('Daily / Coffee')
   })
 
   it('shows the reviewed budget reset and submits only edited category fields', async () => {

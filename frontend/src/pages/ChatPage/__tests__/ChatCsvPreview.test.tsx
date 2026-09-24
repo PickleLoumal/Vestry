@@ -215,7 +215,7 @@ describe('Chat CSV preview', () => {
       </ChatCsvPreviewProvider>
     )
     expect(customFetchBlob).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Preview 流水.csv' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open 流水.csv' }))
     expect(await screen.findByTestId('excel-workbook')).toHaveAttribute('data-editable', 'false')
     expect(screen.getByTestId('excel-workbook')).toHaveTextContent('000123')
     expect(customFetchBlob).toHaveBeenCalledWith(
@@ -246,7 +246,7 @@ describe('Chat CSV preview', () => {
     const { rerender } = render(
       <ChatCsvPreviewProvider sessionId="one">{child}</ChatCsvPreviewProvider>
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Preview 流水.csv' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open 流水.csv' }))
     await screen.findByTestId('excel-workbook')
     rerender(<ChatCsvPreviewProvider sessionId="two">{child}</ChatCsvPreviewProvider>)
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument()

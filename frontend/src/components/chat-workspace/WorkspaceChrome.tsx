@@ -1,3 +1,4 @@
+import spreadsheetIcon from '@/assets/file-icons/vestry-excel-green-v1.png'
 import {
   VestrySelectionMenuLabel,
   VestrySelectionMenuOption,
@@ -9,12 +10,23 @@ import assets from './codexWorkspaceAssets.json'
 import './workspaceChrome.css'
 
 export type WorkspaceIconName = keyof typeof assets
-/** Original asset bodies, extracted from Codex 26.915.31945. */
+/** Shared workspace icons, with Vestry's own spreadsheet illustration. */
 export function WorkspaceIcon({
   name,
   className = '',
 }: { name: WorkspaceIconName; className?: string }) {
   const id = useId().replace(/:/g, '')
+  if (name === 'spreadsheet') {
+    return (
+      <img
+        src={spreadsheetIcon}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+        className={`cw-icon object-contain ${className}`}
+      />
+    )
+  }
   const asset = assets[name]
   const body = asset.body.replace(/paint\d_\w+/g, (match) => `${id}-${match}`)
   return (

@@ -191,7 +191,7 @@ function WorkbookPanel({
           ),
           cancel: (
             <Button size="xs" variant="outline" className="ml-auto rounded-full" onClick={reset}>
-              Discard edits
+              Discard
             </Button>
           ),
         })

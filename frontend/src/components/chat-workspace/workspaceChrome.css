@@ -222,6 +222,7 @@
 .cw-source-thumbnail { width: 18px; height: 18px; object-fit: contain; border-radius: 2px; }
 .cw-source-file-icon { width: 28px; height: 28px; align-self: flex-start; margin-top: 2px; }
 .cw-source-file-icon .cw-icon { width: 28px; height: 28px; }
+.cw-attachment-icon .cw-icon { width: 24px; height: 24px; }
 .cw-source-initial { color: var(--cw-secondary); font-size: 12px; }
 .cw-source-text { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 2px; }
 .cw-source-title { font-size: 14px; line-height: 20px; font-weight: 500; overflow-wrap: anywhere; color: var(--cw-text); }

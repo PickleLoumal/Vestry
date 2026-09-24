@@ -58,6 +58,7 @@ import { itemRequiresBudgetTag, normalizedTagValues } from './shared/businessTag
 import type { ProposalLedgerDraftCtx } from './shared/controls'
 import { buildEditPatch, initialDraftValueForField } from './shared/drafts'
 import { editableFieldsForItem } from './shared/fieldConfig'
+import { asRecord } from './shared/formatters'
 import { proposalStatusBadgeVariant, proposalStatusLabel } from './shared/statusLabels'
 import type { DraftValue } from './shared/types'
 import { renderSubscriptionCard } from './subscription'
@@ -100,6 +101,17 @@ const transactionCategoryBucket = (txnType: string): 'income' | 'expense' =>
     .toLowerCase() === 'income'
     ? 'income'
     : 'expense'
+
+function categoryDecisionText(item: ProposalItemView): string | null {
+  const change = asRecord(item.current_revision.payload.change)
+  const details = item.current_revision.details
+  const category = asRecord(change.action === 'delete' ? details.before : details.after)
+  const path = category.full_path ?? category.name
+  if (typeof path !== 'string' || !path.trim()) return null
+  const action =
+    change.action === 'create' ? 'Add' : change.action === 'delete' ? 'Remove' : 'Update'
+  return `${action}: ${path.trim()}`
+}
 
 export function useProposalGroupController({
   proposalGroup,
@@ -708,8 +720,15 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
   const source = proposalSource(props)
   return (
     <>
-      <ProposalGroupCardContent {...props} summaryOnly={!!source && props.proposalGroup.items.length >= 20} />
-      {source && <div className="mt-2"><ChatSourceAttachment file={source} /></div>}
+      <ProposalGroupCardContent
+        {...props}
+        summaryOnly={!!source && props.proposalGroup.items.length >= 20}
+      />
+      {source && (
+        <div className="mt-2">
+          <ChatSourceAttachment file={source} />
+        </div>
+      )}
     </>
   )
 }
@@ -777,7 +796,11 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
     isCategoryGroup ||
     isSubscriptionGroup
   )
-  const pendingCategoryCount = items.filter((item) => item.status === 'pending').length
+  const pendingCategoryItems = items.filter((item) => item.status === 'pending')
+  const pendingCategoryDescriptions = pendingCategoryItems.map(categoryDecisionText)
+  const categoryDecisionSummary = pendingCategoryDescriptions.every(Boolean)
+    ? pendingCategoryDescriptions.join(' · ')
+    : `${pendingCategoryItems.length} category ${pendingCategoryItems.length === 1 ? 'change' : 'changes'}`
   const decisionControl = (
     <AnimatePresence mode="wait">
       {decisionOutcome === null && isPendingGroup && hasPendingItems ? (
@@ -834,11 +857,7 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
                           ? `Vestry would like to write ${items.length} ${items.length === 1 ? 'transaction' : 'transactions'}.`
                           : 'Vestry would like to apply this proposal.'
             }
-            secondaryText={
-              isCategoryGroup
-                ? `${pendingCategoryCount} category ${pendingCategoryCount === 1 ? 'change' : 'changes'}`
-                : proposalGroup.title
-            }
+            secondaryText={isCategoryGroup ? categoryDecisionSummary : proposalGroup.title}
             pendingAction={pendingAction}
             rejectLabel={groupRejectLabel}
             approveLabel={groupApproveLabel}
@@ -996,12 +1015,8 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
         <CategoryProposal
           key={item.item_id}
           item={item}
-          status={
-            item.status === 'pending' && !isPendingGroup ? proposalGroup.status : item.status
-          }
-          editing={
-            editingItemId === item.item_id && item.status === 'pending' && isPendingGroup
-          }
+          status={item.status === 'pending' && !isPendingGroup ? proposalGroup.status : item.status}
+          editing={editingItemId === item.item_id && item.status === 'pending' && isPendingGroup}
           canEdit={canEdit && item.status === 'pending'}
           saving={savingEdit}
           values={draftValues}

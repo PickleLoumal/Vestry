@@ -9,6 +9,7 @@ import {
 import type { ChatFileAttachment } from '@/components/chat/chatTurnQueue'
 import { AppSidebarResizeHandle } from '@/components/layout/AppSidebarResizeHandle'
 import { csvWorkbook, decodeCsv } from '@/components/ledger-spreadsheet/csvWorkbook'
+import { Button } from '@/components/ui/Button'
 import { VestrySelectionMenuShell } from '@/components/ui/vestry-selection-menu'
 import { customFetch, customFetchBlob } from '@/shared/api/fetcher'
 import { LayoutAlignLeftIcon, LayoutAlignRightIcon } from '@hugeicons/core-free-icons'
@@ -71,16 +72,32 @@ export function CsvPreviewButton({ file }: { file: ChatWorkspaceFile }) {
 }
 
 export function ChatSourceAttachment({ file }: { file: ChatWorkspaceFile }) {
+  const workspace = useContext(PreviewContext)
+  const csv = isCsvAttachment(file)
   return (
-    <div className="relative flex max-w-72 items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3 py-2">
-      <ChatAttachmentIcon file={file} />
-      <span className="min-w-0">
-        <span className="block truncate text-[13px] font-medium text-zinc-800">{file.name}</span>
-        <span className="block truncate text-[11px] text-zinc-400">
-          {file.mediaType}{!('proposal' in file) && file.byteLength ? ` · ${file.byteLength.toLocaleString()} bytes` : ''}
+    <div className="flex w-full min-w-0 items-center gap-3 rounded-xl border border-zinc-200 bg-white p-3">
+      <span className="cw-attachment-icon flex size-10 shrink-0 items-center justify-center rounded-xl bg-zinc-50">
+        <ChatAttachmentIcon file={file} />
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="truncate text-sm font-medium text-zinc-800" title={file.name}>
+          {file.name}
+        </span>
+        <span className="truncate text-xs text-zinc-500">
+          {csv ? 'Spreadsheet · CSV' : file.mediaType}
         </span>
       </span>
-      <CsvPreviewButton file={file} />
+      {workspace && csv && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-label={`Open ${file.name}`}
+          onClick={() => workspace.open(file)}
+        >
+          Open
+        </Button>
+      )}
     </div>
   )
 }

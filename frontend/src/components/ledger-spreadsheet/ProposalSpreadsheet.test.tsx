@@ -134,7 +134,7 @@ describe('spreadsheet confirmation handoff', () => {
       'vestry-action-button',
       'rounded-full'
     )
-    expect(screen.getByRole('button', { name: 'Discard edits' })).toHaveClass(
+    expect(screen.getByRole('button', { name: 'Discard' })).toHaveClass(
       'rounded-full',
       'border-border'
     )
@@ -248,7 +248,10 @@ describe('spreadsheet confirmation handoff', () => {
         <ChatSourceAttachment file={source} />
       </ChatCsvPreviewProvider>
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Preview Review.csv' }))
+    const open = screen.getByRole('button', { name: 'Open Review.csv' })
+    expect(open).toHaveTextContent('Open')
+    expect(screen.getByText('Spreadsheet · CSV')).toBeInTheDocument()
+    fireEvent.click(open)
     await screen.findByTestId('proposal-workbook')
     fireEvent.click(screen.getByRole('button', { name: 'Close Review.csv tab' }))
     await waitFor(() =>
@@ -365,7 +368,7 @@ describe('spreadsheet confirmation handoff', () => {
       notification.action.props.onClick()
     })
     expect(edit).toHaveBeenCalledTimes(2)
-    expect(notification.cancel.props.children).toBe('Discard edits')
+    expect(notification.cancel.props.children).toBe('Discard')
     act(() => notification.cancel.props.onClick())
     expect(mocks.dismiss).toHaveBeenCalledWith('proposal-save:save-test')
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()

@@ -277,7 +277,7 @@ function UserMessageImage({
 function UserMessageFiles({ msg }: { msg: ChatMessage }) {
   if (!msg.files?.length) return null
   return (
-    <div className="flex max-w-full flex-wrap justify-end gap-2" data-user-message-files>
+    <div className="flex w-full min-w-0 flex-col gap-2" data-user-message-files>
       {msg.files.map((file) => (
         <ChatSourceAttachment key={file.sourceId ?? file.id} file={file} />
       ))}
