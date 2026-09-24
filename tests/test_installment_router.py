@@ -24,12 +24,13 @@ def _canonical_request() -> dict[str, object]:
     }
 
 
-def test_installment_api_exposes_create_without_settle_or_delete() -> None:
+def test_installment_api_exposes_reviewed_deletion_without_settle() -> None:
     paths = app.openapi()["paths"]
 
     assert "/installments/preview" in paths
     assert "post" in paths["/installments"]
-    assert "delete" not in paths["/installments/{installment_id}"]
+    assert "delete" in paths["/installments/{installment_id}"]
+    assert "get" in paths["/installments/{installment_id}/delete-preview"]
     assert "/installments/settle" not in paths
     assert "/installments/settle/preview" not in paths
 
@@ -84,3 +85,57 @@ async def test_amendment_routes_project_json_terms(monkeypatch, preview):
     assert projected["amount_basis"] == "repayment_total"
     assert type(projected["fee_basis"]) is str
     assert projected["start_date"] == "2026-06-18"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome, status", [(None, 404), (ValueError("changed"), 409)])
+async def test_delete_route_maps_missing_and_stale_confirmation(
+    monkeypatch, outcome, status
+):
+    from unittest.mock import AsyncMock
+
+    from fastapi import HTTPException
+
+    from vestry.presentation.routers import installments
+    from vestry.presentation.schemas.installments import InstallmentDeleteRequest
+
+    lifecycle = AsyncMock()
+    if isinstance(outcome, Exception):
+        lifecycle.delete.side_effect = outcome
+    else:
+        lifecycle.delete.return_value = outcome
+    monkeypatch.setattr(installments, "_lifecycle", lambda: lifecycle)
+    request = InstallmentDeleteRequest(expected_snapshot="a" * 64)
+    with pytest.raises(HTTPException) as error:
+        await installments.delete_installment(request, "plan-id")
+    assert error.value.status_code == status
+    lifecycle.delete.assert_awaited_once_with(
+        "plan-id", expected_snapshot="a" * 64, delete_generated_transactions=False
+    )
+
+
+@pytest.mark.asyncio
+async def test_delete_route_forwards_explicit_transaction_removal(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from vestry.presentation.routers import installments
+    from vestry.presentation.schemas.installments import InstallmentDeleteRequest
+
+    lifecycle = AsyncMock()
+    lifecycle.delete.return_value = {"success": True, "deleted_transaction_count": 3}
+    monkeypatch.setattr(installments, "_lifecycle", lambda: lifecycle)
+    request = InstallmentDeleteRequest(
+        expected_snapshot="a" * 64, delete_generated_transactions=True
+    )
+    result = await installments.delete_installment(request, "plan-id")
+    assert result.deleted_transaction_count == 3
+    lifecycle.delete.assert_awaited_once_with(
+        "plan-id", expected_snapshot="a" * 64, delete_generated_transactions=True
+    )
+
+
+def test_delete_requires_a_reviewed_snapshot():
+    from vestry.presentation.schemas.installments import InstallmentDeleteRequest
+
+    with pytest.raises(ValidationError):
+        InstallmentDeleteRequest(delete_generated_transactions=True)

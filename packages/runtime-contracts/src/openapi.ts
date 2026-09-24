@@ -1967,7 +1967,8 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete Installment */
+        delete: operations["delete_installment_installments__installment_id__delete"];
         options?: never;
         head?: never;
         /** Update Installment */
@@ -3574,6 +3575,23 @@ export interface paths {
          * @description Admin-only: list captured access requests, newest first.
          */
         get: operations["list_access_requests_admin_landing_access_requests_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/installments/{installment_id}/delete-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Preview Installment Delete */
+        get: operations["preview_installment_delete_installments__installment_id__delete_preview_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5996,6 +6014,8 @@ export interface components {
              * @default 0
              */
             sort_order: number;
+            /** Archived At */
+            archived_at?: string | null;
             /** Created At */
             created_at?: string | null;
             /**
@@ -14514,6 +14534,55 @@ export interface components {
              */
             rounding_mode: string;
         };
+        /** InstallmentDeletePreviewResponse */
+        InstallmentDeletePreviewResponse: {
+            /** Snapshot */
+            snapshot: string;
+            /** Transactions */
+            transactions: components["schemas"]["InstallmentDeleteTransaction"][];
+        };
+        /** InstallmentDeleteRequest */
+        InstallmentDeleteRequest: {
+            /** Expected Snapshot */
+            expected_snapshot: string;
+            /**
+             * Delete Generated Transactions
+             * @default false
+             */
+            delete_generated_transactions: boolean;
+        };
+        /** InstallmentDeleteResponse */
+        InstallmentDeleteResponse: {
+            /** Success */
+            success: boolean;
+            /** Deleted Transaction Count */
+            deleted_transaction_count: number;
+        };
+        /** InstallmentDeleteTransaction */
+        InstallmentDeleteTransaction: {
+            /** Id */
+            id: string;
+            /** Journal Entry Id */
+            journal_entry_id: string;
+            /** Description */
+            description: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Amount */
+            amount: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "adjustment" | "payment" | "fee";
+            /** Modified */
+            modified: boolean;
+        };
     };
     responses: never;
     parameters: never;
@@ -15987,6 +16056,8 @@ export interface operations {
                 tag?: string[] | null;
                 /** @description Filter by category id (Accounts matrix drill-down) */
                 category_id?: string[] | null;
+                /** @description Filter by the root category saved at booking time */
+                root_category_id?: string | null;
                 /** @description Include or exclude the selected tag values. */
                 tag_operator?: "any" | "not";
                 /** @description Include or exclude the selected category subtrees. */
@@ -18993,6 +19064,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InstallmentPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_installment_installments__installment_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                installment_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallmentDeleteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallmentDeleteResponse"];
                 };
             };
             /** @description Validation Error */
@@ -22522,6 +22632,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccessRequestListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_installment_delete_installments__installment_id__delete_preview_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                installment_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallmentDeletePreviewResponse"];
                 };
             };
             /** @description Validation Error */

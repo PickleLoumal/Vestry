@@ -14,6 +14,7 @@ import {
   usePreviewInstallment,
   useUpdateInstallment,
 } from '@/components/installments'
+import { InstallmentDeleteDialog } from '@/components/installments/InstallmentDeleteDialog'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import { Button } from '@/components/ui/Button'
 import { OVERVIEW_KPI_GRID_CLASS_NAME, OverviewKpiCard } from '@/components/ui/OverviewKpiCard'
@@ -101,6 +102,7 @@ export function InstallmentsPage() {
   const [createIdempotencyKey, setCreateIdempotencyKey] = useState<string | null>(null)
   const [editingInstallment, setEditingInstallment] = useState<InstallmentResponse | null>(null)
   const [detailId, setDetailId] = useState<string | null>(null)
+  const [deletingInstallment, setDeletingInstallment] = useState<InstallmentResponse | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
   const { data, isLoading, isError } = useInstallments(false)
@@ -428,8 +430,10 @@ export function InstallmentsPage() {
             ? categoriesById.get(detailInstallment.category_id)?.name
             : undefined
         }
-        open={detailInstallment !== null && editingInstallment === null}
-        editing={editingInstallment !== null}
+        open={
+          detailInstallment !== null && editingInstallment === null && deletingInstallment === null
+        }
+        editing={editingInstallment !== null || deletingInstallment !== null}
         onOpenChange={(open) => {
           if (!open) setDetailId(null)
         }}
@@ -437,7 +441,20 @@ export function InstallmentsPage() {
           setActionError(null)
           setEditingInstallment(plan)
         }}
+        onDelete={setDeletingInstallment}
       />
+
+      {deletingInstallment && (
+        <InstallmentDeleteDialog
+          key={deletingInstallment.id}
+          installment={deletingInstallment}
+          onClose={() => setDeletingInstallment(null)}
+          onDeleted={() => {
+            setDeletingInstallment(null)
+            setDetailId(null)
+          }}
+        />
+      )}
 
       <InstallmentEditDialog
         accounts={accounts}

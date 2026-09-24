@@ -2824,6 +2824,10 @@ export const ListTransactionsTransactionsListGetQueryParams = zod.object({
     .union([zod.array(zod.string()), zod.null()])
     .optional()
     .describe('Filter by category id (Accounts matrix drill-down)'),
+  root_category_id: zod
+    .union([zod.string().uuid(), zod.null()])
+    .optional()
+    .describe('Filter by the root category saved at booking time'),
   tag_operator: zod
     .enum(['any', 'not'])
     .default(listTransactionsTransactionsListGetQueryTagOperatorDefault)
@@ -7429,6 +7433,7 @@ export const ListCategoriesCategoriesGetResponse = zod
           sort_order: zod
             .number()
             .default(listCategoriesCategoriesGetResponseItemsItemSortOrderDefault),
+          archived_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
           created_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
           transaction_count: zod
             .number()
@@ -7498,6 +7503,7 @@ export const CreateCategoryCategoriesPostResponse = zod
     icon_key: zod.union([zod.string(), zod.null()]).optional(),
     color: zod.union([zod.string(), zod.null()]).optional(),
     sort_order: zod.number().default(createCategoryCategoriesPostResponseSortOrderDefault),
+    archived_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
     created_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
     transaction_count: zod
       .number()
@@ -7559,6 +7565,7 @@ export const ReorderCategoriesCategoriesReorderPatchResponse = zod
           sort_order: zod
             .number()
             .default(reorderCategoriesCategoriesReorderPatchResponseItemsItemSortOrderDefault),
+          archived_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
           created_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
           transaction_count: zod
             .number()
@@ -7634,6 +7641,7 @@ export const GetCategoryCategoriesCategoryIdGetResponse = zod
     icon_key: zod.union([zod.string(), zod.null()]).optional(),
     color: zod.union([zod.string(), zod.null()]).optional(),
     sort_order: zod.number().default(getCategoryCategoriesCategoryIdGetResponseSortOrderDefault),
+    archived_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
     created_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
     transaction_count: zod
       .number()
@@ -7713,6 +7721,7 @@ export const UpdateCategoryCategoriesCategoryIdPatchResponse = zod
     sort_order: zod
       .number()
       .default(updateCategoryCategoriesCategoryIdPatchResponseSortOrderDefault),
+    archived_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
     created_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
     transaction_count: zod
       .number()
@@ -17699,6 +17708,37 @@ export const UpdateInstallmentInstallmentsInstallmentIdPatchResponse = zod.objec
   transaction_id: zod.union([zod.string(), zod.null()]).optional(),
   payment_date: zod.union([zod.string(), zod.null()]).optional(),
   payment_amount: zod.union([zod.number(), zod.null()]).optional(),
+})
+
+/**
+ * @summary Delete Installment
+ */
+export const DeleteInstallmentInstallmentsInstallmentIdDeleteParams = zod.object({
+  installment_id: zod.string(),
+})
+
+export const DeleteInstallmentInstallmentsInstallmentIdDeleteHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const deleteInstallmentInstallmentsInstallmentIdDeleteBodyExpectedSnapshotRegExp =
+  new RegExp('^[0-9a-f]{64}$')
+export const deleteInstallmentInstallmentsInstallmentIdDeleteBodyDeleteGeneratedTransactionsDefault = false
+
+export const DeleteInstallmentInstallmentsInstallmentIdDeleteBody = zod.object({
+  expected_snapshot: zod
+    .string()
+    .regex(deleteInstallmentInstallmentsInstallmentIdDeleteBodyExpectedSnapshotRegExp),
+  delete_generated_transactions: zod
+    .boolean()
+    .default(
+      deleteInstallmentInstallmentsInstallmentIdDeleteBodyDeleteGeneratedTransactionsDefault
+    ),
+})
+
+export const DeleteInstallmentInstallmentsInstallmentIdDeleteResponse = zod.object({
+  success: zod.boolean(),
+  deleted_transaction_count: zod.number(),
 })
 
 /**
@@ -36970,3 +37010,32 @@ export const ListAccessRequestsAdminLandingAccessRequestsGetResponse = zod.objec
   ),
   total: zod.number(),
 })
+
+/**
+ * @summary Preview Installment Delete
+ */
+export const PreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetParams = zod.object({
+  installment_id: zod.string(),
+})
+
+export const PreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const PreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetResponse = zod.object(
+  {
+    snapshot: zod.string(),
+    transactions: zod.array(
+      zod.object({
+        id: zod.string(),
+        journal_entry_id: zod.string(),
+        description: zod.string(),
+        date: zod.string().date(),
+        amount: zod.string(),
+        currency: zod.string(),
+        kind: zod.enum(['adjustment', 'payment', 'fee']),
+        modified: zod.boolean(),
+      })
+    ),
+  }
+)

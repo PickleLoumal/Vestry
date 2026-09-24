@@ -401,6 +401,22 @@ class InstallmentLifecycle:
             create_adjustment_transaction=command.create_adjustment_transaction,
         )
 
+    async def preview_delete(self, installment_id: str) -> dict[str, Any] | None:
+        return await self._repository.preview_delete(installment_id)
+
+    async def delete(
+        self,
+        installment_id: str,
+        *,
+        expected_snapshot: str,
+        delete_generated_transactions: bool = False,
+    ) -> dict[str, Any] | None:
+        return await self._repository.delete(
+            installment_id,
+            expected_snapshot=expected_snapshot,
+            delete_generated_transactions=delete_generated_transactions,
+        )
+
     async def update(
         self,
         installment_id: str,

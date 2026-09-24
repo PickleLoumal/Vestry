@@ -4,6 +4,8 @@ Installment repository for bank installment plans (IPP / statement installments)
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 from datetime import date
 from decimal import Decimal
@@ -40,6 +42,8 @@ from vestry.ledger.models import (
     CurrentTransactionModel,
     InstallmentModel,
     InstallmentPaymentRequestModel,
+    JournalEntryModel,
+    TransactionSourceIdentityModel,
 )
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService
@@ -105,6 +109,130 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             if row is None or row.ledger_id != ledger_id:
                 return None
             return self._to_dict(row)
+
+    async def preview_delete(self, installment_id: str) -> dict[str, Any] | None:
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            row = await session.scalar(
+                select(InstallmentModel)
+                .where(
+                    InstallmentModel.id == self._coerce_uuid(installment_id),
+                    InstallmentModel.ledger_id == ledger_id,
+                )
+                .with_for_update()
+            )
+            if row is None:
+                return None
+            return await self._delete_snapshot(session, ledger_id, row)
+
+    async def delete(
+        self,
+        installment_id: str,
+        *,
+        expected_snapshot: str,
+        delete_generated_transactions: bool = False,
+    ) -> dict[str, Any] | None:
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            # Same lock as pay/update/auto-post: no occurrence can appear after
+            # the reviewed transaction set has been checked.
+            row = await session.scalar(
+                select(InstallmentModel)
+                .where(
+                    InstallmentModel.id == self._coerce_uuid(installment_id),
+                    InstallmentModel.ledger_id == ledger_id,
+                )
+                .with_for_update()
+            )
+            if row is None:
+                return None
+            snapshot = await self._delete_snapshot(session, ledger_id, row)
+            if snapshot["snapshot"] != expected_snapshot:
+                raise ValueError(
+                    "Installment or transactions changed. Review deletion again."
+                )
+            transactions = snapshot["transactions"]
+            if delete_generated_transactions:
+                await self._get_transaction_module().void_installment_transactions(
+                    installment_id=str(row.id),
+                    expected_revisions={
+                        item["id"]: item["journal_entry_id"] for item in transactions
+                    },
+                    session=session,
+                    ledger_id=ledger_id,
+                )
+            await session.delete(row)
+            await session.flush()
+            return {
+                "success": True,
+                "deleted_transaction_count": len(transactions)
+                if delete_generated_transactions
+                else 0,
+            }
+
+    async def _delete_snapshot(self, session, ledger_id, row) -> dict[str, Any]:
+        # Source identities survive journal revisions and voids. Never match by
+        # description, amount, or mutable transaction metadata.
+        generated_ids = select(TransactionSourceIdentityModel.transaction_id).where(
+            TransactionSourceIdentityModel.ledger_id == ledger_id,
+            TransactionSourceIdentityModel.provider.in_(
+                ("installment", "installment_fee")
+            ),
+            TransactionSourceIdentityModel.entity_id == str(row.id),
+        )
+        entries = (
+            await session.execute(
+                select(
+                    CurrentTransactionModel,
+                    JournalEntryModel.supersedes_journal_entry_id,
+                )
+                .join(
+                    JournalEntryModel,
+                    JournalEntryModel.id == CurrentTransactionModel.journal_entry_id,
+                )
+                .where(
+                    CurrentTransactionModel.ledger_id == ledger_id,
+                    CurrentTransactionModel.id.in_(generated_ids),
+                    CurrentTransactionModel.id != row.source_transaction_id
+                    if row.source_transaction_id is not None
+                    else True,
+                )
+                .order_by(CurrentTransactionModel.date, CurrentTransactionModel.id)
+            )
+        ).all()
+        transactions = [
+            {
+                "id": str(transaction.id),
+                "journal_entry_id": str(transaction.journal_entry_id),
+                "description": transaction.description,
+                "date": transaction.date.isoformat(),
+                "amount": str(transaction.amount),
+                "currency": transaction.currency,
+                "kind": (
+                    "fee"
+                    if transaction.source_type == "installment_fee"
+                    else "adjustment"
+                    if (transaction.external_ref or "").startswith(
+                        "installment_adjustment:"
+                    )
+                    else "payment"
+                ),
+                "modified": predecessor is not None,
+            }
+            for transaction, predecessor in entries
+        ]
+        # Versions identify exactly the reviewed plan and posted revisions;
+        # no schedule reconstruction or duplicate transaction contents needed.
+        state = [
+            str(ledger_id),
+            str(row.id),
+            row.edit_revision,
+            row.installments_paid,
+            row.status,
+            [(item["id"], item["journal_entry_id"]) for item in transactions],
+        ]
+        fingerprint = hashlib.sha256(json.dumps(state).encode()).hexdigest()
+        return {"snapshot": fingerprint, "transactions": transactions}
 
     async def create(
         self,

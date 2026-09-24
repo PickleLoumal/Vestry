@@ -20,6 +20,34 @@ InstallmentFrequency = Literal["weekly", "monthly", "yearly"]
 InstallmentProgressBasis = Literal["posted_transactions", "historical_reported"]
 
 
+class InstallmentDeleteTransaction(BaseModel):
+    id: str
+    journal_entry_id: str
+    description: str
+    date: date
+    amount: str
+    currency: str
+    kind: Literal["adjustment", "payment", "fee"]
+    modified: bool
+
+
+class InstallmentDeletePreviewResponse(BaseModel):
+    snapshot: str
+    transactions: list[InstallmentDeleteTransaction]
+
+
+class InstallmentDeleteRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_snapshot: str = Field(pattern=r"^[0-9a-f]{64}$")
+    delete_generated_transactions: bool = False
+
+
+class InstallmentDeleteResponse(BaseModel):
+    success: bool
+    deleted_transaction_count: int
+
+
 class InstallmentStatementConversionContextRequest(BaseModel):
     model_config = ConfigDict(strict=False, extra="forbid")
 

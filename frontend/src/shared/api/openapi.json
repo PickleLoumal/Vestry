@@ -3649,6 +3649,25 @@
             "description": "Filter by category id (Accounts matrix drill-down)"
           },
           {
+            "name": "root_category_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by the root category saved at booking time",
+              "title": "Root Category Id"
+            },
+            "description": "Filter by the root category saved at booking time"
+          },
+          {
             "name": "tag_operator",
             "in": "query",
             "required": false,
@@ -10732,6 +10751,88 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/InstallmentResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Installments"
+        ],
+        "summary": "Delete Installment",
+        "operationId": "delete_installment_installments__installment_id__delete",
+        "parameters": [
+          {
+            "name": "installment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Installment Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallmentDeleteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallmentDeleteResponse"
                 }
               }
             }
@@ -18531,6 +18632,80 @@
           }
         }
       }
+    },
+    "/installments/{installment_id}/delete-preview": {
+      "get": {
+        "tags": [
+          "Installments"
+        ],
+        "summary": "Preview Installment Delete",
+        "operationId": "preview_installment_delete_installments__installment_id__delete_preview_get",
+        "parameters": [
+          {
+            "name": "installment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Installment Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallmentDeletePreviewResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -24480,6 +24655,18 @@
             "type": "integer",
             "title": "Sort Order",
             "default": 0
+          },
+          "archived_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
           },
           "created_at": {
             "anyOf": [
@@ -48951,6 +49138,119 @@
         ],
         "title": "VerifiableDerivationObservation",
         "description": "Machine-readable derivation emitted only when every input is localizable.\n\nA prose calculation description is deliberately not a derivation contract.\nThe runtime may promote an observation to ``EvidenceDraft.kind='calculation'``\nonly when this record is complete and can later be bound to concrete input\nevidence IDs."
+      },
+      "InstallmentDeletePreviewResponse": {
+        "properties": {
+          "snapshot": {
+            "type": "string",
+            "title": "Snapshot"
+          },
+          "transactions": {
+            "items": {
+              "$ref": "#/components/schemas/InstallmentDeleteTransaction"
+            },
+            "type": "array",
+            "title": "Transactions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "snapshot",
+          "transactions"
+        ],
+        "title": "InstallmentDeletePreviewResponse"
+      },
+      "InstallmentDeleteRequest": {
+        "properties": {
+          "expected_snapshot": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Expected Snapshot"
+          },
+          "delete_generated_transactions": {
+            "type": "boolean",
+            "title": "Delete Generated Transactions",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_snapshot"
+        ],
+        "title": "InstallmentDeleteRequest"
+      },
+      "InstallmentDeleteResponse": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "deleted_transaction_count": {
+            "type": "integer",
+            "title": "Deleted Transaction Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "success",
+          "deleted_transaction_count"
+        ],
+        "title": "InstallmentDeleteResponse"
+      },
+      "InstallmentDeleteTransaction": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "journal_entry_id": {
+            "type": "string",
+            "title": "Journal Entry Id"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "adjustment",
+              "payment",
+              "fee"
+            ],
+            "title": "Kind"
+          },
+          "modified": {
+            "type": "boolean",
+            "title": "Modified"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "journal_entry_id",
+          "description",
+          "date",
+          "amount",
+          "currency",
+          "kind",
+          "modified"
+        ],
+        "title": "InstallmentDeleteTransaction"
       }
     }
   }

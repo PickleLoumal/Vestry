@@ -32,6 +32,7 @@ export function InstallmentDetailDialog({
   editing = false,
   onOpenChange,
   onEdit,
+  onDelete,
 }: {
   installment: InstallmentResponse | null
   accountName?: string
@@ -42,6 +43,7 @@ export function InstallmentDetailDialog({
   editing?: boolean
   onOpenChange: (open: boolean) => void
   onEdit: (plan: InstallmentResponse) => void
+  onDelete: (plan: InstallmentResponse) => void
 }) {
   if (!plan) return null
   const money = (value: number | null | undefined) =>
@@ -248,7 +250,10 @@ export function InstallmentDetailDialog({
             </section>
           ) : null}
         </div>
-        <div className="flex shrink-0 justify-end px-6 py-3">
+        <div className="flex shrink-0 justify-end gap-2 px-6 py-3">
+          <Button variant="destructive" size="sm" onClick={() => onDelete(plan)}>
+            Delete installment
+          </Button>
           <Button variant="outline" size="sm" onClick={() => onEdit(plan)}>
             Edit installment
           </Button>
