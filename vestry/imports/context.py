@@ -68,7 +68,10 @@ async def load_csv_import_analysis_context(
                     CategoryModel.name,
                     CategoryModel.type,
                     CategoryModel.parent_id,
-                ).where(CategoryModel.ledger_id == ledger_id)
+                ).where(
+                    CategoryModel.ledger_id == ledger_id,
+                    CategoryModel.archived_at.is_(None),
+                )
             )
         ).all()
         transaction_rows = (

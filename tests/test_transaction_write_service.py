@@ -380,10 +380,15 @@ async def test_category_writer_accepts_a_parent_category() -> None:
     category_id = uuid4()
 
     class Session:
-        async def get(self, model, key):
-            assert model is CategoryModel
+        async def get(self, model, key, **kwargs):
+            if model is not CategoryModel:
+                assert key == ledger_id
+                assert kwargs == {"with_for_update": {"read": True}}
+                return SimpleNamespace(id=key)
             assert key == category_id
-            return SimpleNamespace(id=key, ledger_id=ledger_id, type="expense")
+            return SimpleNamespace(
+                id=key, ledger_id=ledger_id, type="expense", archived_at=None
+            )
 
     resolved = await LedgerTransactionModule(
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER

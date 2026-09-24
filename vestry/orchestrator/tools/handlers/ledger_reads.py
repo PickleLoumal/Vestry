@@ -6,6 +6,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
+from vestry.application.services.category_tools import read_categories
 from vestry.application.services.ledger_read_contract import (
     LedgerAccountsReadResponse,
     LedgerCardStatementReadResponse,
@@ -190,6 +191,7 @@ def build_ledger_read_handlers(
     return {
         "ledger_transactions_query": ledger_transactions_query,
         "ledger_accounts_read": ledger_accounts_read,
+        "ledger_categories_read": read_categories,
         "ledger_merchant_spending_summary": ledger_merchant_spending_summary,
         "ledger_subscriptions_read": ledger_subscriptions_read,
         "ledger_card_statement_read": ledger_card_statement_read,

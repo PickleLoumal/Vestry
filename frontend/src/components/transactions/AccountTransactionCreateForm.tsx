@@ -551,7 +551,7 @@ export function TransactionActionPicker<T extends string>({
   )
 }
 
-function TypePicker({
+export function TypePicker({
   value,
   onValueChange,
   disabled,
@@ -859,7 +859,7 @@ function TransferMoneyPanel({
   )
 }
 
-function TagPicker({
+export function TagPicker({
   value,
   options,
   onValueChange,

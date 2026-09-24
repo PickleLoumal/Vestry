@@ -43,6 +43,7 @@ class PostedFlow:
     exclude_from_budget: bool
     exclude_from_ei: bool
     flow_type: FlowType | None
+    category_snapshot: dict[str, object] | None = None
 
 
 def classify_posted_flow(
@@ -88,6 +89,7 @@ async def load_posted_flows(
             PostingModel.amount_signed,
             PostingModel.currency,
             PostingModel.category_id.label("posting_category_id"),
+            PostingModel.category_snapshot,
         )
         .select_from(PostingModel)
         .join(
@@ -124,6 +126,7 @@ async def load_posted_flows(
                 amount_signed=amount_signed,
                 currency=str(row.currency),
                 category_id=row.posting_category_id or row.primary_category_id,
+                category_snapshot=row.category_snapshot,
                 tags=tuple(row.tags or ()),
                 exclude_from_budget=bool(row.exclude_from_budget),
                 exclude_from_ei=bool(row.exclude_from_ei),

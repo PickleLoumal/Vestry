@@ -112,9 +112,11 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         end_date: date | None = None,
         tag: str | list[str] | None = None,
         category_ids: set[Any] | None = None,
+        include_descendants: bool = True,
         tag_operator: Literal["any", "not"] = "any",
         category_operator: Literal["any", "not"] = "any",
         account_id: str | None = None,
+        root_category_id: str | None = None,
     ) -> list[Any]:
         conditions: list[Any] = [CurrentTransactionModel.ledger_id == ledger_id]
         if account_id is not None:
@@ -133,6 +135,13 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             conditions.append(CurrentTransactionModel.date <= end_date)
         if category_ids is not None:
             category_predicate = CurrentTransactionModel.category_id.in_(category_ids)
+            if include_descendants:
+                category_predicate = or_(
+                    category_predicate,
+                    CurrentTransactionModel.category_snapshot["root_id"].astext.in_(
+                        [str(value) for value in category_ids]
+                    ),
+                )
             conditions.append(
                 category_predicate
                 if category_operator == "any"
@@ -140,6 +149,11 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                     CurrentTransactionModel.category_id.is_(None),
                     ~category_predicate,
                 )
+            )
+        if root_category_id is not None:
+            conditions.append(
+                CurrentTransactionModel.category_snapshot["root_id"].astext
+                == str(self._coerce_uuid(root_category_id))
             )
         tag_predicates: list[Any] = []
         for normalized_tag in self._normalize_filter_values(tag):
@@ -447,73 +461,6 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             for row in rows
         ]
 
-    async def _resolve_category_filter_ids(
-        self,
-        *,
-        session,
-        ledger_id,
-        category_id: str | None,
-        include_descendants: bool,
-    ) -> set[Any] | None:
-        """Resolve a category filter to the set of matching category ids.
-
-        Returns ``None`` when no category filter is requested. When
-        ``include_descendants`` is true, the whole subtree (adjacency-list walk)
-        rooted at ``category_id`` is included so a parent row drills down into all
-        of its leaves.
-        """
-        if not category_id:
-            return None
-        root_uuid = self._coerce_uuid(category_id)
-        if root_uuid is None:
-            return None
-        ids: set[Any] = {root_uuid}
-        if not include_descendants:
-            return ids
-        rows = (
-            await session.execute(
-                select(CategoryModel.id, CategoryModel.parent_id).where(
-                    CategoryModel.ledger_id == ledger_id
-                )
-            )
-        ).all()
-        children_by_parent: dict[Any, list[Any]] = {}
-        for child_id, parent_id in rows:
-            if parent_id is not None:
-                children_by_parent.setdefault(parent_id, []).append(child_id)
-        stack = [root_uuid]
-        while stack:
-            current = stack.pop()
-            for child in children_by_parent.get(current, []):
-                if child not in ids:
-                    ids.add(child)
-                    stack.append(child)
-        return ids
-
-    async def _resolve_category_filters_ids(
-        self,
-        *,
-        session,
-        ledger_id,
-        category_id: str | list[str] | None,
-        include_descendants: bool,
-    ) -> set[Any] | None:
-        """Resolve every selected category root and union the matching subtrees."""
-        roots = self._normalize_filter_values(category_id)
-        if not roots:
-            return None
-        resolved: set[Any] = set()
-        for root in roots:
-            root_ids = await self._resolve_category_filter_ids(
-                session=session,
-                ledger_id=ledger_id,
-                category_id=root,
-                include_descendants=include_descendants,
-            )
-            if root_ids:
-                resolved.update(root_ids)
-        return resolved
-
     async def get_by_date_range(
         self,
         start_date: date,
@@ -524,22 +471,23 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         tag_operator: Literal["any", "not"] = "any",
         category_operator: Literal["any", "not"] = "any",
         account_id: str | None = None,
+        root_category_id: str | None = None,
     ) -> list[Transaction]:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
-            category_ids = await self._resolve_category_filters_ids(
-                session=session,
-                ledger_id=ledger_id,
-                category_id=category_id,
-                include_descendants=include_descendants,
-            )
+            category_ids = {
+                self._coerce_uuid(value)
+                for value in self._normalize_filter_values(category_id)
+            } or None
             conditions = self._build_conditions(
                 ledger_id=ledger_id,
                 start_date=start_date,
                 end_date=end_date,
                 account_id=account_id,
+                root_category_id=root_category_id,
                 tag=tag,
                 category_ids=category_ids,
+                include_descendants=include_descendants,
                 tag_operator=tag_operator,
                 category_operator=category_operator,
             )
@@ -565,6 +513,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         tag_operator: Literal["any", "not"] = "any",
         category_operator: Literal["any", "not"] = "any",
         account_id: str | None = None,
+        root_category_id: str | None = None,
     ) -> tuple[list[Transaction], int]:
         if user_id and user_id != self._owner_user_id:
             scoped = type(self)(ledger_id=self._ledger_id, owner_user_id=user_id)
@@ -572,6 +521,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 page=page,
                 limit=limit,
                 account_id=account_id,
+                root_category_id=root_category_id,
                 tag=tag,
                 category_id=category_id,
                 include_descendants=include_descendants,
@@ -585,17 +535,17 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
 
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
-            category_ids = await self._resolve_category_filters_ids(
-                session=session,
-                ledger_id=ledger_id,
-                category_id=category_id,
-                include_descendants=include_descendants,
-            )
+            category_ids = {
+                self._coerce_uuid(value)
+                for value in self._normalize_filter_values(category_id)
+            } or None
             conditions = self._build_conditions(
                 ledger_id=ledger_id,
                 account_id=account_id,
+                root_category_id=root_category_id,
                 tag=tag,
                 category_ids=category_ids,
+                include_descendants=include_descendants,
                 tag_operator=tag_operator,
                 category_operator=category_operator,
             )
@@ -693,7 +643,11 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 .scalars()
                 .all()
             )
-            rows = [row for row in rows if not is_internal_category_name(row.name)]
+            rows = [
+                row
+                for row in rows
+                if not is_internal_category_name(row.name) and row.archived_at is None
+            ]
             row_by_id = {row.id: row for row in rows}
             child_ids = {row.parent_id for row in rows if row.parent_id is not None}
             return [
@@ -747,12 +701,10 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             destination = await session.get(AccountModel, row.counter_account_id)
             if destination is not None:
                 destination_account_name = destination.name
-        if row.category_id is not None:
-            category = await session.get(CategoryModel, row.category_id)
-            if category is not None:
-                category_name = category.name
-                category_path = await self._category_path(session, category)
-                category_icon_key = category.icon_key
+        if row.category_snapshot is not None:
+            category_name = row.category_snapshot["name"]
+            category_path = row.category_snapshot["path"]
+            category_icon_key = row.category_snapshot.get("icon_key")
 
         tx_type = {
             "income": TransactionType.INCOME,
@@ -848,21 +800,6 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             exclude_from_ei=bool(row.exclude_from_ei),
             created_at=row.created_at,
         )
-
-    async def _category_path(self, session, category: CategoryModel) -> str:
-        names = [category.name]
-        cursor = category.parent_id
-        visited = {category.id}
-
-        while cursor is not None and cursor not in visited:
-            parent = await session.get(CategoryModel, cursor)
-            if parent is None:
-                break
-            names.append(parent.name)
-            visited.add(parent.id)
-            cursor = parent.parent_id
-
-        return " / ".join(reversed(names))
 
     def _category_path_from_map(
         self,

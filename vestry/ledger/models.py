@@ -659,7 +659,7 @@ class CategoryModel(Base):
             "type",
             text("lower(btrim(name))"),
             unique=True,
-            postgresql_where=text("parent_id IS NULL"),
+            postgresql_where=text("parent_id IS NULL AND archived_at IS NULL"),
         ),
         Index(
             "ux_categories_child_name_per_parent",
@@ -668,7 +668,7 @@ class CategoryModel(Base):
             "parent_id",
             text("lower(btrim(name))"),
             unique=True,
-            postgresql_where=text("parent_id IS NOT NULL"),
+            postgresql_where=text("parent_id IS NOT NULL AND archived_at IS NULL"),
         ),
     )
 
@@ -686,6 +686,7 @@ class CategoryModel(Base):
         nullable=True,
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     type: Mapped[str] = mapped_column(String(32), nullable=False, default="expense")
     is_budgetable: Mapped[bool] = mapped_column(
         Boolean,
@@ -930,6 +931,7 @@ class PostingModel(Base):
     posting_role: Mapped[str] = mapped_column(String(32), nullable=False)
     amount_signed: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    category_snapshot: Mapped[dict[str, object] | None] = mapped_column(JSONB)
     category_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         nullable=True,
@@ -1180,6 +1182,7 @@ class CurrentTransactionModel(Base):
     counter_account_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), nullable=True
     )
+    category_snapshot: Mapped[dict[str, object] | None] = mapped_column(JSONB)
     category_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), nullable=True
     )
@@ -1324,6 +1327,7 @@ class BudgetModel(Base):
     )
     period_type: Mapped[str] = mapped_column(String(16), nullable=False)
     period_value: Mapped[str] = mapped_column(String(16), nullable=False)
+    category_snapshot: Mapped[dict[str, object] | None] = mapped_column(JSONB)
     category_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("categories.id", ondelete="RESTRICT"),

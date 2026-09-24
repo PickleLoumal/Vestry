@@ -629,7 +629,7 @@ export function CategoryPicker({
                     key={group.parent.id}
                     groupId={group.parent.id}
                     label={group.parent.name || group.parent.full_path}
-                    value={selectedChildLabelByGroupId?.get(group.parent.id) ?? ''}
+                    value={selectedLabelByGroupId?.get(group.parent.id) ?? ''}
                     active={activeGroupId === group.parent.id}
                     onSelectGroup={openGroup}
                     onHoverGroup={showCascade}

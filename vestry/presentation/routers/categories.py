@@ -112,7 +112,7 @@ async def bulk_delete_categories(
     return CategoryBulkDeleteResponse(
         success=True,
         deleted_count=deleted_count,
-        message=f"Deleted {deleted_count} categories",
+        message=f"Removed {deleted_count} categories",
     )
 
 
@@ -182,4 +182,4 @@ async def delete_category(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if not deleted:
         raise HTTPException(status_code=404, detail="Category not found")
-    return CategoryDeleteResponse(success=True, message="Category deleted")
+    return CategoryDeleteResponse(success=True, message="Category removed")

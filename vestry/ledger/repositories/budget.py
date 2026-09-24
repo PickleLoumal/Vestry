@@ -356,7 +356,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
 
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
-            ledger = await session.get(LedgerModel, ledger_id)
+            ledger = await session.get(LedgerModel, ledger_id, with_for_update=True)
             if ledger is None:
                 raise ValueError("Ledger not found")
             base_currency = normalize_currency_code(ledger.reporting_currency)
@@ -418,6 +418,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                             select(CategoryModel).where(
                                 CategoryModel.ledger_id == ledger_id,
                                 CategoryModel.type == "expense",
+                                CategoryModel.archived_at.is_(None),
                             )
                         )
                     )
@@ -585,38 +586,11 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 session=session,
                 ledger_id=ledger_id,
             )
-            all_categories = (
-                (
-                    await session.execute(
-                        select(CategoryModel).where(
-                            CategoryModel.ledger_id == ledger_id
-                        )
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            category_by_id: dict[Any, CategoryModel] = {
-                row.id: row for row in all_categories
-            }
             root_id_set = {
                 self._uuid_str(category.id)
                 for category in root_categories
                 if self._uuid_str(category.id) is not None
             }
-
-            def resolve_root_id(raw_category_id: Any) -> str | None:
-                cursor = self._coerce_uuid(raw_category_id)
-                visited: set[Any] = set()
-                while cursor is not None and cursor not in visited:
-                    visited.add(cursor)
-                    node = category_by_id.get(cursor)
-                    if node is None:
-                        return None
-                    if node.parent_id is None:
-                        return self._uuid_str(node.id)
-                    cursor = node.parent_id
-                return None
 
             analytics_repo = LedgerAnalyticsRepository(
                 self._ledger_id,
@@ -651,7 +625,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                     continue
                 amount = Decimal(str(flow.get("amount_base") or 0))
 
-                root_id = resolve_root_id(flow.get("category_id"))
+                root_id = flow.get("root_category_id")
                 if root_id in root_id_set:
                     monthly_by_root.setdefault(
                         root_id,
@@ -759,6 +733,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                         CategoryModel.parent_id.is_(None),
                         CategoryModel.type == "expense",
                         CategoryModel.is_budgetable.is_(True),
+                        CategoryModel.archived_at.is_(None),
                     )
                     .order_by(CategoryModel.created_at.asc(), CategoryModel.name.asc())
                 )
@@ -967,33 +942,27 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         )
         category_by_id = {row.id: row for row in all_categories}
 
-        def root_id_for(category_id):
-            current = category_by_id.get(category_id)
-            visited = set()
-            while current is not None and current.parent_id is not None:
-                if current.id in visited:
-                    return current.id
-                visited.add(current.id)
-                current = category_by_id.get(current.parent_id)
-            return current.id if current is not None else category_id
-
         for row in plan_rows:
             if row.scope_type == "category":
                 raw_category_id = row.scope_ref_id or row.category_id
-                ref_id = self._uuid_str(root_id_for(raw_category_id))
+                snapshot = row.category_snapshot
+                if snapshot is None:
+                    raise ValueError(
+                        "Budget category history is missing; "
+                        "run the category history migration"
+                    )
+                ref_id = snapshot["root_id"]
                 if ref_id is not None:
                     amount = self._plan_row_amount(row, currency)
                     allocation_by_category[ref_id] = (
                         allocation_by_category.get(ref_id, Decimal("0")) + amount
                     )
                     category = category_by_id.get(raw_category_id)
-                    if category is not None and category.parent_id is not None:
+                    if category is not None and snapshot.get("parent_id") is not None:
                         leaf_allocations.append(
                             {
                                 "category_id": self._uuid_str(category.id),
-                                "parent_category_id": self._uuid_str(
-                                    category.parent_id
-                                ),
+                                "parent_category_id": snapshot["parent_id"],
                                 "name": category.name,
                                 "amount": _published_money(amount, currency),
                             }
@@ -1060,6 +1029,16 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             history=pace_history,
         )
 
+        visible_root_ids = {str(row.id) for row in root_categories}
+        historical_ids = set(allocation_by_category) | set(spent_by_root)
+        root_categories = [
+            *root_categories,
+            *[
+                row
+                for row in all_categories
+                if str(row.id) in historical_ids - visible_root_ids
+            ],
+        ]
         categories: list[dict[str, Any]] = []
         for category in root_categories:
             category_id = self._uuid_str(category.id)
@@ -1309,6 +1288,85 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 raise ValueError("budget history range cannot exceed 120 months")
             cursor = cls._add_months(cursor, 1)
         return months
+
+    @staticmethod
+    async def clear_category_allocations(
+        *, session, ledger_id, category_ids: set, month: str
+    ) -> None:
+        """Reset allocations from this month, preserving historical templates."""
+        if not category_ids:
+            return
+        await LedgerBudgetRepository._lock_budget_plan_write(
+            session=session, ledger_id=ledger_id
+        )
+        rows = list(
+            (
+                await session.execute(
+                    select(BudgetModel).where(
+                        BudgetModel.ledger_id == ledger_id,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        affected_ids = {str(category_id) for category_id in category_ids}
+
+        def affected(row) -> bool:
+            return row.scope_type == "category" and (
+                str(row.scope_ref_id or row.category_id) in affected_ids
+                or (row.category_snapshot or {}).get("root_id") in affected_ids
+            )
+
+        template_month = max(
+            (
+                row.period_value
+                for row in rows
+                if row.period_type == "template"
+                and row.scope_type == "total"
+                and row.period_value <= month
+            ),
+            default=None,
+        )
+        if template_month and template_month < month:
+            template_rows = [
+                row
+                for row in rows
+                if row.period_type == "template" and row.period_value == template_month
+            ]
+            if any(affected(row) for row in template_rows):
+                for row in template_rows:
+                    if affected(row):
+                        continue
+                    session.add(
+                        BudgetModel(
+                            **{
+                                column.name: (
+                                    month
+                                    if column.name == "period_value"
+                                    else getattr(row, column.name)
+                                )
+                                for column in BudgetModel.__table__.columns
+                                if column.name not in {"id", "created_at"}
+                            }
+                        )
+                    )
+        for row in rows:
+            if not affected(row):
+                continue
+            if row.period_type in {"month", "template"}:
+                if row.period_value >= month:
+                    await session.delete(row)
+            else:
+                _, end = LedgerBudgetRepository._period_bounds(
+                    period_type=row.period_type, period_value=row.period_value
+                )
+                if end >= date.fromisoformat(f"{month}-01"):
+                    raise ValueError(
+                        "Convert affected legacy budgets to monthly plans "
+                        "before changing category structure"
+                    )
+        await session.flush()
 
     @staticmethod
     async def _lock_budget_plan_write(*, session, ledger_id: Any) -> None:
@@ -1584,19 +1642,6 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         )
         cat_by_id: dict[Any, CategoryModel] = {row.id: row for row in all_category_rows}
 
-        def resolve_root(cat_id: Any) -> CategoryModel | None:
-            visited: set[Any] = set()
-            cursor = cat_id
-            while cursor is not None and cursor not in visited:
-                visited.add(cursor)
-                node = cat_by_id.get(cursor)
-                if node is None:
-                    return None
-                if node.parent_id is None:
-                    return node
-                cursor = node.parent_id
-            return None
-
         spent_by_root: dict[str, Decimal] = {}
         total_spent = Decimal("0")
         for flow in flow_rows:
@@ -1605,7 +1650,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             cat_id = self._coerce_uuid(flow.get("category_id"))
             if cat_id is None:
                 continue
-            root = resolve_root(cat_id)
+            root = cat_by_id.get(self._coerce_uuid(flow.get("root_category_id")))
             if root is None or root.type != "expense" or not root.is_budgetable:
                 continue
             root_id = self._uuid_str(root.id)
@@ -1948,6 +1993,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                         CategoryModel.ledger_id == ledger_id,
                         CategoryModel.parent_id.is_(None),
                         CategoryModel.type == "expense",
+                        CategoryModel.archived_at.is_(None),
                         CategoryModel.is_budgetable.is_(True),
                     )
                 )
@@ -2238,19 +2284,6 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         )
         cat_by_id: dict[Any, CategoryModel] = {row.id: row for row in all_category_rows}
 
-        def resolve_root(cat_id: Any) -> CategoryModel | None:
-            visited: set[Any] = set()
-            cursor = cat_id
-            while cursor is not None and cursor not in visited:
-                visited.add(cursor)
-                node = cat_by_id.get(cursor)
-                if node is None:
-                    return None
-                if node.parent_id is None:
-                    return node
-                cursor = node.parent_id
-            return None
-
         budget_root_ids = {
             self._coerce_uuid(b["scope_ref_id"])
             for b in budgets
@@ -2277,7 +2310,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                         }
                     )
                 continue
-            root = resolve_root(cat_id)
+            root = cat_by_id.get(self._coerce_uuid(flow.get("root_category_id")))
             if root is None:
                 unbudgeted_spent_base += amount_v
                 if len(unbudgeted_examples) < 5:
@@ -2431,7 +2464,6 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
         has_category_budgets = any(
             budget["scope_type"] == "category" for budget in budgets
         )
-        category_parent_by_id: dict[Any, Any] = {}
         category_name_map: dict[str, str] = {}
         if has_category_budgets:
             category_rows = (
@@ -2443,25 +2475,10 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                     ).where(CategoryModel.ledger_id == ledger_id)
                 )
             ).all()
-            category_parent_by_id = {
-                category_id: parent_id
-                for category_id, parent_id, _name in category_rows
-            }
             category_name_map = {
                 self._uuid_str(category_id) or "": name
                 for category_id, _parent_id, name in category_rows
             }
-
-        def root_category_id(category_id: Any) -> Any:
-            cursor = category_id
-            visited: set[Any] = set()
-            while cursor is not None and cursor not in visited:
-                visited.add(cursor)
-                parent_id = category_parent_by_id.get(cursor)
-                if parent_id is None:
-                    return cursor
-                cursor = parent_id
-            return category_id
 
         spent_by_scope_base: dict[tuple[str, str | None, str | None], Decimal] = {}
         unbudgeted_spent_base = Decimal("0")
@@ -2471,7 +2488,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             total_spent_base += amount_v
             raw_category_id = self._coerce_uuid(flow.get("category_id"))
             category_key = self._stringify_scope_ref(
-                root_category_id(raw_category_id)
+                flow.get("root_category_id")
                 if raw_category_id is not None and has_category_budgets
                 else raw_category_id
             )
@@ -2594,9 +2611,8 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             "total_utilization_pct": round(float(total_utilization_pct), 2),
         }
 
-    def _period_bounds(
-        self, *, period_type: str, period_value: str
-    ) -> tuple[date, date]:
+    @staticmethod
+    def _period_bounds(*, period_type: str, period_value: str) -> tuple[date, date]:
         normalized_type = period_type.lower().strip()
         if normalized_type == "week":
             iso_year, iso_week = period_value.split("-W")

@@ -342,7 +342,7 @@ async def test_budget_history_reads_lightweight_points_in_one_session(
     )
 
     class _HistorySession:
-        async def get(self, model, _key):
+        async def get(self, model, _key, **_kwargs):
             if model is LedgerModel:
                 return LedgerModel(
                     id=ledger_id,
@@ -669,7 +669,7 @@ class _DummySession:
     def __init__(self, ledger: LedgerModel) -> None:
         self.ledger = ledger
 
-    async def get(self, model, _key):
+    async def get(self, model, _key, **_kwargs):
         if model is LedgerModel:
             return self.ledger
         return None
@@ -787,7 +787,7 @@ async def test_save_plan_from_month_removes_same_month_override_before_template_
             self.statements: list[Any] = []
             self.added: list[BudgetModel] = []
 
-        async def get(self, model, _key):
+        async def get(self, model, _key, **_kwargs):
             if model is LedgerModel:
                 return LedgerModel(
                     id=ledger_id, name="Primary", reporting_currency="HKD"
@@ -879,7 +879,7 @@ async def test_budget_vs_spending_respects_budget_exclusion_flag(monkeypatch) ->
             return self._rows
 
     class _DummySession:
-        async def get(self, model, _key):
+        async def get(self, model, _key, **_kwargs):
             if model is LedgerModel:
                 return LedgerModel(
                     id=ledger_id, name="Primary", reporting_currency="HKD"
@@ -1158,7 +1158,7 @@ async def test_budget_upsert_matches_and_persists_scope_identity(monkeypatch) ->
     captured_scalar_stmt: list[object] = []
 
     class _UpsertSession:
-        async def get(self, model, _key):
+        async def get(self, model, _key, **_kwargs):
             if model is LedgerModel:
                 return LedgerModel(
                     id=ledger_id, name="Primary", reporting_currency="HKD"
@@ -1239,7 +1239,7 @@ async def test_budget_upsert_rejects_invalid_category_scope(
     category = CategoryModel(**defaults)
 
     class _CategoryScopeSession:
-        async def get(self, model, _key):
+        async def get(self, model, _key, **_kwargs):
             if model is LedgerModel:
                 return LedgerModel(
                     id=ledger_id, name="Primary", reporting_currency="HKD"
@@ -1447,6 +1447,7 @@ async def test_combined_budget_view_attributes_leaf_spend_to_root_category() -> 
             {
                 "amount_base": 100.0,
                 "category_id": str(leaf.id),
+                "root_category_id": str(root.id),
                 "tags": [],
             }
         ],
@@ -1474,7 +1475,7 @@ async def test_budget_vs_spending_allocates_multi_tag_transaction_once_by_priori
             return self._rows
 
     class _DummySession:
-        async def get(self, model, _key):
+        async def get(self, model, _key, **_kwargs):
             if model is LedgerModel:
                 return LedgerModel(
                     id=ledger_id, name="Primary", reporting_currency="HKD"
@@ -1575,7 +1576,7 @@ async def test_budget_vs_spending_matches_exact_canonical_transaction_tags(
             return self._rows
 
     class _DummySession:
-        async def get(self, model, _key):
+        async def get(self, model, _key, **_kwargs):
             if model is LedgerModel:
                 return LedgerModel(
                     id=ledger_id, name="Primary", reporting_currency="HKD"
@@ -1674,7 +1675,7 @@ async def test_budget_vs_spending_derives_week_budget_from_overlapping_months(
             return self._rows
 
     class _DummySession:
-        async def get(self, model, _key):
+        async def get(self, model, _key, **_kwargs):
             if model is LedgerModel:
                 return LedgerModel(
                     id=ledger_id, name="Primary", reporting_currency="HKD"
@@ -1762,7 +1763,7 @@ async def test_budget_vs_spending_surfaces_unmatched_tag_spend_as_unbudgeted(
             return self._rows
 
     class _DummySession:
-        async def get(self, model, _key):
+        async def get(self, model, _key, **_kwargs):
             if model is LedgerModel:
                 return LedgerModel(
                     id=ledger_id, name="Primary", reporting_currency="HKD"
@@ -1894,7 +1895,7 @@ async def test_budget_vs_spending_derives_year_budget_from_monthly_budgets(
             return self._rows
 
     class _DummySession:
-        async def get(self, model, _key):
+        async def get(self, model, _key, **_kwargs):
             if model is LedgerModel:
                 return LedgerModel(
                     id=ledger_id, name="Primary", reporting_currency="HKD"
@@ -1981,7 +1982,7 @@ async def test_budget_vs_spending_derives_quarter_from_template_month(
             return self._rows
 
     class _DummySession:
-        async def get(self, model, _key):
+        async def get(self, model, _key, **_kwargs):
             if model is LedgerModel:
                 return LedgerModel(
                     id=ledger_id, name="Primary", reporting_currency="HKD"
@@ -2055,7 +2056,7 @@ async def test_budget_vs_spending_derives_year_from_template_month(
             return self._rows
 
     class _DummySession:
-        async def get(self, model, _key):
+        async def get(self, model, _key, **_kwargs):
             if model is LedgerModel:
                 return LedgerModel(
                     id=ledger_id, name="Primary", reporting_currency="HKD"
@@ -2128,7 +2129,7 @@ async def test_budget_vs_spending_derives_day_budget_from_month_budget(
             return self._rows
 
     class _DummySession:
-        async def get(self, model, _key):
+        async def get(self, model, _key, **_kwargs):
             if model is LedgerModel:
                 return LedgerModel(
                     id=ledger_id, name="Primary", reporting_currency="HKD"
@@ -2202,7 +2203,7 @@ async def test_budget_vs_spending_summary_totals_do_not_double_count_mixed_scope
             return self._rows
 
     class _DummySession:
-        async def get(self, model, _key):
+        async def get(self, model, _key, **_kwargs):
             if model is LedgerModel:
                 return LedgerModel(
                     id=ledger_id, name="Primary", reporting_currency="HKD"

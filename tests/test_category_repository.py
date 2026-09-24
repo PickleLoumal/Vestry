@@ -173,9 +173,8 @@ async def test_delete_preserves_category_with_financial_history(monkeypatch) -> 
     )
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
 
-    with pytest.raises(ValueError, match="financial history"):
-        await repo.delete(str(category.id))
-
+    assert await repo.delete(str(category.id)) is True
+    assert category.archived_at is not None
     assert session.deleted == []
 
 
@@ -240,7 +239,7 @@ class _Session:
         self._execute_handler = execute_handler
         self.deleted: list[CategoryModel] = []
 
-    async def get(self, model, key):
+    async def get(self, model, key, **_kwargs):
         if model is LedgerModel:
             return LedgerModel(
                 id=self.ledger_id,
@@ -256,6 +255,9 @@ class _Session:
             handled = self._execute_handler(stmt)
             if handled is not None:
                 return handled
+        entities = [description.get("entity") for description in stmt.column_descriptions]
+        if CategoryModel not in entities:
+            return _ScalarResult([])
         return _ScalarResult(list(self.categories.values()))
 
     async def scalar(self, stmt):

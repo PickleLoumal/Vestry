@@ -637,19 +637,19 @@ async def test_transaction_summary_filters_by_category_id(monkeypatch):
                 "id": "expense-a",
                 "type": "expense",
                 "amount_base": 80.0,
-                "category_id": "cat-a",
+                "category_id": "00000000-0000-0000-0000-000000000001",
             },
             {
                 "id": "expense-b",
                 "type": "expense",
                 "amount_base": 20.0,
-                "category_id": "cat-b",
+                "category_id": "00000000-0000-0000-0000-000000000002",
             },
             {
                 "id": "income-a",
                 "type": "income",
                 "amount_base": 50.0,
-                "category_id": "cat-a",
+                "category_id": "00000000-0000-0000-0000-000000000001",
             },
         ]
     )
@@ -677,13 +677,10 @@ async def test_transaction_summary_filters_by_category_id(monkeypatch):
     )
     monkeypatch.setattr(repo, "_reporting_currency", AsyncMock(return_value="HKD"))
     monkeypatch.setattr(repo, "load_posted_flow_rows", flow_rows_mock)
-    monkeypatch.setattr(
-        repo,
-        "_resolve_category_filter_ids",
-        AsyncMock(return_value={"cat-a"}),
-    )
 
-    summary = await repo.get_transaction_summary(category_id="cat-a")
+    summary = await repo.get_transaction_summary(
+        category_id="00000000-0000-0000-0000-000000000001"
+    )
 
     assert summary["expense"] == 80.0
     assert summary["income"] == 50.0
@@ -691,7 +688,7 @@ async def test_transaction_summary_filters_by_category_id(monkeypatch):
     assert summary["entries"] == 2
 
     excluded = await repo.get_transaction_summary(
-        category_id="cat-a", category_operator="not"
+        category_id="00000000-0000-0000-0000-000000000001", category_operator="not"
     )
     assert excluded["expense"] == 20.0
     assert excluded["income"] == 0.0
@@ -1022,6 +1019,13 @@ async def test_posted_flow_rows_use_the_canonical_category_identity(monkeypatch)
         amount_signed=Decimal("-88.20"),
         currency="HKD",
         category_id=category_id,
+        category_snapshot={
+            "id": str(category_id),
+            "name": "Travel",
+            "path": "Travel",
+            "root_id": str(category_id),
+            "root_name": "Travel",
+        },
         tags=("travel",),
         exclude_from_budget=False,
         exclude_from_ei=False,
@@ -1110,6 +1114,16 @@ async def test_posted_flow_rows_count_transfer_fee_but_not_principal(
             amount_signed=Decimal(amount),
             currency=currency,
             category_id=category_id,
+            category_snapshot={
+                "id": str(category_id),
+                "name": fee_category.name,
+                "path": fee_category.name,
+                "root_id": str(category_id),
+                "root_name": fee_category.name,
+                "icon_key": fee_category.icon_key,
+            }
+            if category_id
+            else None,
             tags=(),
             exclude_from_budget=False,
             exclude_from_ei=False,
@@ -1328,6 +1342,22 @@ async def test_category_month_matrix_rollup_and_series(monkeypatch):
         },
     ]
 
+    category_map = {str(category.id): category for category in categories}
+    for flow in flow_rows:
+        category = category_map.get(flow["category_id"])
+        if category is not None:
+            root = category_map.get(str(category.parent_id), category)
+            flow.update(
+                root_category_id=str(root.id),
+                root_category_name=root.name,
+                category_name=category.name,
+                category_path=(
+                    f"{root.name} / {category.name}"
+                    if root != category
+                    else category.name
+                ),
+            )
+
     monkeypatch.setattr(
         "vestry.ledger.repositories.analytics.session_scope", _fake_session_scope
     )
@@ -1493,6 +1523,22 @@ async def test_category_month_matrix_expense_mom_uses_backend_lookback(monkeypat
             "category_id": str(stale_id),
         },
     ]
+
+    category_map = {str(category.id): category for category in categories}
+    for flow in flow_rows:
+        category = category_map.get(flow["category_id"])
+        if category is not None:
+            root = category_map.get(str(category.parent_id), category)
+            flow.update(
+                root_category_id=str(root.id),
+                root_category_name=root.name,
+                category_name=category.name,
+                category_path=(
+                    f"{root.name} / {category.name}"
+                    if root != category
+                    else category.name
+                ),
+            )
 
     flow_rows_mock = AsyncMock(return_value=flow_rows)
     monkeypatch.setattr(

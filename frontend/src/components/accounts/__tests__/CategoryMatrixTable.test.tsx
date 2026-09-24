@@ -197,11 +197,44 @@ describe('CategoryMatrixTable', () => {
 
     expect(onSelectCell).toHaveBeenCalledWith({
       categoryId: 'inc-parent',
+      rootCategoryId: 'inc-parent',
       categoryName: 'Earnings',
       categoryPath: 'Earnings',
       type: 'income',
       period: '2026-06',
     })
+  })
+
+  it('keeps historical parent identities separate when a category changes sides', () => {
+    const data = buildData()
+    const first = data.rows[2]
+    const second = data.rows[3]
+    data.rows.push(
+      { ...first, parent_id: second.category_id, depth: 1, category_path: 'Transport / Food' },
+      { ...second, parent_id: first.category_id, depth: 1, category_path: 'Food / Transport' }
+    )
+    const onSelectCell = vi.fn()
+    render(
+      <CategoryMatrixTable
+        data={data}
+        reportingCurrency="HKD"
+        isLoading={false}
+        isError={false}
+        selectedCell={null}
+        onSelectCell={onSelectCell}
+      />
+    )
+    const food = screen.getByText('Food').closest('tr')!
+    fireEvent.click(food.querySelector('button[aria-label="Expand"]')!)
+    expect(screen.getAllByText('Transport')).toHaveLength(2)
+    const child = screen.getAllByText('Transport')[0].closest('tr')!
+    fireEvent.click(child.querySelectorAll('td button')[0])
+    expect(onSelectCell).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        categoryId: 'exp-transport',
+        rootCategoryId: 'exp-parent',
+      })
+    )
   })
 
   it('renders the error state', () => {

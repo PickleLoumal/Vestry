@@ -26,11 +26,10 @@ const categoryDerivedPaths = [
 export async function invalidateCategoryDerivedQueries(queryClient: QueryClient): Promise<void> {
   await queryClient.invalidateQueries({
     predicate: ({ queryKey }) => {
-      const path = queryKey[0]
-      return (
-        typeof path === 'string' &&
-        categoryDerivedPaths.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))
-      )
+      const key = queryKey[0]
+      if (typeof key !== 'string') return false
+      const path = key.startsWith('/') ? key : `/${key}`
+      return categoryDerivedPaths.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))
     },
   })
 }

@@ -22,6 +22,7 @@ export interface CategoryResponse {
   icon_key?: string | null
   color?: string | null
   sort_order?: number
+  archived_at?: string | null
   created_at?: string | null
   transaction_count?: number
   last_applied_at?: string | null

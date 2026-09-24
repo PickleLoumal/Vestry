@@ -16,6 +16,7 @@ from pydantic import (
     model_validator,
 )
 
+from vestry.application.services.category_tools import CategoryTreeResponse
 from vestry.attribution.scope import scope_fingerprint as compute_scope_fingerprint
 from vestry.domain.financial_metrics import assert_finite_numbers
 from vestry.presentation.schemas.accounts import CardNetwork, normalize_card_last4
@@ -707,6 +708,7 @@ class LedgerPaymentOccurrencesReadResponse(BaseModel):
 
 
 _LEDGER_READ_TOOL_MODELS: dict[str, type[BaseModel]] = {
+    "ledger_categories_read": CategoryTreeResponse,
     "ledger_accounts_read": LedgerAccountsReadResponse,
     "ledger_merchant_spending_summary": LedgerMerchantSpendingSummaryResponse,
     "ledger_subscriptions_read": LedgerSubscriptionsReadResponse,

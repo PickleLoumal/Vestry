@@ -41,6 +41,10 @@ export type ListTransactionsTransactionsListGetParams = {
    */
   category_id?: string[] | null
   /**
+   * Filter by the root category saved at booking time
+   */
+  root_category_id?: string | null
+  /**
    * Include or exclude the selected tag values.
    */
   tag_operator?: ListTransactionsTransactionsListGetTagOperator

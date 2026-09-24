@@ -4,8 +4,6 @@ Proposal-based ledger write tools for the unified Responses agent.
 
 from __future__ import annotations
 
-from vestry.presentation.schemas.subscriptions import SubscriptionMetadataPatch
-
 import re
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
@@ -23,6 +21,14 @@ from pydantic import ValidationError
 from pydantic_core import to_jsonable_python
 
 from vestry.application.services.bookkeeping_defaults import BookkeepingDefaultsService
+from vestry.application.services.category_tools import (
+    CategoryProposalArguments,
+    category_revision_content,
+    execute_category_change,
+    normalize_category_payload,
+    patch_category_payload,
+    prepare_category_change,
+)
 from vestry.application.services.credit_card_payment import (
     CreditCardPaymentActionCommand,
     CreditCardPaymentService,
@@ -114,6 +120,7 @@ from vestry.presentation.schemas.goals import (
 )
 from vestry.presentation.schemas.subscriptions import (
     SubscriptionCreateRequest,
+    SubscriptionMetadataPatch,
     SubscriptionUpdateRequest,
 )
 
@@ -271,8 +278,8 @@ async def _assert_category_exists(
     )
     async with session_scope() as session:
         row = await session.get(CategoryModel, category_uuid)
-        if row is None or row.ledger_id != ledger_id:
-            raise ValueError("Category not found in ledger")
+        if row is None or row.ledger_id != ledger_id or row.archived_at is not None:
+            raise ValueError("Category not found in ledger or archived")
         if expected_type is not None and row.type != expected_type:
             raise ValueError("Category type does not match transaction type")
 
@@ -934,6 +941,7 @@ _SUBSCRIPTION_CJK_PATTERN = re.compile(
 
 
 PROPOSAL_EDITABLE_FIELDS: dict[str, tuple[str, ...]] = {
+    "category_change": ("change",),
     "create_transaction": TRANSACTION_EDITABLE_FIELDS,
     "save_budget_plan": ("scope",),
     "create_subscription": SUBSCRIPTION_CREATE_EDITABLE_FIELDS,
@@ -3015,6 +3023,7 @@ def create_default_proposal_service(
     return ProposalService(
         store=store,
         executors={
+            "category_change": execute_category_change,
             "create_transaction": _create_transaction,
             "reconcile_account_balance": _reconcile_account_balance,
             "save_budget_plan": _save_budget_plan,
@@ -3034,6 +3043,7 @@ def create_default_proposal_service(
             "pay_credit_card_statement": _pay_credit_card_statement,
         },
         revision_builders={
+            "category_change": category_revision_content,
             "create_transaction": partial(
                 _transaction_revision_content,
                 market_data_provider=market_data_provider,
@@ -3071,6 +3081,7 @@ def create_default_proposal_service(
             ),
         },
         payload_normalizers={
+            "category_change": normalize_category_payload,
             "create_transaction": partial(
                 _normalize_transaction_payload,
                 market_data_provider=market_data_provider,
@@ -3115,6 +3126,7 @@ def create_default_proposal_service(
             "pay_credit_card_statement": _normalize_credit_card_payment_payload,
         },
         payload_patch_normalizers={
+            "category_change": patch_category_payload,
             "create_transaction": partial(
                 _normalize_transaction_patched_payload,
                 market_data_provider=market_data_provider,
@@ -3171,6 +3183,11 @@ def create_ledger_proposal_tools(
     market_data_provider: MarketDataProvider,
 ) -> tuple[list[dict[str, Any]], dict[str, ProposalToolHandler]]:
     tools = [
+        _function_tool(
+            name="propose_category_change",
+            description="Prepare a category creation, rename, reparent, income/expense type change, or deletion for approval. Read ledger_categories_read for current IDs first. Structural changes clear affected category budget allocations from this month forward, preserving totals, tags, other categories and past months. Existing transactions retain their booking-time ancestry. Referenced categories are archived; active subscriptions/installments and child categories block deletion. Never change the type of a category with financial history.",
+            parameters=CategoryProposalArguments.model_json_schema(),
+        ),
         _function_tool(
             name="bookkeeping_suggest_defaults",
             description=(
@@ -4768,6 +4785,24 @@ def create_ledger_proposal_tools(
             },
         }
 
+    async def propose_category_change(arguments: dict[str, Any], *, session_id: str | None = None, actor: str | None = None) -> dict[str, Any]:
+        context = ProposalRuntimeContext(
+            session_id=session_id or _current_runtime_context().session_id,
+            actor=actor or _current_runtime_context().actor,
+        )
+        try:
+            validated = CategoryProposalArguments.model_validate(arguments)
+        except ValidationError as exc:
+            raise ToolInputContractError("propose_category_change", cause=exc) from exc
+        payload = await prepare_category_change(validated.change.model_dump(mode="json", exclude_unset=True))
+        content = await category_revision_content(payload)
+        return await _grouped_single_item_result(
+            context=context, action_type="category_change", kind="category_change",
+            title="Category change", group_summary="",
+            item_summary=content.summary, tool_summary="Prepared category change for approval",
+            payload=payload, details=content.details, impact_snapshot=content.impact_snapshot,
+        )
+
     async def propose_subscription_change(
         arguments: dict[str, Any],
         *,
@@ -5264,5 +5299,6 @@ def create_ledger_proposal_tools(
         "propose_goal_archive": propose_goal_archive,
         "subscription_search": subscription_search,
         "propose_subscription_change": propose_subscription_change,
+        "propose_category_change": propose_category_change,
         "propose_installment": propose_installment,
     }

@@ -111,6 +111,7 @@ from vestry.ledger.models import (
     CategoryModel,
     CreditCardProfileModel,
     CurrentTransactionModel,
+    LedgerModel,
 )
 from vestry.logging import get_logger
 
@@ -9181,6 +9182,12 @@ async def _walk_confirmed_category_tree(
 ) -> None:
     """Find-or-create the confirmed category tree and collect resolutions."""
 
+    if parent_id is None:
+        await db.scalar(
+            select(LedgerModel.id)
+            .where(LedgerModel.id == ledger_id)
+            .with_for_update()
+        )
     for node in nodes:
         name = str(node.get("name") or "").strip()
         if not name:
@@ -9192,6 +9199,7 @@ async def _walk_confirmed_category_tree(
                 select(CategoryModel).where(
                     CategoryModel.ledger_id == ledger_id,
                     CategoryModel.id == entity_id,
+                    CategoryModel.archived_at.is_(None),
                 )
             )
             if category is None:
@@ -9206,6 +9214,7 @@ async def _walk_confirmed_category_tree(
                 select(CategoryModel).where(
                     CategoryModel.ledger_id == ledger_id,
                     CategoryModel.type == category_type,
+                    CategoryModel.archived_at.is_(None),
                     parent_filter,
                     func.lower(func.btrim(CategoryModel.name)) == name.casefold(),
                 )
@@ -9584,6 +9593,11 @@ async def _materialize_entity_proposals(
 ) -> None:
     """Create approved account/category proposals in the commit transaction."""
 
+    await db.scalar(
+        select(LedgerModel.id)
+        .where(LedgerModel.id == session_row.ledger_id)
+        .with_for_update()
+    )
     included_rows = [row for row in rows if row.decision == "include"]
     account_keys = {
         str(account["proposal_key"])
@@ -9679,6 +9693,7 @@ async def _materialize_entity_proposals(
                     select(CategoryModel).where(
                         CategoryModel.ledger_id == session_row.ledger_id,
                         CategoryModel.type == category_type,
+                        CategoryModel.archived_at.is_(None),
                         parent_filter,
                         func.lower(func.btrim(CategoryModel.name)) == name.casefold(),
                     )

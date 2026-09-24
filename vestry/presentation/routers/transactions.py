@@ -303,6 +303,9 @@ async def list_transactions(
     category_id: list[str] | None = Query(
         None, description="Filter by category id (Accounts matrix drill-down)"
     ),
+    root_category_id: UUID | None = Query(
+        None, description="Filter by the root category saved at booking time"
+    ),
     tag_operator: Literal["any", "not"] = Query(
         "any", description="Include or exclude the selected tag values."
     ),
@@ -333,6 +336,8 @@ async def list_transactions(
         normalized_tags = _normalize_filter_values(tag)
         normalized_category_ids = _normalize_filter_values(category_id)
         account_filter = {"account_id": str(account_id)} if account_id else {}
+        if isinstance(root_category_id, UUID):
+            account_filter["root_category_id"] = str(root_category_id)
 
         if start_date and end_date:
             transactions = await repo.get_by_date_range(

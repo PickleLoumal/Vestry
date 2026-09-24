@@ -103,6 +103,7 @@ function AccountingAmount({
 
 export interface SelectedMatrixCell {
   categoryId: string
+  rootCategoryId?: string
   categoryName: string
   categoryPath: string
   type: string
@@ -115,12 +116,17 @@ type TreeNode = {
 }
 
 function rowKey(row: CategoryMatrixRow): string {
-  return row.category_id ?? `uncat-${row.type}`
+  return row.category_id ? `${row.parent_id ?? 'root'}:${row.category_id}` : `uncat-${row.type}`
 }
 
 function buildSectionTree(rows: CategoryMatrixRow[], sectionType: string): TreeNode[] {
   const sectionRows = rows.filter((r) => r.type === sectionType)
-  const idSet = new Set(sectionRows.map((r) => r.category_id).filter((id): id is string => !!id))
+  const idSet = new Set(
+    sectionRows
+      .filter((r) => !r.parent_id)
+      .map((r) => r.category_id)
+      .filter((id): id is string => !!id)
+  )
   const childrenByParent = new Map<string, CategoryMatrixRow[]>()
   const roots: CategoryMatrixRow[] = []
 
@@ -136,7 +142,8 @@ function buildSectionTree(rows: CategoryMatrixRow[], sectionType: string): TreeN
   }
 
   const toNode = (row: CategoryMatrixRow): TreeNode => {
-    const childRows = row.category_id ? (childrenByParent.get(row.category_id) ?? []) : []
+    const childRows =
+      !row.parent_id && row.category_id ? (childrenByParent.get(row.category_id) ?? []) : []
     childRows.sort((a, b) => a.category_name.localeCompare(b.category_name))
     return { row, children: childRows.map(toNode) }
   }
@@ -225,14 +232,20 @@ export function CategoryMatrixTable({
   const zeroIncomeCoverageCells = useMemo(
     () =>
       visibleIndices.map((monthIdx) =>
-        formatRunwayMonths(data?.zero_income_coverage_series?.[monthIdx], data?.cash_series?.[monthIdx] != null)
+        formatRunwayMonths(
+          data?.zero_income_coverage_series?.[monthIdx],
+          data?.cash_series?.[monthIdx] != null
+        )
       ),
     [visibleIndices, data?.zero_income_coverage_series, data?.cash_series]
   )
   const survivalRunwayCells = useMemo(
     () =>
       visibleIndices.map((monthIdx) =>
-        formatRunwayMonths(data?.survival_runway_series?.[monthIdx], data?.cash_series?.[monthIdx] != null)
+        formatRunwayMonths(
+          data?.survival_runway_series?.[monthIdx],
+          data?.cash_series?.[monthIdx] != null
+        )
       ),
     [visibleIndices, data?.survival_runway_series, data?.cash_series]
   )
@@ -685,8 +698,10 @@ function SummaryComputedRow({
               <span className="shrink-0 text-zinc-400">{c.symbol}</span>
               <span className="min-w-0 text-right">{c.text}</span>
             </span>
+          ) : c.text === '—' ? (
+            <AccountValueDash />
           ) : (
-            c.text === '—' ? <AccountValueDash /> : c.text
+            c.text
           )}
         </td>
       ))}
@@ -787,6 +802,7 @@ function CategoryDataRow({
         const isSelected =
           drillable &&
           selectedCell?.categoryId === row.category_id &&
+          selectedCell?.rootCategoryId === (row.parent_id ?? row.category_id) &&
           selectedCell?.period === period
         const handleClick = () => {
           if (!drillable || !row.category_id) return
@@ -796,6 +812,7 @@ function CategoryDataRow({
           }
           onSelectCell({
             categoryId: row.category_id,
+            rootCategoryId: row.parent_id ?? row.category_id,
             categoryName: row.category_name,
             categoryPath: row.category_path,
             type: row.type,

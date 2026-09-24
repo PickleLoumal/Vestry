@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from vestry.market.tools import MarketDataProvider
-
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import date
@@ -53,6 +51,7 @@ from vestry.ledger.tag_query import (
     normalize_transaction_tags_for_write,
 )
 from vestry.logging import get_logger
+from vestry.market.tools import MarketDataProvider
 
 logger = get_logger(__name__)
 
@@ -528,6 +527,12 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                 row=row,
                 patch=metadata_patch,
             )
+            if active is True and row.category_id is not None:
+                await self._get_transaction_module().resolve_expense_category_id(
+                    session=session,
+                    ledger_id=ledger_id,
+                    category_id=str(row.category_id),
+                )
             pause = None
             if active is not None:
                 pause = (

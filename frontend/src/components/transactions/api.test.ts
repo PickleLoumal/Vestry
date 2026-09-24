@@ -121,16 +121,28 @@ describe('invalidateLedgerDerivedQueries', () => {
     }
   )
 
+  it('scopes historical category drilldown to its saved root', async () => {
+    renderHook(() => useTransactionsList({ categoryId: 'coffee', rootCategoryId: 'dining' }), {
+      wrapper: queryWrapper,
+    })
+    await waitFor(() => expect(apiMocks.customFetch).toHaveBeenCalledTimes(1))
+    const url = new URL(String(apiMocks.customFetch.mock.calls[0][0]), 'http://vestry.test')
+    expect(url.searchParams.get('category_id')).toBe('coffee')
+    expect(url.searchParams.get('root_category_id')).toBe('dining')
+  })
+
   it('invalidates the budget plan cache used by the app toolbar', async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
     queryClient.setQueryData(['/budgets/plan', '2026-05'], { total_amount: 20000 })
+    queryClient.setQueryData(['/categories', 'list'], [])
 
     await invalidateLedgerDerivedQueries(queryClient)
 
     const queryState = queryClient.getQueryState(['/budgets/plan', '2026-05'])
     expect(queryState?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(['/categories', 'list'])?.isInvalidated).toBe(true)
   })
 
   it('invalidates account statement caches after ledger transaction changes', async () => {

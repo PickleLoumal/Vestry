@@ -418,6 +418,11 @@ _BUDGET_TOOLS: list[dict[str, Any]] = [
 
 _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
     _function_tool(
+        name="ledger_categories_read",
+        description="Read the complete, fresh category tree with stable IDs, parent IDs, paths, income/expense types and archive state. No truncation. Use IDs from this read before proposing category changes; archived categories cannot receive new transactions.",
+        parameters={"type": "object", "properties": {"include_archived": {"type": "boolean", "default": False}}, "additionalProperties": False},
+    ),
+    _function_tool(
         name="ledger_transactions_query",
         description=(
             "The sole read-only tool for transaction-level ledger lookup. Use it to "
@@ -1414,8 +1419,8 @@ def _custom_tool_def(
                 "market_fx_rates": "3",
                 "market_macro_indicators": "2",
                 "market_quote_history": "2",
-                "goal_health_series_read": "2",
-            }.get(name, "1"),
+                "goal_health_series_read": "3",
+            }.get(name, "2" if group in {"budget", "quant"} else "1"),
             open_input_schema_paths=(),
         ),
         display=ToolDisplaySpec(
@@ -1513,7 +1518,7 @@ def _bookkeeping_suggest_tool_def(
         evidence=_evidence_spec_for_tool(name),
         catalog=ToolCatalogSpec(
             namespace="proposal",
-            contract_version="2",
+            contract_version="3",
             permission_class="read",
         ),
     )
@@ -1598,7 +1603,7 @@ def _ledger_read_tool_def(
                 )
             ),
             never_persist=True,
-            model_view="evidence_only",
+            model_view="full" if name == "ledger_categories_read" else "evidence_only",
             model_projector=model_projectors.get(name),
         ),
         display=ToolDisplaySpec(
@@ -1616,7 +1621,7 @@ def _ledger_read_tool_def(
         catalog=ToolCatalogSpec(
             namespace="ledger",
             contract_version=(
-                "3" if name == "ledger_credit_card_payment_options_read" else "1"
+                "3" if name == "ledger_credit_card_payment_options_read" else "2" if name in {"ledger_transactions_query", "ledger_merchant_spending_summary"} else "1"
             ),
             permission_class="read",
         ),
@@ -1770,16 +1775,17 @@ def _proposal_tool_def(
         catalog=ToolCatalogSpec(
             namespace="ledger",
             contract_version={
+                "propose_category_change": "2",
                 "propose_credit_card_payment": "3",
                 "propose_goal_definition_change": "2",
                 "propose_goal_lifecycle_transition": "2",
                 "propose_goal_funding_binding_change": "3",
                 "propose_goal_funds_transfer": "2",
                 "propose_goal_archive": "2",
-                "propose_installment": "3",
-                "propose_subscription_change": "5",
-                "propose_transaction": "3",
-                "propose_transactions": "3",
+                "propose_installment": "4",
+                "propose_subscription_change": "6",
+                "propose_transaction": "4",
+                "propose_transactions": "4",
             }.get(name, "1"),
             permission_class="write",
             open_input_schema_paths=(

@@ -54,6 +54,7 @@ function DrilldownBody({
   const navigate = useNavigate()
   const { data, isLoading, isError } = useTransactionsList({
     categoryId: selected.categoryId,
+    rootCategoryId: selected.rootCategoryId,
     includeDescendants: true,
     startDate: range.start,
     endDate: range.end,

@@ -78,6 +78,13 @@
       "source_override": null,
       "summary": "Card statement preview"
     },
+    "ledger_categories_read": {
+      "extractors": [
+        "extract_categories_read_evidence"
+      ],
+      "source_override": null,
+      "summary": "Ledger categories"
+    },
     "ledger_credit_card_payment_options_read": {
       "extractors": [
         "extract_credit_card_payment_options_evidence"
@@ -196,7 +203,9 @@
     "budget_analyze_execution",
     "budget_get_plan",
     "ledger_accounts_read",
+    "ledger_categories_read",
     "ledger_transactions_query",
+    "propose_category_change",
     "propose_transaction",
     "propose_transactions",
     "quant_account_snapshot",
@@ -224,6 +233,7 @@
     "goal_portfolio_read",
     "ledger_accounts_read",
     "ledger_card_statement_read",
+    "ledger_categories_read",
     "ledger_credit_card_payment_options_read",
     "ledger_merchant_spending_summary",
     "ledger_subscriptions_read",
@@ -234,6 +244,7 @@
     "market_quote_history",
     "propose_account_reconciliation",
     "propose_budget_plan",
+    "propose_category_change",
     "propose_credit_card_payment",
     "propose_goal_archive",
     "propose_goal_definition_change",
@@ -270,6 +281,7 @@
     "goal_portfolio_read",
     "ledger_accounts_read",
     "ledger_card_statement_read",
+    "ledger_categories_read",
     "ledger_credit_card_payment_options_read",
     "ledger_merchant_spending_summary",
     "ledger_subscriptions_read",
@@ -280,6 +292,7 @@
     "market_quote_history",
     "propose_account_reconciliation",
     "propose_budget_plan",
+    "propose_category_change",
     "propose_credit_card_payment",
     "propose_goal_archive",
     "propose_goal_definition_change",
@@ -732,14 +745,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "3",
         "exposure": "searchable",
         "namespace": "proposal",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:476a40ab8e7ba663201e6001b8d5cd097501ccc2ed1612761b68ae597499395b",
-        "tool_ref": "bookkeeping_suggest_defaults@2"
+        "tool_ref": "bookkeeping_suggest_defaults@3"
       },
       "display": {
         "activity_surface": "work",
@@ -820,14 +833,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
         "namespace": "budget",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:0bf4db0ed4cc852b15753c0036765395283618958868116405ed05ed20817d8b",
-        "tool_ref": "budget_analyze_execution@1"
+        "tool_ref": "budget_analyze_execution@2"
       },
       "display": {
         "activity_surface": "work",
@@ -912,14 +925,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
         "namespace": "budget",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:5e7cb2b81aba8c1c62d07a4c7e39cc85f8e374142d83ca0320b24d29395ccd1d",
-        "tool_ref": "budget_get_plan@1"
+        "tool_ref": "budget_get_plan@2"
       },
       "display": {
         "activity_surface": "work",
@@ -980,14 +993,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "budget",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:af9fc7e631c28b49fc23bad881f638785f84d02d7caabeae59e93bb36695a519",
-        "tool_ref": "budget_history_read@1"
+        "tool_ref": "budget_history_read@2"
       },
       "display": {
         "activity_surface": "work",
@@ -1168,14 +1181,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "3",
         "exposure": "searchable",
         "namespace": "goals",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:85ff2c402717bc0832c02bd6604f996c446b85451f95e9cc3fc1af1610795501",
-        "tool_ref": "goal_health_series_read@2"
+        "tool_ref": "goal_health_series_read@3"
       },
       "display": {
         "activity_surface": "work",
@@ -1463,6 +1476,66 @@
     {
       "aliases": [],
       "catalog": {
+        "contract_version": "1",
+        "exposure": "direct",
+        "namespace": "ledger",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:2a099137fa664cfdcaf7377a409c7e43e65f42da0a5bf5fa1a6e075417bb709f",
+        "tool_ref": "ledger_categories_read@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "read",
+        "collapse_kind": "read",
+        "group": "ledger",
+        "interaction_kind": "none",
+        "result_kind": "text",
+        "result_surface": "work",
+        "user_facing_name": "Ledger Categories Read"
+      },
+      "evidence": {
+        "default_summary": "Ledger categories",
+        "extractors": [
+          "extract_categories_read_evidence"
+        ],
+        "source_override": null
+      },
+      "is_native": false,
+      "name": "ledger_categories_read",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "model_view": "full",
+        "never_persist": true,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Read the complete, fresh category tree with stable IDs, parent IDs, paths, income/expense types and archive state. No truncation. Use IDs from this read before proposing category changes; archived categories cannot receive new transactions.",
+        "name": "ledger_categories_read",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "include_archived": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
         "contract_version": "3",
         "exposure": "searchable",
         "namespace": "ledger",
@@ -1531,14 +1604,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:deb41ecb3c436ac0726a1ea651be2f5b8bfad112da9577da260dbe543c70063f",
-        "tool_ref": "ledger_merchant_spending_summary@1"
+        "tool_ref": "ledger_merchant_spending_summary@2"
       },
       "display": {
         "activity_surface": "work",
@@ -1702,14 +1775,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:80162ea433cf7164f78ff24842738b515c63e215fc65d06baeea0ed0dbe0dfab",
-        "tool_ref": "ledger_transactions_query@1"
+        "tool_ref": "ledger_transactions_query@2"
       },
       "display": {
         "activity_surface": "work",
@@ -2381,6 +2454,315 @@
             "scope_fingerprint",
             "scenarios"
           ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "2",
+        "exposure": "direct",
+        "namespace": "ledger",
+        "permission_class": "write",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:53679b1bbc7e9661d0c94f12ecde99c7e32688d62eab228a3b4886102b8b6e80",
+        "tool_ref": "propose_category_change@2"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
+        "collapse_kind": "default",
+        "group": "proposal",
+        "interaction_kind": "proposal",
+        "result_kind": "approval",
+        "result_surface": "answer_body",
+        "user_facing_name": "Propose Category Change"
+      },
+      "evidence": {
+        "default_summary": "",
+        "extractors": [],
+        "source_override": null
+      },
+      "is_native": false,
+      "name": "propose_category_change",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "model_view": "interaction_ref",
+        "never_persist": true,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Prepare a category creation, rename, reparent, income/expense type change, or deletion for approval. Read ledger_categories_read for current IDs first. Structural changes clear affected category budget allocations from this month forward, preserving totals, tags, other categories and past months. Existing transactions retain their booking-time ancestry. Referenced categories are archived; active subscriptions/installments and child categories block deletion. Never change the type of a category with financial history.",
+        "name": "propose_category_change",
+        "parameters": {
+          "$defs": {
+            "CategoryCreate": {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "const": "create",
+                  "title": "Action",
+                  "type": "string"
+                },
+                "category_type": {
+                  "default": "expense",
+                  "enum": [
+                    "income",
+                    "expense"
+                  ],
+                  "title": "Category Type",
+                  "type": "string"
+                },
+                "color": {
+                  "anyOf": [
+                    {
+                      "maxLength": 7,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Color"
+                },
+                "icon_key": {
+                  "anyOf": [
+                    {
+                      "maxLength": 64,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Icon Key"
+                },
+                "name": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "title": "Name",
+                  "type": "string"
+                },
+                "notes": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Notes"
+                },
+                "parent_id": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Parent Id"
+                },
+                "sort_order": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Sort Order"
+                }
+              },
+              "required": [
+                "name",
+                "action"
+              ],
+              "title": "CategoryCreate",
+              "type": "object"
+            },
+            "CategoryDelete": {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "const": "delete",
+                  "title": "Action",
+                  "type": "string"
+                },
+                "category_id": {
+                  "title": "Category Id",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "action",
+                "category_id"
+              ],
+              "title": "CategoryDelete",
+              "type": "object"
+            },
+            "CategoryUpdate": {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "const": "update",
+                  "title": "Action",
+                  "type": "string"
+                },
+                "category_id": {
+                  "title": "Category Id",
+                  "type": "string"
+                },
+                "category_type": {
+                  "anyOf": [
+                    {
+                      "enum": [
+                        "income",
+                        "expense"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Category Type"
+                },
+                "color": {
+                  "anyOf": [
+                    {
+                      "maxLength": 7,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Color"
+                },
+                "icon_key": {
+                  "anyOf": [
+                    {
+                      "maxLength": 64,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Icon Key"
+                },
+                "name": {
+                  "anyOf": [
+                    {
+                      "maxLength": 255,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Name"
+                },
+                "notes": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Notes"
+                },
+                "parent_id": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Parent Id"
+                },
+                "sort_order": {
+                  "anyOf": [
+                    {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Sort Order"
+                }
+              },
+              "required": [
+                "action",
+                "category_id"
+              ],
+              "title": "CategoryUpdate",
+              "type": "object"
+            }
+          },
+          "additionalProperties": false,
+          "properties": {
+            "change": {
+              "discriminator": {
+                "mapping": {
+                  "create": "#/$defs/CategoryCreate",
+                  "delete": "#/$defs/CategoryDelete",
+                  "update": "#/$defs/CategoryUpdate"
+                },
+                "propertyName": "action"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/CategoryCreate"
+                },
+                {
+                  "$ref": "#/$defs/CategoryUpdate"
+                },
+                {
+                  "$ref": "#/$defs/CategoryDelete"
+                }
+              ],
+              "title": "Change"
+            }
+          },
+          "required": [
+            "change"
+          ],
+          "title": "CategoryProposalArguments",
           "type": "object"
         },
         "strict": false,
@@ -3909,14 +4291,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "3",
+        "contract_version": "4",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:fa3d177ef10c3f0fda88875b3fa4c7bb752cac4d5f7115d39589b15d115eb636",
-        "tool_ref": "propose_installment@3"
+        "tool_ref": "propose_installment@4"
       },
       "display": {
         "activity_surface": "work",
@@ -4080,14 +4462,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "5",
+        "contract_version": "6",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:98661154d0fe0c83a48e4e552f179e51122b94bfa5fd313cede731250078d5bc",
-        "tool_ref": "propose_subscription_change@5"
+        "tool_ref": "propose_subscription_change@6"
       },
       "display": {
         "activity_surface": "work",
@@ -4452,14 +4834,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "3",
+        "contract_version": "4",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:34980e64d0c2bbb256a04377a1de4108f36625ec09b28bcf89e4b4312776fab5",
-        "tool_ref": "propose_transaction@3"
+        "tool_ref": "propose_transaction@4"
       },
       "display": {
         "activity_surface": "work",
@@ -4565,14 +4947,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "3",
+        "contract_version": "4",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:742ea192178f6f9cf7cb93dd37b4ccd204e45fd2d6e8653bd9cad3fc54021501",
-        "tool_ref": "propose_transactions@3"
+        "tool_ref": "propose_transactions@4"
       },
       "display": {
         "activity_surface": "work",
@@ -4689,14 +5071,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:ec0be71d215cb427e8eeb1655f4357950aecd54af2511d76a22c75e4a48b7615",
-        "tool_ref": "quant_account_snapshot@1"
+        "tool_ref": "quant_account_snapshot@2"
       },
       "display": {
         "activity_surface": "work",
@@ -4749,14 +5131,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:289273784eab18b62a98cd322d51f1b899ade40280a324a12c103aa2fa89a329",
-        "tool_ref": "quant_deep_scan@1"
+        "tool_ref": "quant_deep_scan@2"
       },
       "display": {
         "activity_surface": "work",
@@ -4823,14 +5205,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:aecf0bb4b8093e3e9328d82632a2200b0a91f3359935190934019c8015047610",
-        "tool_ref": "quant_get_balance@1"
+        "tool_ref": "quant_get_balance@2"
       },
       "display": {
         "activity_surface": "work",
@@ -4892,14 +5274,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:19ea542ca4b53b7286f5f6c43fff3bc49b39b38652f58108cb222a25ffaac1b4",
-        "tool_ref": "quant_get_cashflow@1"
+        "tool_ref": "quant_get_cashflow@2"
       },
       "display": {
         "activity_surface": "work",
@@ -4963,14 +5345,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:49f570d8ef81b1c3ada26ae4d12485458cd5d713afd5bd32293b6e0b7fa78c60",
-        "tool_ref": "quant_get_expenses@1"
+        "tool_ref": "quant_get_expenses@2"
       },
       "display": {
         "activity_surface": "work",
@@ -5100,14 +5482,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:6a75feb0c5b3111c8170dab18e4a7356344df09dcef18cadb2d8f855258cc205",
-        "tool_ref": "quant_get_income@1"
+        "tool_ref": "quant_get_income@2"
       },
       "display": {
         "activity_surface": "work",

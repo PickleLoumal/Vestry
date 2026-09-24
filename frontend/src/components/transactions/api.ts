@@ -71,6 +71,7 @@ export const transactionKeys = {
     startDate?: string
     endDate?: string
     tag?: TransactionFilterParam
+    rootCategoryId?: string
     categoryId?: TransactionFilterParam
     tagOperator?: TransactionFilterOperator
     categoryOperator?: TransactionFilterOperator
@@ -102,6 +103,7 @@ export const transactionKeys = {
 export async function invalidateLedgerDerivedQueries(queryClient: QueryClient) {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
+    queryClient.invalidateQueries({ queryKey: ['/categories'] }),
     queryClient.invalidateQueries({ queryKey: ['quant'] }),
     queryClient.invalidateQueries({ queryKey: ['goals'] }),
     queryClient.invalidateQueries({
@@ -193,6 +195,7 @@ type TransactionsListQueryParams = {
   startDate?: string
   endDate?: string
   tag?: TransactionFilterParam
+  rootCategoryId?: string
   categoryId?: TransactionFilterParam
   tagOperator?: TransactionFilterOperator
   categoryOperator?: TransactionFilterOperator
@@ -210,6 +213,7 @@ function transactionsListQueryOptions(params: TransactionsListQueryParams = {}) 
     endDate,
     tag,
     categoryId,
+    rootCategoryId,
     tagOperator = 'any',
     categoryOperator = 'any',
     includeDescendants = true,
@@ -224,6 +228,7 @@ function transactionsListQueryOptions(params: TransactionsListQueryParams = {}) 
       })
       if (startDate) searchParams.set('start_date', startDate)
       if (accountId) searchParams.set('account_id', accountId)
+      if (rootCategoryId) searchParams.set('root_category_id', rootCategoryId)
       if (endDate) searchParams.set('end_date', endDate)
       appendRepeatedFilter(searchParams, 'tag', tag, { dropAll: true })
       if (tagOperator === 'not') searchParams.set('tag_operator', tagOperator)

@@ -380,19 +380,6 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
     ) -> list[dict[str, Any]]:
         normalized_tags = _normalize_filter_values(tag)
         rate_cache: dict[tuple[str, str, str], Decimal] = {}
-        category_cache: dict[tuple[str | None, str], dict[str, Any]] = {}
-        category_rows = (
-            (
-                await session.execute(
-                    select(CategoryModel).where(CategoryModel.ledger_id == ledger_id)
-                )
-            )
-            .scalars()
-            .all()
-        )
-        category_map: dict[Any, CategoryModel] = {
-            category.id: category for category in category_rows
-        }
         flows = await load_posted_flows(
             session=session,
             ledger_id=ledger_id,
@@ -428,12 +415,20 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 ledger_id=ledger_id,
                 rate_cache=rate_cache,
             )
-            category_snapshot = self._category_snapshot_from_map(
-                category_id=flow.category_id,
-                fallback_name="Uncategorized",
-                cat_map=category_map,
-                cache=category_cache,
-            )
+            category_snapshot = flow.category_snapshot
+            if category_snapshot is None:
+                if flow.category_id is not None:
+                    raise ValueError(
+                        "Posted category history is missing; "
+                        "run the category history migration"
+                    )
+                category_snapshot = {
+                    "id": None,
+                    "root_id": None,
+                    "root_name": "Uncategorized",
+                    "name": "Uncategorized",
+                    "path": "Uncategorized",
+                }
             rows.append(
                 {
                     "id": self._uuid_str(flow.transaction_id),
@@ -597,8 +592,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             )
             liquidity_coverage_payload = liquidity_coverage.to_dict()
             if not exact:
-                liquidity_coverage_payload["liquid_assets"] = (
-                    _quantized_money_float(liquid_assets, base_currency)
+                liquidity_coverage_payload["liquid_assets"] = _quantized_money_float(
+                    liquid_assets, base_currency
                 )
                 if liquidity_coverage.average_monthly_expense is not None:
                     liquidity_coverage_payload["average_monthly_expense"] = (
@@ -1820,6 +1815,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         .where(
                             CategoryModel.ledger_id == ledger_id,
                             CategoryModel.type == "expense",
+                            CategoryModel.archived_at.is_(None),
                         )
                         .order_by(CategoryModel.name.asc())
                     )
@@ -2081,19 +2077,6 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 position_dates=tuple(position_date_by_label.values()),
             )
 
-            category_rows = (
-                (
-                    await session.execute(
-                        select(CategoryModel).where(
-                            CategoryModel.ledger_id == ledger_id
-                        )
-                    )
-                )
-                .scalars()
-                .all()
-            )
-            cat_map: dict[Any, CategoryModel] = {c.id: c for c in category_rows}
-
             flow_rows = await self.load_posted_flow_rows(
                 session=session,
                 ledger_id=ledger_id,
@@ -2108,8 +2091,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         label_set = set(month_labels)
         calc_label_set = set(calc_month_labels)
 
-        # Per-category DIRECT amounts (not yet rolled up into parents).
-        direct: dict[str, dict[str, dict[str, Decimal]]] = {}
+        # Group each booking by its saved parent, including after a reparent.
+        rolled: dict[str, dict[str, dict[str, Decimal]]] = {}
         meta: dict[str, dict[str, Any]] = {}
         month_income: dict[str, Decimal] = dict.fromkeys(month_labels, Decimal("0"))
         month_expense: dict[str, Decimal] = dict.fromkeys(month_labels, Decimal("0"))
@@ -2118,13 +2101,13 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         )
 
         def _ensure_bucket(key: str) -> dict[str, dict[str, Decimal]]:
-            bucket = direct.get(key)
+            bucket = rolled.get(key)
             if bucket is None:
                 bucket = {
                     "income": dict.fromkeys(calc_month_labels, Decimal("0")),
                     "expense": dict.fromkeys(calc_month_labels, Decimal("0")),
                 }
-                direct[key] = bucket
+                rolled[key] = bucket
             return bucket
 
         for row in flow_rows:
@@ -2154,9 +2137,36 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     },
                 )
             else:
-                key = str(category_id)
-            bucket = _ensure_bucket(key)
-            bucket[flow_type][month_key] += amount
+                root_id = str(row["root_category_id"])
+                parent_id = root_id if root_id != str(category_id) else None
+                key = f"{parent_id}:{category_id}" if parent_id else str(category_id)
+                meta.setdefault(
+                    key,
+                    {
+                        "category_id": str(category_id),
+                        "category_name": row["category_name"],
+                        "category_path": row["category_path"],
+                        "parent_id": parent_id,
+                        "type": flow_type,
+                        "icon_key": row.get("category_icon_key"),
+                        "depth": 1 if parent_id else 0,
+                    },
+                )
+                if parent_id:
+                    meta.setdefault(
+                        root_id,
+                        {
+                            "category_id": root_id,
+                            "category_name": row["root_category_name"],
+                            "category_path": row["root_category_name"],
+                            "parent_id": None,
+                            "type": flow_type,
+                            "icon_key": None,
+                            "depth": 0,
+                        },
+                    )
+                    _ensure_bucket(root_id)[flow_type][month_key] += amount
+            _ensure_bucket(key)[flow_type][month_key] += amount
             if flow_type == "expense":
                 calc_month_expense[month_key] += amount
             if month_key in label_set:
@@ -2165,56 +2175,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 else:
                     month_expense[month_key] += amount
 
-        # Roll DIRECT amounts up into every ancestor (self included) so each
-        # level reflects its subtree total.
-        rolled: dict[str, dict[str, dict[str, Decimal]]] = {}
-
-        def _roll_into(key: str, by_type: dict[str, dict[str, Decimal]]) -> None:
-            target = rolled.get(key)
-            if target is None:
-                target = {
-                    "income": dict.fromkeys(calc_month_labels, Decimal("0")),
-                    "expense": dict.fromkeys(calc_month_labels, Decimal("0")),
-                }
-                rolled[key] = target
-            for flow_type, monthly in by_type.items():
-                for month_key, value in monthly.items():
-                    target[flow_type][month_key] += value
-
-        for key, by_type in direct.items():
-            if key.startswith("uncat:"):
-                _roll_into(key, by_type)
-                continue
-            # Walk self + ancestors via the adjacency-list parent chain.
-            try:
-                node_id = uuid.UUID(key)
-            except (ValueError, AttributeError, TypeError):
-                node_id = None
-            chain_ids: list[str] = [key]
-            visited: set[Any] = set()
-            cursor = cat_map.get(node_id) if node_id is not None else None
-            if cursor is not None:
-                visited.add(cursor.id)
-                parent_cursor = cursor.parent_id
-                while parent_cursor is not None and parent_cursor not in visited:
-                    parent = cat_map.get(parent_cursor)
-                    if parent is None:
-                        break
-                    chain_ids.append(str(parent.id))
-                    visited.add(parent.id)
-                    parent_cursor = parent.parent_id
-            for ancestor_key in chain_ids:
-                _roll_into(ancestor_key, by_type)
-                self._ensure_category_meta(ancestor_key, meta, cat_map)
-
         rows: list[dict[str, Any]] = []
         for key, totals in rolled.items():
-            row_meta = meta.get(key)
-            if row_meta is None:
-                self._ensure_category_meta(key, meta, cat_map)
-                row_meta = meta.get(key)
-            if row_meta is None:
-                continue
+            row_meta = meta[key]
             if not any(
                 totals["income"].get(label, Decimal("0"))
                 or totals["expense"].get(label, Decimal("0"))
@@ -2371,35 +2334,6 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             "rows": rows,
         }
 
-    def _ensure_category_meta(
-        self,
-        key: str,
-        meta: dict[str, dict[str, Any]],
-        cat_map: dict[Any, CategoryModel],
-    ) -> None:
-        """Populate ``meta[key]`` from the eager-loaded category map if missing."""
-        if key in meta:
-            return
-        try:
-            node_id = uuid.UUID(key)
-        except (ValueError, AttributeError, TypeError):
-            return
-        category = cat_map.get(node_id)
-        if category is None:
-            return
-        path = self._category_path_from_map(category, cat_map)
-        meta[key] = {
-            "category_id": str(category.id),
-            "category_name": category.name,
-            "category_path": path,
-            "parent_id": str(category.parent_id)
-            if category.parent_id is not None
-            else None,
-            "type": (category.type or "expense").lower(),
-            "icon_key": category.icon_key,
-            "depth": max(0, path.count(" / ")),
-        }
-
     async def get_balance_summary(
         self, include_breakdown: bool = False
     ) -> dict[str, Any]:
@@ -2421,66 +2355,6 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             result["financial_structure"] = net_worth.get("financial_structure", {})
         return result
 
-    async def _resolve_category_filter_ids(
-        self,
-        *,
-        session,
-        ledger_id,
-        category_id: str | None,
-        include_descendants: bool = True,
-    ) -> set[Any] | None:
-        """Resolve a category filter to matching category ids (optional subtree)."""
-        if not category_id:
-            return None
-        root_uuid = self._coerce_uuid(category_id)
-        if root_uuid is None:
-            return None
-        ids: set[Any] = {root_uuid}
-        if not include_descendants:
-            return ids
-        rows = (
-            await session.execute(
-                select(CategoryModel.id, CategoryModel.parent_id).where(
-                    CategoryModel.ledger_id == ledger_id
-                )
-            )
-        ).all()
-        children_by_parent: dict[Any, list[Any]] = {}
-        for child_id, parent_id in rows:
-            if parent_id is not None:
-                children_by_parent.setdefault(parent_id, []).append(child_id)
-        stack = [root_uuid]
-        while stack:
-            current = stack.pop()
-            for child in children_by_parent.get(current, []):
-                if child not in ids:
-                    ids.add(child)
-                    stack.append(child)
-        return ids
-
-    async def _resolve_category_filters_ids(
-        self,
-        *,
-        session,
-        ledger_id,
-        category_id: str | list[str] | None,
-        include_descendants: bool = True,
-    ) -> set[Any] | None:
-        roots = _normalize_filter_values(category_id)
-        if not roots:
-            return None
-        resolved: set[Any] = set()
-        for root in roots:
-            root_ids = await self._resolve_category_filter_ids(
-                session=session,
-                ledger_id=ledger_id,
-                category_id=root,
-                include_descendants=include_descendants,
-            )
-            if root_ids:
-                resolved.update(root_ids)
-        return resolved
-
     async def get_transaction_summary(
         self,
         *,
@@ -2496,12 +2370,10 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
             base_currency = await self._reporting_currency(session, ledger_id)
-            category_ids = await self._resolve_category_filters_ids(
-                session=session,
-                ledger_id=ledger_id,
-                category_id=category_id,
-                include_descendants=include_descendants,
-            )
+            category_ids = {
+                self._coerce_uuid(value)
+                for value in _normalize_filter_values(category_id)
+            } or None
             flow_rows = await self.load_posted_flow_rows(
                 session=session,
                 ledger_id=ledger_id,
@@ -2520,8 +2392,11 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     row
                     for row in flow_rows
                     if (
-                        row.get("category_id") is not None
-                        and str(row["category_id"]) in allowed
+                        str(row.get("category_id")) in allowed
+                        or (
+                            include_descendants
+                            and str(row.get("root_category_id")) in allowed
+                        )
                     )
                     == (category_operator == "any")
                 ]
@@ -3154,136 +3029,6 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         if mode == "month":
             return f"{tx_date.year}-{tx_date.month:02d}"
         return category_name
-
-    def _category_snapshot_from_map(
-        self,
-        *,
-        category_id,
-        fallback_name: str,
-        cat_map: dict[Any, CategoryModel],
-        cache: dict[tuple[str | None, str], dict[str, Any]],
-    ) -> dict[str, Any]:
-        """In-memory variant of ``_category_snapshot`` — resolves category id +
-        full path against an eager-loaded ``cat_map`` without touching the DB.
-
-        Used by ``load_posted_flow_rows`` to avoid the N+1 round-trip pattern where each
-        transaction/posting would trigger ``session.get()`` + recursive
-        parent fetches over a high-RTT (~200ms) Supabase link.
-        """
-        cache_key = (self._uuid_str(category_id), str(fallback_name))
-        cached = cache.get(cache_key)
-        if cached is not None:
-            return cached
-
-        label = str(fallback_name or "Uncategorized")
-        if category_id is None:
-            snapshot = {
-                "id": None,
-                "root_id": None,
-                "root_name": label,
-                "name": label,
-                "path": label,
-                "icon_key": None,
-            }
-            cache[cache_key] = snapshot
-            return snapshot
-
-        category = cat_map.get(category_id)
-        if category is None:
-            snapshot = {
-                "id": self._uuid_str(category_id),
-                "root_id": self._uuid_str(category_id),
-                "root_name": label,
-                "name": label,
-                "path": label,
-                "icon_key": None,
-            }
-            cache[cache_key] = snapshot
-            return snapshot
-
-        root = category
-        visited: set[Any] = set()
-        while root.parent_id is not None and root.parent_id not in visited:
-            visited.add(root.id)
-            parent = cat_map.get(root.parent_id)
-            if parent is None:
-                break
-            root = parent
-
-        snapshot = {
-            "id": self._uuid_str(category.id),
-            "root_id": self._uuid_str(root.id),
-            "root_name": root.name,
-            "name": category.name,
-            "path": self._category_path_from_map(category, cat_map),
-            "icon_key": category.icon_key,
-        }
-        cache[cache_key] = snapshot
-        return snapshot
-
-    async def _category_snapshot(
-        self,
-        *,
-        session,
-        category_id,
-        fallback_name: str,
-        cache: dict[tuple[str | None, str], dict[str, Any]],
-    ) -> dict[str, Any]:
-        cache_key = (self._uuid_str(category_id), str(fallback_name))
-        cached = cache.get(cache_key)
-        if cached is not None:
-            return cached
-
-        label = str(fallback_name or "Uncategorized")
-        if category_id is None:
-            snapshot = {"id": None, "name": label, "path": label, "icon_key": None}
-            cache[cache_key] = snapshot
-            return snapshot
-
-        if not hasattr(session, "get"):
-            snapshot = {
-                "id": self._uuid_str(category_id),
-                "name": label,
-                "path": label,
-                "icon_key": None,
-            }
-            cache[cache_key] = snapshot
-            return snapshot
-
-        category = await session.get(CategoryModel, category_id)
-        if category is None:
-            snapshot = {
-                "id": self._uuid_str(category_id),
-                "name": label,
-                "path": label,
-                "icon_key": None,
-            }
-            cache[cache_key] = snapshot
-            return snapshot
-
-        snapshot = {
-            "id": self._uuid_str(category.id),
-            "name": category.name,
-            "path": await self._category_path(session, category),
-            "icon_key": category.icon_key,
-        }
-        cache[cache_key] = snapshot
-        return snapshot
-
-    async def _category_path(self, session, category: CategoryModel) -> str:
-        names = [category.name]
-        cursor = category.parent_id
-        visited = {category.id}
-
-        while cursor is not None and cursor not in visited:
-            parent = await session.get(CategoryModel, cursor)
-            if parent is None:
-                break
-            names.append(parent.name)
-            visited.add(parent.id)
-            cursor = parent.parent_id
-
-        return " / ".join(reversed(names))
 
     def _category_path_from_map(
         self,

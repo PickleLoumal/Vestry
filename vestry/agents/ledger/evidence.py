@@ -2722,3 +2722,42 @@ __all__ = [
     "extract_transactions_query_evidence",
     "extract_upcoming_payments_read_evidence",
 ]
+
+
+def extract_categories_read_evidence(
+    payload: dict[str, Any],
+) -> list[EvidenceObservation]:
+    rows: list[dict[str, Any]] = []
+    _add_scalar_evidence(
+        rows,
+        label="Category count",
+        value=payload["total"],
+        display_value=str(payload["total"]),
+        unit="count",
+        locator="total",
+        api_endpoint="GET /categories",
+        calculation_method="Count of categories in the captured tree",
+        group="categories",
+        entity_scope=payload["ledger_id"],
+        measure="category_count",
+    )
+    for index, category in enumerate(payload["items"]):
+        _add_scalar_evidence(
+            rows,
+            label=f"{category['full_path']} transaction count",
+            value=category["transaction_count"],
+            display_value=str(category["transaction_count"]),
+            unit="count",
+            locator=f"items.{index}.transaction_count",
+            api_endpoint="GET /categories",
+            calculation_method="Posted transactions assigned directly to this category",
+            group="categories",
+            entity_scope=category["id"],
+            measure="transaction_count",
+            metadata={
+                "entity_type": "category",
+                "source_record_key": category["id"],
+                "source_revision": payload["source_revision"],
+            },
+        )
+    return _materialize_observations(rows)
