@@ -720,3 +720,20 @@ async def test_commit_workflow_persists_unexpected_worker_failure(monkeypatch) -
             "error": "unexpected commit failure",
         }
     ]
+
+
+def test_duplicate_evidence_dependencies_do_not_expand_selected_rows():
+    from tests.test_csv_import_review_resolver import _row
+
+    row = _row(
+        1,
+        duplicate={
+            "matches": [
+                {"transaction_id": "csv-row:1"},
+                {"transaction_id": "csv-row:2"},
+                {"transaction_id": "ledger-id"},
+                {"transaction_id": "csv-row:invalid"},
+            ]
+        },
+    )
+    assert workflow_module._review_resolution_dependency_row_numbers((row,), {}) == {2}

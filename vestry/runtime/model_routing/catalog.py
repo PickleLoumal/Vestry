@@ -37,6 +37,7 @@ class ModelSlot(StrEnum):
     ATTRIBUTION_EVALUATOR = "attribution_evaluator"
     MEMORY_EXTRACTOR = "memory_extractor"
     CSV_IMPORT = "csv_import"
+    CSV_REVIEW_RESOLUTION = "csv_review_resolution"
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,6 +236,19 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             allowed_keys=frozenset({"typesafe:jev-1.13.0"}),
             has_enable_flag=True,
             default_enabled=False,
+        ),
+        SlotDefinition(
+            slot=ModelSlot.CSV_REVIEW_RESOLUTION,
+            group="Imports",
+            title="Intelligence Resolve",
+            description=(
+                "Resolves selected CSV review items with evidence-backed Jev choices."
+            ),
+            default_provider="typesafe",
+            default_model="jev-1.13.0",
+            allowed_keys=frozenset({"typesafe:jev-1.13.0"}),
+            has_enable_flag=True,
+            default_enabled=True,
         ),
         SlotDefinition(
             slot=ModelSlot.CSV_IMPORT,

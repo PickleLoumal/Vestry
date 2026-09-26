@@ -287,9 +287,9 @@ class CsvImportService:
             actor=owner_user_id,
         )
         with preferences_scope(model_preferences):
-            binding = resolve(ModelSlot.CSV_IMPORT)
+            binding = resolve(ModelSlot.CSV_REVIEW_RESOLUTION)
         if not binding.enabled:
-            raise CsvImportStateError("CSV import AI is disabled")
+            raise CsvImportStateError("Intelligence Resolve is disabled")
         claim = await self._store.begin_review_resolution_run(
             session_id=session_id,
             owner_user_id=owner_user_id,
@@ -297,7 +297,7 @@ class CsvImportService:
             row_ids=row_ids,
             provider=binding.provider,
             model=binding.model,
-            provider_mode=binding.mode or "direct",
+            provider_mode="jev_choice",
             prompt_version=CSV_RESOLUTION_AGENT_PROMPT_VERSION,
         )
         run = claim.run

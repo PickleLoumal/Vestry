@@ -650,19 +650,6 @@ class Settings(BaseSettings):
             "be marked resolved. Lower-confidence rows remain needs_user."
         ),
     )
-    csv_review_resolution_max_provider_turns: int = Field(
-        default=3,
-        ge=1,
-        le=5,
-        validation_alias=AliasChoices(
-            "csv_review_resolution_max_provider_turns",
-            "CSV_REVIEW_RESOLUTION_MAX_PROVIDER_TURNS",
-        ),
-        description=(
-            "Maximum provider turns for one CSV Review stream when a proposal is "
-            "rejected by the typed validator."
-        ),
-    )
     # =====================================================
     # Ledger PostgreSQL Configuration
     # =====================================================

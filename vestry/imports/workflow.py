@@ -128,6 +128,11 @@ def _review_resolution_dependency_row_numbers(
         for value in relationship.get("related_row_numbers", ()):
             if isinstance(value, int) and value > 0:
                 dependencies.add(value)
+        for match in (row.duplicate or {}).get("matches", ()):
+            identifier = str(match.get("transaction_id") or "")
+            number = identifier.removeprefix("csv-row:")
+            if identifier.startswith("csv-row:") and number.isdigit():
+                dependencies.add(int(number))
     for group in recurring_candidate_row_groups_from_mapping(mapping):
         if selected.intersection(group):
             dependencies.update(group)

@@ -13,7 +13,7 @@ import json
 import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, cast
 
@@ -24,6 +24,7 @@ from vestry.imports.contracts import (
     CsvReviewResolutionItem,
     CsvReviewResolutionItemStatus,
 )
+from vestry.imports.normalization import source_external_id
 from vestry.imports.recurring import (
     normalize_recurring_review,
     recurring_candidate_entries,
@@ -86,7 +87,7 @@ from vestry.imports.review_resolution_agent import (
     CsvResolutionValidationError,
     CsvResolutionValidationResult,
 )
-from vestry.imports.row_readiness import compute_row_readiness
+from vestry.imports.row_readiness import compute_row_readiness, duplicate_decision
 from vestry.logging import get_logger
 
 logger = get_logger(__name__)
@@ -270,9 +271,7 @@ def _category_catalog(
     }
     pending_paths = {
         key: tuple(
-            str(value).strip()
-            for value in match.get("path", ())
-            if str(value).strip()
+            str(value).strip() for value in match.get("path", ()) if str(value).strip()
         )
         for key, match in pending_by_key.items()
     }
@@ -337,6 +336,14 @@ def _account_catalog(
                 "id": reference.id,
                 "name": reference.name,
                 "currency": reference.currency,
+                "source_values": sorted(
+                    {
+                        str(match["source_value"])
+                        for match in account_matches
+                        if str(match.get("entity_id") or "") == account.account_id
+                        and match.get("source_value")
+                    }
+                ),
                 "institution": account.institution,
                 "account_type": account.account_type,
                 "card_last4": account.card_last4,
@@ -543,7 +550,15 @@ def _row_frontier(
     )
     recurring = _recurring_frontier(row, mapping)
     frontier = route_review_frontier(
-        issues=(value for value in row.issues if isinstance(value, Mapping)),
+        issues=(
+            value
+            for value in row.issues
+            if isinstance(value, Mapping)
+            and not (
+                value.get("code") == "possible_duplicate"
+                and duplicate_decision(row) != "none"
+            )
+        ),
         blockers=blockers,
         recurring_fields=recurring.pending_fields if recurring is not None else (),
     )
@@ -594,6 +609,8 @@ def _duplicate_candidates(
     *,
     alias: str,
     context: CsvImportAnalysisContext,
+    rows_by_number: Mapping[int, CsvImportRow],
+    mapping: Mapping[str, Any],
 ) -> tuple[tuple[dict[str, Any], ...], dict[str, str]]:
     duplicate = row.duplicate if isinstance(row.duplicate, Mapping) else {}
     raw_matches = duplicate.get("matches")
@@ -613,10 +630,24 @@ def _duplicate_candidates(
         candidate_alias = f"d:{alias}:{index}"
         aliases[candidate_alias] = transaction_id
         hydrated = by_id.get(transaction_id)
+        csv_number = transaction_id.removeprefix("csv-row:")
+        staged = (
+            rows_by_number.get(int(csv_number))
+            if transaction_id.startswith("csv-row:") and csv_number.isdigit()
+            else None
+        )
+        own_id = source_external_id(row.raw_data, mapping)
+        staged_id = source_external_id(staged.raw_data, mapping) if staged else None
         candidates.append(
             {
                 "alias": candidate_alias,
+                **(
+                    {"distinct_source_identity": True}
+                    if own_id and staged_id and own_id != staged_id
+                    else {}
+                ),
                 "transaction_id": transaction_id,
+                **({"untrusted_source_row": dict(staged.raw_data)} if staged else {}),
                 "kind": str(match.get("kind") or match.get("match_kind") or "unknown"),
                 "confidence": match.get("confidence"),
                 "decision": str(match.get("decision") or "none"),
@@ -838,9 +869,6 @@ def _row_request(
         }
         for group in state.frontier.groups
     ]
-    evidence_projectors = {
-        group.capability.evidence_projector for group in state.frontier.groups
-    }
     return {
         "row_ref": {
             "model_alias": alias,
@@ -929,11 +957,7 @@ def _row_request(
             }
             for value in dependency_rows
         ],
-        "untrusted_source_row": (
-            dict(row.raw_data)
-            if ReviewEvidenceProjectorId.MAPPING_PLAN in evidence_projectors
-            else None
-        ),
+        "untrusted_source_row": dict(row.raw_data),
     }
 
 
@@ -1034,7 +1058,7 @@ def _primary_capability_for_action(
     candidates = set(candidate_ids)
     return next(
         (value for value in preferred if value in candidates),
-        candidate_ids[0] if candidate_ids else preferred[0],
+        preferred[0],
     )
 
 
@@ -1167,7 +1191,7 @@ def _new_item(
             }
         ).encode()
     ).hexdigest()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return CsvReviewResolutionItem(
         id=uuid.uuid5(run_id, idempotency_key),
         run_id=run_id,
@@ -1279,7 +1303,13 @@ async def resolve_selected_review_rows(
     duplicate_aliases: dict[str, dict[str, str]] = {}
     duplicate_evidence: dict[str, tuple[dict[str, Any], ...]] = {}
     for alias, row in alias_to_row.items():
-        candidates, aliases = _duplicate_candidates(row, alias=alias, context=context)
+        candidates, aliases = _duplicate_candidates(
+            row,
+            alias=alias,
+            context=context,
+            rows_by_number=rows_by_number,
+            mapping=mapping,
+        )
         duplicate_evidence[alias] = candidates
         duplicate_aliases[alias] = aliases
 
@@ -1925,7 +1955,11 @@ async def resolve_selected_review_rows(
     ) -> ReviewRequiredInput:
         signals = tuple(
             signal
-            for group in row_states[alias].frontier.groups
+            for group in _row_frontier(
+                projected_rows[alias],
+                mapping=projected_mapping,
+                account_matches=account_matches,
+            ).frontier.groups
             for signal in group.signals
         )
         fields = (
@@ -2230,6 +2264,11 @@ async def resolve_selected_review_rows(
                 current_data = current_row.normalized_data
                 current_type = str(current_data.get("transaction_type") or "")
                 type_changes = transaction_type != current_type
+                semantic_transfer_allowed = (
+                    ReviewCapabilityId.TYPE_SEMANTIC in current_caps
+                    and type_changes
+                    and transaction_type == "transfer"
+                )
                 semantic_category_allowed = (
                     category is not None
                     and ReviewCapabilityId.TYPE_SEMANTIC in current_caps
@@ -2264,10 +2303,15 @@ async def resolve_selected_review_rows(
                     destination = None
 
                 unauthorized_fields: list[str] = []
-                if source is not None and not current_caps & {
-                    ReviewCapabilityId.SOURCE_ACCOUNT_CURRENCY,
-                    ReviewCapabilityId.TRANSFER_RELATIONSHIP,
-                }:
+                if (
+                    source is not None
+                    and not semantic_transfer_allowed
+                    and not current_caps
+                    & {
+                        ReviewCapabilityId.SOURCE_ACCOUNT_CURRENCY,
+                        ReviewCapabilityId.TRANSFER_RELATIONSHIP,
+                    }
+                ):
                     unauthorized_fields.append("source_account")
                 if (
                     category is not None
@@ -2278,6 +2322,7 @@ async def resolve_selected_review_rows(
                 if (
                     destination is not None
                     and ReviewCapabilityId.TRANSFER_RELATIONSHIP not in current_caps
+                    and not semantic_transfer_allowed
                 ):
                     unauthorized_fields.append("destination_account")
                 if type_changes and not (
@@ -2431,6 +2476,42 @@ async def resolve_selected_review_rows(
                             confirmed=True,
                         )
                     )
+                if (
+                    semantic_transfer_allowed
+                    and destination is not None
+                    and current_data.get("settled_amount") is None
+                    and not any(value is not None for value in settlement_fields)
+                ):
+                    transfer = next(
+                        action
+                        for action in actions
+                        if isinstance(action, ClassifyRowAction)
+                        and action.transaction_type == "transfer"
+                    )
+                    source_currency = (
+                        transfer.source_account.currency
+                        if transfer.source_account
+                        else str(
+                            (current_data.get("account") or {}).get("currency") or ""
+                        )
+                    )
+                    amount = _decimal_string(current_data.get("amount"))
+                    if (
+                        amount is not None
+                        and source_currency == current_currency
+                        and destination.currency == current_currency
+                    ):
+                        # The same-currency ledger contract fixes the counter-leg
+                        # at the source amount. Include it in the proposal that the
+                        # user approves, rather than spawning an artificial FX review.
+                        actions.append(
+                            SetSettlementAction(
+                                kind="set_settlement",
+                                settled_amount=Decimal(amount),
+                                settled_currency=current_currency,
+                                confirmed=True,
+                            )
+                        )
                 if not actions:
                     errors.append(
                         _validation_error("proposal_has_no_action", aliases=(alias,))
@@ -2507,7 +2588,6 @@ async def resolve_selected_review_rows(
                     )
                 )
                 planned_actions.append(((alias,), action))
-                local_suppressed[alias].add(ReviewCapabilityId.DUPLICATE)
                 touched.append(alias)
 
             elif family is ReviewToolFamily.RECURRING_REVIEW:

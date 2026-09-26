@@ -1626,8 +1626,9 @@ def test_selected_review_rows_enqueue_one_ai_resolution_run() -> None:
     assert run["status"] == "queued"
     assert run["selected_row_ids"] == [row["id"]]
     assert len(run["selection_hash"]) == 64
-    assert run["provider"]
-    assert run["model"]
+    assert run["provider"] == "typesafe"
+    assert run["model"] == "jev-1.13.0"
+    assert run["provider_mode"] == "jev_choice"
     repeated = client.post(
         f"/imports/{created['id']}/review-resolution-runs",
         json={"version": confirmed["version"], "row_ids": [row["id"]]},

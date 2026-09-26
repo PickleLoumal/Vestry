@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import json
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
@@ -34,12 +34,12 @@ from vestry.imports.review_actions import (
 from vestry.imports.review_capabilities import (
     CSV_REVIEW_CAPABILITY_REGISTRY,
     ReviewCapabilityId,
+    ReviewToolFamily,
 )
 from vestry.imports.review_resolver import (
     ReviewResolutionCapacityError,
     resolve_selected_review_rows,
 )
-from vestry.runtime.loop.model_loop import RuntimeCompleted
 
 RuntimeScript = Callable[[Any, dict[str, Any]], Awaitable[None]]
 
@@ -53,19 +53,68 @@ class CapturingRuntime:
         self.script = script
         self.requests = 0
         self.payloads: list[dict[str, Any]] = []
-        self.tool_registries: list[Any] = []
-        self.max_tool_calls: list[int] = []
 
-    async def stream(self, **kwargs: Any):
+    async def resolve(self, *, rows, catalogs, transfer_groups, submit, metadata):
+        """Exercise the canonical validator with code-owned proposals."""
+        del metadata
         self.requests += 1
-        registry = kwargs["tool_registry"]
-        payload = json.loads(kwargs["input_items"][0]["content"])
+        payload = {
+            "rows": [{"row": alias, **row} for alias, row in rows.items()],
+            "catalogs": catalogs,
+            "transfer_groups": transfer_groups,
+        }
         self.payloads.append(payload)
-        self.tool_registries.append(registry)
-        self.max_tool_calls.append(kwargs["max_tool_calls"])
+        families = {
+            "expense": ReviewToolFamily.TRANSACTION_RESOLUTION,
+            "income": ReviewToolFamily.TRANSACTION_RESOLUTION,
+            "transfer": ReviewToolFamily.TRANSACTION_RESOLUTION,
+            "entity_confirmation": ReviewToolFamily.ENTITY_CONFIRMATION,
+            "disposition": ReviewToolFamily.DISPOSITION,
+            "duplicate_decision": ReviewToolFamily.DUPLICATE_DECISION,
+            "recurring_review": ReviewToolFamily.RECURRING_REVIEW,
+            "mapping_resolution": ReviewToolFamily.MAPPING_RESOLUTION,
+            "transfer_group": ReviewToolFamily.TRANSFER_GROUP,
+            "needs_user": ReviewToolFamily.NEEDS_USER_OUTCOME,
+        }
+
+        def handler(kind):
+            async def send(arguments, *, call_id):
+                del call_id
+                proposal = dict(arguments)
+                if kind in {"expense", "income", "transfer"}:
+                    proposal["transaction_type"] = kind
+                if kind == "mapping_resolution":
+                    proposal["mapping"] = {"fields": proposal.pop("fields")}
+                    if "direction" in proposal:
+                        proposal["mapping"]["direction"] = proposal.pop("direction")
+                if kind == "needs_user":
+                    proposal["required_input"] = {
+                        key: proposal.pop(key)
+                        for key in ("reason_code", "fields", "prompt")
+                    }
+                if kind == "transfer_group":
+                    proposals = tuple(
+                        {
+                            **member,
+                            "transaction_type": "transfer",
+                            "transfer_group": proposal["group"],
+                            "confidence": proposal["confidence"],
+                            "evidence": proposal["evidence"],
+                        }
+                        for member in proposal["members"]
+                    )
+                else:
+                    proposals = (proposal,)
+                return await submit(families[kind], proposals)
+
+            return send
+
+        registry = SimpleNamespace(
+            handlers={"propose_csv_" + key: handler(key) for key in families}
+        )
         if self.script is not None:
             await self.script(registry, payload)
-        yield RuntimeCompleted(response_id=f"response-{self.requests}", usage={})
+        return {}, []
 
 
 def _context(
@@ -370,7 +419,7 @@ async def test_transfer_can_confirm_a_pending_counter_account_in_one_action() ->
     assert result.row_statuses == {str(row.id): "ready"}
 
 
-async def test_fifty_semantic_rows_use_one_stream_and_emit_incrementally() -> None:
+async def test_fifty_semantic_rows_validate_and_emit_incrementally() -> None:
     emitted: list[tuple[UUID, ...]] = []
     observed_emission_counts: list[int] = []
 
@@ -407,7 +456,6 @@ async def test_fifty_semantic_rows_use_one_stream_and_emit_incrementally() -> No
     result = await _resolve(rows=rows, runtime=runtime, sink=sink)
 
     assert runtime.requests == 1
-    assert runtime.max_tool_calls == [150]
     assert observed_emission_counts == list(range(1, 51))
     assert emitted == [(row.id,) for row in rows]
     assert len(result.items) == 50
@@ -1323,7 +1371,6 @@ async def test_public_capacity_accepts_500_and_rejects_501() -> None:
     result = await _resolve(rows=allowed, runtime=runtime)
 
     assert runtime.requests == 1
-    assert runtime.max_tool_calls == [1_500]
     assert len(result.row_statuses) == MAX_CSV_REVIEW_RESOLUTION_ROWS
     assert set(result.row_statuses.values()) == {"failed"}
 
