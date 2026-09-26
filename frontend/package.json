@@ -6,7 +6,10 @@
   "overrides": {
     "@radix-ui/react-presence": "1.1.6-rc.1780446666442",
     "react": "$react",
-    "react-dom": "$react-dom"
+    "react-dom": "$react-dom",
+    "@univerjs/core": {
+      "nanoid": "5.1.16"
+    }
   },
   "scripts": {
     "dev": "vite",
