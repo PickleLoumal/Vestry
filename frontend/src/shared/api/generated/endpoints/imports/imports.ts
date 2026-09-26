@@ -28,6 +28,7 @@ import type {
   CsvImportCategoriesConfirmRequest,
   CsvImportCategoryStrategyResponse,
   CsvImportMappingUpdateRequest,
+  CsvImportRecurringReviewRequest,
   CsvImportRowCurrencyUpdateRequest,
   CsvImportRowDecisionsRequest,
   CsvImportRowDuplicateDecisionRequest,
@@ -48,7 +49,6 @@ import type {
   HTTPValidationError,
   ListCsvImportRowsImportsSessionIdRowsGetParams,
   ListCsvImportsImportsGetParams,
-  ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchParams,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
@@ -2958,22 +2958,9 @@ export const useUpdateCsvImportMappingImportsSessionIdMappingPatch = <
 }
 export const getReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchUrl = (
   sessionId: string,
-  candidateId: string,
-  params: ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchParams
+  candidateId: string
 ) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/imports/${sessionId}/recurring/${candidateId}?${stringifiedParams}`
-    : `/imports/${sessionId}/recurring/${candidateId}`
+  return `/imports/${sessionId}/recurring/${candidateId}`
 }
 
 /**
@@ -2982,18 +2969,19 @@ export const getReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandid
 export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatch = async (
   sessionId: string,
   candidateId: string,
-  params: ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchParams,
+  csvImportRecurringReviewRequest: CsvImportRecurringReviewRequest,
   options?: RequestInit
 ): Promise<CsvImportSessionResponse> => {
   return customFetch<CsvImportSessionResponse>(
     getReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchUrl(
       sessionId,
-      candidateId,
-      params
+      candidateId
     ),
     {
       ...options,
       method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(csvImportRecurringReviewRequest),
     }
   )
 }
@@ -3007,11 +2995,7 @@ export const getReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandid
         >
       >,
       TError,
-      {
-        sessionId: string
-        candidateId: string
-        params: ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchParams
-      },
+      { sessionId: string; candidateId: string; data: CsvImportRecurringReviewRequest },
       TContext
     >
   }): UseMutationOptions<
@@ -3019,11 +3003,7 @@ export const getReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandid
       ReturnType<typeof reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatch>
     >,
     TError,
-    {
-      sessionId: string
-      candidateId: string
-      params: ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchParams
-    },
+    { sessionId: string; candidateId: string; data: CsvImportRecurringReviewRequest },
     TContext
   > => {
     const mutationKey = [
@@ -3041,18 +3021,14 @@ export const getReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandid
           typeof reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatch
         >
       >,
-      {
-        sessionId: string
-        candidateId: string
-        params: ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchParams
-      }
+      { sessionId: string; candidateId: string; data: CsvImportRecurringReviewRequest }
     > = (props) => {
-      const { sessionId, candidateId, params } = props ?? {}
+      const { sessionId, candidateId, data } = props ?? {}
 
       return reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatch(
         sessionId,
         candidateId,
-        params
+        data
       )
     }
 
@@ -3065,7 +3041,8 @@ export type ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateI
       ReturnType<typeof reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatch>
     >
   >
-
+export type ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchMutationBody =
+  CsvImportRecurringReviewRequest
 export type ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchMutationError =
   HTTPValidationError
 
@@ -3084,11 +3061,7 @@ export const useReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandid
         >
       >,
       TError,
-      {
-        sessionId: string
-        candidateId: string
-        params: ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchParams
-      },
+      { sessionId: string; candidateId: string; data: CsvImportRecurringReviewRequest },
       TContext
     >
   },
@@ -3098,11 +3071,7 @@ export const useReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandid
     ReturnType<typeof reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatch>
   >,
   TError,
-  {
-    sessionId: string
-    candidateId: string
-    params: ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchParams
-  },
+  { sessionId: string; candidateId: string; data: CsvImportRecurringReviewRequest },
   TContext
 > => {
   return useMutation(

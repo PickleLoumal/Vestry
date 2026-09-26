@@ -10457,6 +10457,248 @@
         }
       }
     },
+    "/installments/{installment_id}/delete-preview": {
+      "get": {
+        "tags": [
+          "Installments"
+        ],
+        "summary": "Preview Installment Delete",
+        "operationId": "preview_installment_delete_installments__installment_id__delete_preview_get",
+        "parameters": [
+          {
+            "name": "installment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Installment Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallmentDeletePreviewResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/installments/{installment_id}": {
+      "delete": {
+        "tags": [
+          "Installments"
+        ],
+        "summary": "Delete Installment",
+        "operationId": "delete_installment_installments__installment_id__delete",
+        "parameters": [
+          {
+            "name": "installment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Installment Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallmentDeleteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallmentDeleteResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Installments"
+        ],
+        "summary": "Update Installment",
+        "operationId": "update_installment_installments__installment_id__patch",
+        "parameters": [
+          {
+            "name": "installment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Installment ID",
+              "title": "Installment Id"
+            },
+            "description": "Installment ID"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallmentUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallmentResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/installments": {
       "get": {
         "tags": [
@@ -10665,174 +10907,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/InstallmentPreviewResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/installments/{installment_id}": {
-      "patch": {
-        "tags": [
-          "Installments"
-        ],
-        "summary": "Update Installment",
-        "operationId": "update_installment_installments__installment_id__patch",
-        "parameters": [
-          {
-            "name": "installment_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "description": "Installment ID",
-              "title": "Installment Id"
-            },
-            "description": "Installment ID"
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/InstallmentUpdateRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InstallmentResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "Installments"
-        ],
-        "summary": "Delete Installment",
-        "operationId": "delete_installment_installments__installment_id__delete",
-        "parameters": [
-          {
-            "name": "installment_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Installment Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/InstallmentDeleteRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InstallmentDeleteResponse"
                 }
               }
             }
@@ -18072,14 +18146,6 @@
             }
           },
           {
-            "name": "request",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/CsvImportRecurringReviewRequest"
-            }
-          },
-          {
             "name": "authorization",
             "in": "header",
             "required": false,
@@ -18112,6 +18178,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CsvImportRecurringReviewRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -18624,80 +18700,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AccessRequestListResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/installments/{installment_id}/delete-preview": {
-      "get": {
-        "tags": [
-          "Installments"
-        ],
-        "summary": "Preview Installment Delete",
-        "operationId": "preview_installment_delete_installments__installment_id__delete_preview_get",
-        "parameters": [
-          {
-            "name": "installment_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Installment Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InstallmentDeletePreviewResponse"
                 }
               }
             }
@@ -37268,6 +37270,119 @@
         "title": "InstallmentCreateRequest",
         "description": "Create exactly the contract returned by preview."
       },
+      "InstallmentDeletePreviewResponse": {
+        "properties": {
+          "snapshot": {
+            "type": "string",
+            "title": "Snapshot"
+          },
+          "transactions": {
+            "items": {
+              "$ref": "#/components/schemas/InstallmentDeleteTransaction"
+            },
+            "type": "array",
+            "title": "Transactions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "snapshot",
+          "transactions"
+        ],
+        "title": "InstallmentDeletePreviewResponse"
+      },
+      "InstallmentDeleteRequest": {
+        "properties": {
+          "expected_snapshot": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Expected Snapshot"
+          },
+          "delete_generated_transactions": {
+            "type": "boolean",
+            "title": "Delete Generated Transactions",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "expected_snapshot"
+        ],
+        "title": "InstallmentDeleteRequest"
+      },
+      "InstallmentDeleteResponse": {
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "title": "Success"
+          },
+          "deleted_transaction_count": {
+            "type": "integer",
+            "title": "Deleted Transaction Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "success",
+          "deleted_transaction_count"
+        ],
+        "title": "InstallmentDeleteResponse"
+      },
+      "InstallmentDeleteTransaction": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "journal_entry_id": {
+            "type": "string",
+            "title": "Journal Entry Id"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "date": {
+            "type": "string",
+            "format": "date",
+            "title": "Date"
+          },
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "adjustment",
+              "payment",
+              "fee"
+            ],
+            "title": "Kind"
+          },
+          "modified": {
+            "type": "boolean",
+            "title": "Modified"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "journal_entry_id",
+          "description",
+          "date",
+          "amount",
+          "currency",
+          "kind",
+          "modified"
+        ],
+        "title": "InstallmentDeleteTransaction"
+      },
       "InstallmentFeeBasis": {
         "type": "string",
         "enum": [
@@ -49146,119 +49261,6 @@
         ],
         "title": "VerifiableDerivationObservation",
         "description": "Machine-readable derivation emitted only when every input is localizable.\n\nA prose calculation description is deliberately not a derivation contract.\nThe runtime may promote an observation to ``EvidenceDraft.kind='calculation'``\nonly when this record is complete and can later be bound to concrete input\nevidence IDs."
-      },
-      "InstallmentDeletePreviewResponse": {
-        "properties": {
-          "snapshot": {
-            "type": "string",
-            "title": "Snapshot"
-          },
-          "transactions": {
-            "items": {
-              "$ref": "#/components/schemas/InstallmentDeleteTransaction"
-            },
-            "type": "array",
-            "title": "Transactions"
-          }
-        },
-        "type": "object",
-        "required": [
-          "snapshot",
-          "transactions"
-        ],
-        "title": "InstallmentDeletePreviewResponse"
-      },
-      "InstallmentDeleteRequest": {
-        "properties": {
-          "expected_snapshot": {
-            "type": "string",
-            "pattern": "^[0-9a-f]{64}$",
-            "title": "Expected Snapshot"
-          },
-          "delete_generated_transactions": {
-            "type": "boolean",
-            "title": "Delete Generated Transactions",
-            "default": false
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "expected_snapshot"
-        ],
-        "title": "InstallmentDeleteRequest"
-      },
-      "InstallmentDeleteResponse": {
-        "properties": {
-          "success": {
-            "type": "boolean",
-            "title": "Success"
-          },
-          "deleted_transaction_count": {
-            "type": "integer",
-            "title": "Deleted Transaction Count"
-          }
-        },
-        "type": "object",
-        "required": [
-          "success",
-          "deleted_transaction_count"
-        ],
-        "title": "InstallmentDeleteResponse"
-      },
-      "InstallmentDeleteTransaction": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "journal_entry_id": {
-            "type": "string",
-            "title": "Journal Entry Id"
-          },
-          "description": {
-            "type": "string",
-            "title": "Description"
-          },
-          "date": {
-            "type": "string",
-            "format": "date",
-            "title": "Date"
-          },
-          "amount": {
-            "type": "string",
-            "title": "Amount"
-          },
-          "currency": {
-            "type": "string",
-            "title": "Currency"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "adjustment",
-              "payment",
-              "fee"
-            ],
-            "title": "Kind"
-          },
-          "modified": {
-            "type": "boolean",
-            "title": "Modified"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "journal_entry_id",
-          "description",
-          "date",
-          "amount",
-          "currency",
-          "kind",
-          "modified"
-        ],
-        "title": "InstallmentDeleteTransaction"
       }
     }
   }

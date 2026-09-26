@@ -11,6 +11,7 @@ from uuid import UUID
 
 from fastapi import (
     APIRouter,
+    Body,
     Depends,
     File,
     Form,
@@ -1220,7 +1221,7 @@ async def update_csv_import_mapping(
 async def review_csv_import_recurring_candidate(
     session_id: UUID,
     candidate_id: str,
-    request: CsvImportRecurringReviewRequest,
+    request: Annotated[CsvImportRecurringReviewRequest, Body()],
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     service: Annotated[CsvImportService, Depends(get_csv_import_service)],
 ) -> CsvImportSessionResponse:

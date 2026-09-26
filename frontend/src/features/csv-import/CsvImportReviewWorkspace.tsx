@@ -1413,22 +1413,15 @@ function RecurringReviewProperties({
   ) => void
 }) {
   const profileTimezone = useProfileTimezone()
-  const initialClassification = candidate.classification
-  const [classification, setClassification] =
-    useState<CsvImportRecurringClassification>(initialClassification)
-  const [details, setDetails] = useState<CsvImportRecurringDraftDetails>(candidate.details)
-  const [confirmedFields, setConfirmedFields] = useState<CsvImportRecurringReviewField[]>(
-    candidate.confirmed_fields ?? []
-  )
+  const classification = candidate.classification
+  const details: CsvImportRecurringDraftDetails = candidate.details
+  const confirmedFields: CsvImportRecurringReviewField[] = candidate.confirmed_fields
   const [typeEditing, setTypeEditing] = useState(false)
   const [cadenceEditing, setCadenceEditing] = useState(false)
   const [amountBasisEditing, setAmountBasisEditing] = useState(false)
   const [feeBasisEditing, setFeeBasisEditing] = useState(false)
 
   useEffect(() => {
-    setClassification(candidate.classification)
-    setDetails(candidate.details)
-    setConfirmedFields(candidate.confirmed_fields ?? [])
     setTypeEditing(false)
     setCadenceEditing(false)
     setAmountBasisEditing(false)
@@ -1447,9 +1440,6 @@ function RecurringReviewProperties({
     if (nextClassification !== classification) {
       nextConfirmed = nextConfirmed.filter((value) => value === 'recurring_type')
     }
-    setClassification(nextClassification)
-    setDetails(nextDetails)
-    setConfirmedFields(nextConfirmed)
     onSave(candidate.id, nextClassification, nextDetails, nextConfirmed)
   }
   const updateField = (field: CsvImportRecurringReviewField, value: string | number) => {
@@ -1478,38 +1468,20 @@ function RecurringReviewProperties({
       ['fee_amount']
     )
   }
-  const subscriptionSchedule = (
-    frequency: 'weekly' | 'monthly' | 'quarterly' | 'yearly',
-    effectiveFrom: string
-  ): NonNullable<CsvImportRecurringDraftDetails['schedule']> => {
-    const parsed = new Date(`${effectiveFrom}T00:00:00`)
-    const month = parsed.getUTCMonth() + 1
-    const base = {
-      effective_from: effectiveFrom,
-      timezone: details.schedule?.timezone ?? profileTimezone,
-    }
-    if (frequency === 'weekly') {
-      return { ...base, frequency: 'weekly', weekday: (parsed.getUTCDay() + 6) % 7 }
-    }
-    if (frequency === 'quarterly') {
-      return {
-        ...base,
-        frequency: 'quarterly',
-        quarter_phase_month: ((month - 1) % 3) + 1,
-      }
-    }
-    if (frequency === 'yearly') {
-      return { ...base, frequency: 'yearly', month_of_year: month }
-    }
-    return { ...base, frequency: 'monthly' }
-  }
   const updateSubscriptionSchedule = (
     frequency: 'weekly' | 'monthly' | 'quarterly' | 'yearly',
-    effectiveFrom: string
+    subscriptionDate: string
   ) => {
     persist(
       classification,
-      { ...details, schedule: subscriptionSchedule(frequency, effectiveFrom) },
+      {
+        ...details,
+        schedule: {
+          frequency,
+          subscription_date: subscriptionDate,
+          timezone: details.schedule?.timezone ?? profileTimezone,
+        },
+      },
       'schedule'
     )
   }
@@ -1647,7 +1619,7 @@ function RecurringReviewProperties({
                     classification === 'subscription'
                       ? updateSubscriptionSchedule(
                           cadence,
-                          details.schedule?.effective_from ?? fallbackDate ?? ''
+                          details.schedule?.subscription_date ?? fallbackDate ?? ''
                         )
                       : updateField('frequency', cadence)
                   }
@@ -1670,7 +1642,7 @@ function RecurringReviewProperties({
                     if (classification === 'subscription') {
                       updateSubscriptionSchedule(
                         value as 'weekly' | 'monthly' | 'quarterly' | 'yearly',
-                        details.schedule?.effective_from ?? fallbackDate ?? ''
+                        details.schedule?.subscription_date ?? fallbackDate ?? ''
                       )
                     } else {
                       updateField('frequency', value)
@@ -1685,13 +1657,13 @@ function RecurringReviewProperties({
           </DetailPropertyRow>
           {classification === 'subscription' ? (
             <DetailPropertyRow
-              label="Rule effective"
+              label="Subscription date"
               icon={<HugeiconsIcon icon={Calendar03Icon} size={14} strokeWidth={1.7} />}
             >
               <span className="flex w-full min-w-0 items-center gap-2">
                 <RecurringValuePill
-                  value={details.schedule?.effective_from ?? fallbackDate ?? ''}
-                  fieldLabel="Rule effective date"
+                  value={details.schedule?.subscription_date ?? fallbackDate ?? ''}
+                  fieldLabel="Subscription date"
                   inputType="date"
                   disabled={pending || !cadence}
                   confirmed={isConfirmed('schedule')}

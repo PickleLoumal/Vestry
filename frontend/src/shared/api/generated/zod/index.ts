@@ -17084,6 +17084,294 @@ export const DeleteSubscriptionSubscriptionsSubscriptionIdDeleteResponse = zod.o
 })
 
 /**
+ * @summary Preview Installment Delete
+ */
+export const PreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetParams = zod.object({
+  installment_id: zod.string(),
+})
+
+export const PreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const PreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetResponse = zod.object(
+  {
+    snapshot: zod.string(),
+    transactions: zod.array(
+      zod.object({
+        id: zod.string(),
+        journal_entry_id: zod.string(),
+        description: zod.string(),
+        date: zod.string().date(),
+        amount: zod.string(),
+        currency: zod.string(),
+        kind: zod.enum(['adjustment', 'payment', 'fee']),
+        modified: zod.boolean(),
+      })
+    ),
+  }
+)
+
+/**
+ * @summary Delete Installment
+ */
+export const DeleteInstallmentInstallmentsInstallmentIdDeleteParams = zod.object({
+  installment_id: zod.string(),
+})
+
+export const DeleteInstallmentInstallmentsInstallmentIdDeleteHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const deleteInstallmentInstallmentsInstallmentIdDeleteBodyExpectedSnapshotRegExp =
+  new RegExp('^[0-9a-f]{64}$')
+export const deleteInstallmentInstallmentsInstallmentIdDeleteBodyDeleteGeneratedTransactionsDefault = false
+
+export const DeleteInstallmentInstallmentsInstallmentIdDeleteBody = zod.object({
+  expected_snapshot: zod
+    .string()
+    .regex(deleteInstallmentInstallmentsInstallmentIdDeleteBodyExpectedSnapshotRegExp),
+  delete_generated_transactions: zod
+    .boolean()
+    .default(
+      deleteInstallmentInstallmentsInstallmentIdDeleteBodyDeleteGeneratedTransactionsDefault
+    ),
+})
+
+export const DeleteInstallmentInstallmentsInstallmentIdDeleteResponse = zod.object({
+  success: zod.boolean(),
+  deleted_transaction_count: zod.number(),
+})
+
+/**
+ * @summary Update Installment
+ */
+export const UpdateInstallmentInstallmentsInstallmentIdPatchParams = zod.object({
+  installment_id: zod.string().describe('Installment ID'),
+})
+
+export const UpdateInstallmentInstallmentsInstallmentIdPatchHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const updateInstallmentInstallmentsInstallmentIdPatchBodyNameOneMax = 255
+
+export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneNameMax = 255
+
+export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneAmountExclusiveMin = 0
+
+export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneFeeBasisDefault = `none`
+export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneFeeAmountOneMin = 0
+
+export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneRegularPaymentAmountOneExclusiveMin = 0
+
+export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneCurrencyMin = 3
+export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneCurrencyMax = 3
+
+export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneInstallmentsPaidDefault = 0
+export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneInstallmentsPaidMin = 0
+
+export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneOriginDefault = `manual`
+export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneConversionContextOneStatementAmountExclusiveMin = 0
+
+export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneAutoPostDefault = false
+export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneExcludeFromBudgetDefault = false
+export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneExcludeFromEiDefault = false
+export const updateInstallmentInstallmentsInstallmentIdPatchBodyExpectedRevisionOneMin = 0
+
+export const updateInstallmentInstallmentsInstallmentIdPatchBodyExpectedInstallmentsPaidOneMin = 0
+
+export const UpdateInstallmentInstallmentsInstallmentIdPatchBody = zod.object({
+  name: zod
+    .union([
+      zod.string().min(1).max(updateInstallmentInstallmentsInstallmentIdPatchBodyNameOneMax),
+      zod.null(),
+    ])
+    .optional(),
+  auto_post: zod.union([zod.boolean(), zod.null()]).optional(),
+  notes: zod.union([zod.string(), zod.null()]).optional(),
+  terms: zod
+    .union([
+      zod
+        .object({
+          name: zod
+            .string()
+            .min(1)
+            .max(updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneNameMax),
+          amount_basis: zod
+            .enum([
+              'repayment_total',
+              'repayment_per_period',
+              'principal_total',
+              'principal_per_period',
+            ])
+            .describe('Meaning of the user-supplied installment amount.'),
+          amount: zod
+            .number()
+            .gt(updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneAmountExclusiveMin),
+          fee_basis: zod
+            .enum(['none', 'total', 'per_period'])
+            .default(updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneFeeBasisDefault)
+            .describe('Meaning of the one authoritative fee amount.'),
+          fee_amount: zod
+            .union([
+              zod
+                .number()
+                .min(updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneFeeAmountOneMin),
+              zod.null(),
+            ])
+            .optional(),
+          regular_payment_amount: zod
+            .union([
+              zod
+                .number()
+                .gt(
+                  updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneRegularPaymentAmountOneExclusiveMin
+                ),
+              zod.null(),
+            ])
+            .optional()
+            .describe('Optional assertion, never an independent accounting input'),
+          currency: zod
+            .string()
+            .min(updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneCurrencyMin)
+            .max(updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneCurrencyMax),
+          frequency: zod.enum(['weekly', 'monthly', 'yearly']),
+          installments_total: zod.number(),
+          installments_paid: zod
+            .number()
+            .min(updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneInstallmentsPaidMin)
+            .default(
+              updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneInstallmentsPaidDefault
+            ),
+          start_date: zod.string().date(),
+          next_due_date: zod.union([zod.string().date(), zod.null()]).optional(),
+          first_payment_date: zod.union([zod.string().date(), zod.null()]).optional(),
+          account_id: zod.string(),
+          category_id: zod.union([zod.string(), zod.null()]).optional(),
+          source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+          tags: zod.array(zod.string()).optional(),
+          origin: zod
+            .enum([
+              'manual',
+              'conversation',
+              'statement_conversion',
+              'onboarding',
+              'csv_import',
+              'legacy_import',
+            ])
+            .default(updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneOriginDefault),
+          conversion_context: zod
+            .union([
+              zod.object({
+                statement_amount: zod
+                  .number()
+                  .gt(
+                    updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneConversionContextOneStatementAmountExclusiveMin
+                  ),
+                statement_period_start: zod.union([zod.string().date(), zod.null()]).optional(),
+                statement_period_end: zod.union([zod.string().date(), zod.null()]).optional(),
+                statement_note: zod.union([zod.string(), zod.null()]).optional(),
+              }),
+              zod.null(),
+            ])
+            .optional(),
+          auto_post: zod
+            .boolean()
+            .default(updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneAutoPostDefault),
+          exclude_from_budget: zod
+            .boolean()
+            .default(
+              updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneExcludeFromBudgetDefault
+            ),
+          exclude_from_ei: zod
+            .boolean()
+            .default(
+              updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneExcludeFromEiDefault
+            ),
+          notes: zod.union([zod.string(), zod.null()]).optional(),
+        })
+        .describe('User intent; derived accounting fields are deliberately absent.'),
+      zod.null(),
+    ])
+    .optional(),
+  expected_revision: zod
+    .union([
+      zod.number().min(updateInstallmentInstallmentsInstallmentIdPatchBodyExpectedRevisionOneMin),
+      zod.null(),
+    ])
+    .optional(),
+  expected_installments_paid: zod
+    .union([
+      zod
+        .number()
+        .min(updateInstallmentInstallmentsInstallmentIdPatchBodyExpectedInstallmentsPaidOneMin),
+      zod.null(),
+    ])
+    .optional(),
+})
+
+export const updateInstallmentInstallmentsInstallmentIdPatchResponseEditRevisionDefault = 0
+
+export const UpdateInstallmentInstallmentsInstallmentIdPatchResponse = zod.object({
+  id: zod.string(),
+  name: zod.string(),
+  amount_basis: zod.string(),
+  amount: zod.number(),
+  fee_basis: zod.string(),
+  fee_amount: zod.union([zod.number(), zod.null()]).optional(),
+  currency: zod.string(),
+  frequency: zod.enum(['weekly', 'monthly', 'yearly']),
+  installments_total: zod.number(),
+  installments_paid: zod.number(),
+  repayment_total: zod.number(),
+  principal_total: zod.union([zod.number(), zod.null()]),
+  fee_total: zod.number(),
+  fee_per_period: zod.number(),
+  regular_payment_amount: zod.number(),
+  final_payment_amount: zod.union([zod.number(), zod.null()]),
+  paid_amount: zod.number(),
+  remaining_amount: zod.number(),
+  start_date: zod.string(),
+  next_due_date: zod.union([zod.string(), zod.null()]).optional(),
+  account_id: zod.string(),
+  category_id: zod.union([zod.string(), zod.null()]).optional(),
+  tags: zod.array(zod.string()).optional(),
+  source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+  origin: zod.string(),
+  origin_metadata: zod.record(zod.string(), zod.unknown()).optional(),
+  progress_basis: zod.enum(['posted_transactions', 'historical_reported']),
+  contract_version: zod.number(),
+  edit_revision: zod
+    .number()
+    .default(updateInstallmentInstallmentsInstallmentIdPatchResponseEditRevisionDefault),
+  schedule: zod
+    .array(
+      zod.object({
+        sequence: zod.number(),
+        due_date: zod.string(),
+        total: zod.number(),
+        principal: zod.number(),
+        fee: zod.number(),
+        currency: zod.string(),
+        progress: zod.enum(['scheduled', 'record_on_create', 'historical_reported']),
+      })
+    )
+    .optional(),
+  status: zod.enum(['active', 'completed', 'cancelled', 'needs_repair']),
+  repair_reason: zod.union([zod.string(), zod.null()]).optional(),
+  auto_post: zod.boolean(),
+  exclude_from_budget: zod.boolean(),
+  exclude_from_ei: zod.boolean(),
+  notes: zod.union([zod.string(), zod.null()]).optional(),
+  adjustment_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+  first_payment_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+  transaction_id: zod.union([zod.string(), zod.null()]).optional(),
+  payment_date: zod.union([zod.string(), zod.null()]).optional(),
+  payment_amount: zod.union([zod.number(), zod.null()]).optional(),
+})
+
+/**
  * @summary List Installments
  */
 export const listInstallmentsInstallmentsGetQueryActiveOnlyDefault = false
@@ -17480,265 +17768,6 @@ export const PreviewInstallmentInstallmentsPreviewPostResponse = zod.object({
       progress: zod.enum(['scheduled', 'record_on_create', 'historical_reported']),
     })
   ),
-})
-
-/**
- * @summary Update Installment
- */
-export const UpdateInstallmentInstallmentsInstallmentIdPatchParams = zod.object({
-  installment_id: zod.string().describe('Installment ID'),
-})
-
-export const UpdateInstallmentInstallmentsInstallmentIdPatchHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const updateInstallmentInstallmentsInstallmentIdPatchBodyNameOneMax = 255
-
-export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneNameMax = 255
-
-export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneAmountExclusiveMin = 0
-
-export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneFeeBasisDefault = `none`
-export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneFeeAmountOneMin = 0
-
-export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneRegularPaymentAmountOneExclusiveMin = 0
-
-export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneCurrencyMin = 3
-export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneCurrencyMax = 3
-
-export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneInstallmentsPaidDefault = 0
-export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneInstallmentsPaidMin = 0
-
-export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneOriginDefault = `manual`
-export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneConversionContextOneStatementAmountExclusiveMin = 0
-
-export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneAutoPostDefault = false
-export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneExcludeFromBudgetDefault = false
-export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneExcludeFromEiDefault = false
-export const updateInstallmentInstallmentsInstallmentIdPatchBodyExpectedRevisionOneMin = 0
-
-export const updateInstallmentInstallmentsInstallmentIdPatchBodyExpectedInstallmentsPaidOneMin = 0
-
-export const UpdateInstallmentInstallmentsInstallmentIdPatchBody = zod.object({
-  name: zod
-    .union([
-      zod.string().min(1).max(updateInstallmentInstallmentsInstallmentIdPatchBodyNameOneMax),
-      zod.null(),
-    ])
-    .optional(),
-  auto_post: zod.union([zod.boolean(), zod.null()]).optional(),
-  notes: zod.union([zod.string(), zod.null()]).optional(),
-  terms: zod
-    .union([
-      zod
-        .object({
-          name: zod
-            .string()
-            .min(1)
-            .max(updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneNameMax),
-          amount_basis: zod
-            .enum([
-              'repayment_total',
-              'repayment_per_period',
-              'principal_total',
-              'principal_per_period',
-            ])
-            .describe('Meaning of the user-supplied installment amount.'),
-          amount: zod
-            .number()
-            .gt(updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneAmountExclusiveMin),
-          fee_basis: zod
-            .enum(['none', 'total', 'per_period'])
-            .default(updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneFeeBasisDefault)
-            .describe('Meaning of the one authoritative fee amount.'),
-          fee_amount: zod
-            .union([
-              zod
-                .number()
-                .min(updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneFeeAmountOneMin),
-              zod.null(),
-            ])
-            .optional(),
-          regular_payment_amount: zod
-            .union([
-              zod
-                .number()
-                .gt(
-                  updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneRegularPaymentAmountOneExclusiveMin
-                ),
-              zod.null(),
-            ])
-            .optional()
-            .describe('Optional assertion, never an independent accounting input'),
-          currency: zod
-            .string()
-            .min(updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneCurrencyMin)
-            .max(updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneCurrencyMax),
-          frequency: zod.enum(['weekly', 'monthly', 'yearly']),
-          installments_total: zod.number(),
-          installments_paid: zod
-            .number()
-            .min(updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneInstallmentsPaidMin)
-            .default(
-              updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneInstallmentsPaidDefault
-            ),
-          start_date: zod.string().date(),
-          next_due_date: zod.union([zod.string().date(), zod.null()]).optional(),
-          first_payment_date: zod.union([zod.string().date(), zod.null()]).optional(),
-          account_id: zod.string(),
-          category_id: zod.union([zod.string(), zod.null()]).optional(),
-          source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-          tags: zod.array(zod.string()).optional(),
-          origin: zod
-            .enum([
-              'manual',
-              'conversation',
-              'statement_conversion',
-              'onboarding',
-              'csv_import',
-              'legacy_import',
-            ])
-            .default(updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneOriginDefault),
-          conversion_context: zod
-            .union([
-              zod.object({
-                statement_amount: zod
-                  .number()
-                  .gt(
-                    updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneConversionContextOneStatementAmountExclusiveMin
-                  ),
-                statement_period_start: zod.union([zod.string().date(), zod.null()]).optional(),
-                statement_period_end: zod.union([zod.string().date(), zod.null()]).optional(),
-                statement_note: zod.union([zod.string(), zod.null()]).optional(),
-              }),
-              zod.null(),
-            ])
-            .optional(),
-          auto_post: zod
-            .boolean()
-            .default(updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneAutoPostDefault),
-          exclude_from_budget: zod
-            .boolean()
-            .default(
-              updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneExcludeFromBudgetDefault
-            ),
-          exclude_from_ei: zod
-            .boolean()
-            .default(
-              updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneExcludeFromEiDefault
-            ),
-          notes: zod.union([zod.string(), zod.null()]).optional(),
-        })
-        .describe('User intent; derived accounting fields are deliberately absent.'),
-      zod.null(),
-    ])
-    .optional(),
-  expected_revision: zod
-    .union([
-      zod.number().min(updateInstallmentInstallmentsInstallmentIdPatchBodyExpectedRevisionOneMin),
-      zod.null(),
-    ])
-    .optional(),
-  expected_installments_paid: zod
-    .union([
-      zod
-        .number()
-        .min(updateInstallmentInstallmentsInstallmentIdPatchBodyExpectedInstallmentsPaidOneMin),
-      zod.null(),
-    ])
-    .optional(),
-})
-
-export const updateInstallmentInstallmentsInstallmentIdPatchResponseEditRevisionDefault = 0
-
-export const UpdateInstallmentInstallmentsInstallmentIdPatchResponse = zod.object({
-  id: zod.string(),
-  name: zod.string(),
-  amount_basis: zod.string(),
-  amount: zod.number(),
-  fee_basis: zod.string(),
-  fee_amount: zod.union([zod.number(), zod.null()]).optional(),
-  currency: zod.string(),
-  frequency: zod.enum(['weekly', 'monthly', 'yearly']),
-  installments_total: zod.number(),
-  installments_paid: zod.number(),
-  repayment_total: zod.number(),
-  principal_total: zod.union([zod.number(), zod.null()]),
-  fee_total: zod.number(),
-  fee_per_period: zod.number(),
-  regular_payment_amount: zod.number(),
-  final_payment_amount: zod.union([zod.number(), zod.null()]),
-  paid_amount: zod.number(),
-  remaining_amount: zod.number(),
-  start_date: zod.string(),
-  next_due_date: zod.union([zod.string(), zod.null()]).optional(),
-  account_id: zod.string(),
-  category_id: zod.union([zod.string(), zod.null()]).optional(),
-  tags: zod.array(zod.string()).optional(),
-  source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-  origin: zod.string(),
-  origin_metadata: zod.record(zod.string(), zod.unknown()).optional(),
-  progress_basis: zod.enum(['posted_transactions', 'historical_reported']),
-  contract_version: zod.number(),
-  edit_revision: zod
-    .number()
-    .default(updateInstallmentInstallmentsInstallmentIdPatchResponseEditRevisionDefault),
-  schedule: zod
-    .array(
-      zod.object({
-        sequence: zod.number(),
-        due_date: zod.string(),
-        total: zod.number(),
-        principal: zod.number(),
-        fee: zod.number(),
-        currency: zod.string(),
-        progress: zod.enum(['scheduled', 'record_on_create', 'historical_reported']),
-      })
-    )
-    .optional(),
-  status: zod.enum(['active', 'completed', 'cancelled', 'needs_repair']),
-  repair_reason: zod.union([zod.string(), zod.null()]).optional(),
-  auto_post: zod.boolean(),
-  exclude_from_budget: zod.boolean(),
-  exclude_from_ei: zod.boolean(),
-  notes: zod.union([zod.string(), zod.null()]).optional(),
-  adjustment_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-  first_payment_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-  transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-  payment_date: zod.union([zod.string(), zod.null()]).optional(),
-  payment_amount: zod.union([zod.number(), zod.null()]).optional(),
-})
-
-/**
- * @summary Delete Installment
- */
-export const DeleteInstallmentInstallmentsInstallmentIdDeleteParams = zod.object({
-  installment_id: zod.string(),
-})
-
-export const DeleteInstallmentInstallmentsInstallmentIdDeleteHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const deleteInstallmentInstallmentsInstallmentIdDeleteBodyExpectedSnapshotRegExp =
-  new RegExp('^[0-9a-f]{64}$')
-export const deleteInstallmentInstallmentsInstallmentIdDeleteBodyDeleteGeneratedTransactionsDefault = false
-
-export const DeleteInstallmentInstallmentsInstallmentIdDeleteBody = zod.object({
-  expected_snapshot: zod
-    .string()
-    .regex(deleteInstallmentInstallmentsInstallmentIdDeleteBodyExpectedSnapshotRegExp),
-  delete_generated_transactions: zod
-    .boolean()
-    .default(
-      deleteInstallmentInstallmentsInstallmentIdDeleteBodyDeleteGeneratedTransactionsDefault
-    ),
-})
-
-export const DeleteInstallmentInstallmentsInstallmentIdDeleteResponse = zod.object({
-  success: zod.boolean(),
-  deleted_transaction_count: zod.number(),
 })
 
 /**
@@ -34794,184 +34823,178 @@ export const ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidate
     candidate_id: zod.string(),
   })
 
-export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchQueryRequestOneDetailsCurrencyOneRegExp =
-  new RegExp('^[A-Z]{3}$')
-export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchQueryRequestOneDetailsAmountOneRegExp =
-  new RegExp('^\\d+(?:\\.\\d+)?$')
-export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchQueryRequestOneDetailsScheduleOneTimezoneMax = 64
-
-export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchQueryRequestTwoDetailsCurrencyOneRegExp =
-  new RegExp('^[A-Z]{3}$')
-export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchQueryRequestTwoDetailsAmountOneRegExp =
-  new RegExp('^\\d+(?:\\.\\d+)?$')
-export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchQueryRequestTwoDetailsFeeAmountOneRegExp =
-  new RegExp('^\\d+(?:\\.\\d+)?$')
-export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchQueryRequestTwoDetailsInstallmentsTotalOneMin = 2
-
-export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchQueryRequestTwoDetailsInstallmentsPaidOneMin = 0
-
-export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchQueryRequestTwoDetailsStartDateOneRegExp =
-  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
-
-export const ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchQueryParams =
-  zod.object({
-    request: zod.union([
-      zod.object({
-        version: zod.number().min(1),
-        classification: zod.enum(['subscription']),
-        confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
-        details: zod
-          .object({
-            name: zod.union([zod.string().min(1), zod.null()]).optional(),
-            currency: zod
-              .union([
-                zod
-                  .string()
-                  .regex(
-                    reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchQueryRequestOneDetailsCurrencyOneRegExp
-                  ),
-                zod.null(),
-              ])
-              .optional(),
-            amount: zod
-              .union([
-                zod
-                  .string()
-                  .regex(
-                    reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchQueryRequestOneDetailsAmountOneRegExp
-                  ),
-                zod.null(),
-              ])
-              .optional(),
-            schedule: zod
-              .union([
-                zod.object({
-                  frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-                  subscription_date: zod.string().date().optional(),
-                  timezone: zod
-                    .string()
-                    .min(1)
-                    .max(
-                      reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchQueryRequestOneDetailsScheduleOneTimezoneMax
-                    ),
-                }),
-                zod.null(),
-              ])
-              .optional(),
-          })
-          .optional(),
-      }),
-      zod.object({
-        version: zod.number().min(1),
-        classification: zod.enum(['installment']),
-        confirmed_fields: zod.array(
-          zod.enum([
-            'recurring_type',
-            'frequency',
-            'amount_basis',
-            'amount',
-            'fee_basis',
-            'fee_amount',
-            'installments_total',
-            'installments_paid',
-          ])
-        ),
-        details: zod
-          .object({
-            name: zod.union([zod.string().min(1), zod.null()]).optional(),
-            currency: zod
-              .union([
-                zod
-                  .string()
-                  .regex(
-                    reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchQueryRequestTwoDetailsCurrencyOneRegExp
-                  ),
-                zod.null(),
-              ])
-              .optional(),
-            frequency: zod
-              .union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()])
-              .optional(),
-            amount_basis: zod
-              .union([
-                zod.enum([
-                  'repayment_total',
-                  'repayment_per_period',
-                  'principal_total',
-                  'principal_per_period',
-                ]),
-                zod.null(),
-              ])
-              .optional(),
-            amount: zod
-              .union([
-                zod
-                  .string()
-                  .regex(
-                    reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchQueryRequestTwoDetailsAmountOneRegExp
-                  ),
-                zod.null(),
-              ])
-              .optional(),
-            fee_basis: zod
-              .union([zod.enum(['none', 'total', 'per_period']), zod.null()])
-              .optional(),
-            fee_amount: zod
-              .union([
-                zod
-                  .string()
-                  .regex(
-                    reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchQueryRequestTwoDetailsFeeAmountOneRegExp
-                  ),
-                zod.null(),
-              ])
-              .optional(),
-            installments_total: zod
-              .union([
-                zod
-                  .number()
-                  .min(
-                    reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchQueryRequestTwoDetailsInstallmentsTotalOneMin
-                  ),
-                zod.null(),
-              ])
-              .optional(),
-            installments_paid: zod
-              .union([
-                zod
-                  .number()
-                  .min(
-                    reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchQueryRequestTwoDetailsInstallmentsPaidOneMin
-                  ),
-                zod.null(),
-              ])
-              .optional(),
-            start_date: zod
-              .union([
-                zod
-                  .string()
-                  .regex(
-                    reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchQueryRequestTwoDetailsStartDateOneRegExp
-                  ),
-                zod.null(),
-              ])
-              .optional(),
-          })
-          .optional(),
-      }),
-      zod.object({
-        version: zod.number().min(1),
-        classification: zod.enum(['not_recurring']),
-        confirmed_fields: zod.array(zod.literal('recurring_type')),
-        details: zod.object({}).optional(),
-      }),
-    ]),
-  })
-
 export const ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchHeader =
   zod.object({
     authorization: zod.union([zod.string(), zod.null()]).optional(),
   })
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyOneDetailsCurrencyOneRegExp =
+  new RegExp('^[A-Z]{3}$')
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyOneDetailsAmountOneRegExp =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyOneDetailsScheduleOneTimezoneMax = 64
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyTwoDetailsCurrencyOneRegExp =
+  new RegExp('^[A-Z]{3}$')
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyTwoDetailsAmountOneRegExp =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyTwoDetailsFeeAmountOneRegExp =
+  new RegExp('^\\d+(?:\\.\\d+)?$')
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyTwoDetailsInstallmentsTotalOneMin = 2
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyTwoDetailsInstallmentsPaidOneMin = 0
+
+export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyTwoDetailsStartDateOneRegExp =
+  new RegExp('^\\d{4}-\\d{2}-\\d{2}$')
+
+export const ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBody =
+  zod.union([
+    zod.object({
+      version: zod.number().min(1),
+      classification: zod.enum(['subscription']),
+      confirmed_fields: zod.array(zod.enum(['recurring_type', 'schedule'])),
+      details: zod
+        .object({
+          name: zod.union([zod.string().min(1), zod.null()]).optional(),
+          currency: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyOneDetailsCurrencyOneRegExp
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyOneDetailsAmountOneRegExp
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          schedule: zod
+            .union([
+              zod.object({
+                frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
+                subscription_date: zod.string().date().optional(),
+                timezone: zod
+                  .string()
+                  .min(1)
+                  .max(
+                    reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyOneDetailsScheduleOneTimezoneMax
+                  ),
+              }),
+              zod.null(),
+            ])
+            .optional(),
+        })
+        .optional(),
+    }),
+    zod.object({
+      version: zod.number().min(1),
+      classification: zod.enum(['installment']),
+      confirmed_fields: zod.array(
+        zod.enum([
+          'recurring_type',
+          'frequency',
+          'amount_basis',
+          'amount',
+          'fee_basis',
+          'fee_amount',
+          'installments_total',
+          'installments_paid',
+        ])
+      ),
+      details: zod
+        .object({
+          name: zod.union([zod.string().min(1), zod.null()]).optional(),
+          currency: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyTwoDetailsCurrencyOneRegExp
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          frequency: zod.union([zod.enum(['weekly', 'monthly', 'yearly']), zod.null()]).optional(),
+          amount_basis: zod
+            .union([
+              zod.enum([
+                'repayment_total',
+                'repayment_per_period',
+                'principal_total',
+                'principal_per_period',
+              ]),
+              zod.null(),
+            ])
+            .optional(),
+          amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyTwoDetailsAmountOneRegExp
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          fee_basis: zod.union([zod.enum(['none', 'total', 'per_period']), zod.null()]).optional(),
+          fee_amount: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyTwoDetailsFeeAmountOneRegExp
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          installments_total: zod
+            .union([
+              zod
+                .number()
+                .min(
+                  reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyTwoDetailsInstallmentsTotalOneMin
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          installments_paid: zod
+            .union([
+              zod
+                .number()
+                .min(
+                  reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyTwoDetailsInstallmentsPaidOneMin
+                ),
+              zod.null(),
+            ])
+            .optional(),
+          start_date: zod
+            .union([
+              zod
+                .string()
+                .regex(
+                  reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyTwoDetailsStartDateOneRegExp
+                ),
+              zod.null(),
+            ])
+            .optional(),
+        })
+        .optional(),
+    }),
+    zod.object({
+      version: zod.number().min(1),
+      classification: zod.enum(['not_recurring']),
+      confirmed_fields: zod.array(zod.literal('recurring_type')),
+      details: zod.object({}).optional(),
+    }),
+  ])
 
 export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseCountsToReviewDefault = 0
 export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseCountsPendingDefault = 0
@@ -37015,32 +37038,3 @@ export const ListAccessRequestsAdminLandingAccessRequestsGetResponse = zod.objec
   ),
   total: zod.number(),
 })
-
-/**
- * @summary Preview Installment Delete
- */
-export const PreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetParams = zod.object({
-  installment_id: zod.string(),
-})
-
-export const PreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const PreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetResponse = zod.object(
-  {
-    snapshot: zod.string(),
-    transactions: zod.array(
-      zod.object({
-        id: zod.string(),
-        journal_entry_id: zod.string(),
-        description: zod.string(),
-        date: zod.string().date(),
-        amount: zod.string(),
-        currency: zod.string(),
-        kind: zod.enum(['adjustment', 'payment', 'fee']),
-        modified: zod.boolean(),
-      })
-    ),
-  }
-)

@@ -54,6 +54,385 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   return result
 }
 
+export const getPreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetUrl = (
+  installmentId: string
+) => {
+  return `/installments/${installmentId}/delete-preview`
+}
+
+/**
+ * @summary Preview Installment Delete
+ */
+export const previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet = async (
+  installmentId: string,
+  options?: RequestInit
+): Promise<InstallmentDeletePreviewResponse> => {
+  return customFetch<InstallmentDeletePreviewResponse>(
+    getPreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetUrl(installmentId),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getPreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetQueryKey = (
+  installmentId: string
+) => {
+  return [`/installments/${installmentId}/delete-preview`] as const
+}
+
+export const getPreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetQueryOptions = <
+  TData = Awaited<
+    ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  installmentId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
+        >,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getPreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetQueryKey(installmentId)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>>
+  > = () => previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet(installmentId)
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: installmentId !== null && installmentId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type PreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetQueryResult =
+  NonNullable<
+    Awaited<ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>>
+  >
+export type PreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetQueryError =
+  HTTPValidationError
+
+export function usePreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet<
+  TData = Awaited<
+    ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  installmentId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<
+            ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
+          >,
+          TError,
+          Awaited<
+            ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
+          >
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet<
+  TData = Awaited<
+    ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  installmentId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
+        >,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<
+            ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
+          >,
+          TError,
+          Awaited<
+            ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
+          >
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function usePreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet<
+  TData = Awaited<
+    ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  installmentId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
+        >,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Preview Installment Delete
+ */
+
+export function usePreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet<
+  TData = Awaited<
+    ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
+  >,
+  TError = HTTPValidationError,
+>(
+  installmentId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<
+          ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
+        >,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions =
+    getPreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetQueryOptions(
+      installmentId,
+      options
+    )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
+
+  return withQueryKey(query, queryOptions.queryKey)
+}
+
+export const getDeleteInstallmentInstallmentsInstallmentIdDeleteUrl = (installmentId: string) => {
+  return `/installments/${installmentId}`
+}
+
+/**
+ * @summary Delete Installment
+ */
+export const deleteInstallmentInstallmentsInstallmentIdDelete = async (
+  installmentId: string,
+  installmentDeleteRequest: InstallmentDeleteRequest,
+  options?: RequestInit
+): Promise<InstallmentDeleteResponse> => {
+  return customFetch<InstallmentDeleteResponse>(
+    getDeleteInstallmentInstallmentsInstallmentIdDeleteUrl(installmentId),
+    {
+      ...options,
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(installmentDeleteRequest),
+    }
+  )
+}
+
+export const getDeleteInstallmentInstallmentsInstallmentIdDeleteMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteInstallmentInstallmentsInstallmentIdDelete>>,
+    TError,
+    { installmentId: string; data: InstallmentDeleteRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteInstallmentInstallmentsInstallmentIdDelete>>,
+  TError,
+  { installmentId: string; data: InstallmentDeleteRequest },
+  TContext
+> => {
+  const mutationKey = ['deleteInstallmentInstallmentsInstallmentIdDelete']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteInstallmentInstallmentsInstallmentIdDelete>>,
+    { installmentId: string; data: InstallmentDeleteRequest }
+  > = (props) => {
+    const { installmentId, data } = props ?? {}
+
+    return deleteInstallmentInstallmentsInstallmentIdDelete(installmentId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type DeleteInstallmentInstallmentsInstallmentIdDeleteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteInstallmentInstallmentsInstallmentIdDelete>>
+>
+export type DeleteInstallmentInstallmentsInstallmentIdDeleteMutationBody = InstallmentDeleteRequest
+export type DeleteInstallmentInstallmentsInstallmentIdDeleteMutationError = HTTPValidationError
+
+/**
+ * @summary Delete Installment
+ */
+export const useDeleteInstallmentInstallmentsInstallmentIdDelete = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof deleteInstallmentInstallmentsInstallmentIdDelete>>,
+      TError,
+      { installmentId: string; data: InstallmentDeleteRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof deleteInstallmentInstallmentsInstallmentIdDelete>>,
+  TError,
+  { installmentId: string; data: InstallmentDeleteRequest },
+  TContext
+> => {
+  return useMutation(
+    getDeleteInstallmentInstallmentsInstallmentIdDeleteMutationOptions(options),
+    queryClient
+  )
+}
+export const getUpdateInstallmentInstallmentsInstallmentIdPatchUrl = (installmentId: string) => {
+  return `/installments/${installmentId}`
+}
+
+/**
+ * @summary Update Installment
+ */
+export const updateInstallmentInstallmentsInstallmentIdPatch = async (
+  installmentId: string,
+  installmentUpdateRequest: InstallmentUpdateRequest,
+  options?: RequestInit
+): Promise<InstallmentResponse> => {
+  return customFetch<InstallmentResponse>(
+    getUpdateInstallmentInstallmentsInstallmentIdPatchUrl(installmentId),
+    {
+      ...options,
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(installmentUpdateRequest),
+    }
+  )
+}
+
+export const getUpdateInstallmentInstallmentsInstallmentIdPatchMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateInstallmentInstallmentsInstallmentIdPatch>>,
+    TError,
+    { installmentId: string; data: InstallmentUpdateRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateInstallmentInstallmentsInstallmentIdPatch>>,
+  TError,
+  { installmentId: string; data: InstallmentUpdateRequest },
+  TContext
+> => {
+  const mutationKey = ['updateInstallmentInstallmentsInstallmentIdPatch']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateInstallmentInstallmentsInstallmentIdPatch>>,
+    { installmentId: string; data: InstallmentUpdateRequest }
+  > = (props) => {
+    const { installmentId, data } = props ?? {}
+
+    return updateInstallmentInstallmentsInstallmentIdPatch(installmentId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type UpdateInstallmentInstallmentsInstallmentIdPatchMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateInstallmentInstallmentsInstallmentIdPatch>>
+>
+export type UpdateInstallmentInstallmentsInstallmentIdPatchMutationBody = InstallmentUpdateRequest
+export type UpdateInstallmentInstallmentsInstallmentIdPatchMutationError = HTTPValidationError
+
+/**
+ * @summary Update Installment
+ */
+export const useUpdateInstallmentInstallmentsInstallmentIdPatch = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateInstallmentInstallmentsInstallmentIdPatch>>,
+      TError,
+      { installmentId: string; data: InstallmentUpdateRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateInstallmentInstallmentsInstallmentIdPatch>>,
+  TError,
+  { installmentId: string; data: InstallmentUpdateRequest },
+  TContext
+> => {
+  return useMutation(
+    getUpdateInstallmentInstallmentsInstallmentIdPatchMutationOptions(options),
+    queryClient
+  )
+}
 export const getListInstallmentsInstallmentsGetUrl = (
   params?: ListInstallmentsInstallmentsGetParams
 ) => {
@@ -370,188 +749,6 @@ export const usePreviewInstallmentInstallmentsPreviewPost = <
     queryClient
   )
 }
-export const getUpdateInstallmentInstallmentsInstallmentIdPatchUrl = (installmentId: string) => {
-  return `/installments/${installmentId}`
-}
-
-/**
- * @summary Update Installment
- */
-export const updateInstallmentInstallmentsInstallmentIdPatch = async (
-  installmentId: string,
-  installmentUpdateRequest: InstallmentUpdateRequest,
-  options?: RequestInit
-): Promise<InstallmentResponse> => {
-  return customFetch<InstallmentResponse>(
-    getUpdateInstallmentInstallmentsInstallmentIdPatchUrl(installmentId),
-    {
-      ...options,
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(installmentUpdateRequest),
-    }
-  )
-}
-
-export const getUpdateInstallmentInstallmentsInstallmentIdPatchMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof updateInstallmentInstallmentsInstallmentIdPatch>>,
-    TError,
-    { installmentId: string; data: InstallmentUpdateRequest },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof updateInstallmentInstallmentsInstallmentIdPatch>>,
-  TError,
-  { installmentId: string; data: InstallmentUpdateRequest },
-  TContext
-> => {
-  const mutationKey = ['updateInstallmentInstallmentsInstallmentIdPatch']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof updateInstallmentInstallmentsInstallmentIdPatch>>,
-    { installmentId: string; data: InstallmentUpdateRequest }
-  > = (props) => {
-    const { installmentId, data } = props ?? {}
-
-    return updateInstallmentInstallmentsInstallmentIdPatch(installmentId, data)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type UpdateInstallmentInstallmentsInstallmentIdPatchMutationResult = NonNullable<
-  Awaited<ReturnType<typeof updateInstallmentInstallmentsInstallmentIdPatch>>
->
-export type UpdateInstallmentInstallmentsInstallmentIdPatchMutationBody = InstallmentUpdateRequest
-export type UpdateInstallmentInstallmentsInstallmentIdPatchMutationError = HTTPValidationError
-
-/**
- * @summary Update Installment
- */
-export const useUpdateInstallmentInstallmentsInstallmentIdPatch = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof updateInstallmentInstallmentsInstallmentIdPatch>>,
-      TError,
-      { installmentId: string; data: InstallmentUpdateRequest },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof updateInstallmentInstallmentsInstallmentIdPatch>>,
-  TError,
-  { installmentId: string; data: InstallmentUpdateRequest },
-  TContext
-> => {
-  return useMutation(
-    getUpdateInstallmentInstallmentsInstallmentIdPatchMutationOptions(options),
-    queryClient
-  )
-}
-export const getDeleteInstallmentInstallmentsInstallmentIdDeleteUrl = (installmentId: string) => {
-  return `/installments/${installmentId}`
-}
-
-/**
- * @summary Delete Installment
- */
-export const deleteInstallmentInstallmentsInstallmentIdDelete = async (
-  installmentId: string,
-  installmentDeleteRequest: InstallmentDeleteRequest,
-  options?: RequestInit
-): Promise<InstallmentDeleteResponse> => {
-  return customFetch<InstallmentDeleteResponse>(
-    getDeleteInstallmentInstallmentsInstallmentIdDeleteUrl(installmentId),
-    {
-      ...options,
-      method: 'DELETE',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(installmentDeleteRequest),
-    }
-  )
-}
-
-export const getDeleteInstallmentInstallmentsInstallmentIdDeleteMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof deleteInstallmentInstallmentsInstallmentIdDelete>>,
-    TError,
-    { installmentId: string; data: InstallmentDeleteRequest },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof deleteInstallmentInstallmentsInstallmentIdDelete>>,
-  TError,
-  { installmentId: string; data: InstallmentDeleteRequest },
-  TContext
-> => {
-  const mutationKey = ['deleteInstallmentInstallmentsInstallmentIdDelete']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof deleteInstallmentInstallmentsInstallmentIdDelete>>,
-    { installmentId: string; data: InstallmentDeleteRequest }
-  > = (props) => {
-    const { installmentId, data } = props ?? {}
-
-    return deleteInstallmentInstallmentsInstallmentIdDelete(installmentId, data)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type DeleteInstallmentInstallmentsInstallmentIdDeleteMutationResult = NonNullable<
-  Awaited<ReturnType<typeof deleteInstallmentInstallmentsInstallmentIdDelete>>
->
-export type DeleteInstallmentInstallmentsInstallmentIdDeleteMutationBody = InstallmentDeleteRequest
-export type DeleteInstallmentInstallmentsInstallmentIdDeleteMutationError = HTTPValidationError
-
-/**
- * @summary Delete Installment
- */
-export const useDeleteInstallmentInstallmentsInstallmentIdDelete = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof deleteInstallmentInstallmentsInstallmentIdDelete>>,
-      TError,
-      { installmentId: string; data: InstallmentDeleteRequest },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof deleteInstallmentInstallmentsInstallmentIdDelete>>,
-  TError,
-  { installmentId: string; data: InstallmentDeleteRequest },
-  TContext
-> => {
-  return useMutation(
-    getDeleteInstallmentInstallmentsInstallmentIdDeleteMutationOptions(options),
-    queryClient
-  )
-}
 export const getPreviewInstallmentUpdateInstallmentsInstallmentIdPreviewPostUrl = (
   installmentId: string
 ) => {
@@ -738,200 +935,4 @@ export const usePayInstallmentInstallmentsInstallmentIdPayPost = <
     getPayInstallmentInstallmentsInstallmentIdPayPostMutationOptions(options),
     queryClient
   )
-}
-export const getPreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetUrl = (
-  installmentId: string
-) => {
-  return `/installments/${installmentId}/delete-preview`
-}
-
-/**
- * @summary Preview Installment Delete
- */
-export const previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet = async (
-  installmentId: string,
-  options?: RequestInit
-): Promise<InstallmentDeletePreviewResponse> => {
-  return customFetch<InstallmentDeletePreviewResponse>(
-    getPreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetUrl(installmentId),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
-}
-
-export const getPreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetQueryKey = (
-  installmentId: string
-) => {
-  return [`/installments/${installmentId}/delete-preview`] as const
-}
-
-export const getPreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetQueryOptions = <
-  TData = Awaited<
-    ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
-  >,
-  TError = HTTPValidationError,
->(
-  installmentId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<
-          ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
-        >,
-        TError,
-        TData
-      >
-    >
-  }
-) => {
-  const { query: queryOptions } = options ?? {}
-
-  const queryKey =
-    queryOptions?.queryKey ??
-    getPreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetQueryKey(installmentId)
-
-  const queryFn: QueryFunction<
-    Awaited<ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>>
-  > = () => previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet(installmentId)
-
-  return {
-    queryKey,
-    queryFn,
-    enabled: installmentId !== null && installmentId !== undefined,
-    ...queryOptions,
-  } as UseQueryOptions<
-    Awaited<ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>>,
-    TError,
-    TData
-  > & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type PreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetQueryResult =
-  NonNullable<
-    Awaited<ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>>
-  >
-export type PreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetQueryError =
-  HTTPValidationError
-
-export function usePreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet<
-  TData = Awaited<
-    ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
-  >,
-  TError = HTTPValidationError,
->(
-  installmentId: string,
-  options: {
-    query: Partial<
-      UseQueryOptions<
-        Awaited<
-          ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
-        >,
-        TError,
-        TData
-      >
-    > &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<
-            ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
-          >,
-          TError,
-          Awaited<
-            ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
-          >
-        >,
-        'initialData'
-      >
-  },
-  queryClient?: QueryClient
-): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function usePreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet<
-  TData = Awaited<
-    ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
-  >,
-  TError = HTTPValidationError,
->(
-  installmentId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<
-          ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
-        >,
-        TError,
-        TData
-      >
-    > &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<
-            ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
-          >,
-          TError,
-          Awaited<
-            ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
-          >
-        >,
-        'initialData'
-      >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function usePreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet<
-  TData = Awaited<
-    ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
-  >,
-  TError = HTTPValidationError,
->(
-  installmentId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<
-          ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
-        >,
-        TError,
-        TData
-      >
-    >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Preview Installment Delete
- */
-
-export function usePreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet<
-  TData = Awaited<
-    ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
-  >,
-  TError = HTTPValidationError,
->(
-  installmentId: string,
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<
-          ReturnType<typeof previewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGet>
-        >,
-        TError,
-        TData
-      >
-    >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions =
-    getPreviewInstallmentDeleteInstallmentsInstallmentIdDeletePreviewGetQueryOptions(
-      installmentId,
-      options
-    )
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData, TError>
-  }
-
-  return withQueryKey(query, queryOptions.queryKey)
 }

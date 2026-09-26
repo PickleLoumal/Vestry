@@ -401,7 +401,7 @@ def test_user_can_filter_staged_rows_by_transaction_type() -> None:
     assert incomes.json()["items"][0]["description"] == "Salary"
 
 
-def test_user_can_filter_detected_recurring_rows() -> None:
+def test_user_can_filter_and_confirm_detected_recurring_rows() -> None:
     app, _dispatcher, _service, store = _app()
     client = TestClient(app)
     created = client.post(
@@ -459,7 +459,7 @@ def test_user_can_filter_detected_recurring_rows() -> None:
         "amount": "88.0",
         "schedule": {
             "frequency": "monthly",
-            "effective_from": "2026-01-12",
+            "subscription_date": "2026-01-12",
             "timezone": "Asia/Hong_Kong",
         },
     }
@@ -501,6 +501,24 @@ def test_user_can_filter_detected_recurring_rows() -> None:
     )
     assert recurring_to_review.status_code == 200, recurring_to_review.text
     assert recurring_to_review.json()["total"] == 1
+
+    for confirmed_fields in (["recurring_type"], ["recurring_type", "schedule"]):
+        response = client.patch(
+            f"/imports/{created['id']}/recurring/{candidate['id']}",
+            json={
+                "version": session["version"],
+                "classification": "subscription",
+                "details": candidate["details"],
+                "confirmed_fields": confirmed_fields,
+            },
+        )
+        assert response.status_code == 200, response.text
+        session = response.json()
+        reviewed = session["recurring_candidates"][0]
+        assert reviewed["confirmed_fields"] == confirmed_fields
+        assert reviewed["details"]["schedule"] == candidate["details"]["schedule"]
+    assert reviewed["review_status"] == "confirmed"
+    assert session["counts"]["to_review"] == 0
 
 
 def test_user_confirms_recurring_candidate_as_installment_before_import() -> None:
@@ -692,6 +710,10 @@ def test_recurring_review_api_requires_the_exact_canonical_contract() -> None:
     request_schema = app.openapi()["paths"][
         "/imports/{session_id}/recurring/{candidate_id}"
     ]["patch"]["requestBody"]["content"]["application/json"]["schema"]
+    if "$ref" in request_schema:
+        request_schema = app.openapi()["components"]["schemas"][
+            request_schema["$ref"].rsplit("/", 1)[-1]
+        ]
     assert request_schema["discriminator"]["propertyName"] == "classification"
     assert len(request_schema["oneOf"]) == 3
     components = app.openapi()["components"]["schemas"]

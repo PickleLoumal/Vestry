@@ -1422,7 +1422,7 @@ describe('CsvImportReviewWorkspace', () => {
           currency: 'HKD',
           schedule: {
             frequency: 'monthly',
-            effective_from: '2026-06-03',
+            subscription_date: '2026-06-03',
             timezone: 'Asia/Hong_Kong',
           },
         },
@@ -2149,6 +2149,90 @@ describe('CsvImportReviewWorkspace', () => {
     )
   })
 
+  it.each(['weekly', 'monthly', 'quarterly', 'yearly'] as const)(
+    'confirms a %s subscription using its canonical date without client-derived calendar fields',
+    async (frequency) => {
+      const candidate: NonNullable<CsvImportRow['recurring']> = {
+        id: 'recurring-date-contract',
+        detected_kind: 'subscription',
+        classification: 'subscription',
+        review_status: 'pending',
+        merchant: 'Coffee',
+        cadence: frequency,
+        amount: '35.00',
+        currency: 'HKD',
+        confidence: 0.9,
+        occurrences: 9,
+        row_numbers: [1],
+        details: {
+          name: 'Coffee',
+          amount: '35.00',
+          currency: 'HKD',
+          schedule: { frequency, subscription_date: '2026-06-23', timezone: 'Asia/Hong_Kong' },
+        },
+        confirmed_fields: ['recurring_type'],
+        required_fields: ['recurring_type', 'schedule'],
+      }
+      const session = makeSession({ recurring_candidates: [candidate] })
+      vi.mocked(getCsvImportRows).mockResolvedValue(page([makeRow({ recurring: candidate })]))
+      vi.mocked(reviewCsvImportRecurringCandidate).mockResolvedValue(
+        makeSession({
+          version: 5,
+          recurring_candidates: [
+            {
+              ...candidate,
+              confirmed_fields: ['recurring_type', 'schedule'],
+              review_status: 'confirmed',
+            },
+          ],
+        })
+      )
+      render(<CsvImportReviewWorkspace session={session} onSessionChange={vi.fn()} />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Review row 1: Coffee' }))
+      fireEvent.click(screen.getByRole('button', { name: /^Confirm cadence / }))
+      await waitFor(() =>
+        expect(reviewCsvImportRecurringCandidate).toHaveBeenCalledWith(session.id, candidate.id, {
+          version: 4,
+          classification: 'subscription',
+          details: candidate.details,
+          confirmed_fields: ['recurring_type', 'schedule'],
+        })
+      )
+      expect(toast.error).not.toHaveBeenCalled()
+    }
+  )
+
+  it('keeps a rejected recurring confirmation unconfirmed and available to retry', async () => {
+    const candidate: NonNullable<CsvImportRow['recurring']> = {
+      id: 'recurring-rejected',
+      detected_kind: 'subscription',
+      classification: 'subscription',
+      review_status: 'pending',
+      merchant: 'Coffee',
+      cadence: 'monthly',
+      amount: '35.00',
+      currency: 'HKD',
+      confidence: 0.9,
+      occurrences: 9,
+      row_numbers: [1],
+      details: { name: 'Coffee', amount: '35.00', currency: 'HKD' },
+      confirmed_fields: [],
+      required_fields: ['recurring_type', 'schedule'],
+    }
+    vi.mocked(getCsvImportRows).mockResolvedValue(page([makeRow({ recurring: candidate })]))
+    vi.mocked(reviewCsvImportRecurringCandidate).mockRejectedValue(
+      new ApiError(422, 'Invalid schedule')
+    )
+    render(<CsvImportReviewWorkspace session={makeSession()} onSessionChange={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Review row 1: Coffee' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm recurring type Subscription' }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Invalid schedule'))
+    const retry = screen.getByRole('button', { name: 'Confirm recurring type Subscription' })
+    expect(retry).toBeEnabled()
+    fireEvent.click(retry)
+    await waitFor(() => expect(reviewCsvImportRecurringCandidate).toHaveBeenCalledTimes(2))
+  })
+
   it('combines the transaction type filter with the current review filter', async () => {
     const candidate = {
       id: 'recurring-coffee-plan',
@@ -2168,7 +2252,7 @@ describe('CsvImportReviewWorkspace', () => {
         currency: 'HKD',
         schedule: {
           frequency: 'monthly' as const,
-          effective_from: '2026-06-03',
+          subscription_date: '2026-06-03',
           timezone: 'Asia/Hong_Kong',
         },
       },
@@ -2275,7 +2359,7 @@ describe('CsvImportReviewWorkspace', () => {
         currency: 'HKD',
         schedule: {
           frequency: 'monthly' as const,
-          effective_from: '2026-06-03',
+          subscription_date: '2026-06-03',
           timezone: 'Asia/Hong_Kong',
         },
       },
@@ -2323,7 +2407,7 @@ describe('CsvImportReviewWorkspace', () => {
       },
       recurring_candidates: candidates,
     })
-    const installmentCandidate = {
+    let installmentCandidate: NonNullable<CsvImportRow['recurring']> = {
       ...candidates[0],
       classification: 'installment' as const,
       review_status: 'pending' as const,
@@ -2356,14 +2440,23 @@ describe('CsvImportReviewWorkspace', () => {
         : rows
       return Promise.resolve(page(responseRows, { total: 4, recurring_count: 4 }))
     })
-    vi.mocked(reviewCsvImportRecurringCandidate).mockImplementation(async () => {
-      recurringTypeUpdated = true
-      return makeSession({
-        ...analyzedSession,
-        version: 6,
-        recurring_candidates: [installmentCandidate, ...candidates.slice(1)],
-      })
-    })
+    vi.mocked(reviewCsvImportRecurringCandidate).mockImplementation(
+      async (_id, _candidateId, request) => {
+        recurringTypeUpdated = true
+        if (request.classification === 'installment') {
+          installmentCandidate = {
+            ...installmentCandidate,
+            classification: 'installment',
+            confirmed_fields: request.confirmed_fields,
+          }
+        }
+        return makeSession({
+          ...analyzedSession,
+          version: 6,
+          recurring_candidates: [installmentCandidate, ...candidates.slice(1)],
+        })
+      }
+    )
 
     const view = (session: CsvImportSession) => (
       <CsvImportReviewWorkspace session={session} onSessionChange={vi.fn()} />
