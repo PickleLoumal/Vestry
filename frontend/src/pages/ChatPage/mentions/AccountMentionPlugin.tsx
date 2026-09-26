@@ -1,3 +1,4 @@
+import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
 import {
   accountPreviewQueryKey,
   fetchAccountPreview,
@@ -10,7 +11,7 @@ import {
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { VESTRY_PLUGINS, type VestryPlugin } from '@/pages/PluginsPage/catalog'
 import { type AccountResponse, useListAccountsAccountsGet } from '@/shared/api'
-import { Attachment01Icon, CreditCardIcon, SchoolTieIcon } from '@hugeicons/core-free-icons'
+import { Attachment01Icon, SchoolTieIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { useQueryClient } from '@tanstack/react-query'
@@ -489,15 +490,8 @@ export function ChatMentionPlugin({
               return (
                 <CodexCommandMenuItem
                   key={`account:${account.id}`}
-                  icon={
-                    <HugeiconsIcon
-                      icon={CreditCardIcon}
-                      size={15}
-                      strokeWidth={1.7}
-                      className="shrink-0 text-zinc-900"
-                      aria-hidden
-                    />
-                  }
+                  icon={<AccountCardThumbnail account={account} width={24} />}
+                  iconClassName="mr-1 h-auto w-6"
                   title={accountMenuIdentity(account)}
                   description={
                     <span className="flex w-full items-center justify-end gap-2">

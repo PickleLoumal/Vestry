@@ -66,6 +66,7 @@ export type CodexCommandMenuItemProps = Omit<
   'children' | 'title'
 > & {
   icon: ReactNode
+  iconClassName?: string
   title: ReactNode
   description?: ReactNode
   descriptionClassName?: string
@@ -79,6 +80,7 @@ export const CodexCommandMenuItem = forwardRef<HTMLButtonElement, CodexCommandMe
     {
       className,
       icon,
+      iconClassName,
       title,
       description,
       descriptionClassName,
@@ -123,7 +125,10 @@ export const CodexCommandMenuItem = forwardRef<HTMLButtonElement, CodexCommandMe
       >
         <span className="flex w-full min-w-0 items-center gap-2">
           <span
-            className="flex size-4 shrink-0 items-center justify-center [&_svg]:size-4 [&_svg]:stroke-[1.65]"
+            className={cn(
+              'flex size-4 shrink-0 items-center justify-center [&_svg]:size-4 [&_svg]:stroke-[1.65]',
+              iconClassName
+            )}
             aria-hidden
           >
             {icon}
