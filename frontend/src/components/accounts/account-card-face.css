@@ -1,7 +1,12 @@
+/* Keep physical-card corner proportions at every display size, including focus outlines. */
+.account-card-face--vestry,
+.account-card-flip-trigger {
+  border-radius: 3.75% / 5.95%;
+}
+
 /* Shared matte card surface, without an ornamental border or drop shadow. */
 .account-card-face--vestry {
   --card-face-color: var(--color-primary);
-  --card-face-radius: 24px;
   --card-face-opacity: 94%;
   --card-face-light: color-mix(
     in srgb,
@@ -14,9 +19,14 @@
     transparent
   );
   --vestry-type-money-weight: var(--font-weight-medium);
-  border-radius: var(--card-face-radius);
   container-type: inline-size;
   isolation: isolate;
+  color: var(--color-primary-foreground);
+  box-shadow: none;
+}
+
+/* Artwork owns the surface. A dark fallback underneath can bleed at clipped edges. */
+.account-card-face--vestry:not([data-card-art]) {
   /* Oklab interpolation with sampled smoothstep (3t² - 2t³) over -4–80%.
      Endpoints own brightness; the ramp owns softness. Hold the final shadow
      over the last 20% instead of lifting it to soften the transition. */
@@ -35,10 +45,37 @@
     );
   background-size: 128px 128px, 100% 100%;
   background-blend-mode: soft-light, normal;
-  color: var(--color-primary-foreground);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-  box-shadow: none;
+}
+
+.account-card-detail-face {
+  box-shadow: 0 2px 5px rgb(0 0 0 / 8%), 0 10px 22px -8px rgb(0 0 0 / 22%);
+}
+
+/* At thumbnail size the proportional radius is only 1px; retain a visible card edge. */
+.account-card-thumbnail {
+  border-radius: 2px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 18%), 0 2px 5px rgb(0 0 0 / 14%);
+  transition: transform 160ms ease-out, box-shadow 160ms ease-out;
+}
+
+.vestry-holdings-row:hover .account-card-thumbnail,
+.account-card-thumbnail:hover,
+a:focus-visible .account-card-thumbnail {
+  transform: translateY(-2px) scale(1.08);
+  box-shadow: 0 2px 4px rgb(0 0 0 / 14%), 0 6px 12px rgb(0 0 0 / 18%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .account-card-thumbnail {
+    transition: none;
+  }
+  .vestry-holdings-row:hover .account-card-thumbnail,
+  .account-card-thumbnail:hover,
+  a:focus-visible .account-card-thumbnail {
+    transform: none;
+  }
 }
 
 .account-card-face--vestry .account-card-face-title {
@@ -110,4 +147,38 @@
 
 .account-card-face--vestry .account-balance-privacy {
   transform: translateY(-6px);
+}
+
+/* Preserve the entire issuer artwork; a separate scrim keeps live account data legible. */
+.account-card-art-image,
+.account-card-art-shade {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: -1;
+}
+
+/* Fit the complete artwork without a separate dark letterbox layer. */
+.account-card-art-image {
+  object-fit: fill;
+}
+
+.account-card-art-shade {
+  background: linear-gradient(180deg, rgb(0 0 0 / 58%), rgb(0 0 0 / 12%) 32%, rgb(0 0 0 / 76%) 100%);
+}
+
+.account-card-face--vestry[data-card-art] {
+  color: white;
+}
+
+.account-card-face--vestry[data-card-art] .account-card-face-title {
+  color: white;
+  background: none;
+  opacity: 1;
+}
+
+.account-card-face--vestry[data-card-art] .account-card-face-number {
+  opacity: 0.9;
 }

@@ -20,7 +20,7 @@
 
 /* Animate the account dialog only; keep the shared dialog's positioning intact. */
 @media (prefers-reduced-motion: no-preference) {
-  .account-card-dialog[data-state="open"] {
+  .account-card-dialog[data-state="open"]:not([data-card-flight="true"]) {
     animation: account-card-dialog-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 }

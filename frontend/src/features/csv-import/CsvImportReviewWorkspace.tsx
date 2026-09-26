@@ -1,3 +1,4 @@
+import { PaginationPill } from '@/components/ui/PaginationPill'
 import { AccountAssignmentPicker } from '@/components/accounts/AccountAssignmentPicker'
 import { AccountCardPill } from '@/components/accounts/AccountCardPill'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
@@ -5937,40 +5938,20 @@ export function CsvImportReviewWorkspace({
                   proposedCategoryOptions={proposedCategoryOptions}
                 />
                 {data ? (
-                  <div
-                    className="absolute bottom-6 left-6 z-40 flex items-center gap-1 rounded-full bg-white/95 p-1.5 pl-4 shadow-[0_1px_2px_rgba(0,0,0,0.06),0_10px_30px_-12px_rgba(0,0,0,0.22)] backdrop-blur-xl"
+                  <PaginationPill
+                    className="absolute bottom-6 left-6 z-40"
                     data-csv-pagination-pill
-                  >
-                    <p className="mr-1 flex items-baseline gap-3 whitespace-nowrap text-[12px] font-medium tabular-nums text-zinc-700">
-                      <span>
-                        Page {data.page} of {totalPages}
-                      </span>
-                      <span className="text-zinc-400">
+                    page={data.page}
+                    totalPages={totalPages}
+                    disabled={refreshing}
+                    onPageChange={setPage}
+                    detail={
+                      <>
                         {data.total.toLocaleString()}{' '}
                         {recurringOnly ? 'series' : data.total === 1 ? 'row' : 'rows'}
-                      </span>
-                    </p>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={page <= 1 || refreshing}
-                      onClick={() => setPage((current) => Math.max(1, current - 1))}
-                      className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
-                    >
-                      Previous
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={page >= totalPages || refreshing}
-                      onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
-                      className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
-                    >
-                      Next
-                    </Button>
-                  </div>
+                      </>
+                    }
+                  />
                 ) : null}
               </div>
               <aside

@@ -1,4 +1,6 @@
 import { readAccountCardColor, setAccountCardColor } from '@/components/accounts/accountCardColor'
+import { readAccountCardArt, setAccountCardArt } from '@/components/accounts/accountCardArt'
+import { toast } from 'sonner'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import {
   confirmCsvImportAccounts,
@@ -198,6 +200,15 @@ export function OnboardingPage() {
       for (const account of values.accounts) {
         if (account.cardColor)
           setAccountCardColor(`onboarding:${me.id}:${account.name.trim()}`, account.cardColor)
+        if (account.cardArtId !== undefined) {
+          try {
+            setAccountCardArt(`onboarding:${me.id}:${account.name.trim()}`, account.cardArtId)
+          } catch {
+            toast.error(
+              'Your account was saved, but its card face could not be saved on this device.'
+            )
+          }
+        }
       }
     }
     stateRef.current = next
@@ -217,6 +228,7 @@ export function OnboardingPage() {
     prefill.accounts = prefill.accounts.map((account) => ({
       ...account,
       cardColor: readAccountCardColor(`onboarding:${me.id}:${account.name.trim()}`),
+      cardArtId: readAccountCardArt(`onboarding:${me.id}:${account.name.trim()}`),
     }))
   }
   return (
@@ -291,6 +303,20 @@ export function OnboardingPage() {
                   account.cardColor ??
                     readAccountCardColor(`onboarding:${me.id}:${account.name.trim()}`)
                 )
+              if (id) {
+                try {
+                  setAccountCardArt(
+                    id,
+                    account.cardArtId === undefined
+                      ? readAccountCardArt(`onboarding:${me.id}:${account.name.trim()}`)
+                      : account.cardArtId
+                  )
+                } catch {
+                  toast.error(
+                    'Account created, but its card face could not be saved on this device.'
+                  )
+                }
+              }
             })
           }
           clearCompletedOnboardingStorage(me.id)

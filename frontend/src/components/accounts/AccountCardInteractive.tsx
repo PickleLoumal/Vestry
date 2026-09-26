@@ -10,11 +10,10 @@ import {
 } from 'motion/react'
 import { type MouseEvent, useEffect, useRef } from 'react'
 import { AccountCardFace } from './AccountCardFace'
+import { AccountCardFlight, useAccountCardFlight } from './AccountCardFlight'
 import type { AccountCardColor } from './accountCardColor'
+import { CARD_FLIP_CLOSE, CARD_FLIP_OPEN, type AccountCardOrigin } from './accountCardMotion'
 import './account-card-dialog.css'
-
-const FLIP_OPEN = { type: 'spring', stiffness: 260, damping: 24 } as const
-const FLIP_CLOSE = { type: 'spring', stiffness: 260, damping: 30 } as const
 
 /** Shared card interaction from the account details dialog. */
 export function AccountCardInteractive({
@@ -22,17 +21,25 @@ export function AccountCardInteractive({
   expanded,
   onExpandedChange,
   color,
+  artId,
   frozen,
   animateBalance,
+  entryOrigin,
+  artworkOnly = false,
 }: {
   account: AccountResponse
   expanded: boolean
   onExpandedChange: (expanded: boolean) => void
   color?: AccountCardColor
+  artId?: string | null
   frozen?: boolean
   animateBalance?: boolean
+  entryOrigin?: AccountCardOrigin
+  artworkOnly?: boolean
 }) {
   const reduced = useReducedMotion()
+  const faceRef = useRef<HTMLDivElement>(null)
+  const { flight, finish } = useAccountCardFlight(entryOrigin, faceRef, entryOrigin)
   const pending = useRef<(() => void) | undefined>(undefined)
   useEffect(() => () => pending.current?.(), [])
   // A regular MotionValue prevents Motion's automatic, persistent will-change
@@ -96,7 +103,7 @@ export function AccountCardInteractive({
     <div className="flex justify-center">
       <motion.div
         className="account-card-drawer-flip"
-        style={{ willChange: rasterHint }}
+        style={{ willChange: rasterHint, visibility: flight ? 'hidden' : undefined }}
         data-card-expanded={expanded}
         initial={false}
         whileHover={reduced || expanded ? undefined : { scale: 1.02 }}
@@ -110,7 +117,7 @@ export function AccountCardInteractive({
       >
         <button
           type="button"
-          className="absolute inset-0 z-10 cursor-pointer rounded-[24px] focus-visible:outline-2 focus-visible:outline-offset-4"
+          className="account-card-flip-trigger absolute inset-0 z-10 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4"
           aria-label={expanded ? `Show front of ${account.name}` : `Show back of ${account.name}`}
           aria-expanded={expanded}
           onClick={flip}
@@ -124,13 +131,16 @@ export function AccountCardInteractive({
             style={{ willChange: rasterHint }}
             initial={false}
             animate={{ rotateY: expanded ? 180 : 0 }}
-            transition={reduced ? { duration: 0 } : expanded ? FLIP_OPEN : FLIP_CLOSE}
+            transition={reduced ? { duration: 0 } : expanded ? CARD_FLIP_OPEN : CARD_FLIP_CLOSE}
           >
             <div className="account-card-drawer-side" aria-hidden={expanded} inert>
               <AccountCardFace
                 account={account}
                 color={color}
+                artId={artId}
                 animateBalance={animateBalance}
+                faceRef={faceRef}
+                artworkOnly={artworkOnly}
                 surface="vestry"
                 frozen={frozen}
                 className="h-full w-full"
@@ -150,8 +160,10 @@ export function AccountCardInteractive({
               <AccountCardFace
                 account={account}
                 color={color}
+                artId={artId}
                 surface="vestry"
                 side="back"
+                artworkOnly={artworkOnly}
                 frozen={frozen}
                 className="h-full w-full"
                 overlay={
@@ -165,6 +177,7 @@ export function AccountCardInteractive({
           </motion.div>
         </motion.div>
       </motion.div>
+      {flight && <AccountCardFlight account={account} flight={flight} onComplete={finish} artworkOnly={artworkOnly} />}
     </div>
   )
 }

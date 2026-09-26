@@ -1,10 +1,16 @@
-import { ACCOUNT_LIQUIDITY_CLASS_OPTIONS, ACCOUNT_DEBT_CLASS_OPTIONS, type AccountLiquidityClass, type AccountDebtClass } from '@/components/accounts/accountClassification'
+import { AccountCardArtPicker, AccountCardDesignControl } from '@/components/accounts/AccountCardArtPicker'
 import { AccountCardColorPicker } from '@/components/accounts/AccountCardColorPicker'
 import { AccountCardInteractive } from '@/components/accounts/AccountCardInteractive'
 import { AccountLabelWithLast4 } from '@/components/accounts/AccountLabelWithLast4'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestrySelectionOption'
-import type { AccountCardColor } from '@/components/accounts/accountCardColor'
+import { type AccountCardColor, useAccountCardColor } from '@/components/accounts/accountCardColor'
+import {
+  ACCOUNT_DEBT_CLASS_OPTIONS,
+  ACCOUNT_LIQUIDITY_CLASS_OPTIONS,
+  type AccountDebtClass,
+  type AccountLiquidityClass,
+} from '@/components/accounts/accountClassification'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { ArrowDown01Icon, ArrowLeft01Icon } from '@/components/common/sharpArrowIcons'
 import { Button } from '@/components/ui/Button'
@@ -113,12 +119,14 @@ export interface CreateAccountMorphingSubmitData {
   cardNetwork: CreateAccountCardNetwork
   cardLast4?: string | null
   cardColor?: AccountCardColor
+  cardArtId?: string | null
   creditCard?: CreditCardProfilePayload
   seedStatement?: SeedStatementPayload
 }
 
 interface CreateAccountMorphingFormProps {
   accounts: AccountResponse[]
+  existingAccountId?: string
   onSubmit: (data: CreateAccountMorphingSubmitData) => void | Promise<void>
   initialData?: Partial<CreateAccountMorphingSubmitData>
   onCancel?: () => void
@@ -267,6 +275,7 @@ export function CreateAccountMorphingForm(props: CreateAccountMorphingFormProps)
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: This is the existing three-step Add account form state machine, exposed without its dialog shell for onboarding reuse.
 export function CreateAccountMorphingFormSurface({
   accounts,
+  existingAccountId,
   reservedAccountNames = [],
   onSubmit,
   reportingCurrency,
@@ -289,8 +298,10 @@ export function CreateAccountMorphingFormSurface({
   const [shake, setShake] = useState(false)
 
   const [cardColor, setCardColor] = useState<AccountCardColor>(initialData?.cardColor ?? 'blue')
+  const [cardArtId, setCardArtId] = useState<string | null>(initialData?.cardArtId ?? null)
   const [cardExpanded, setCardExpanded] = useState(false)
   const previewId = useId()
+  const [savedCardColor, setSavedCardColor] = useAccountCardColor(existingAccountId ?? previewId)
   const [name, setName] = useState(initialData?.name ?? '')
   const [accountKind, setAccountKind] = useState<CreateAccountKind>(
     initialData?.accountType ?? 'asset'
@@ -554,7 +565,8 @@ export function CreateAccountMorphingFormSurface({
         notes: notes.trim() || undefined,
         cardNetwork,
         cardLast4: cardLast4 || null,
-        cardColor,
+        // Existing account appearance is saved by the shared controls immediately.
+        ...(!existingAccountId ? { cardColor, cardArtId } : {}),
         creditCard: isCreditCard
           ? {
               credit_limit: parsedCreditLimit,
@@ -1102,7 +1114,7 @@ export function CreateAccountMorphingFormSurface({
             <div className="mb-4">
               <AccountCardInteractive
                 account={{
-                  id: previewId,
+                  id: existingAccountId ?? previewId,
                   name: name.trim() || 'Your account',
                   type: accountKind,
                   currency_code: currencyCode || 'XXX',
@@ -1116,10 +1128,22 @@ export function CreateAccountMorphingFormSurface({
                 }}
                 expanded={cardExpanded}
                 onExpandedChange={setCardExpanded}
-                color={cardColor}
+                color={existingAccountId ? undefined : cardColor}
+                artId={existingAccountId ? undefined : cardArtId}
+                artworkOnly={Boolean(existingAccountId)}
                 animateBalance
               />
-              <AccountCardColorPicker value={cardColor} onChange={setCardColor} />
+              <AccountCardColorPicker
+                value={existingAccountId ? savedCardColor : cardColor}
+                onChange={existingAccountId ? setSavedCardColor : setCardColor}
+              />
+              <div className="flex justify-center">
+                {existingAccountId ? (
+                  <AccountCardDesignControl accountId={existingAccountId} />
+                ) : (
+                  <AccountCardArtPicker value={cardArtId} onChange={setCardArtId} />
+                )}
+              </div>
             </div>
 
             <nav

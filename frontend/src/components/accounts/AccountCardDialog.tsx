@@ -22,11 +22,13 @@ import {
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { AccountArchiveSwitch } from './AccountArchiveSwitch'
+import { AccountCardDesignControl } from './AccountCardArtPicker'
 import { AccountCardColorPicker } from './AccountCardColorPicker'
 import { AccountCardInteractive } from './AccountCardInteractive'
 import { AccountRecentTransactions } from './AccountRecentTransactions'
 import { CardNetworkLogo } from './CardNetworkLogo'
 import { useAccountCardColor } from './accountCardColor'
+import type { AccountCardOrigin } from './accountCardMotion'
 import { resolveCardNetwork } from './cardNetwork'
 import { PaymentActionButton } from './creditCardPaymentPrimitives'
 import './account-card-dialog.css'
@@ -40,6 +42,7 @@ export type AccountCardSelection = {
   account: AccountResponse
   width: number
   trigger: HTMLElement | null
+  origin?: AccountCardOrigin
 }
 
 /** Owned above the carousel rows so archiving cannot unmount the open dialog. */
@@ -62,6 +65,7 @@ export function AccountCardDialog({
       {account && selection ? (
         <VestryLightDialogContent
           className="account-card-dialog"
+          data-card-flight={selection.origin ? 'true' : undefined}
           style={{ width: selection.width + 50, maxWidth: 'calc(100vw - 24px)' }}
           onCloseAutoFocus={(event) => {
             event.preventDefault()
@@ -73,7 +77,7 @@ export function AccountCardDialog({
             View saved card information and manage account archiving in Vestry.
           </DialogDescription>
           <div className="account-card-dialog-panel">
-            <AccountCardDrawerContent key={account.id} account={account} />
+            <AccountCardDrawerContent key={account.id} account={account} origin={selection.origin} />
           </div>
           <div className="mt-3 flex shrink-0">
             <PaymentActionButton
@@ -171,7 +175,7 @@ function CopyLastFour({ value }: { value: string }) {
   )
 }
 
-function AccountCardDrawerContent({ account: initialAccount }: { account: AccountResponse }) {
+function AccountCardDrawerContent({ account: initialAccount, origin }: { account: AccountResponse; origin?: AccountCardOrigin }) {
   const [account, setAccount] = useState(initialAccount)
   const today = useLocalDateKey(useProfileTimezone())
   // Both values are calendar-date keys, not instants: UTC arithmetic avoids DST drift.
@@ -256,11 +260,16 @@ function AccountCardDrawerContent({ account: initialAccount }: { account: Accoun
       </header>
       <AccountCardInteractive
         account={account}
+        entryOrigin={origin}
+        artworkOnly
         expanded={expanded}
         onExpandedChange={setExpanded}
         frozen={archived}
       />
       <AccountCardColorPicker value={cardColor} onChange={selectCardColor} />
+      <div className="mb-3 flex justify-center">
+        <AccountCardDesignControl accountId={account.id} />
+      </div>
       <motion.div
         initial={false}
         animate={{ gridTemplateRows: expanded ? '1fr' : '0fr' }}

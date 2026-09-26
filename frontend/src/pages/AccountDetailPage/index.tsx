@@ -19,7 +19,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router'
 import { toast } from 'sonner'
 
-import { AccountCardFace } from '@/components/accounts/AccountCardFace'
+import { AccountCardDesignControl } from '@/components/accounts/AccountCardArtPicker'
+import { AccountCardDetailFace } from '@/components/accounts/AccountCardDetailFace'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { BalanceReconciliationDialog } from '@/components/accounts/BalanceReconciliationDialog'
 import {
@@ -1502,7 +1503,10 @@ export function AccountDetailPage() {
         <div className="mb-4 flex shrink-0 flex-col gap-12 rounded-[24px] bg-gradient-to-b from-zinc-100/70 to-zinc-50/40 p-8 xl:mb-6 xl:flex-row xl:items-center">
           {/* Left: Card */}
           <div className="w-[320px] shrink-0">
-            <AccountCardFace account={account} surface="vestry" />
+            <AccountCardDetailFace key={account.id} account={account} />
+            <div className="mt-2 flex justify-center">
+              <AccountCardDesignControl accountId={account.id} />
+            </div>
           </div>
 
           {/* Middle: Balance & Flow */}
@@ -2370,6 +2374,7 @@ export function AccountDetailPage() {
               </DialogDescription>
               <CreateAccountMorphingForm
                 key={account.id}
+                existingAccountId={account.id}
                 accounts={accounts}
                 initialData={{
                   name: account.name,

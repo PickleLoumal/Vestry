@@ -1,4 +1,4 @@
-import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
+import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
 import { AccountValueDash } from '@/components/accounts/AccountValueDash'
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import { ArrowUp02Icon } from '@/components/common/sharpArrowIcons'
@@ -8,7 +8,7 @@ import type { AccountResponse } from '@/shared/api'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { parseISO } from 'date-fns'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 
 const ACCOUNT_TYPE_CONFIG = [
@@ -226,24 +226,46 @@ function AccountRosterTableRow({
   reportingCurrency: string
 }) {
   const navigate = useNavigate()
+  const rowRef = useRef<HTMLTableRowElement>(null)
+  const openDetails = () => {
+    const rect = rowRef.current?.querySelector('[data-card-thumbnail]')?.getBoundingClientRect()
+    navigate(`/accounts/${account.id}`, {
+      state: rect ? {
+        accountCardOrigin: {
+          accountId: account.id,
+          left: rect.left,
+          top: rect.top,
+          width: rect.width,
+          height: rect.height,
+        },
+      } : undefined,
+    })
+  }
   const reportingBalance = accountReportingBalance(account)
   const originalCurrency = account.currency_code
 
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: The native account Link owns keyboard activation; this only extends its mouse hit area to the row.
     <tr
+      ref={rowRef}
       className="vestry-holdings-row cursor-pointer"
       onClick={(event) => {
-        if (!(event.target as Element).closest('a')) navigate(`/accounts/${account.id}`)
+        if (!(event.target as Element).closest('a')) openDetails()
       }}
     >
       <td data-align="left">
         <Link
           to={`/accounts/${account.id}`}
           className="vestry-holdings-security"
+          style={{ columnGap: 'calc(var(--holdings-unit) * 12)' }}
           aria-label={`Open ${account.name}`}
+          onClick={(event) => {
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+            event.preventDefault()
+            openDetails()
+          }}
         >
-          <AccountNetworkMark account={account} iconSize="calc(var(--holdings-unit) * 18)" />
+          <AccountCardThumbnail account={account} />
           <span className="vestry-holdings-security-name" title={account.name}>
             {account.name}
           </span>

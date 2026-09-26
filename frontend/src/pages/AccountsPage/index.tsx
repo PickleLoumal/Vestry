@@ -1,19 +1,25 @@
-import { ACCOUNT_LIQUIDITY_CLASS_OPTIONS, ACCOUNT_DEBT_CLASS_OPTIONS, type AccountLiquidityClass, type AccountDebtClass } from '@/components/accounts/accountClassification'
-import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestrySelectionOption'
 import { AccountsRoster } from '@/components/accounts/AccountsRoster'
 import { AccountsSummaryKpiRow } from '@/components/accounts/AccountsSummaryKpiRow'
-import { MostUsedCardsCarousel } from '@/components/accounts/MostUsedCardsCarousel'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { CategoryMatrixDrilldown } from '@/components/accounts/CategoryMatrixDrilldown'
-import { setAccountCardColor, type AccountCardColor } from '@/components/accounts/accountCardColor'
 import {
   CategoryMatrixTable,
   type SelectedMatrixCell,
 } from '@/components/accounts/CategoryMatrixTable'
+import { MostUsedCardsCarousel } from '@/components/accounts/MostUsedCardsCarousel'
+import { setAccountCardArt } from '@/components/accounts/accountCardArt'
+import { type AccountCardColor, setAccountCardColor } from '@/components/accounts/accountCardColor'
+import {
+  ACCOUNT_DEBT_CLASS_OPTIONS,
+  ACCOUNT_LIQUIDITY_CLASS_OPTIONS,
+  type AccountDebtClass,
+  type AccountLiquidityClass,
+} from '@/components/accounts/accountClassification'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
+import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import {
   QUANT_OVERVIEW_CASH_FLOW_MONTHS,
   useCategoryMatrix,
@@ -94,6 +100,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { toast } from 'sonner'
 
 import {
   CreateAccountMorphingForm,
@@ -662,6 +669,15 @@ export function AccountsPage() {
                     if (data.cardColor && typeof created.account?.id === 'string') {
                       setAccountCardColor(created.account.id, data.cardColor)
                     }
+                    if (data.cardArtId && typeof created.account?.id === 'string') {
+                      try {
+                        setAccountCardArt(created.account.id, data.cardArtId)
+                      } catch {
+                        toast.error(
+                          'Account created, but the card design could not be saved on this device.'
+                        )
+                      }
+                    }
                   } else {
                     const updatePayload: AccountUpdatePayload = {
                       name: data.name,
@@ -759,6 +775,7 @@ export function AccountForm({
     cardNetwork: CardNetworkOption
     cardLast4?: string | null
     cardColor?: AccountCardColor
+    cardArtId?: string | null
     creditCard?: CreditCardProfilePayload
     seedStatement?: SeedStatementPayload
   }) => void
