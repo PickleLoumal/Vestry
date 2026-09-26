@@ -1295,24 +1295,12 @@ export function CsvImportAccountsConfirm({
         */}
         <div className={cn('mx-auto w-full', onboarding ? 'max-w-3xl' : 'max-w-[97rem]')}>
           {!onboarding ? (
-            <p className="text-[11px] font-normal text-zinc-500">Step 1 of 2 · Accounts</p>
+            <p className="onboarding-detail text-zinc-500">Step 1 of 2 · Accounts</p>
           ) : null}
-          <h2
-            className={cn(
-              'mt-1 text-zinc-950',
-              onboarding
-                ? 'onboarding-title'
-                : 'text-balance text-xl font-medium tracking-[-0.03em]'
-            )}
-          >
+          <h2 className="onboarding-title mt-1 text-zinc-950">
             Confirm the accounts in this file
           </h2>
-          <p
-            className={cn(
-              'mt-2 max-w-2xl text-pretty text-zinc-500',
-              onboarding ? 'onboarding-copy' : 'text-xs leading-5'
-            )}
-          >
+          <p className="onboarding-copy mt-2 max-w-2xl text-pretty text-zinc-500">
             We found {drafts.length === 1 ? 'one account' : `${drafts.length} accounts`}. Merge any
             duplicates before continuing.
           </p>
