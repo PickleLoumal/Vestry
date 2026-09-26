@@ -2,6 +2,8 @@
 !frontend
 !frontend/**
 !packages
+!packages/runtime-contracts
+!packages/runtime-contracts/**
 !packages/telemetry
 !packages/telemetry/sentry.ts
 !vestry
@@ -12,3 +14,4 @@ frontend/.vercel
 frontend/dist
 frontend/dist-ssr
 frontend/node_modules
+packages/runtime-contracts/node_modules
