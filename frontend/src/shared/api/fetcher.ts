@@ -26,6 +26,28 @@ function isAdminPath(url: string): boolean {
   return url === '/admin' || url.startsWith('/admin/')
 }
 
+/** Read FastAPI error messages without rendering validation input or object coercions. */
+function apiErrorDetailMessage(detail: unknown): string | undefined {
+  if (typeof detail === 'string') return detail || undefined
+  if (Array.isArray(detail)) {
+    return detail.map(apiErrorDetailMessage).filter(Boolean).join('; ') || undefined
+  }
+  if (typeof detail !== 'object' || detail === null) return undefined
+  if ('message' in detail && typeof detail.message === 'string') {
+    return detail.message || undefined
+  }
+  if ('msg' in detail && typeof detail.msg === 'string') {
+    const path =
+      'loc' in detail && Array.isArray(detail.loc)
+        ? detail.loc
+            .filter((part) => typeof part === 'string' || typeof part === 'number')
+            .join('.')
+        : ''
+    return path ? `${path}: ${detail.msg}` : detail.msg || undefined
+  }
+  return undefined
+}
+
 /**
  * Custom error class for API errors.
  * Includes status code and parsed error body.
@@ -180,7 +202,7 @@ export async function customFetch<TResponse>(
 
       const message =
         typeof errorBody === 'object' && errorBody !== null && 'detail' in errorBody
-          ? String((errorBody as { detail: unknown }).detail)
+          ? (apiErrorDetailMessage(errorBody.detail) ?? `API Error ${response.status}`)
           : `API Error ${response.status}`
 
       throw new ApiError(response.status, message, errorBody)

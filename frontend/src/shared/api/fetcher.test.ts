@@ -38,6 +38,34 @@ function captureFetch(impl: (url: string, init: RequestInit) => Promise<Response
 }
 
 describe('customFetch', () => {
+  it.each([
+    [
+      {
+        detail: [
+          {
+            loc: ['body', 'subscription', 'details', 'schedule', 'effective_from'],
+            msg: 'Extra inputs are not permitted',
+            input: 'private value',
+          },
+        ],
+      },
+      'body.subscription.details.schedule.effective_from: Extra inputs are not permitted',
+    ],
+    [
+      { detail: { code: 'invalid_schedule', message: 'Choose a valid subscription date.' } },
+      'Choose a valid subscription date.',
+    ],
+    [{ detail: { code: 'unknown' } }, 'API Error 422'],
+  ])(
+    'renders structured API failures as messages while preserving the original body',
+    async (body, message) => {
+      captureFetch(async () => makeJsonResponse(422, body))
+      await expect(
+        customFetch('/imports/test/recurring/test', { method: 'PATCH', body: {} })
+      ).rejects.toMatchObject({ status: 422, message, body })
+    }
+  )
+
   it('does not expire the user session for a separate admin authorization failure', async () => {
     const unauthorized = vi.fn()
     const unsubscribe = onUserUnauthorized(unauthorized)
