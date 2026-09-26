@@ -717,6 +717,27 @@ class CategoryModel(Base):
     )
 
 
+class CategoryDeletionReceiptModel(Base):
+    """Server-owned snapshot for undoing one category removal atomically."""
+
+    __tablename__ = "category_deletion_receipts"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("ledgers.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    restored_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class JournalEntryModel(Base):
     __tablename__ = "journal_entries"
     __table_args__ = (

@@ -117,7 +117,14 @@ function undoAction(group: ProposalGroupView): {
 
   if (group.kind === 'category_change' && categoryAction(item) === 'create') {
     const id = text(record(result.category).id)
-    return id ? { undo: () => deleteCategory(id), label: 'Category addition undone' } : null
+    return id
+      ? {
+          undo: async () => {
+            await deleteCategory(id)
+          },
+          label: 'Category addition undone',
+        }
+      : null
   }
   if (group.kind === 'transaction_batch' && item.action_type === 'create_transaction') {
     const transaction = record(result.transaction)

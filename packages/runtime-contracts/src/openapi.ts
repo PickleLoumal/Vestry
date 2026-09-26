@@ -3600,6 +3600,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/categories/undo-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo Delete Category */
+        post: operations["undo_delete_category_categories_undo_delete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -5803,6 +5820,8 @@ export interface components {
             success: boolean;
             /** Message */
             message: string;
+            /** Undo Token */
+            undo_token?: string | null;
         };
         /**
          * CategoryListResponse
@@ -14583,6 +14602,14 @@ export interface components {
              */
             rounding_mode: string;
         };
+        /**
+         * CategoryUndoDeleteRequest
+         * @description An opaque server-owned category removal receipt.
+         */
+        CategoryUndoDeleteRequest: {
+            /** Undo Token */
+            undo_token: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -22669,6 +22696,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccessRequestListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_delete_category_categories_undo_delete_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoryUndoDeleteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryDeleteResponse"];
                 };
             };
             /** @description Validation Error */

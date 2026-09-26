@@ -1,4 +1,5 @@
 import { customFetch } from '@/shared/api'
+import type { CategoryDeleteResponse, CategoryUndoDeleteRequest } from '@/shared/api'
 import type {
   CategoryCreateInput,
   CategoryListResult,
@@ -61,9 +62,21 @@ export async function updateCategory(
   return item
 }
 
-export async function deleteCategory(categoryId: string): Promise<void> {
-  await customFetch<unknown>(`${CATEGORIES_BASE}/${encodeURIComponent(categoryId)}`, {
-    method: 'DELETE',
+export async function deleteCategory(categoryId: string): Promise<string | null> {
+  const result = await customFetch<CategoryDeleteResponse>(
+    `${CATEGORIES_BASE}/${encodeURIComponent(categoryId)}`,
+    {
+      method: 'DELETE',
+    }
+  )
+  return result.undo_token ?? null
+}
+
+export async function undoDeleteCategory(undoToken: string): Promise<void> {
+  const body: CategoryUndoDeleteRequest = { undo_token: undoToken }
+  await customFetch(`${CATEGORIES_BASE}/undo-delete`, {
+    method: 'POST',
+    body,
   })
 }
 

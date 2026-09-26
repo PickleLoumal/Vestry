@@ -7746,6 +7746,7 @@ export const DeleteCategoryCategoriesCategoryIdDeleteResponse = zod
   .object({
     success: zod.boolean(),
     message: zod.string(),
+    undo_token: zod.union([zod.string(), zod.null()]).optional(),
   })
   .describe('Deletion response for categories.')
 
@@ -37038,3 +37039,24 @@ export const ListAccessRequestsAdminLandingAccessRequestsGetResponse = zod.objec
   ),
   total: zod.number(),
 })
+
+/**
+ * @summary Undo Delete Category
+ */
+export const UndoDeleteCategoryCategoriesUndoDeletePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const UndoDeleteCategoryCategoriesUndoDeletePostBody = zod
+  .object({
+    undo_token: zod.string(),
+  })
+  .describe('An opaque server-owned category removal receipt.')
+
+export const UndoDeleteCategoryCategoriesUndoDeletePostResponse = zod
+  .object({
+    success: zod.boolean(),
+    message: zod.string(),
+    undo_token: zod.union([zod.string(), zod.null()]).optional(),
+  })
+  .describe('Deletion response for categories.')

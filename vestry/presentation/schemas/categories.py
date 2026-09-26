@@ -160,3 +160,10 @@ class CategoryDeleteResponse(BaseModel):
 
     success: bool
     message: str
+    undo_token: str | None = None
+
+
+class CategoryUndoDeleteRequest(BaseModel):
+    """An opaque server-owned category removal receipt."""
+
+    undo_token: str

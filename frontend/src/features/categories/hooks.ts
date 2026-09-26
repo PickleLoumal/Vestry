@@ -5,6 +5,7 @@ import {
   deleteCategory,
   listCategories,
   reorderCategories,
+  undoDeleteCategory,
   updateCategory,
 } from './api'
 import type { CategoryCreateInput, CategoryReorderItem, CategoryUpdateInput } from './types'
@@ -76,6 +77,16 @@ export function useBulkDeleteCategories() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (ids: string[]) => bulkDeleteCategories(ids),
+    onSuccess: async () => {
+      await invalidateCategoryDerivedQueries(queryClient)
+    },
+  })
+}
+
+export function useUndoDeleteCategory() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: undoDeleteCategory,
     onSuccess: async () => {
       await invalidateCategoryDerivedQueries(queryClient)
     },

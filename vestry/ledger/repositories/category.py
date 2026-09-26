@@ -4,17 +4,23 @@ Category repository for self-hosted ledger.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+import hashlib
+import json
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
+from uuid import UUID, uuid4
 
+from sqlalchemy import delete as sql_delete
 from sqlalchemy import exists, func, select
 from sqlalchemy.exc import IntegrityError
 
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.category_visibility import is_internal_category_name
-from vestry.ledger.db import session_scope
+from vestry.ledger.db import ledger_unit_of_work_scope, session_scope
 from vestry.ledger.models import (
     BudgetModel,
+    CategoryDeletionReceiptModel,
     CategoryModel,
     CurrentTransactionModel,
     InstallmentModel,
@@ -364,6 +370,174 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
             stats = await self._transaction_stats(session, [row.id])
             row_by_id, child_ids = self._category_context(rows)
             return self._to_category_dict(row, row_by_id, child_ids, stats.get(row.id))
+
+    @staticmethod
+    def _undo_snapshot(row) -> dict:
+        return json.loads(
+            json.dumps(
+                {
+                    column.name: getattr(row, column.name)
+                    for column in row.__table__.columns
+                },
+                default=str,
+            )
+        )
+
+    @staticmethod
+    def _undo_row_values(model, snapshot: dict) -> dict:
+        values = dict(snapshot)
+        for column in model.__table__.columns:
+            value = values[column.name]
+            if value is None:
+                continue
+            kind = column.type.python_type
+            if kind is datetime:
+                values[column.name] = datetime.fromisoformat(value)
+            elif kind in (UUID, Decimal):
+                values[column.name] = kind(value)
+        return values
+
+    async def _undo_budget_snapshot(self, session, ledger_id) -> dict[str, dict]:
+        rows = (
+            (
+                await session.execute(
+                    select(BudgetModel).where(BudgetModel.ledger_id == ledger_id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return {str(row.id): self._undo_snapshot(row) for row in rows}
+
+    @staticmethod
+    def _undo_budget_fingerprint(snapshot: dict) -> str:
+        return hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
+
+    async def delete_with_undo(self, category_id: str) -> str | None:
+        """Use the normal removal contract and retain its exact inverse."""
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            await session.get(LedgerModel, ledger_id, with_for_update=True)
+            row = await session.get(CategoryModel, self._coerce_uuid(category_id))
+            if row is None or row.ledger_id != ledger_id or row.archived_at is not None:
+                return None
+            await LedgerBudgetRepository._lock_budget_plan_write(
+                session=session, ledger_id=ledger_id
+            )
+            before = self._undo_snapshot(row)
+            budgets_before = await self._undo_budget_snapshot(session, ledger_id)
+            with ledger_unit_of_work_scope(session):
+                await self.delete(category_id)
+            after = await session.get(CategoryModel, row.id)
+            budgets_after = await self._undo_budget_snapshot(session, ledger_id)
+            receipt = CategoryDeletionReceiptModel(
+                id=uuid4(),
+                ledger_id=ledger_id,
+                expires_at=datetime.now(UTC) + timedelta(minutes=5),
+                payload={
+                    "category_before": before,
+                    "category_after": self._undo_snapshot(after) if after else None,
+                    "budget_removed": [
+                        v for k, v in budgets_before.items() if k not in budgets_after
+                    ],
+                    "budget_added": [
+                        k for k in budgets_after if k not in budgets_before
+                    ],
+                    "budget_after": self._undo_budget_fingerprint(budgets_after),
+                },
+            )
+            await session.execute(
+                sql_delete(CategoryDeletionReceiptModel).where(
+                    CategoryDeletionReceiptModel.ledger_id == ledger_id,
+                    CategoryDeletionReceiptModel.expires_at < datetime.now(UTC),
+                )
+            )
+            session.add(receipt)
+            await session.flush()
+            return str(receipt.id)
+
+    async def undo_delete(self, receipt_id: str) -> None:
+        """Restore category identity and budget effects, refusing intervening edits."""
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            await session.get(LedgerModel, ledger_id, with_for_update=True)
+            receipt = await session.get(
+                CategoryDeletionReceiptModel,
+                self._coerce_uuid(receipt_id),
+                with_for_update=True,
+            )
+            if receipt is None or receipt.ledger_id != ledger_id:
+                raise ValueError("Category removal not found")
+            if receipt.restored_at is not None:
+                return
+            if receipt.expires_at < datetime.now(UTC):
+                raise ValueError("The undo window has expired")
+            payload = receipt.payload
+            before = payload["category_before"]
+            row = await session.get(CategoryModel, UUID(before["id"]))
+            if (self._undo_snapshot(row) if row else None) != payload["category_after"]:
+                raise ValueError(
+                    "The category changed after removal; undo is unavailable"
+                )
+            if before["parent_id"]:
+                parent = await session.get(CategoryModel, UUID(before["parent_id"]))
+                if (
+                    parent is None
+                    or parent.ledger_id != ledger_id
+                    or parent.archived_at is not None
+                    or parent.parent_id is not None
+                    or parent.type != before["type"]
+                ):
+                    raise ValueError(
+                        "The original category group is no longer available"
+                    )
+            siblings = (
+                (
+                    await session.execute(
+                        select(CategoryModel).where(
+                            CategoryModel.ledger_id == ledger_id,
+                            CategoryModel.archived_at.is_(None),
+                            CategoryModel.type == before["type"],
+                            CategoryModel.parent_id
+                            == self._coerce_uuid(before["parent_id"]),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            if any(
+                item.name.strip().casefold() == before["name"].strip().casefold()
+                for item in siblings
+            ):
+                raise ValueError(
+                    "A category with this name already exists in the group"
+                )
+            await LedgerBudgetRepository._lock_budget_plan_write(
+                session=session, ledger_id=ledger_id
+            )
+            if payload["budget_removed"] or payload["budget_added"]:
+                current = await self._undo_budget_snapshot(session, ledger_id)
+                if self._undo_budget_fingerprint(current) != payload["budget_after"]:
+                    raise ValueError(
+                        "Budgets changed after removal; "
+                        "undo would overwrite newer edits"
+                    )
+            if row is None:
+                session.add(
+                    CategoryModel(**self._undo_row_values(CategoryModel, before))
+                )
+            else:
+                row.archived_at = None
+            await session.flush()
+            for budget_id in payload["budget_added"]:
+                budget = await session.get(BudgetModel, UUID(budget_id))
+                await session.delete(budget)
+            await session.flush()
+            for budget in payload["budget_removed"]:
+                session.add(BudgetModel(**self._undo_row_values(BudgetModel, budget)))
+            receipt.restored_at = datetime.now(UTC)
+            await session.flush()
 
     async def delete(self, category_id: str) -> bool:
         async with session_scope() as session:

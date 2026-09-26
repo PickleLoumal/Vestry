@@ -12,4 +12,5 @@
 export interface CategoryDeleteResponse {
   success: boolean
   message: string
+  undo_token?: string | null
 }

@@ -24,6 +24,7 @@ import {
   useCreateCategory,
   useDeleteCategory,
   useReorderCategories,
+  useUndoDeleteCategory,
   useUpdateCategory,
 } from '@/features/categories/hooks'
 import type { CategoryRecord, CategoryType } from '@/features/categories/types'
@@ -56,6 +57,7 @@ export function CategoriesPage() {
   const createCategory = useCreateCategory()
   const updateCategory = useUpdateCategory()
   const deleteCategory = useDeleteCategory()
+  const undoDeleteCategory = useUndoDeleteCategory()
   const bulkDeleteCategories = useBulkDeleteCategories()
   const reorderCategories = useReorderCategories()
 
@@ -142,13 +144,39 @@ export function CategoriesPage() {
   const confirmDelete = async () => {
     if (!deleteTarget) return
     try {
-      await deleteCategory.mutateAsync(deleteTarget.id)
+      const undoToken = await deleteCategory.mutateAsync(deleteTarget.id)
       setSelectedIds((prev) => {
         const next = new Set(prev)
         next.delete(deleteTarget.id)
         return next
       })
-      toast.success('Category removed')
+      let undoing = false
+      const toastId = toast.success('Category removed', {
+        duration: 5_000,
+        cancel: undoToken ? (
+          <Button
+            size="xs"
+            variant="outline"
+            className="ml-auto rounded-full"
+            onClick={() => {
+              if (undoing) return
+              undoing = true
+              void undoDeleteCategory
+                .mutateAsync(undoToken)
+                .then(() => {
+                  toast.dismiss(toastId)
+                  toast.success('Category restored')
+                })
+                .catch((error) => {
+                  toast.dismiss(toastId)
+                  toast.error('Could not undo', { description: getErrorMessage(error) })
+                })
+            }}
+          >
+            Undo
+          </Button>
+        ) : undefined,
+      })
       setDeleteTarget(null)
     } catch (error) {
       toast.error('Could not delete category', { description: getErrorMessage(error) })

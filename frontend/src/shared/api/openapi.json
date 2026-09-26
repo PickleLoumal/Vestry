@@ -18716,6 +18716,81 @@
           }
         }
       }
+    },
+    "/categories/undo-delete": {
+      "post": {
+        "tags": [
+          "Categories"
+        ],
+        "summary": "Undo Delete Category",
+        "operationId": "undo_delete_category_categories_undo_delete_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategoryUndoDeleteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryDeleteResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -24236,6 +24311,17 @@
           "message": {
             "type": "string",
             "title": "Message"
+          },
+          "undo_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undo Token"
           }
         },
         "type": "object",
@@ -49261,6 +49347,20 @@
         ],
         "title": "VerifiableDerivationObservation",
         "description": "Machine-readable derivation emitted only when every input is localizable.\n\nA prose calculation description is deliberately not a derivation contract.\nThe runtime may promote an observation to ``EvidenceDraft.kind='calculation'``\nonly when this record is complete and can later be bound to concrete input\nevidence IDs."
+      },
+      "CategoryUndoDeleteRequest": {
+        "properties": {
+          "undo_token": {
+            "type": "string",
+            "title": "Undo Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "undo_token"
+        ],
+        "title": "CategoryUndoDeleteRequest",
+        "description": "An opaque server-owned category removal receipt."
       }
     }
   }
