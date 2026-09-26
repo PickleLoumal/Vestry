@@ -1,4 +1,7 @@
 import { captureTelemetryError } from '@/lib/telemetry'
+import { dispatchUserUnauthorized } from '@/lib/userClient'
+import { sha256 } from '@noble/hashes/sha256'
+import { bytesToHex } from '@noble/hashes/utils'
 /**
  * Custom Fetch Mutator for Orval
  *
@@ -21,6 +24,28 @@ const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
 function isAdminPath(url: string): boolean {
   return url === '/admin' || url.startsWith('/admin/')
+}
+
+/** Read FastAPI error messages without rendering validation input or object coercions. */
+function apiErrorDetailMessage(detail: unknown): string | undefined {
+  if (typeof detail === 'string') return detail || undefined
+  if (Array.isArray(detail)) {
+    return detail.map(apiErrorDetailMessage).filter(Boolean).join('; ') || undefined
+  }
+  if (typeof detail !== 'object' || detail === null) return undefined
+  if ('message' in detail && typeof detail.message === 'string') {
+    return detail.message || undefined
+  }
+  if ('msg' in detail && typeof detail.msg === 'string') {
+    const path =
+      'loc' in detail && Array.isArray(detail.loc)
+        ? detail.loc
+            .filter((part) => typeof part === 'string' || typeof part === 'number')
+            .join('.')
+        : ''
+    return path ? `${path}: ${detail.msg}` : detail.msg || undefined
+  }
+  return undefined
 }
 
 /**
@@ -153,7 +178,7 @@ export async function customFetch<TResponse>(
         ? { cache: 'no-store' as RequestCache }
         : {}),
       credentials: restOptions.credentials ?? (isLocalAppMode() ? 'include' : 'omit'),
-      signal,
+      signal: signal ?? restOptions.signal,
       ...(requestBody !== undefined && { body: requestBody }),
     }
 
@@ -161,6 +186,9 @@ export async function customFetch<TResponse>(
     const response = await fetch(`${baseUrl}${url}`, requestInit)
 
     responseStatus = response.status
+    if (response.status === 401 && !isAdminPath(url)) {
+      dispatchUserUnauthorized(`${baseUrl}${url}`, startedAt)
+    }
 
     // Handle errors
     if (!response.ok) {
@@ -174,7 +202,7 @@ export async function customFetch<TResponse>(
 
       const message =
         typeof errorBody === 'object' && errorBody !== null && 'detail' in errorBody
-          ? String((errorBody as { detail: unknown }).detail)
+          ? (apiErrorDetailMessage(errorBody.detail) ?? `API Error ${response.status}`)
           : `API Error ${response.status}`
 
       throw new ApiError(response.status, message, errorBody)
@@ -240,3 +268,44 @@ export async function customFetch<TResponse>(
  * This is required by Orval's mutator interface.
  */
 export type CustomFetchType = typeof customFetch
+
+export interface BlobIntegrity {
+  sha256: string
+  byteLength: number
+}
+
+/** The downloaded artifact did not match its authenticated runtime manifest. */
+export class ArtifactIntegrityError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ArtifactIntegrityError'
+  }
+}
+
+/** Fetch an authenticated binary response without routing it through JSON parsing. */
+export async function customFetchBlob(
+  url: string,
+  integrity: BlobIntegrity,
+  options: FetcherOptions = {},
+  signal?: AbortSignal
+): Promise<Blob> {
+  const headers = new Headers(options.headers)
+  if (!headers.has('Accept')) headers.set('Accept', '*/*')
+  const response = await customFetch<Response>(url, { ...options, headers, responseType: 'response' }, signal)
+  const expectedEtag = `"${integrity.sha256}"`
+  const actualEtag = response.headers.get('ETag')
+  if (actualEtag !== expectedEtag) {
+    throw new ArtifactIntegrityError('Artifact ETag does not match its declared SHA-256.')
+  }
+
+  const blob = await response.blob()
+  if (blob.size !== integrity.byteLength) {
+    throw new ArtifactIntegrityError('Artifact byte length does not match its manifest.')
+  }
+
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  if (bytesToHex(sha256(bytes)) !== integrity.sha256) {
+    throw new ArtifactIntegrityError('Artifact content SHA-256 does not match its manifest.')
+  }
+  return blob
+}

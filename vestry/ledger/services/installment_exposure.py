@@ -5,6 +5,7 @@ Installment exposure helpers for credit utilization and balance-sheet analytics.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -90,72 +91,133 @@ async def load_active_installment_exposures(
     account_ids: set[uuid.UUID] | None = None,
     as_of: date | None = None,
 ) -> list[InstallmentExposure]:
+    if as_of is not None:
+        return (
+            await load_installment_exposure_series(
+                session=session,
+                ledger_id=ledger_id,
+                account_ids=account_ids,
+                as_of_dates=(as_of,),
+            )
+        )[as_of]
+
     stmt = select(InstallmentModel).where(InstallmentModel.ledger_id == ledger_id)
-    if as_of is None:
-        stmt = stmt.where(
-            InstallmentModel.status == "active",
-            InstallmentModel.installments_paid < InstallmentModel.installments_total,
-        )
-    else:
-        created_before = datetime.combine(
-            as_of + timedelta(days=1),
-            time.min,
-            tzinfo=UTC,
-        )
-        stmt = stmt.where(
-            InstallmentModel.status.in_(("active", "completed")),
-            InstallmentModel.start_date <= as_of,
-            InstallmentModel.created_at < created_before,
-        )
+    stmt = stmt.where(
+        InstallmentModel.status == "active",
+        InstallmentModel.installments_paid < InstallmentModel.installments_total,
+    )
     if account_ids is not None:
         if not account_ids:
             return []
         stmt = stmt.where(InstallmentModel.account_id.in_(account_ids))
 
     rows = (await session.execute(stmt)).scalars().all()
-    historical_paid_counts: dict[uuid.UUID, int] = {}
-    if as_of is not None and rows:
-        installment_ids = {row.id for row in rows}
-        payment_stmt = select(InstallmentPaymentRequestModel).where(
-            InstallmentPaymentRequestModel.ledger_id == ledger_id,
-            InstallmentPaymentRequestModel.installment_id.in_(installment_ids),
-        )
-        payment_rows = (await session.execute(payment_stmt)).scalars().all()
-        all_event_counts: dict[uuid.UUID, int] = {}
-        as_of_event_counts: dict[uuid.UUID, int] = {}
-        for payment in payment_rows:
-            installment_id = payment.installment_id
-            all_event_counts[installment_id] = (
-                all_event_counts.get(installment_id, 0) + 1
-            )
-            if payment.payment_date <= as_of:
-                as_of_event_counts[installment_id] = (
-                    as_of_event_counts.get(installment_id, 0) + 1
-                )
-        for row in rows:
-            initial_reported_progress = max(
-                int(row.installments_paid or 0) - all_event_counts.get(row.id, 0),
-                0,
-            )
-            historical_paid_counts[row.id] = (
-                initial_reported_progress + as_of_event_counts.get(row.id, 0)
-            )
-
     exposures: list[InstallmentExposure] = []
     for row in rows:
-        remaining = compute_contractual_remaining_amount(
-            row,
-            installments_paid=historical_paid_counts.get(row.id),
-        )
-        if remaining <= 0:
-            continue
-        exposures.append(
-            InstallmentExposure(
-                installment_id=row.id,
-                account_id=row.account_id,
-                currency=row.currency,
-                contractual_remaining_amount=remaining,
-                name=row.name,
+        exposure = _exposure_from_row(row)
+        if exposure is not None:
+            exposures.append(exposure)
+    return exposures
+
+
+async def load_installment_exposure_series(
+    *,
+    session,
+    ledger_id,
+    account_ids: set[uuid.UUID] | None = None,
+    as_of_dates: Sequence[date],
+) -> dict[date, list[InstallmentExposure]]:
+    """Load exact historical installment exposure for many dates in two reads."""
+
+    dates = tuple(sorted(set(as_of_dates)))
+    if not dates:
+        return {}
+    if account_ids is not None and not account_ids:
+        return {as_of: [] for as_of in dates}
+
+    created_before = datetime.combine(
+        dates[-1] + timedelta(days=1),
+        time.min,
+        tzinfo=UTC,
+    )
+    stmt = select(InstallmentModel).where(
+        InstallmentModel.ledger_id == ledger_id,
+        InstallmentModel.status.in_(("active", "completed")),
+        InstallmentModel.start_date <= dates[-1],
+        InstallmentModel.created_at < created_before,
+    )
+    if account_ids is not None:
+        stmt = stmt.where(InstallmentModel.account_id.in_(account_ids))
+    rows = (await session.execute(stmt)).scalars().all()
+    if not rows:
+        return {as_of: [] for as_of in dates}
+
+    installment_ids = {row.id for row in rows}
+    payment_rows = (
+        (
+            await session.execute(
+                select(InstallmentPaymentRequestModel).where(
+                    InstallmentPaymentRequestModel.ledger_id == ledger_id,
+                    InstallmentPaymentRequestModel.installment_id.in_(installment_ids),
+                )
             )
         )
-    return exposures
+        .scalars()
+        .all()
+    )
+    payments_by_installment: dict[uuid.UUID, list[date]] = {
+        installment_id: [] for installment_id in installment_ids
+    }
+    for payment in payment_rows:
+        payments_by_installment[payment.installment_id].append(payment.payment_date)
+    for payment_dates in payments_by_installment.values():
+        payment_dates.sort()
+
+    initial_progress = {
+        row.id: max(
+            int(row.installments_paid or 0)
+            - len(payments_by_installment.get(row.id, ())),
+            0,
+        )
+        for row in rows
+    }
+    result: dict[date, list[InstallmentExposure]] = {}
+    for as_of in dates:
+        as_of_exposures: list[InstallmentExposure] = []
+        created_before_as_of = datetime.combine(
+            as_of + timedelta(days=1),
+            time.min,
+            tzinfo=UTC,
+        )
+        for row in rows:
+            if row.start_date > as_of or row.created_at >= created_before_as_of:
+                continue
+            paid_count = initial_progress[row.id] + sum(
+                payment_date <= as_of
+                for payment_date in payments_by_installment.get(row.id, ())
+            )
+            exposure = _exposure_from_row(row, installments_paid=paid_count)
+            if exposure is not None:
+                as_of_exposures.append(exposure)
+        result[as_of] = as_of_exposures
+    return result
+
+
+def _exposure_from_row(
+    row: InstallmentModel,
+    *,
+    installments_paid: int | None = None,
+) -> InstallmentExposure | None:
+    remaining = compute_contractual_remaining_amount(
+        row,
+        installments_paid=installments_paid,
+    )
+    if remaining <= 0:
+        return None
+    return InstallmentExposure(
+        installment_id=row.id,
+        account_id=row.account_id,
+        currency=row.currency,
+        contractual_remaining_amount=remaining,
+        name=row.name,
+    )

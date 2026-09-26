@@ -5,7 +5,8 @@ from decimal import Decimal
 
 import pytest
 
-from vestry.attribution import AnswerAttributor, AttributionRun
+from vestry.attribution.compiler import AnswerAttributor
+from vestry.attribution.run import AttributionRun
 from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
 from vestry.attribution.evaluation import (

@@ -10,6 +10,10 @@ type DragState = {
 
 type AppSidebarResizeHandleProps = {
   defaultSize: number
+  edge?: 'left' | 'right'
+  ariaLabel?: string
+  minimumSize?: number
+  maximumSize?: number
   disabled?: boolean
   getCurrentSize: () => number
   onResizeEnd?: (size: number) => void
@@ -25,6 +29,10 @@ type AppSidebarResizeHandleProps = {
  */
 export function AppSidebarResizeHandle({
   defaultSize,
+  edge = 'right',
+  ariaLabel,
+  minimumSize,
+  maximumSize,
   disabled = false,
   getCurrentSize,
   onResizeEnd,
@@ -33,6 +41,8 @@ export function AppSidebarResizeHandle({
 }: AppSidebarResizeHandleProps) {
   const [isResizing, setIsResizing] = useState(false)
   const dragStateRef = useRef<DragState | null>(null)
+  const direction = edge === 'left' ? -1 : 1
+  const keyboardResizable = ariaLabel !== undefined && minimumSize !== undefined && maximumSize !== undefined
 
   useEffect(() => {
     if (!isResizing) return
@@ -42,14 +52,14 @@ export function AppSidebarResizeHandle({
       const drag = dragStateRef.current
       if (!drag) return
       if (event.clientX !== drag.startPosition) drag.didMove = true
-      setSize(drag.startSize + event.clientX - drag.startPosition)
+      setSize(drag.startSize + direction * (event.clientX - drag.startPosition))
     }
 
     const finishResize = (event: globalThis.PointerEvent) => {
       event.preventDefault()
       const drag = dragStateRef.current
       if (drag?.didMove) {
-        const size = drag.startSize + event.clientX - drag.startPosition
+        const size = drag.startSize + direction * (event.clientX - drag.startPosition)
         setSize(size)
         onResizeEnd?.(size)
       }
@@ -66,7 +76,7 @@ export function AppSidebarResizeHandle({
       window.removeEventListener('pointerup', finishResize)
       window.removeEventListener('pointercancel', finishResize)
     }
-  }, [isResizing, onResizeEnd, onResizingChange, setSize])
+  }, [direction, isResizing, onResizeEnd, onResizingChange, setSize])
 
   const handlePointerDown = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -91,10 +101,11 @@ export function AppSidebarResizeHandle({
       dragStateRef.current = null
       setIsResizing(false)
       onResizingChange?.(false)
-      setSize(defaultSize)
-      onResizeEnd?.(defaultSize)
+      const size = Math.min(maximumSize ?? Infinity, Math.max(minimumSize ?? -Infinity, defaultSize))
+      setSize(size)
+      onResizeEnd?.(size)
     },
-    [defaultSize, disabled, onResizeEnd, onResizingChange, setSize]
+    [defaultSize, disabled, maximumSize, minimumSize, onResizeEnd, onResizingChange, setSize]
   )
 
   return (
@@ -104,13 +115,30 @@ export function AppSidebarResizeHandle({
     <div
       role="separator"
       aria-orientation="vertical"
+      aria-label={ariaLabel}
+      aria-valuemin={minimumSize}
+      aria-valuemax={maximumSize}
+      aria-valuenow={keyboardResizable ? getCurrentSize() : undefined}
+      tabIndex={keyboardResizable ? 0 : undefined}
       className={cn(
-        'electron-no-drag group absolute inset-y-0 right-0 z-20 hidden w-4 translate-x-2 touch-none select-none outline-none md:flex',
+        'electron-no-drag group absolute inset-y-0 w-4 touch-none select-none outline-none',
+        edge === 'left' ? 'left-0 z-40 flex -translate-x-2' : 'right-0 z-20 hidden translate-x-2 md:flex',
+        keyboardResizable && 'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-400',
         'cursor-col-resize active:cursor-col-resize',
         disabled && 'pointer-events-none opacity-0'
       )}
       onClick={handleClick}
       onPointerDown={handlePointerDown}
+      onKeyDown={keyboardResizable ? (event) => {
+        const delta = event.key === 'ArrowRight' ? direction * 10 : event.key === 'ArrowLeft' ? direction * -10 : null
+        const target = event.key === 'Home' ? minimumSize : event.key === 'End' ? maximumSize : delta === null ? undefined : getCurrentSize() + delta
+        if (target === undefined) return
+        event.preventDefault()
+        event.stopPropagation()
+        const size = Math.min(maximumSize!, Math.max(minimumSize!, target))
+        setSize(size)
+        onResizeEnd?.(size)
+      } : undefined}
     >
       <div
         className={cn(

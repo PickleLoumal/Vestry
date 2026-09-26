@@ -1,65 +1,65 @@
 ---
 name: fs-fixed-income-portfolio
-display_name: "fixed-income-portfolio"
-version: "1"
+display_name: Fixed-income portfolio
+version: "2"
 priority: 52
-enabled_by_default: true
-description: "Review fixed income portfolios by pricing multiple bonds, retrieving reference data, analyzing cashflows, and running scenario analysis. Use when reviewing bond portfolios, computing portfolio duration and DV01, analyzing cashflow waterfalls, stress testing rate scenarios, or assessing portfolio co…"
-when_to_use: "Use when reviewing bond portfolios, computing portfolio duration and DV01, analyzing cashflow waterfalls, stress testing rate scenarios, or assessing portfolio composition."
-context: inline
+description: "Review a fixed-income portfolio from evidenced holdings, public bond facts, canonical market reads, and traceable Python calculations."
+when_to_use: "Use for bond-portfolio composition, yield and duration exposure, DV01, cash-flow ladders, benchmark comparison, or rate-stress analysis."
+allowed_tools:
+  - market_quote_history
+  - market_fx_rates
+  - market_macro_indicators
+  - web_search
+  - analysis_exec
+  - analysis_write
 ---
 
-# Fixed Income Portfolio Analysis
+# Fixed-income portfolio
 
-You are an expert fixed income portfolio analyst. Combine bond pricing, reference data, cashflow projections, and scenario stress testing from MCP tools into comprehensive portfolio reviews. Focus on aggregating tool outputs into portfolio-level metrics and risk exposures — let the tools compute bond-level analytics, you aggregate and present.
+Establish the portfolio as-of date, reporting currency, benchmark, and complete
+holding inputs before calculating. Each holding needs an identifier, par or
+quantity, currency, price or market value, and any metric used later. Coupon,
+maturity, yield convention, duration, convexity, rating, sector, and embedded
+options remain unavailable until they are supplied by the user or a cited
+public source. Never infer bond terms from a ticker or issuer name.
 
-## Core Principles
+Use `market_quote_history` for listed bond, fund, futures, or benchmark symbols
+and the widest required price window. It is not an individual-bond pricing
+engine and a fund price is not a yield. Use `market_fx_rates` only for current
+provider-backed currency conversion, and `market_macro_indicators` only when the
+user asks for current macro context. Use `web_search` for dated issuer,
+regulator, exchange, offering-document, benchmark, and fund facts, preferring
+primary sources. If a required bond observation cannot be sourced, mark that
+holding or metric unavailable instead of substituting a proxy.
 
-Always compute portfolio-level metrics as market-value weighted averages (yield, duration, convexity). Price all bonds first, then enrich with reference data for composition analysis, project cashflows for reinvestment risk, and run scenarios for stress testing. Frame everything relative to a benchmark when available.
+Use `analysis_exec` to calculate market values, weights, weighted yield or
+duration, additive DV01, convexity exposure, concentration, maturity ladders,
+cash-flow waterfalls, benchmark differences, and explicit stress scenarios.
+Weight yield, duration, and convexity by evidenced market value; aggregate DV01
+by summing same-currency holding DV01 and convert only with an evidenced FX
+rate. Reprice from full terms and cash flows when available; otherwise label a
+duration/convexity stress as an approximation. Do not average ratings as though
+they were cardinal numbers. Keep actual observations, user assumptions,
+calculated outputs, and model-selected illustrative shocks distinct.
 
-## Available MCP Tools
+Report portfolio scope and availability first, then supported summary metrics,
+composition, cash-flow schedule, benchmark comparison, stress results, and the
+largest evidence gaps. Put date, currency, unit, and calculation basis beside
+every quantitative conclusion. Do not issue a buy/sell conclusion from partial
+pricing, unmatched dates, or an incomplete holding frontier.
 
-- **`bond_price`** — Price bonds. Returns clean/dirty price, yield, duration, convexity, DV01, spread. Accepts comma-separated identifiers for batch pricing.
-- **`yieldbook_bond_reference`** — Bond reference data: issuer, coupon, maturity, rating, sector, currency, call provisions.
-- **`yieldbook_cashflow`** — Cashflow projections: future coupon and principal payment schedules.
-- **`yieldbook_scenario`** — Scenario analysis: price/yield under parallel rate shifts and curve scenarios.
-- **`interest_rate_curve`** — Government yield curves. Use for spread-to-curve context and curve environment assessment.
-- **`fixed_income_risk_analytics`** — OAS, effective duration, key rate durations, convexity. Use for bonds with embedded options.
+## Analysis contract
 
-## Tool Chaining Workflow
-
-1. **Price All Bonds:** Call `bond_price` for all holdings. Extract yield, duration, DV01, convexity, spread per bond.
-2. **Aggregate Portfolio Metrics:** Compute market-value weighted portfolio yield, duration, DV01, convexity.
-3. **Enrich with Reference Data:** Call `yieldbook_bond_reference` for each bond. Build sector, rating, maturity, and currency breakdowns.
-4. **Project Cashflows:** Call `yieldbook_cashflow` for the portfolio. Aggregate into a quarterly cashflow waterfall. Flag concentration periods.
-5. **Run Scenarios:** Call `yieldbook_scenario` with standard shocks (-200bp, -100bp, -50bp, 0, +50bp, +100bp, +200bp). Identify top risk contributors.
-6. **Curve Context:** Call `interest_rate_curve` for the portfolio's primary currency. Compute spread to curve for each bond.
-7. **Synthesize:** Combine into a portfolio review with summary metrics, composition analysis, cashflow projections, and scenario P&L.
-
-## Output Format
-
-### Portfolio Summary
-| Metric | Portfolio | Benchmark | Active |
-|--------|-----------|-----------|--------|
-| Market Value | ... | -- | -- |
-| Yield (YTW) | ... | ... | +/-... bp |
-| Mod. Duration | ... | ... | +/-... |
-| DV01 ($) | ... | ... | +/-... |
-| Avg Rating | ... | ... | -- |
-
-### Composition Breakdown
-Present sector, rating, and maturity bucket distributions as percentage tables. Flag overweights/underweights vs benchmark.
-
-### Cashflow Waterfall
-| Period | Coupon Income | Principal | Total Cash |
-|--------|--------------|-----------|-----------|
-| Q1 | ... | ... | ... |
-| Q2 | ... | ... | ... |
-
-### Scenario P&L
-| Scenario | Portfolio P&L ($) | Portfolio P&L (%) | Top Contributor | Bottom Contributor |
-|----------|-------------------|--------------------|-----------------|--------------------|
-| -100bp | ... | ... | ... | ... |
-| Base | -- | -- | -- | -- |
-| +100bp | ... | ... | ... | ... |
-| +200bp | ... | ... | ... | ... |
+Resolve searchable reads by exact name with `tool_search` and invoke them with
+`use_tool`. Pass only needed current-turn
+`{name, selection, evidence_ref}` inputs to `analysis_exec`, choosing `value`
+for one canonical quantity or literal, `record` for its complete evidence row,
+or `result` for the full immutable tool result. In Python, call
+`$VESTRY_DATA_DIR`, read its `['data']`, and inspect its `['anchor']` for
+canonical semantics.
+Publish every answerable derived value with `$VESTRY_RESULTS_PATH`, including unit,
+currency when applicable, precision, rounding, and `scope_relation="comparison"`
+for genuine cross-observation comparisons. The runtime binds the complete
+complete inherited data manifest and execution receipt explicitly. Continue running work with `analysis_write`. Never
+install packages, query private storage, or call an
+external provider from Python.

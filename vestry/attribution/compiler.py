@@ -162,6 +162,8 @@ class AnswerAttributor:
         visibility: Literal["user", "transient"] = "user",
         revision: int = 1,
         document_id: str | None = None,
+        artifact_evidence_ids: tuple[str, ...] = (),
+        artifact_source_ids: tuple[str, ...] = (),
     ) -> AttributedAnswer:
         if not raw_markdown.strip():
             raise AttributionContractError("Answer markdown must not be blank")
@@ -180,7 +182,9 @@ class AnswerAttributor:
         state = compiler.state
         metrics = _build_metrics(state.claims, state.edges)
         graph_sources, graph_evidence, graph_spans, graph_formulas = (
-            _answer_graph_closure(state.snapshot, state.edges)
+            _answer_graph_closure(
+                state.snapshot, state.edges, artifact_evidence_ids, artifact_source_ids
+            )
         )
         graph = AttributionGraphSnapshot.create(
             graph_id=f"{resolved_document_id}:attribution:1",
@@ -1464,6 +1468,8 @@ def _build_metrics(
 def _answer_graph_closure(
     snapshot: AttributionRunSnapshot,
     edges: list[ClaimEvidenceEdge],
+    artifact_evidence_ids: tuple[str, ...] = (),
+    artifact_source_ids: tuple[str, ...] = (),
 ) -> tuple[
     tuple[SourceRecord, ...],
     tuple[EvidenceItem, ...],
@@ -1472,7 +1478,13 @@ def _answer_graph_closure(
 ]:
     """Project the run corpus to the evidence closure used by this answer."""
 
-    evidence_ids = {binding.evidence_id for edge in edges for binding in edge.bindings}
+    evidence_ids = {
+        binding.evidence_id for edge in edges for binding in edge.bindings
+    } | set(artifact_evidence_ids)
+    if evidence_ids - {item.evidence_id for item in snapshot.evidence}:
+        raise AttributionContractError("Artifact references unknown evidence")
+    if set(artifact_source_ids) - {source.source_id for source in snapshot.sources}:
+        raise AttributionContractError("Artifact references unknown sources")
     formula_by_output = {
         formula.output_evidence_id: formula for formula in snapshot.formulas
     }
@@ -1496,7 +1508,7 @@ def _answer_graph_closure(
     graph_spans = tuple(
         span for span in snapshot.evidence_spans if span.span_id in span_ids
     )
-    source_ids = {span.source_id for span in graph_spans}
+    source_ids = {span.source_id for span in graph_spans} | set(artifact_source_ids)
     graph_sources = tuple(
         source for source in snapshot.sources if source.source_id in source_ids
     )

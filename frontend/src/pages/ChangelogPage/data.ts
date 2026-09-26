@@ -5424,4 +5424,135 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.2.94',
+    'September 26, 2026',
+    ['Chat', 'Accounts', 'Imports', 'Analysis'],
+    'Review your finances in one connected workspace',
+    'Work through financial proposals in a shared workbook, resolve imported rows against their source evidence, and recognize accounts by their chosen card faces. Analysis files, review decisions and supported undo actions stay connected to the records they belong to.',
+    [
+      group('Highlights', [
+        item(
+          "Review proposals together in one workbook",
+          "A Chat reply can collect related financial proposals into one editable workbook. Change supported fields, review the current version, and save before approval or export; partial retries retain rows that were already acknowledged."
+        ),
+        item(
+          "Choose a real card face for each account",
+          "Browse the bundled card library, search by card or bank, and filter by region and network. Your selection follows the account across its list, detail, setup and Quick View on this device, with the default appearance available through Reset."
+        ),
+        item(
+          "Resolve CSV questions from the imported evidence",
+          "CSV preflight creates reviewable drafts with source identities. Intelligence Resolve chooses within bounded account, duplicate and transfer decisions, keeps unknown outcomes explicit, and leaves final ledger changes under review."
+        ),
+        item(
+          "Continue analysis in a persistent workspace",
+          "Chat can work with attached files and session-scoped analysis outputs, run cancellable commands, and return inspectable artifacts. Saved tool outcomes and evidence identities carry through continuation and replay."
+        ),
+      ]),
+      group('Added', [
+        item(
+          "Review changes to posted transactions",
+          "Chat proposals show before-and-after transaction values and bind approval to the reviewed journal revision and FX quote. Stale or unavailable records require renewed review instead of overwriting newer changes."
+        ),
+        item(
+          "Undo a category removal and its budget effects",
+          "Supported category removals offer a short-lived Undo action backed by a server receipt. Restoration is atomic and refuses conflicting category, parent or budget changes."
+        ),
+        item(
+          "Open accounts directly from a mention",
+          "Account mentions display a small card face inline. Clicking one opens Quick View with a flip from the thumbnail, while account details remain available from the preview."
+        ),
+        item(
+          "Keep source files beside the conversation",
+          "Persistent attachments and source tabs open alongside Chat. Proposal workbooks retain pending edits and show lookup failures without discarding the values you entered."
+        ),
+        item(
+          "Review installment deletion before applying it",
+          "Deletion previews identify generated transactions affected by a plan. Confirmation checks the reviewed snapshot, preserves the source purchase and voids only entries owned by that installment."
+        ),
+        item(
+          "View or undo supported completed actions",
+          "Supported transaction and category results include direct View and Undo actions. Archiving a conversation also offers a short window to view it or restore it, including after the sidebar unmounts."
+        ),
+        item(
+          "Choose explicit account financial classifications",
+          "Account setup and editing persist liquidity and debt classifications used by downstream financial analysis. Existing account data is migrated through the same contract."
+        ),
+        item(
+          "Read research insights before entering the workspace",
+          "Onboarding finishes with three research insights that you advance yourself, with reference links and an explicit action to enter your workspace."
+        ),
+        item(
+          "Optional charts grounded in answer evidence",
+          "Generative UI is available behind a setting that starts off. When enabled, supported pie and Goal line charts bind to answer evidence and retain their context across saved conversations."
+        ),
+      ]),
+      group('Changed', [
+        item(
+          "Quick bookkeeping uses bounded suggestions",
+          "Quick suggestions use configured Jev credentials and model choices, with typed candidate decisions feeding the existing review flow."
+        ),
+        item(
+          "Historical categories keep their original meaning",
+          "Posted flows and budgets preserve category ancestry. Referenced categories are archived, active dependencies are checked, and structural changes are reviewed before they affect future allocations."
+        ),
+        item(
+          "Goal observations follow actual cash-flow dates",
+          "Goal v4 observations use calendar cash flows while retaining the meaning of incomplete months and historical goal versions."
+        ),
+        item(
+          "One source for financial observations",
+          "Ledger, Quant, budget history and financial memory share canonical financial observations. Amounts follow currency precision, and unavailable metrics remain distinct from zero."
+        ),
+        item(
+          "More responsive streamed answers",
+          "Answer reveal advances while new deltas arrive, buffered prefixes appear coherently, and offscreen transcript rendering does less work. Thinking and context indicators use a simpler presentation."
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          "Card payments survive closing and reopening statements",
+          "Targeted cash payments keep their statement identity, and only the outstanding balance carries forward. Reopened projections refresh while confirmed history is preserved."
+        ),
+        item(
+          "Retry recurring CSV review changes",
+          "Recurring review sends the expected request body and uses the subscription date consistently. Failed edits remain retryable and the displayed state comes from the server."
+        ),
+        item(
+          "Avoid signing out a newly authenticated session",
+          "A late unauthorized response from an older request no longer expires a newer session. Admin authorization failures remain separate from ordinary user authentication."
+        ),
+        item(
+          "Recover idle local database connections",
+          "Local connection checkout detects dead idle connections before use while retaining explicit configuration overrides."
+        ),
+        item(
+          "Keep floating sidebar controls clickable",
+          "Floating sidebar controls remain outside the native window drag regions, with normal dragging restored when the sidebar closes."
+        ),
+        item(
+          "Make errors readable and actionable",
+          "Structured validation errors show field paths and messages without input values. Startup and render failures expose diagnostic details with copy and reload actions."
+        ),
+        item(
+          "Preserve provider continuation and shutdown behavior",
+          "DeepSeek, GLM and Qwen streaming tool calls use consistent continuation contracts. Closing the desktop app reaps its owned sidecar and analysis process trees."
+        ),
+        item(
+          "Handle absent missions and invalid ranges precisely",
+          "Sessions without a mission return an empty lookup. Invalid public date ranges remain distinct from internal repository failures."
+        ),
+        item(
+          "Fit subscription artwork to its visible content",
+          "Subscription tiles account for transparent artwork margins while retaining normal rendering when image pixels cannot be read."
+        ),
+      ]),
+      group('Security', [
+        item(
+          "Update a vulnerable identifier dependency",
+          "The spreadsheet dependency tree moves Nano ID to a patched compatible version, addressing the non-secure generator negative-length infinite loop."
+        ),
+      ]),
+    ]
+  ),
 ]

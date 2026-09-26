@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Mapping
 
 from vestry.attribution.contracts import (
     CanonicalQuantity,
     EvidenceDraft,
     QuantitySemanticRole,
 )
+from vestry.attribution.financial_evidence import format_currency as _format_currency
 from vestry.attribution.quantity_parser import (
     normalize_visible_unit,
     parse_visible_quantities,
@@ -162,6 +164,10 @@ def text_quantity_evidence(
                     "input_kind": input_kind,
                     "source_title": source_title,
                     "source_content_hash": content_hash,
+                    "source_text_hash": content_hash,
+                    "source_text_locator": (
+                        f"{locator_prefix.removesuffix('/bytes')}/text"
+                    ),
                     "source_quote": source_quote,
                     "source_start_byte": source_start_byte,
                     "source_end_byte": source_end_byte,
@@ -203,6 +209,49 @@ def user_quantity_evidence(
         reporting_ledger_id=reporting_ledger_id,
         infer_untyped_money=True,
     )
+
+
+def user_query_source_payload(query: str) -> dict[str, object]:
+    """Build the canonical source payload shared by capture and replay.
+
+    Quantity locators address exact UTF-8 byte slices while the complete query
+    remains available for validating the wider text span used by thresholds.
+    """
+
+    return text_quantity_source_payload(
+        query,
+        kind="user_query",
+        container_path=("user-query",),
+    )
+
+
+def text_quantity_source_payload(
+    text: str,
+    *,
+    kind: str,
+    container_path: tuple[str, ...],
+    container_metadata: Mapping[str, object] | None = None,
+) -> dict[str, object]:
+    """Build the one canonical payload shape addressed by text quantity locators."""
+
+    if not container_path:
+        raise ValueError("text quantity source container_path cannot be empty")
+    encoded = text.encode("utf-8")
+    byte_slices: dict[str, str] = {}
+    for quantity in parse_visible_quantities(text):
+        start = len(text[: quantity.start].encode("utf-8"))
+        end = len(text[: quantity.end].encode("utf-8"))
+        byte_slices[f"{start}:{end}"] = encoded[start:end].decode("utf-8")
+    container: dict[str, object] = {
+        **dict(container_metadata or {}),
+        "text": text,
+        "text_sha256": hashlib.sha256(encoded).hexdigest(),
+        "bytes": byte_slices,
+    }
+    nested: dict[str, object] = container
+    for segment in reversed(container_path):
+        nested = {segment: nested}
+    return {"schema_version": 1, "kind": kind, **nested}
 
 
 def query_requires_reporting_currency(query: str) -> bool:
@@ -326,10 +375,6 @@ def _trimmed_source_span(
     return source_start, source_end, text[source_start:source_end]
 
 
-def _format_currency(value, currency: str) -> str:
-    return f"{currency} {value:,.2f}"
-
-
 def _is_currency_unit(unit: str | None) -> bool:
     return unit in _CURRENCY_UNITS or (
         unit is not None and re.fullmatch(r"[A-Z]{3}", unit) is not None
@@ -430,5 +475,7 @@ def _document_quantity_label(unit: str | None, *, source_title: str) -> str:
 __all__ = [
     "query_requires_reporting_currency",
     "text_quantity_evidence",
+    "text_quantity_source_payload",
     "user_quantity_evidence",
+    "user_query_source_payload",
 ]

@@ -9,11 +9,13 @@ import pytest
 from vestry.attribution.run import AttributionRun
 from vestry.ledger.repositories.ledger import LedgerReportingContext
 from vestry.orchestrator.tool_contract import (
+    ExecutionMode,
     ResourceClaim,
     ToolCatalogSpec,
     ToolDef,
     ToolDisplaySpec,
     ToolResultSpec,
+    ToolRuntimeSpec,
 )
 from vestry.orchestrator.tool_pool import (
     ToolPoolRequest,
@@ -22,7 +24,7 @@ from vestry.orchestrator.tool_pool import (
 )
 from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.loop.event_stream import RunEventEmitter
-from vestry.runtime.loop.model_loop import RuntimeCompleted, RuntimeTextDelta
+from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeCompleted, RuntimeTextDelta
 from vestry.runtime.loop.models import (
     AgentOutcome,
     TurnExecutionContext,
@@ -31,10 +33,10 @@ from vestry.runtime.loop.models import (
 )
 from vestry.runtime.providers.contracts import (
     ProviderCapabilities,
+    ProviderGenerationPolicy,
     ProviderName,
     ResolvedProvider,
 )
-from vestry.runtime.skills.models import UserSkillPreferences
 
 
 class _Client:
@@ -93,6 +95,7 @@ def _terminal_tool_snapshot(*, automation_id: str):
         },
         handler=handler,
         description_builder="Commit the Dream profile.",
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
         results=ToolResultSpec(
             output_schema={"type": "object"},
             validate_output=validate,
@@ -122,6 +125,8 @@ def _execution_context(
     provider_model: str = "glm-test",
     provider_options: dict[str, Any] | None = None,
     extra_metadata: dict[str, Any] | None = None,
+    requires_tool_free_finalization_for_unphased_text: bool = False,
+    generation_policy: ProviderGenerationPolicy | None = None,
 ) -> TurnExecutionContext:
     metadata: dict[str, Any] = {
         "actor": "user-1",
@@ -152,6 +157,7 @@ def _execution_context(
                 supports_non_streaming=True,
                 supports_tool_resumption=True,
             ),
+            generation_policy=generation_policy or ProviderGenerationPolicy(),
         ),
         emitter=RunEventEmitter(run_id=request.run_id, start_sequence=7),
         route=route,
@@ -167,7 +173,8 @@ async def test_automation_prompt_requires_final_publication_after_all_tools(
 
     automation_id = UUID("00000000-0000-0000-0000-000000000123")
     monkeypatch.setattr(
-        "vestry.config.get_settings",
+        execution,
+        "get_settings",
         lambda: SimpleNamespace(automation_root=tmp_path),
     )
     executor = execution.AgentTurnExecutor(
@@ -181,10 +188,7 @@ async def test_automation_prompt_requires_final_publication_after_all_tools(
         },
     )
 
-    prompt = await executor._build_system_prompt(
-        context,
-        skill_preferences=UserSkillPreferences(),
-    )
+    prompt = await executor._build_system_prompt(context)
 
     assert "after all research, calculations, other tool calls" in prompt
     assert "the only tool call in that provider turn" in prompt
@@ -199,7 +203,7 @@ async def test_automation_prompt_requires_final_publication_after_all_tools(
 
 
 @pytest.mark.asyncio
-async def test_automation_publication_protocol_survives_memory_read_failure(
+async def test_automation_prompt_fails_when_durable_memory_is_unavailable(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Any,
 ) -> None:
@@ -209,7 +213,8 @@ async def test_automation_publication_protocol_survives_memory_read_failure(
         raise OSError("memory unavailable")
 
     monkeypatch.setattr(
-        "vestry.config.get_settings",
+        execution,
+        "get_settings",
         lambda: SimpleNamespace(automation_root=tmp_path),
     )
     monkeypatch.setattr(
@@ -221,21 +226,16 @@ async def test_automation_publication_protocol_survives_memory_read_failure(
         system_prompt_builder=lambda **_: "system",
     )
 
-    prompt = await executor._build_system_prompt(
-        _execution_context(
-            query="Prepare the complete brief.",
-            extra_metadata={
-                "automation_id": "00000000-0000-0000-0000-000000000124",
-                "automation_name": "Daily brief",
-            },
-        ),
-        skill_preferences=UserSkillPreferences(),
-    )
-
-    assert "## Automation memory.md" not in prompt
-    assert "## Automation publication protocol" in prompt
-    assert "MUST call `automation_finalize` exactly once" in prompt
-    assert "the final tool call of the attempt" in prompt
+    with pytest.raises(OSError, match="memory unavailable"):
+        await executor._build_system_prompt(
+            _execution_context(
+                query="Prepare the complete brief.",
+                extra_metadata={
+                    "automation_id": "00000000-0000-0000-0000-000000000124",
+                    "automation_name": "Daily brief",
+                },
+            ),
+        )
 
 
 @pytest.mark.asyncio
@@ -247,7 +247,8 @@ async def test_terminal_tool_replaces_model_authored_publication_protocol(
 
     automation_id = "00000000-0000-0000-0000-000000000125"
     monkeypatch.setattr(
-        "vestry.config.get_settings",
+        execution,
+        "get_settings",
         lambda: SimpleNamespace(automation_root=tmp_path),
     )
     executor = execution.AgentTurnExecutor(
@@ -263,7 +264,6 @@ async def test_terminal_tool_replaces_model_authored_publication_protocol(
                 "automation_name": "Dream profile consolidation",
             },
         ),
-        skill_preferences=UserSkillPreferences(),
     )
 
     assert "## Automation terminal tool protocol" in prompt
@@ -283,12 +283,32 @@ async def test_system_prompt_does_not_duplicate_active_intent_contract() -> None
         system_prompt_builder=lambda **_: "system",
     )
 
-    prompt = await executor._build_system_prompt(
-        _execution_context(query=query),
-        skill_preferences=UserSkillPreferences(),
-    )
+    prompt = await executor._build_system_prompt(_execution_context(query=query))
 
     assert prompt == "system"
+
+
+@pytest.mark.asyncio
+async def test_system_prompt_omits_skill_discovery_when_skill_is_unavailable() -> None:
+    from vestry.runtime.loop import execution
+
+    captured: dict[str, Any] = {}
+
+    def build_prompt(**kwargs: Any) -> str:
+        captured.update(kwargs)
+        return "system"
+
+    executor = execution.AgentTurnExecutor(
+        tool_registry=_empty_tool_snapshot(),
+        system_prompt_builder=build_prompt,
+    )
+
+    await executor._build_system_prompt(_execution_context(query="Analyze my budget."))
+
+    section = str(captured["skill_runtime_section"])
+    assert "Always-loaded internal protocols" in section
+    assert "Available skills (discovery only)" not in section
+    assert "### Blocking rules" not in section
 
 
 @pytest.mark.asyncio
@@ -299,8 +319,9 @@ async def test_direct_route_skips_dynamic_context_and_full_tool_schema(
 
     captured: dict[str, Any] = {}
 
-    class _FakeLoop:
+    class _FakeLoop(ModelToolLoop):
         def __init__(self, **kwargs: Any) -> None:
+            super().__init__(**kwargs)
             captured["constructor"] = kwargs
 
         async def run(self, **kwargs: Any):
@@ -404,16 +425,16 @@ async def test_reporting_currency_dependency_is_conditional_and_injected() -> No
 
 
 @pytest.mark.asyncio
-async def test_deepseek_thinking_uses_provider_specific_output_budget(
+async def test_deepseek_thinking_uses_resolved_provider_output_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.runtime.loop import execution
 
     captured: dict[str, Any] = {}
 
-    class _FakeLoop:
-        def __init__(self, **_: Any) -> None:
-            pass
+    class _FakeLoop(ModelToolLoop):
+        def __init__(self, **kwargs: Any) -> None:
+            super().__init__(**kwargs)
 
         async def run(self, **kwargs: Any):
             captured["run"] = kwargs
@@ -435,10 +456,37 @@ async def test_deepseek_thinking_uses_provider_specific_output_budget(
             provider=ProviderName.DEEPSEEK,
             provider_model="deepseek-v4-pro",
             provider_options={"thinking": True, "reasoning_effort": "high"},
+            generation_policy=ProviderGenerationPolicy(
+                thinking_output_token_floor=32_768
+            ),
         )
     )
 
     assert captured["run"]["max_output_tokens"] == 32_768
+
+
+def test_fresh_chain_fallback_comes_from_resolved_provider_policy() -> None:
+    from vestry.runtime.loop import execution
+
+    executor = execution.AgentTurnExecutor(
+        tool_registry=_empty_tool_snapshot(),
+        system_prompt_builder=lambda **_: "system",
+    )
+    context = _execution_context(
+        provider=ProviderName.GLM,
+        provider_model="glm-5.2",
+        provider_options={"allow_model_fallback": True},
+        generation_policy=ProviderGenerationPolicy(
+            fresh_chain_fallback_models=("glm-5.1",)
+        ),
+    )
+
+    assert executor._fresh_chain_fallback_models(
+        context,
+        TurnContextSnapshot.from_turn_request(context.request),
+    ) == ("glm-5.1",)
+
+
 
 
 @pytest.mark.asyncio
@@ -465,8 +513,9 @@ async def test_agentic_chat_query_tool_names_do_not_mutate_request_capabilities(
             display=ToolDisplaySpec(capability_kind="read"),
         )
 
-    class _FakeLoop:
+    class _FakeLoop(ModelToolLoop):
         def __init__(self, **kwargs: Any) -> None:
+            super().__init__(**kwargs)
             captured["constructor"] = kwargs
 
         async def run(self, **kwargs: Any):
@@ -533,8 +582,8 @@ async def test_transcript_replay_reads_the_thread_owned_canonical_sequence(
         pass
 
     class _Transcript:
-        def __init__(self, **_: Any) -> None:
-            pass
+        def __init__(self, **kwargs: Any) -> None:
+            super().__init__(**kwargs)
 
         @classmethod
         async def from_turn_control(cls, *args: Any, **kwargs: Any) -> _Transcript:
@@ -678,3 +727,38 @@ async def test_answer_verifier_preserves_explicit_number_when_value_marker_fails
         "unverifiable",
     }
     assert context.emitter.events == ()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("route", [TurnRoute.DIRECT, TurnRoute.AGENTIC])
+async def test_executor_runs_real_model_loop_with_provider_stream(route):
+    from dataclasses import replace
+    from tests.support.responses import assistant_message_events
+    from vestry.infrastructure.clients.responses_types import ResponseCompleted
+    from vestry.runtime.loop.execution import AgentTurnExecutor
+
+    class Client(_Client):
+        def __init__(self):
+            self.calls = []
+
+        async def create(self, **kwargs):
+            self.calls.append(kwargs)
+
+            async def stream():
+                for event in assistant_message_events("已完成", phase="final_answer"):
+                    yield event
+                yield ResponseCompleted(response_id="response-integrated", usage={})
+
+            return stream()
+
+    client = Client()
+    context = _execution_context(route=route)
+    context = replace(context, provider=replace(context.provider, client=client))
+    executor = AgentTurnExecutor(
+        tool_registry=_empty_tool_snapshot(),
+        system_prompt_builder=lambda **_: "system",
+    )
+    outcome = await executor(context)
+    assert outcome.draft_markdown == "已完成"
+    assert len(client.calls) == 1
+    assert outcome.final_response_identity is not None

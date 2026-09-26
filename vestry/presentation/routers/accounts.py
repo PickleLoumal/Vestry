@@ -29,6 +29,7 @@ from vestry.presentation.dependencies.ledger import (
     CreditCardPaymentServiceDep,
     CreditCardStatementRepositoryDep,
 )
+from vestry.presentation.dependencies.providers import get_market_data_engine
 from vestry.presentation.schemas.accounts import (
     AccountArchiveResponse,
     AccountCreateRequest,
@@ -66,6 +67,8 @@ def _account_response_from_dict(account_data: dict[str, Any]) -> AccountResponse
         id=account_data.get("id", ""),
         name=account_data.get("name", ""),
         type=account_data.get("type", ""),
+        liquidity_class=account_data.get("liquidity_class"),
+        debt_class=account_data.get("debt_class"),
         currency_code=account_data["currency_code"],
         current_balance=float(account_data.get("current_balance", 0) or 0),
         opening_balance_as_of=account_data.get("opening_balance_as_of"),
@@ -78,7 +81,6 @@ def _account_response_from_dict(account_data: dict[str, Any]) -> AccountResponse
         reporting_currency=account_data.get("reporting_currency"),
         account_role=account_data.get("account_role"),
         include_net_worth=account_data.get("include_net_worth", True),
-        is_liquid=account_data.get("is_liquid"),
         is_system=bool(account_data.get("is_system", False)),
         system_purpose=account_data.get("system_purpose"),
         managed_by_goal_id=account_data.get("managed_by_goal_id"),
@@ -206,8 +208,13 @@ async def read_accounts_summary(
 ) -> LedgerAccountsReadResponse:
     try:
         with ledger_owner_scope(current_user.actor):
+            market_data_provider = get_market_data_engine()
             payload = await LedgerReadService(
-                account_repo=LedgerAccountRepository(owner_user_id=current_user.actor)
+                market_data_provider=market_data_provider,
+                account_repo=LedgerAccountRepository(
+                    market_data_provider=market_data_provider,
+                    owner_user_id=current_user.actor,
+                ),
             ).accounts_summary()
         return LedgerAccountsReadResponse.model_validate(payload)
     except Exception as exc:
@@ -224,8 +231,13 @@ async def read_credit_card_statement_preview(
 ) -> LedgerCardStatementReadResponse:
     try:
         with ledger_owner_scope(current_user.actor):
+            market_data_provider = get_market_data_engine()
             payload = await LedgerReadService(
-                account_repo=LedgerAccountRepository(owner_user_id=current_user.actor)
+                market_data_provider=market_data_provider,
+                account_repo=LedgerAccountRepository(
+                    market_data_provider=market_data_provider,
+                    owner_user_id=current_user.actor,
+                ),
             ).card_statement_preview(account_id=account_id)
         return LedgerCardStatementReadResponse.model_validate(payload)
     except Exception as exc:
@@ -245,8 +257,13 @@ async def read_credit_card_payment_options(
 
     try:
         with ledger_owner_scope(current_user.actor):
+            market_data_provider = get_market_data_engine()
             payload = await LedgerReadService(
-                account_repo=LedgerAccountRepository(owner_user_id=current_user.actor)
+                market_data_provider=market_data_provider,
+                account_repo=LedgerAccountRepository(
+                    market_data_provider=market_data_provider,
+                    owner_user_id=current_user.actor,
+                ),
             ).credit_card_payment_options(account_id=account_id, as_of=as_of)
         return LedgerCreditCardPaymentOptionsReadResponse.model_validate(payload)
     except Exception as exc:
@@ -412,11 +429,18 @@ async def update_account(
             name=request.name,
             currency_code=request.currency_code,
             account_type=request.account_type,
+            liquidity_class=(
+                request.liquidity_class
+                if "liquidity_class" in request.model_fields_set
+                else _UNSET
+            ),
+            debt_class=(
+                request.debt_class
+                if "debt_class" in request.model_fields_set
+                else _UNSET
+            ),
             opening_balance=request.opening_balance,
             include_net_worth=request.include_net_worth,
-            is_liquid=(
-                request.is_liquid if "is_liquid" in request.model_fields_set else _UNSET
-            ),
             notes=request.notes,
             card_network=request.card_network,
             card_last4=(
@@ -565,11 +589,12 @@ async def create_account(
         created = await repo.create_account(
             name=request.name,
             account_type=request.account_type,
+            liquidity_class=request.liquidity_class,
+            debt_class=request.debt_class,
             currency_code=request.currency_code,
             opening_balance=request.opening_balance,
             opening_balance_as_of=request.opening_balance_as_of,
             include_net_worth=request.include_net_worth,
-            is_liquid=request.is_liquid,
             notes=request.notes,
             display_order=request.display_order,
             card_network=request.card_network,

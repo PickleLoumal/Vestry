@@ -25,7 +25,7 @@ from vestry.ledger.db import session_scope
 from vestry.ledger.models import ProviderCredentialModel
 from vestry.ledger.tenancy import ledger_owner_scope
 
-ProviderName = Literal["xai", "gemini", "deepseek", "qwen", "glm", "voyage"]
+ProviderName = Literal["xai", "gemini", "deepseek", "qwen", "glm", "voyage", "typesafe"]
 SUPPORTED_PROVIDERS: tuple[ProviderName, ...] = (
     "xai",
     "gemini",
@@ -33,6 +33,7 @@ SUPPORTED_PROVIDERS: tuple[ProviderName, ...] = (
     "qwen",
     "glm",
     "voyage",
+    "typesafe",
 )
 UserManagedProviderName = ProviderName
 USER_MANAGED_PROVIDERS: tuple[UserManagedProviderName, ...] = (
@@ -42,6 +43,7 @@ USER_MANAGED_PROVIDERS: tuple[UserManagedProviderName, ...] = (
     "qwen",
     "glm",
     "voyage",
+    "typesafe",
 )
 MeteredProviderName = Literal["deepseek", "glm", "voyage"]
 

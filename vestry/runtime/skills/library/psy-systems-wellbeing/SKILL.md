@@ -3,10 +3,8 @@ name: psy-systems-wellbeing
 display_name: "Systems wellbeing impact mapper"
 version: "1"
 priority: 65
-enabled_by_default: true
 description: "Systemic wellbeing mapper using ecological and social-determinants lenses so wellbeing concerns are not reduced to individual weakness."
 when_to_use: "Use when wellbeing concerns are shaped by workload, culture, transitions, family or community pressure, inequity, social determinants, or organizational design."
-context: inline
 ---
 
 # Systems Wellbeing Impact Mapper

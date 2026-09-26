@@ -1,40 +1,48 @@
 ---
 name: fs-variance-commentary
-display_name: "variance-commentary"
-version: "1"
+display_name: Variance commentary
+version: "2"
 priority: 52
-enabled_by_default: true
-description: "Write flux commentary for every P&L and balance-sheet line over threshold — current vs prior period and vs budget, with the driver explained from underlying activity. Use for the month-end close package and management reporting."
-when_to_use: "Write flux commentary for every P&L and balance-sheet line over threshold — current vs prior period and vs budget, with the driver explained from underlying activity. Use for the month-end close package and management reporting."
-context: inline
+description: "Explain actual-versus-plan or period-over-period financial variances from evidence-backed inputs without inventing operational drivers."
+when_to_use: "Use for budget-versus-actual, forecast-versus-actual, management variance commentary, bridge analysis, or controller review notes."
+allowed_tools:
+  - budget_get_plan
+  - budget_analyze_execution
+  - budget_history_read
+  - quant_get_income
+  - quant_get_expenses
+  - ledger_transactions_query
+  - analysis_exec
+  - analysis_write
 ---
 
 # Variance commentary
 
-Given current-period actuals, prior-period actuals, and budget for the same scope, produce a commentary table.
+Define entity, currency, period, comparison basis, materiality, and the requested
+line hierarchy. Use canonical reads for Vestry-held household data. For business
+GL, headcount, volume/rate, or departmental plan data not represented by Vestry,
+require current-turn user evidence; do not claim access to an internal ledger.
 
-## Threshold
+Use `analysis_exec` to reconcile scopes, calculate absolute and percentage
+variances, separate price/volume/mix where inputs support it, rank material
+drivers, and build bridges. Commentary must name the observation that supports
+each driver. If the data shows only a variance but not its cause, say
+"driver unclear — controller review required" rather than infer one.
 
-Flag a line for commentary if **either** is true:
+Return the headline, material favorable/unfavorable items, evidenced drivers,
+timing-versus-structural assessment, open questions, and an audit table linking
+each sentence to its source observations.
 
-- Absolute variance ≥ the firm's materiality threshold (use the provided value; default 5% of the line or a fixed floor, whichever is greater)
-- The line is on the "always comment" list (revenue, headcount cost, cash)
+## Analysis contract
 
-## For each flagged line
-
-| Column | Content |
-|---|---|
-| **Line** | Account or caption |
-| **Current / Prior / Budget** | The three values |
-| **Δ vs prior** and **Δ vs budget** | Amount and % |
-| **Driver** | One sentence explaining the movement from underlying activity — not a restatement of the number |
-
-A driver explains *why*, not *what*: "Cloud spend up $1.2M on incremental GPU reservations for the May launch" — not "Cloud spend increased $1.2M (18%)."
-
-## Sourcing the driver
-
-Look at the activity behind the line (journal-source breakdown, vendor mix, headcount delta, volume × rate) via the internal-gl MCP. If the driver isn't clear from the data, write "driver unclear — flag for controller" rather than inventing one.
-
-## Output
-
-The commentary table plus a short narrative (3–5 sentences) summarizing the period's biggest movers.
+Use only Vestry tools and current-turn evidence. Resolve searchable reads with
+exact `tool_search` + `use_tool`. Pass required
+`{name, selection, evidence_ref}` inputs to `analysis_exec`, choosing `value`
+for one canonical quantity or literal, `record` for its complete evidence row,
+or `result` for the full immutable tool result. Read selected JSON with
+`$VESTRY_DATA_DIR` and inspect `anchor` for canonical semantics. Publish
+derived results with `$VESTRY_RESULTS_PATH`, including unit, currency when applicable,
+precision, rounding, and comparison scope. The runtime binds the complete
+complete inherited data manifest and execution receipt explicitly. Continue running work with `analysis_write`. Files use
+`$VESTRY_OUTPUTS_DIR` and `$VESTRY_RESULTS_PATH`. Never install packages, use external network access,
+access private storage, or call external providers from Python.

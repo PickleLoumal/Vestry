@@ -1,8 +1,8 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import './ToolPermissionCard.testSupport'
-import { ToolPermissionCard } from '../ToolPermissionCard'
+import { ToolPermissionCard } from './ProposalCardHarness'
 import {
   buildInstallmentProposalGroup,
   setupToolPermissionCardMocks,
@@ -55,8 +55,12 @@ describe('ToolPermissionCard.installment', () => {
     expect(
       screen.queryByText('Review and approve the instalment schedule below.')
     ).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Reject' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Approve' })).not.toBeInTheDocument()
+    expect(
+      within(screen.getByTestId('proposal-transcript')).queryByRole('button', { name: 'Reject' })
+    ).not.toBeInTheDocument()
+    expect(
+      within(screen.getByTestId('proposal-transcript')).queryByRole('button', { name: 'Approve' })
+    ).not.toBeInTheDocument()
   })
 
   it('renders installment approval through the shared composer decision bar', async () => {
@@ -66,7 +70,6 @@ describe('ToolPermissionCard.installment', () => {
         proposalGroup={buildInstallmentProposalGroup()}
         messageId={42}
         canAct
-        decisionOnly
         onApproveProposalGroup={onApprove}
         onRejectProposalGroup={vi.fn()}
       />
@@ -74,7 +77,8 @@ describe('ToolPermissionCard.installment', () => {
 
     expect(screen.getByText('Vestry would like to create 1 installment plan.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
-    expect(await screen.findByText('Approved')).toBeInTheDocument()
+    await waitFor(() => expect(onApprove).toHaveBeenCalledWith(42, 'grp_installment', 1))
+    expect(screen.queryByText('Approved')).not.toBeInTheDocument()
     expect(onApprove).toHaveBeenCalledWith(42, 'grp_installment', 1)
   })
 

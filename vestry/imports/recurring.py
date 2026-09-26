@@ -40,6 +40,7 @@ from vestry.ledger.subscription_recurrence import (
     next_occurrence_on_or_after,
 )
 from vestry.logging import get_logger
+from vestry.market.tools import MarketDataProvider
 
 ProposalHandler = Callable[..., Awaitable[dict[str, Any]]]
 logger = get_logger(__name__)
@@ -898,7 +899,10 @@ def recurring_candidate_row_numbers(session: CsvImportSession) -> set[int]:
     return recurring_candidate_row_numbers_from_mapping(session.mapping)
 
 
-def create_default_recurring_proposal_handlers() -> dict[str, ProposalHandler]:
+def create_default_recurring_proposal_handlers(
+    *,
+    market_data_provider: MarketDataProvider,
+) -> dict[str, ProposalHandler]:
     """Create reviewed recurring records through their canonical write paths."""
 
     from vestry.agents.ledger.tools import (
@@ -910,8 +914,13 @@ def create_default_recurring_proposal_handlers() -> dict[str, ProposalHandler]:
     )
     from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 
-    proposal_service = create_default_proposal_service()
-    _tools, handlers = create_ledger_proposal_tools(proposal_service)
+    proposal_service = create_default_proposal_service(
+        market_data_provider=market_data_provider
+    )
+    _tools, handlers = create_ledger_proposal_tools(
+        proposal_service,
+        market_data_provider=market_data_provider,
+    )
 
     async def create_subscription(
         arguments: dict[str, Any],
@@ -921,7 +930,10 @@ def create_default_recurring_proposal_handlers() -> dict[str, ProposalHandler]:
     ) -> dict[str, Any]:
         del session_id
         payload = dict(arguments)
-        repo = LedgerSubscriptionRepository(owner_user_id=actor)
+        repo = LedgerSubscriptionRepository(
+            market_data_provider=market_data_provider,
+            owner_user_id=actor,
+        )
         amount = Decimal(str(payload["amount"]))
         as_of = date.fromisoformat(str(payload["as_of"]))
         schedule = dict(payload["schedule"])

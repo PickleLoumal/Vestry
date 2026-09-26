@@ -14,7 +14,6 @@ from typing import Any
 
 from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDelta,
-    ResponseTextDelta,
 )
 
 
@@ -58,9 +57,7 @@ def extract_response_text(response: object) -> str:
 
     output = _field(response, "output")
     text_parts: list[str] = []
-    if isinstance(output, Sequence) and not isinstance(
-        output, (str, bytes, bytearray)
-    ):
+    if isinstance(output, Sequence) and not isinstance(output, (str, bytes, bytearray)):
         for item in output:
             if _field(item, "type") != "message":
                 continue
@@ -84,15 +81,13 @@ def extract_response_text(response: object) -> str:
 
 
 def extract_response_delta_text(event: object) -> str | None:
-    """Read visible text from either canonical or legacy response deltas.
+    """Read visible text from an identified assistant-message delta.
 
-    Identified assistant-message deltas are the canonical streaming contract.
-    ``ResponseTextDelta`` remains accepted for providers that have not yet
-    migrated their wire adapter. Terminal message snapshots are deliberately
-    excluded because replaying them would duplicate already-streamed text.
+    Terminal message snapshots are deliberately excluded because replaying
+    them would duplicate already-streamed text.
     """
 
-    if isinstance(event, ResponseAssistantMessageDelta | ResponseTextDelta):
+    if isinstance(event, ResponseAssistantMessageDelta):
         return event.text
     return None
 

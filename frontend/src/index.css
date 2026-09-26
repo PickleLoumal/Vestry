@@ -129,6 +129,17 @@
     -webkit-app-region: no-drag;
   }
 
+  /* Electron combines native drag rectangles independently of CSS z-index.
+     The workspace is later in DOM order than the floating sidebar, so its
+     header can overwrite the sidebar's no-drag region. While the peek is
+     open, keep those underlying surfaces out of native window hit testing.
+     The existing peek state restores dragging as soon as the pointer leaves. */
+  [data-app-shell]:has([data-app-sidebar-peek-layer][aria-hidden="false"])
+    [data-app-shell-workspace]
+    .electron-drag-region {
+    -webkit-app-region: no-drag !important;
+  }
+
   .electron-no-drag,
   .electron-no-drag *,
   .electron-drag-region
@@ -291,10 +302,6 @@ input[type="number"] {
 }
 .line-quant {
   background-color: #10b981;
-  opacity: 0.4;
-}
-.line-scout {
-  background-color: #f59e0b;
   opacity: 0.4;
 }
 .line-strategist {
@@ -525,7 +532,7 @@ input[type="number"] {
   --vc-bg: rgb(253 224 71 / 0.3); /* highlighter yellow */
   --vc-underline: rgb(161 98 7 / 0.45); /* warm gold underline */
 }
-.verified-claim[data-source="scout"] {
+.verified-claim[data-source="market"] {
   --vc-bg: rgb(147 197 253 / 0.3); /* soft sky blue */
   --vc-underline: rgb(37 99 235 / 0.4); /* muted blue underline */
 }
@@ -914,6 +921,42 @@ input[type="number"] {
   --vcw-body: color-mix(in oklab, var(--color-foreground) 60%, transparent);
   --vcw-border: color-mix(in oklab, var(--color-foreground) 8%, transparent);
   --vcw-hover: var(--color-foreground);
+  /* Codex Shell token bridge. These are the recovered electron-light values,
+     mapped once onto Vestry's foreground instead of restyling the component. */
+  --color-token-foreground: var(--color-foreground);
+  --color-token-description-foreground: color-mix(
+    in oklab,
+    var(--color-foreground) 70%,
+    transparent
+  );
+  --color-token-text-tertiary: color-mix(in oklab, var(--color-foreground) 50%, transparent);
+  --color-token-input-placeholder-foreground: color-mix(
+    in oklab,
+    var(--color-foreground) 50%,
+    transparent
+  );
+  --color-token-text-code-block-background: color-mix(
+    in oklab,
+    var(--color-foreground) 5%,
+    transparent
+  );
+  --color-border-heavy: color-mix(in oklab, var(--color-foreground) 12%, transparent);
+  --color-token-terminal-ansi-black: #000;
+  --color-token-terminal-ansi-red: #d53538;
+  --color-token-terminal-ansi-green: #008809;
+  --color-token-terminal-ansi-yellow: #bd5800;
+  --color-token-terminal-ansi-blue: #001bcb;
+  --color-token-terminal-ansi-magenta: #751ed9;
+  --color-token-terminal-ansi-cyan: #0071ea;
+  --color-token-terminal-ansi-white: #666;
+  --color-token-terminal-ansi-bright-black: #000;
+  --color-token-terminal-ansi-bright-red: #f44a4c;
+  --color-token-terminal-ansi-bright-green: #59d24e;
+  --color-token-terminal-ansi-bright-yellow: #f87915;
+  --color-token-terminal-ansi-bright-blue: #006aff;
+  --color-token-terminal-ansi-bright-magenta: #9840ff;
+  --color-token-terminal-ansi-bright-cyan: #20b8ff;
+  --color-token-terminal-ansi-bright-white: #828282;
   --conversation-item-gap: 16px;
   --conversation-grouped-item-gap: 4px;
   color: var(--vcw-body);
@@ -1051,6 +1094,15 @@ input[type="number"] {
 .vcw-turn-collapse-chevron > svg {
   width: 14px;
   height: 14px;
+}
+
+/* Codex conversation-blocks BT: retain offscreen block geometry while skipping
+   its layout/paint. The active turn remains fully rendered for scroll following. */
+[data-chat-message-offscreen] {
+  contain-intrinsic-size: auto 240px;
+  content-visibility: auto;
+  /* Paint containment must leave room for card rings and soft shadows. */
+  overflow-clip-margin: 24px;
 }
 
 .vcw-turn-expanded-content {

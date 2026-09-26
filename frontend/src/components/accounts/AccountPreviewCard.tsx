@@ -2,10 +2,9 @@ import { MoneyParts } from '@/components/common/MoneyParts'
 import { VestrySelectionMenuSeparator } from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
 import type { AccountPreviewResponse, AccountPreviewTransaction } from '@/shared/api'
+import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { TransactionIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-
-const PREVIEW_MONEY_FMT = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
 
 function PreviewMoney({
   amount,
@@ -20,7 +19,7 @@ function PreviewMoney({
     <MoneyParts
       amount={amount}
       currency={currency}
-      options={PREVIEW_MONEY_FMT}
+      options={currencyMoneyOptions(currency)}
       className={cn('tabular-nums', className)}
     />
   )

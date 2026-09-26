@@ -20,6 +20,7 @@ from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.repositories.fx import MissingFxRatesError
 from vestry.logging import get_logger
 from vestry.presentation.dependencies import get_current_user
+from vestry.presentation.dependencies.providers import get_market_data_engine
 from vestry.presentation.fx_errors import missing_fx_http_exception
 from vestry.presentation.schemas.goals import (
     GoalArchivePreviewRequest,
@@ -55,13 +56,16 @@ router = APIRouter(dependencies=[Depends(get_current_user)])
 def _get_repository():
     from vestry.ledger.repositories.goal import LedgerGoalRepository
 
-    return LedgerGoalRepository()
+    return LedgerGoalRepository(market_data_provider=get_market_data_engine())
 
 
 def _get_assessment_service():
     from vestry.application.services.goal_assessment import GoalAssessmentService
 
-    return GoalAssessmentService(goal_repository=_get_repository())
+    return GoalAssessmentService(
+        market_data_provider=get_market_data_engine(),
+        goal_repository=_get_repository(),
+    )
 
 
 def _get_funding_action_service():
@@ -69,7 +73,10 @@ def _get_funding_action_service():
         GoalFundingActionService,
     )
 
-    return GoalFundingActionService(goal_repository=_get_repository())
+    return GoalFundingActionService(
+        market_data_provider=get_market_data_engine(),
+        goal_repository=_get_repository(),
+    )
 
 
 def _map_goal(row: dict[str, Any]) -> GoalResponse:
@@ -109,19 +116,24 @@ async def get_goal_factor_catalog() -> GoalFactorCatalogResponse:
 @router.get("/portfolio", response_model=GoalPortfolioResponse)
 async def get_goal_portfolio(
     lifecycle_states: Annotated[
-        tuple[GoalLifecycleState, ...],
+        tuple[GoalLifecycleState, ...] | None,
         Query(
             description=(
-                "Lifecycle states to include; defaults to active and paused "
-                "monitoring Goals."
+                "Lifecycle states to include. When omitted, the portfolio includes "
+                "active and paused monitoring Goals."
             )
         ),
-    ] = (GoalLifecycleState.ACTIVE, GoalLifecycleState.PAUSED),
+    ] = None,
 ) -> GoalPortfolioResponse:
     try:
         service = _get_assessment_service()
+        selected_states = (
+            (GoalLifecycleState.ACTIVE, GoalLifecycleState.PAUSED)
+            if lifecycle_states is None
+            else lifecycle_states
+        )
         result = await service.portfolio(
-            lifecycle_states=tuple(state.value for state in lifecycle_states)
+            lifecycle_states=tuple(state.value for state in selected_states)
         )
         return GoalPortfolioResponse.model_validate(result)
     except ValueError as exc:

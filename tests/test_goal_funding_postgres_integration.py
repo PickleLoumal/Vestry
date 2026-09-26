@@ -8,6 +8,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import delete
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.services.goal_funding_actions import GoalFundingActionService
 from vestry.ledger.db import close_ledger_engine, session_scope
 from vestry.ledger.models import (
@@ -60,10 +61,16 @@ async def test_virtual_goal_funding_lifecycle_preserves_money_and_visibility() -
                 await db.flush()
                 source_id = str(source.id)
 
-            analytics = LedgerAnalyticsRepository(owner_user_id=owner_user_id)
+            analytics = LedgerAnalyticsRepository(
+                owner_user_id=owner_user_id,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+            )
             before = await analytics.get_net_worth()
 
-            goals = LedgerGoalRepository(owner_user_id=owner_user_id)
+            goals = LedgerGoalRepository(
+                owner_user_id=owner_user_id,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+            )
             created = await goals.create(
                 {
                     "idempotency_key": f"goal-create-{uuid.uuid4()}",
@@ -94,8 +101,10 @@ async def test_virtual_goal_funding_lifecycle_preserves_money_and_visibility() -
             funding_service = GoalFundingActionService(
                 goal_repository=goals,
                 account_repository=LedgerAccountRepository(
-                    owner_user_id=owner_user_id
+                    owner_user_id=owner_user_id,
+                    market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
                 ),
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
             )
             quote = await funding_service.quote_transfer(
                 goal_id=created["id"],
@@ -109,7 +118,8 @@ async def test_virtual_goal_funding_lifecycle_preserves_money_and_visibility() -
             )
 
             source_after = await LedgerAccountRepository(
-                owner_user_id=owner_user_id
+                owner_user_id=owner_user_id,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
             ).get_account_by_id(source_id)
             goal_after = await goals.get_by_id(created["id"])
             after = await analytics.get_net_worth()
@@ -125,9 +135,7 @@ async def test_virtual_goal_funding_lifecycle_preserves_money_and_visibility() -
             assert before["net_worth"] == 3000.0
             assert after["net_worth"] == before["net_worth"]
 
-            funding_account_id = str(
-                goal_after["funding"]["funding_account"]["id"]
-            )
+            funding_account_id = str(goal_after["funding"]["funding_account"]["id"])
             release_quote = await funding_service.quote_transfer(
                 goal_id=created["id"],
                 direction="release",
@@ -139,7 +147,8 @@ async def test_virtual_goal_funding_lifecycle_preserves_money_and_visibility() -
                 idempotency_key=f"goal-release-{uuid.uuid4()}",
             )
             source_released = await LedgerAccountRepository(
-                owner_user_id=owner_user_id
+                owner_user_id=owner_user_id,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
             ).get_account_by_id(source_id)
             after_release = await analytics.get_net_worth()
 
@@ -165,7 +174,8 @@ async def test_virtual_goal_funding_lifecycle_preserves_money_and_visibility() -
             assert archived["lifecycle_state"] == "archived"
             assert (
                 await LedgerAccountRepository(
-                    owner_user_id=owner_user_id
+                    owner_user_id=owner_user_id,
+                    market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
                 ).get_account_by_id(funding_account_id)
                 is None
             )

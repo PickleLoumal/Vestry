@@ -1,4 +1,4 @@
-"""Runtime Skill catalog and preference API schemas."""
+"""Runtime Skill catalog API schemas."""
 
 from __future__ import annotations
 
@@ -17,8 +17,6 @@ class SkillCatalogItem(BaseModel):
     body_markdown: str = ""
     source_files: list[str] = Field(default_factory=list)
     allowed_tools: list[str] = Field(default_factory=list)
-    enabled_by_default: bool = True
-    user_enabled: bool = True
 
 
 class SkillCatalogResponse(BaseModel):
@@ -33,16 +31,3 @@ class SkillSourceFileResponse(BaseModel):
     skill_id: str = Field(..., min_length=1)
     file_name: str = Field(..., min_length=1)
     markdown: str = ""
-
-
-class UserSkillPreferencesResponse(BaseModel):
-    model_config = STRICT_CONFIG
-
-    disabled_ids: list[str] = Field(default_factory=list)
-    version: int = 1
-
-
-class UserSkillPreferencesUpdate(BaseModel):
-    model_config = STRICT_CONFIG
-
-    disabled_ids: list[str] = Field(default_factory=list)

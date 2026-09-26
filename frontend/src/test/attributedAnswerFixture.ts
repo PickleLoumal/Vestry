@@ -1,4 +1,4 @@
-import type { AttributedAnswer } from '@/shared/api/attribution'
+import type { AttributedAnswer } from '@vestry/runtime-contracts'
 
 const HASH = 'a'.repeat(64)
 
@@ -25,7 +25,7 @@ export const attributedAnswerFixture = (
       digest: HASH,
     },
     attribution: {
-      schema_version: 2,
+      schema_version: 3,
       graph_id: 'graph_run-typed',
       run_id: runId,
       session_id: sessionId,

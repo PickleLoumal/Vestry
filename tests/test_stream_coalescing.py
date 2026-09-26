@@ -4,11 +4,11 @@ from collections.abc import AsyncGenerator
 
 import pytest
 
+from tests.support.responses import assistant_message_events
 from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
     ResponseReasoningDelta,
     ResponseStreamEvent,
-    ResponseTextDelta,
 )
 from vestry.orchestrator.stream_coalescing import coalesce_response_stream
 
@@ -19,8 +19,8 @@ async def test_first_delta_is_immediate_and_following_burst_is_coalesced() -> No
         yield ResponseReasoningDelta(text="first")
         yield ResponseReasoningDelta(text=" second")
         yield ResponseReasoningDelta(text=" third")
-        yield ResponseTextDelta(text="answer")
-        yield ResponseTextDelta(text=" continues")
+        for event in assistant_message_events("answer", " continues"):
+            yield event
         yield ResponseCompleted(response_id="resp", usage={})
 
     stream = coalesce_response_stream(source(), window_seconds=0.020)
@@ -30,7 +30,6 @@ async def test_first_delta_is_immediate_and_following_burst_is_coalesced() -> No
     assert first == ResponseReasoningDelta(text="first")
     assert rest == [
         ResponseReasoningDelta(text=" second third"),
-        ResponseTextDelta(text="answer"),
-        ResponseTextDelta(text=" continues"),
+        *assistant_message_events("answer", " continues"),
         ResponseCompleted(response_id="resp", usage={}),
     ]

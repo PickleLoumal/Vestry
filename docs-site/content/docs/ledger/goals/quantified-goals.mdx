@@ -51,7 +51,7 @@ Each catalog metric exposes only the windows it can calculate correctly.
 
 The factor's window belongs to the Goal definition. The analytics period selector controls how much history is displayed; it does not silently change a trailing-three-month factor into another definition.
 
-Current partial periods are identified explicitly. For flow metrics, Vestry can use the catalog's current-month run-rate policy rather than presenting a partial month as though it were closed.
+Current partial periods are identified explicitly. Flow metrics use actual recorded income and expenses through the observation date; monthly averages divide those amounts by the selected number of calendar months. The current month remains partial. Vestry does not multiply an early salary or bill into a full-month forecast. Historical run-rate observations retain their original labels when replayed.
 
 ## Set healthy and critical boundaries
 

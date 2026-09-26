@@ -6,18 +6,18 @@ Requires PostgreSQL RAG (settings.rag_dsn) with pgvector; skipped when unreachab
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import asyncpg
 import pytest
 
-from vestry.attribution import AnswerAttributor, AttributionRun
+from vestry.attribution.compiler import AnswerAttributor
+from vestry.attribution.run import AttributionRun
 from vestry.config import get_settings
 from vestry.infrastructure.rag.digest import SessionDigestService
 from vestry.infrastructure.rag.memory import MemoryService
@@ -68,10 +68,9 @@ class _FakeVoyageEmbedder:
         input_type: str,
         user_id: str | None,
     ) -> SimpleNamespace:
+        del input_type, user_id
         return SimpleNamespace(
-            embeddings=[
-                _deterministic_embedding(text, self._dim) for text in texts
-            ]
+            embeddings=[_deterministic_embedding(text, self._dim) for text in texts]
         )
 
 
@@ -197,7 +196,7 @@ async def test_digest_preserves_tool_runtime_state_through_compaction() -> None:
             response_summary="Recent step",
             tools_used=["context_preflight"],
             interaction_metadata={"tool_runtime_state": newer_state},
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
             **_attributed_answer_fields(
                 run_id="run-compact-1-new",
                 session_id="sess-compact-1",
@@ -211,7 +210,7 @@ async def test_digest_preserves_tool_runtime_state_through_compaction() -> None:
             response_summary="Older step",
             tools_used=["tool_search"],
             interaction_metadata={"tool_runtime_state": older_state},
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
             **_attributed_answer_fields(
                 run_id="run-compact-1-old",
                 session_id="sess-compact-1",
@@ -297,7 +296,7 @@ async def test_digest_captures_permission_continuation_runtime_state() -> None:
             tools_used=["context_preflight"],
             interaction_kind="chat_turn",
             interaction_metadata={"tool_runtime_state": chat_turn_state},
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
             **_attributed_answer_fields(
                 run_id="run-compact-2-chat",
                 session_id="sess-compact-2",
@@ -312,7 +311,7 @@ async def test_digest_captures_permission_continuation_runtime_state() -> None:
             tools_used=["tool_search"],
             interaction_kind="tool_permission_decision",
             interaction_metadata={"tool_runtime_state": permission_state},
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         ),
     ]
     memory = SimpleNamespace(
@@ -395,7 +394,7 @@ async def test_store_and_retrieve_latest_digest_round_trips_tool_runtime_state(
                 }
             ],
         },
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
 
     async with tiered_memory_service._connection() as conn:
@@ -448,7 +447,7 @@ async def test_store_and_retrieve_attributed_interaction(
         thinking_steps=None,
         thinking_start_ms=None,
         success=True,
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         **answer_fields,
     )
 
@@ -510,7 +509,7 @@ async def test_retrieve_similar_round_trips_attributed_answer(
         thinking_steps=[{"agent": "orchestrator", "action": "x"}],
         thinking_start_ms=123,
         success=True,
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
         **answer_fields,
     )
 
@@ -542,7 +541,7 @@ async def test_retrieve_context_keeps_answered_question_decisions(
     session_id = f"context-main-{uuid.uuid4().hex[:8]}"
     other_session_id = f"context-other-{uuid.uuid4().hex[:8]}"
     shared_query = f"context-shared-{uuid.uuid4().hex}"
-    created_at = datetime.now(timezone.utc)
+    created_at = datetime.now(UTC)
 
     await memory_service.store_interaction(
         Interaction(
@@ -685,7 +684,7 @@ async def test_tiered_short_memory_counts_and_retrieves_only_chat_turns(
     tiered_memory_service: MemoryService,
 ):
     session_id = f"short-tiered-{uuid.uuid4().hex[:8]}"
-    created_at = datetime.now(timezone.utc)
+    created_at = datetime.now(UTC)
 
     await tiered_memory_service.store_interaction(
         Interaction(
@@ -736,7 +735,7 @@ async def test_tiered_retrieve_context_keeps_answered_ask_user_question_decision
     tiered_memory_service: MemoryService,
 ):
     session_id = f"short-tiered-context-{uuid.uuid4().hex[:8]}"
-    created_at = datetime.now(timezone.utc)
+    created_at = datetime.now(UTC)
 
     await tiered_memory_service.store_interaction(
         Interaction(

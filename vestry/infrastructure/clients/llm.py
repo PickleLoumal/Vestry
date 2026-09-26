@@ -1,12 +1,8 @@
-"""
-Infrastructure: Async LLM Client.
+"""Caller-owned LLM client for ModelSlot and other non-agent flows.
 
-Main path:
-- xAI/Grok uses the Responses API via `XAIResponsesClient`
-
-Compatibility path:
-- Gemini still uses OpenAI-compatible chat completions for non-core callers
-- GLM uses Vestry's Responses-compatible adapter for configured callers
+xAI, GLM, DeepSeek, and Qwen delegate to Vestry's canonical provider response
+clients. Gemini currently uses its OpenAI-compatible Chat Completions endpoint
+inside this wrapper. The agent runtime is composed separately by ProviderRegistry.
 """
 
 from __future__ import annotations
@@ -54,7 +50,7 @@ class ToolCallDelta:
 
 
 @dataclass(slots=True)
-class _ToolCallBuffer:
+class _OpenAICompatToolCallBuffer:
     id: str = ""
     name: str = ""
     arguments: str = ""
@@ -187,12 +183,12 @@ class AsyncLLMClient:
         )
 
     @staticmethod
-    def _maybe_complete_tool_call(
-        buffers: dict[int, _ToolCallBuffer],
+    def _maybe_complete_openai_compat_tool_call(
+        buffers: dict[int, _OpenAICompatToolCallBuffer],
         raw_tool_call: Any,
     ) -> ToolCallDelta | None:
         index = int(getattr(raw_tool_call, "index", 0))
-        buffer = buffers.setdefault(index, _ToolCallBuffer())
+        buffer = buffers.setdefault(index, _OpenAICompatToolCallBuffer())
 
         tool_call_id = getattr(raw_tool_call, "id", None)
         if isinstance(tool_call_id, str) and tool_call_id:
@@ -423,7 +419,7 @@ class AsyncLLMClient:
 
             text_delta_count = 0
             tool_delta_count = 0
-            tool_call_buffers: dict[int, _ToolCallBuffer] = {}
+            tool_call_buffers: dict[int, _OpenAICompatToolCallBuffer] = {}
 
             async for chunk in stream:
                 delta = chunk.choices[0].delta
@@ -432,7 +428,7 @@ class AsyncLLMClient:
                     yield TextDelta(text=delta.content)
 
                 for raw_tool_call in getattr(delta, "tool_calls", []) or []:
-                    completed = self._maybe_complete_tool_call(
+                    completed = self._maybe_complete_openai_compat_tool_call(
                         tool_call_buffers,
                         raw_tool_call,
                     )

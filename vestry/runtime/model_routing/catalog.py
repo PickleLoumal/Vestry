@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal
 
-ProviderId = Literal["xai", "gemini", "glm", "deepseek", "qwen"]
+ProviderId = Literal["xai", "gemini", "glm", "deepseek", "qwen", "typesafe"]
 
 _DEEPSEEK_FLASH_MODEL = "deepseek-v4-flash-vision-exp"
 
@@ -32,10 +32,12 @@ class ModelSlot(StrEnum):
     SKILL_DISCOVERY = "skill_discovery"
     TRANSACTION_PARSE = "transaction_parse"
     TRANSACTION_DEFAULTS = "transaction_defaults"
+    GENUI = "genui"
     SESSION_TITLE = "session_title"
     ATTRIBUTION_EVALUATOR = "attribution_evaluator"
     MEMORY_EXTRACTOR = "memory_extractor"
     CSV_IMPORT = "csv_import"
+    CSV_REVIEW_RESOLUTION = "csv_review_resolution"
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +93,7 @@ DEFAULT_VISION_MODE = f"{_DEEPSEEK_FLASH_MODEL}-effort-low"
 # Curated product options. Keep this list intentional — not every upstream
 # model id belongs in the settings UI.
 MODEL_OPTIONS: tuple[ModelOption, ...] = (
+    ModelOption("typesafe", "jev-1.13.0", "TypeSafe Jev 1.13"),
     ModelOption("xai", "grok-4.3-latest", "Grok 4.3"),
     ModelOption("xai", "grok-4-1-fast-reasoning", "Grok 4.1 Fast Reasoning"),
     ModelOption("xai", "grok-4.5", "Grok 4.5"),
@@ -219,10 +222,33 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             description=(
                 "Suggests account, category, and tags while you edit a transaction."
             ),
-            default_provider="qwen",
-            default_model="Qwen3.6-27B",
-            allowed_keys=_SETTINGS_MODEL_KEYS,
-            default_mode="qwen3.6-27b",
+            default_provider="typesafe",
+            default_model="jev-1.13.0",
+            allowed_keys=frozenset({"typesafe:jev-1.13.0"}),
+        ),
+        SlotDefinition(
+            slot=ModelSlot.GENUI,
+            group="Chat",
+            title="Generative UI",
+            description="Selects evidence-backed charts, data and layout with Jev.",
+            default_provider="typesafe",
+            default_model="jev-1.13.0",
+            allowed_keys=frozenset({"typesafe:jev-1.13.0"}),
+            has_enable_flag=True,
+            default_enabled=False,
+        ),
+        SlotDefinition(
+            slot=ModelSlot.CSV_REVIEW_RESOLUTION,
+            group="Imports",
+            title="Intelligence Resolve",
+            description=(
+                "Resolves selected CSV review items with evidence-backed Jev choices."
+            ),
+            default_provider="typesafe",
+            default_model="jev-1.13.0",
+            allowed_keys=frozenset({"typesafe:jev-1.13.0"}),
+            has_enable_flag=True,
+            default_enabled=True,
         ),
         SlotDefinition(
             slot=ModelSlot.CSV_IMPORT,

@@ -462,6 +462,18 @@ describe('ChatStreamProvider (event-sourced store)', () => {
         clientUserMessageId: 'plugin-turn',
         query: 'Plan with @Goal',
         mentions: [{ type: 'plugin', id: 'goal', label_snapshot: 'Goal' }],
+        files: [
+          {
+            id: 'statement',
+            name: 'statement.csv',
+            mediaType: 'text/csv',
+            sourceId: 'attachment:statement',
+            relativePath: 'attachments/statement.csv',
+            sha256: 'a'.repeat(64),
+            byteLength: 42,
+            contentHref: '/agents/sessions/session-1/attachments/statement/content',
+          },
+        ],
         model: 'glm-5.2',
         effort: 'high',
       })
@@ -474,6 +486,17 @@ describe('ChatStreamProvider (event-sourced store)', () => {
           input: [
             { type: 'text', text: 'Plan with @Goal' },
             { type: 'mention', name: 'Goal', path: 'plugin://goal' },
+            {
+              type: 'file',
+              id: 'statement',
+              name: 'statement.csv',
+              mediaType: 'text/csv',
+              sourceId: 'attachment:statement',
+              relativePath: 'attachments/statement.csv',
+              sha256: 'a'.repeat(64),
+              byteLength: 42,
+              contentHref: '/agents/sessions/session-1/attachments/statement/content',
+            },
           ],
         }),
       })
@@ -537,7 +560,10 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     expect(
       result.current.store
         .getSnapshot('session-1')
-        .messages.filter((message) => message.clientUserMessageId === 'queued-2')
+        .messages.flatMap((message) => message.runTimeline ?? [])
+        .filter(
+          (item) => item.kind === 'steering_user_message' && item.clientUserMessageId === 'queued-2'
+        )
     ).toHaveLength(1)
 
     const startedSteer = {
@@ -578,7 +604,10 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     expect(
       result.current.store
         .getSnapshot('session-1')
-        .messages.filter((message) => message.clientUserMessageId === 'queued-2')
+        .messages.flatMap((message) => message.runTimeline ?? [])
+        .filter(
+          (item) => item.kind === 'steering_user_message' && item.clientUserMessageId === 'queued-2'
+        )
     ).toHaveLength(1)
   })
 

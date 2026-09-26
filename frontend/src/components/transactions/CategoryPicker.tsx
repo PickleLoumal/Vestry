@@ -87,10 +87,11 @@ const DefaultCategoryTrigger = forwardRef<
   HTMLButtonElement,
   ButtonHTMLAttributes<HTMLButtonElement> & {
     label: string
+    previousValue?: string
     value?: string | null
     open: boolean
   }
->(({ label, value, open, disabled, className, ...buttonProps }, ref) => (
+>(({ label, value, previousValue, open, disabled, className, ...buttonProps }, ref) => (
   <button
     ref={ref}
     type="button"
@@ -116,6 +117,11 @@ const DefaultCategoryTrigger = forwardRef<
       className="shrink-0"
       aria-hidden
     />
+    {previousValue ? (
+      <del title={previousValue} className="min-w-0 truncate text-zinc-400 decoration-zinc-300">
+        {previousValue}
+      </del>
+    ) : null}
     <span
       className={cn(
         value && 'font-medium text-zinc-800',
@@ -241,6 +247,7 @@ const CategoryCascadePanel = memo(function CategoryCascadePanel({
 })
 
 export function CategoryPicker({
+  previousValue,
   value,
   values,
   categories,
@@ -255,6 +262,7 @@ export function CategoryPicker({
 }: {
   value: string
   values?: string[]
+  previousValue?: string
   categories: CategoryRecord[]
   onValueChange?: (value: string) => void
   /** Providing this callback enables category multi-selection without closing the menu. */
@@ -452,6 +460,7 @@ export function CategoryPicker({
     ) : (
       <DefaultCategoryTrigger
         label="Category"
+        previousValue={previousValue}
         value={selectedLabel}
         open={open}
         aria-invalid={invalid}
@@ -629,7 +638,7 @@ export function CategoryPicker({
                     key={group.parent.id}
                     groupId={group.parent.id}
                     label={group.parent.name || group.parent.full_path}
-                    value={selectedChildLabelByGroupId?.get(group.parent.id) ?? ''}
+                    value={selectedLabelByGroupId?.get(group.parent.id) ?? ''}
                     active={activeGroupId === group.parent.id}
                     onSelectGroup={openGroup}
                     onHoverGroup={showCascade}

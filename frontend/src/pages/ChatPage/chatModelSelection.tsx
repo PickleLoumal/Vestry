@@ -16,7 +16,6 @@ const BrandIcon = ({ src, size = 16 }: { src: string; size?: number }) => (
 )
 
 export const CHAT_REASONING_EFFORTS = ['off', 'low', 'high', 'max'] as const
-export const GLM_REASONING_EFFORTS = ['off', 'high', 'max'] as const
 export type ChatReasoningEffort = (typeof CHAT_REASONING_EFFORTS)[number]
 
 export type ModelSelection = {
@@ -33,7 +32,6 @@ export type ChatModelProvider = {
   label: string
   icon: (size?: number) => ReactNode
   providerModel: string
-  supportsReasoningEffort: boolean
   /** Canonical runtime profile id for each product-visible effort. */
   effortModeIds: Partial<Record<ChatReasoningEffort, string>>
 }
@@ -60,7 +58,6 @@ export const CHAT_MODEL_PROVIDERS: ChatModelProvider[] = [
     label: 'GLM 5.2',
     icon: (s) => <BrandIcon src={zaiIconUrl} size={s} />,
     providerModel: 'glm-5.2',
-    supportsReasoningEffort: true,
     effortModeIds: glm52ModeIds,
   },
   {
@@ -69,7 +66,6 @@ export const CHAT_MODEL_PROVIDERS: ChatModelProvider[] = [
     label: 'GLM 5.1',
     icon: (s) => <BrandIcon src={zaiIconUrl} size={s} />,
     providerModel: 'glm-5.1',
-    supportsReasoningEffort: false,
     effortModeIds: { off: 'glm-5.1', high: 'glm-5.1-thinking' },
   },
   {
@@ -78,7 +74,6 @@ export const CHAT_MODEL_PROVIDERS: ChatModelProvider[] = [
     label: 'DeepSeek V4 Flash Vision',
     icon: (s) => <BrandIcon src={deepseekIconUrl} size={s} />,
     providerModel: 'deepseek-v4-flash-vision-exp',
-    supportsReasoningEffort: true,
     effortModeIds: deepseekModeIds('deepseek-v4-flash-vision-exp'),
   },
   {
@@ -87,7 +82,6 @@ export const CHAT_MODEL_PROVIDERS: ChatModelProvider[] = [
     label: 'DeepSeek V4 Pro',
     icon: (s) => <BrandIcon src={deepseekIconUrl} size={s} />,
     providerModel: 'deepseek-v4-pro',
-    supportsReasoningEffort: true,
     effortModeIds: deepseekModeIds('deepseek-v4-pro'),
   },
   {
@@ -96,7 +90,6 @@ export const CHAT_MODEL_PROVIDERS: ChatModelProvider[] = [
     label: 'Qwen 3.6 27B',
     icon: (s) => <BrandIcon src={qwenIconUrl} size={s} />,
     providerModel: 'Qwen3.6-27B',
-    supportsReasoningEffort: false,
     effortModeIds: {
       off: 'qwen3.6-27b',
       high: 'qwen3.6-27b-thinking',
@@ -113,7 +106,6 @@ export const SETTINGS_MODEL_PROVIDERS: ChatModelProvider[] = [
     label: 'GLM 4.7 Flash',
     icon: (s) => <BrandIcon src={zaiIconUrl} size={s} />,
     providerModel: 'glm-4.7-flash',
-    supportsReasoningEffort: false,
     effortModeIds: {},
   },
   {
@@ -122,33 +114,11 @@ export const SETTINGS_MODEL_PROVIDERS: ChatModelProvider[] = [
     label: 'GLM 4.7 FlashX',
     icon: (s) => <BrandIcon src={zaiIconUrl} size={s} />,
     providerModel: 'glm-4.7-flashx',
-    supportsReasoningEffort: false,
     effortModeIds: {},
   },
 ]
 
 export const DEFAULT_CHAT_MODEL_ID = 'glm-5.2-effort-high'
-
-const LEGACY_TO_CANONICAL: Record<string, string> = {
-  glm: 'glm-5.2-effort-none',
-  'glm-thinking': 'glm-5.2-effort-high',
-  'glm-thinking-max': 'glm-5.2-effort-max',
-  'glm-effort-none': 'glm-5.2-effort-none',
-  'glm-effort-minimal': 'glm-5.2-effort-none',
-  'glm-effort-low': 'glm-5.2-effort-high',
-  'glm-effort-medium': 'glm-5.2-effort-high',
-  'glm-effort-high': 'glm-5.2-effort-high',
-  'glm-effort-xhigh': 'glm-5.2-effort-max',
-  'glm-effort-max': 'glm-5.2-effort-max',
-  'glm-5.2-effort-minimal': 'glm-5.2-effort-none',
-  'glm-5.2-effort-low': 'glm-5.2-effort-high',
-  'glm-5.2-effort-medium': 'glm-5.2-effort-high',
-  'glm-5.2-effort-xhigh': 'glm-5.2-effort-max',
-}
-
-function canonicalizeModelId(id: string): string {
-  return LEGACY_TO_CANONICAL[id] ?? id
-}
 
 function providerByKey(
   key: string,
@@ -161,16 +131,15 @@ function providerAndEffortForMode(
   id: string,
   catalog: ChatModelProvider[] = SETTINGS_MODEL_PROVIDERS
 ): { provider: ChatModelProvider; effort: ChatReasoningEffort | null } | null {
-  const canonical = canonicalizeModelId(id)
   for (const provider of catalog) {
     for (const effort of CHAT_REASONING_EFFORTS) {
-      if (provider.effortModeIds[effort] === canonical) {
+      if (provider.effortModeIds[effort] === id) {
         return { provider, effort }
       }
     }
     if (
       Object.keys(provider.effortModeIds).length === 0 &&
-      (provider.providerModel === canonical || provider.key === canonical)
+      (provider.providerModel === id || provider.key === id)
     ) {
       return { provider, effort: null }
     }
@@ -188,10 +157,9 @@ function selectionFor(provider: ChatModelProvider, id: string): ModelSelection {
 }
 
 function resolveModel(id: string): ModelSelection {
-  const canonical = canonicalizeModelId(id)
-  const resolved = providerAndEffortForMode(canonical)
+  const resolved = providerAndEffortForMode(id)
   if (resolved) {
-    return selectionFor(resolved.provider, canonical)
+    return selectionFor(resolved.provider, id)
   }
   const fallback = providerByKey('glm-5.2')
   return selectionFor(fallback, DEFAULT_CHAT_MODEL_ID)
@@ -275,8 +243,4 @@ export function chatModelModeIdsForProvider(provider: ChatModelProvider): string
 
 export function isAllowedChatModelId(id: string): boolean {
   return providerAndEffortForMode(id, CHAT_MODEL_PROVIDERS) !== null
-}
-
-export function isAllowedSettingsModelId(id: string): boolean {
-  return providerAndEffortForMode(id, SETTINGS_MODEL_PROVIDERS) !== null
 }

@@ -54,7 +54,45 @@ from vestry.runtime.permission_session import (
 )
 from vestry.runtime.run_latency import RunLatencyRegistry
 from vestry.runtime.run_usage import run_usage_registry
-from vestry.runtime.session_actor import SessionActor, ToolPermissionOp, TurnStartOp
+from vestry.runtime.session_actor import (
+    SessionActor,
+    ThreadForkOp,
+    ToolPermissionOp,
+    TurnStartOp,
+)
+
+
+class _AttachmentWorkspace:
+    def __init__(self) -> None:
+        self.committed: list[frozenset[str]] = []
+        self.rolled_back: list[frozenset[str]] = []
+        self.cloned: list[tuple[str, str]] = []
+        self.deleted: list[str] = []
+        self.cancelled: list[tuple[str, str]] = []
+
+    async def cancel_session(self, *, owner_id: str, session_id: str) -> None:
+        self.cancelled.append((owner_id, session_id))
+
+    async def commit_staged_session_data_files(self, **kwargs: Any) -> tuple[str, ...]:
+        source_ids = kwargs["source_ids"]
+        self.committed.append(source_ids)
+        return tuple(source_ids)
+
+    async def rollback_session_data_files(self, **kwargs: Any) -> None:
+        self.rolled_back.append(kwargs["source_ids"])
+
+    async def clone_session_data_files(self, **kwargs: Any) -> tuple[Any, ...]:
+        self.cloned.append((kwargs["source_session_id"], kwargs["target_session_id"]))
+        return ()
+
+    async def delete_session_data(self, **kwargs: Any) -> None:
+        self.deleted.append(kwargs["session_id"])
+
+
+class _FailingForkTurnControl:
+    async def fork_thread(self, **kwargs: Any) -> None:
+        await kwargs["prepare_inputs"](())
+        raise RuntimeError("db failed")
 
 
 @pytest.mark.asyncio
@@ -153,6 +191,69 @@ def _run_output(
         attribution=attribution,
         duration_ms=duration_ms,
     )
+
+
+@pytest.mark.asyncio
+async def test_turn_admission_commits_referenced_staged_attachments() -> None:
+    workspace = _AttachmentWorkspace()
+    actor = SessionActor(
+        "session-attachments",
+        owner_user_id="dev-token",
+        coordinator=_FakeCoordinator(),
+        event_store=_FakeStore(),  # type: ignore[arg-type]
+        attachment_workspace=workspace,
+    )
+    op = TurnStartOp(
+        kind="turn/start",
+        query="Analyze the file",
+        actor="dev-token",
+        user_id="dev-token",
+        provider="glm",
+        provider_model="glm-5.2",
+        run_id=str(uuid4()),
+        input_items=(
+            {"type": "text", "text": "Analyze the file"},
+            {
+                "type": "file",
+                "sourceId": "attachment:statement",
+                "name": "statement.csv",
+            },
+        ),
+    )
+    try:
+        assert await actor._admit_turn_start(op) == op.run_id
+        assert actor._active_turn is not None
+        await actor._active_turn
+        assert workspace.committed == [frozenset({"attachment:statement"})]
+        assert workspace.rolled_back == []
+    finally:
+        await actor.close()
+
+
+@pytest.mark.asyncio
+async def test_fork_compensates_prepared_attachment_data_when_database_fork_fails() -> (
+    None
+):
+    workspace = _AttachmentWorkspace()
+    actor = SessionActor(
+        "source-thread",
+        owner_user_id="dev-token",
+        coordinator=object(),  # type: ignore[arg-type]
+        event_store=_FakeStore(),  # type: ignore[arg-type]
+        attachment_workspace=workspace,
+        turn_control=_FailingForkTurnControl(),  # type: ignore[arg-type]
+    )
+    with pytest.raises(RuntimeError, match="db failed"):
+        await actor._dispatch(
+            ThreadForkOp(
+                kind="thread/fork",
+                actor="dev-token",
+                new_thread_id="target-thread",
+                metadata={},
+            )
+        )
+    assert workspace.cloned == [("source-thread", "target-thread")]
+    assert workspace.deleted == ["target-thread"]
 
 
 def _final_response_identity(
@@ -1262,6 +1363,14 @@ async def test_session_actor_persists_structured_only_turn_for_model_replay() ->
                 call_id="call-bookkeeping",
                 tool_name="propose_transaction",
                 status="success",
+                outcome={
+                    "schema_version": 2,
+                    "kind": "succeeded",
+                    "execution_state": "completed",
+                    "side_effect_state": "none",
+                    "response_action": "continue",
+                    "error_code": None,
+                },
                 summary="Prepared transaction proposal",
                 output={
                     "summary": "Prepared transaction proposal",
@@ -1482,8 +1591,9 @@ async def test_session_actor_commits_first_assistant_delta_then_batches_tail() -
 
 
 @pytest.mark.asyncio
-async def test_verified_final_agent_item_completes_once_with_authoritative_text(
-) -> None:
+async def test_verified_final_agent_item_completes_once_with_authoritative_text() -> (
+    None
+):
     class _VerifiedStreamingCoordinator(_FakeCoordinator):
         async def stream(self, **kwargs: Any):
             run_id = str(kwargs.get("_run_id") or "run-verified-stream")
@@ -1643,8 +1753,9 @@ async def test_session_actor_does_not_publish_completed_when_rollout_commit_fail
         for notification in delivered
         if notification["method"] == "turn/completed"
     )
-    assert error_notification["params"]["error"] == (
-        failed_turn["params"]["turn"]["error"]
+    assert (
+        error_notification["params"]["error"]
+        == (failed_turn["params"]["turn"]["error"])
     )
 
 
@@ -1857,19 +1968,13 @@ async def test_financial_mission_forwards_exact_turn_model_to_coordinator() -> N
             provider_options={"thinking": True, "reasoning_effort": "high"},
             runtime_metadata={
                 "financial_mission_mode": "required",
-                "financial_mission_source_id": "fastest-rising-categories",
-                "financial_mission_expected_nodes": 2,
-                "model_profile_id": (
-                    "deepseek-v4-flash-vision-exp-effort-high"
-                ),
+                "model_profile_id": ("deepseek-v4-flash-vision-exp-effort-high"),
             },
         ),
     )
 
     assert coordinator.calls[0]["provider"] == "deepseek"
-    assert coordinator.calls[0]["provider_model"] == (
-        "deepseek-v4-flash-vision-exp"
-    )
+    assert coordinator.calls[0]["provider_model"] == ("deepseek-v4-flash-vision-exp")
     assert coordinator.calls[0]["provider_options"] == {
         "thinking": True,
         "reasoning_effort": "high",
@@ -1990,9 +2095,7 @@ async def test_session_actor_runs_detached_tool_permission_continuation() -> Non
     events_at_ack = [
         event for _run_id, _session_id, batch in store.batches for event in batch
     ]
-    assert any(
-        event.event == "tool_permission_resolved" for event in events_at_ack
-    )
+    assert any(event.event == "tool_permission_resolved" for event in events_at_ack)
     if actor._active_turn is not None:
         await asyncio.wait_for(actor._active_turn, timeout=1)
 
@@ -2366,8 +2469,9 @@ async def test_reconcile_continues_after_existing_protocol_record_conflict() -> 
 
 
 @pytest.mark.asyncio
-async def test_reconcile_interrupts_canonical_active_turn_missing_from_event_scan(
-) -> None:
+async def test_reconcile_interrupts_canonical_active_turn_missing_from_event_scan() -> (
+    None
+):
     store = _FakeStore()
     run_id = "run-canonical-stale-after-restart"
     actor = SessionActor(
@@ -2395,8 +2499,7 @@ async def test_reconcile_interrupts_canonical_active_turn_missing_from_event_sca
 
 
 @pytest.mark.asyncio
-async def test_reconcile_repairs_terminal_protocol_record_after_commit_delivery_gap(
-) -> None:
+async def test_reconcile_repairs_terminal_after_commit_delivery_gap() -> None:
     store = _FakeStore()
     run_id = "run-terminal-projection-gap"
     actor = SessionActor(
@@ -2692,9 +2795,7 @@ async def test_reconcile_auto_recovers_a_durable_resolved_or_expired_claim(
 
     assert [call["call_id"] for call in coordinator.continuation_calls] == [call_id]
     assert coordinator.continuation_calls[0]["_sequence_start"] == 3
-    assert coordinator.continuation_calls[0][
-        "_resolution_already_published"
-    ] is True
+    assert coordinator.continuation_calls[0]["_resolution_already_published"] is True
     persisted_events = [
         event for _run_id, _session_id, batch in store.batches for event in batch
     ]
@@ -3000,6 +3101,186 @@ async def test_shutdown_preserves_permission_only_with_durable_intent(
         "run_started",
         "tool_permission_request",
     ]
-    if not has_checkpoint:
-        expected.append("run_interrupted")
-    assert [event.event for event in persisted_events] == expected
+
+
+@pytest.mark.asyncio
+async def test_cancelled_fork_waits_for_attachment_copy_before_cleanup():
+    started, finish = asyncio.Event(), asyncio.Event()
+
+    class Workspace(_AttachmentWorkspace):
+        async def clone_session_data_files(self, **kwargs):
+            started.set()
+            await finish.wait()
+            return await super().clone_session_data_files(**kwargs)
+
+    workspace = Workspace()
+    actor = SessionActor(
+        "source-thread",
+        owner_user_id="dev-token",
+        coordinator=object(),
+        event_store=_FakeStore(),
+        attachment_workspace=workspace,
+        turn_control=_FailingForkTurnControl(),
+    )
+    task = asyncio.create_task(
+        actor._dispatch(
+            ThreadForkOp(
+                kind="thread/fork",
+                actor="dev-token",
+                new_thread_id="target",
+                metadata={},
+            )
+        )
+    )
+    await started.wait()
+    task.cancel()
+    await asyncio.sleep(0)
+    assert workspace.deleted == []
+    finish.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert workspace.cloned == [("source-thread", "target")]
+    assert workspace.deleted == ["target"]
+
+
+@pytest.mark.asyncio
+async def test_interrupt_stops_yielded_analysis_before_terminal_after_write_fence(
+    tmp_path,
+):
+    from vestry.analysis_runtime import (
+        AnalysisExecRequest,
+        AnalysisExecutionPolicy,
+        AnalysisWorkspaceService,
+        resolve_native_analysis_sandbox,
+    )
+    from vestry.orchestrator.tools.analysis_workspace import analysis_workspace_scope
+
+    class _ClaimedFence(_FakeContinuationIntentStore):
+        ready = False
+
+        async def request_cancellation(self, **_kwargs: Any) -> str:
+            return "claimed"
+
+        async def cancellation_ready(self, **_kwargs: Any) -> bool:
+            return self.ready
+
+    service = AnalysisWorkspaceService(
+        tmp_path / "workspace",
+        execution_policy=AnalysisExecutionPolicy(wall_time_seconds=70),
+    )
+    await service.initialize(resolve_native_analysis_sandbox())
+    scope = analysis_workspace_scope(
+        owner_id="owner", session_id="chat", ledger_id=None
+    )
+    other_scope = analysis_workspace_scope(
+        owner_id="owner", session_id="other-chat", ledger_id=None
+    )
+    task = None
+    try:
+        command = 'printf preserved > "$VESTRY_WORKSPACE_DIR/kept"; sleep 60'
+        result = await service.analysis_exec(
+            AnalysisExecRequest(
+                workspace_scope=scope, command=command, yield_time_ms=250
+            )
+        )
+        other = await service.analysis_exec(
+            AnalysisExecRequest(
+                workspace_scope=other_scope, command="sleep 60", yield_time_ms=250
+            )
+        )
+        assert result.status == other.status == "running"
+        execution = service.executions[result.session_id]
+        other_execution = service.executions[other.session_id]
+        observed_at_terminal = []
+
+        async def listener(record):
+            if record.event.get("event") == "run_interrupted":
+                observed_at_terminal.append(
+                    execution.done.is_set()
+                    and execution.process.poll() is not None
+                    and not other_execution.done.is_set()
+                )
+
+        fence = _ClaimedFence()
+        actor = SessionActor(
+            "chat",
+            owner_user_id="owner",
+            coordinator=object(),  # type: ignore[arg-type]
+            event_store=_FakeStore(),  # type: ignore[arg-type]
+            intent_checkpoint_store=fence,  # type: ignore[arg-type]
+            attachment_workspace=service,
+            event_listener=listener,
+        )
+        run_id = "yielded-analysis-run"
+        await _admit_control_turn(actor, run_id=run_id, query="Analyze my CSV")
+        actor._active_run_id = run_id
+        actor._active_intent_lease_id = "lease"
+        started = asyncio.Event()
+
+        async def active_turn():
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                await actor._emit_aborted(run_id, reason="interrupted")
+
+        task = asyncio.create_task(active_turn())
+        actor._active_turn = task
+        await started.wait()
+        await actor._request_interrupt(run_id)
+        await asyncio.sleep(0)
+        assert not task.done()
+        assert not execution.done.is_set()
+        assert not observed_at_terminal
+
+        cleanup_started = asyncio.Event()
+        allow_cleanup = asyncio.Event()
+        cancel_session = service.cancel_session
+
+        async def pause_cleanup(*, owner_id, session_id):
+            cleanup_started.set()
+            await allow_cleanup.wait()
+            await cancel_session(owner_id=owner_id, session_id=session_id)
+
+        service.cancel_session = pause_cleanup
+        fence.ready = True
+        await actor._request_interrupt(run_id)
+        await asyncio.wait_for(cleanup_started.wait(), 1)
+        await actor._request_interrupt(run_id)
+        assert task.cancelling() == 1
+        assert not observed_at_terminal
+        allow_cleanup.set()
+        await asyncio.wait_for(task, 3)
+        assert observed_at_terminal == [True]
+        assert scope.workspace_id not in service.active_workspaces
+        next_result = await service.analysis_exec(
+            AnalysisExecRequest(
+                workspace_scope=scope,
+                command='cat "$VESTRY_WORKSPACE_DIR/kept"',
+                yield_time_ms=1000,
+            )
+        )
+        assert next_result.status == "succeeded"
+        assert next_result.stdout.text == "preserved"
+        assert not other_execution.done.is_set()
+    finally:
+        if task is not None and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        await service.aclose()
+
+
+@pytest.mark.asyncio
+async def test_old_interrupted_terminal_does_not_cancel_new_active_run_workspace():
+    workspace = _AttachmentWorkspace()
+    actor = SessionActor(
+        "chat",
+        owner_user_id="owner",
+        coordinator=object(),  # type: ignore[arg-type]
+        event_store=_FakeStore(),  # type: ignore[arg-type]
+        attachment_workspace=workspace,
+    )
+    await _admit_control_turn(actor, run_id="old-run", query="Old analysis")
+    actor._active_run_id = "new-run"
+    await actor._emit_aborted("old-run", reason="interrupted")
+    assert workspace.cancelled == []

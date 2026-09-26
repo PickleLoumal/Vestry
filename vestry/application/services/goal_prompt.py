@@ -7,23 +7,34 @@ from typing import Any
 from vestry.application.services.goal_assessment import GoalAssessmentService
 from vestry.ledger.repositories.goal import LedgerGoalRepository
 from vestry.ledger.tenancy import get_ledger_owner_user_id
+from vestry.market.tools import MarketDataProvider
 from vestry.orchestrator.prompts.fragments import ActiveGoalSummary
 from vestry.orchestrator.runtime_context import get_runtime_user_id
 
 
 class GoalPromptService:
-    def __init__(self, repository: Any | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        market_data_provider: MarketDataProvider,
+        repository: Any | None = None,
+    ) -> None:
+        self._market_data_provider = market_data_provider
         self._repository_override = repository
 
     def _repository(self) -> Any:
         if self._repository_override is not None:
             return self._repository_override
         owner = get_runtime_user_id() or get_ledger_owner_user_id()
-        return LedgerGoalRepository(owner_user_id=owner)
+        return LedgerGoalRepository(
+            market_data_provider=self._market_data_provider,
+            owner_user_id=owner,
+        )
 
     async def active_goal_summaries(self) -> tuple[ActiveGoalSummary, ...]:
         portfolio = await GoalAssessmentService(
-            goal_repository=self._repository()
+            market_data_provider=self._market_data_provider,
+            goal_repository=self._repository(),
         ).portfolio(lifecycle_states=("active", "paused"))
         return tuple(
             self._summary(row, as_of=str(portfolio["as_of"]))
@@ -54,9 +65,7 @@ class GoalPromptService:
             lifecycle_state=str(row["lifecycle_state"]),
             factor_monitoring=bool(enabled_factors),
             health_status=(
-                str(assessment.get("health") or "unknown")
-                if enabled_factors
-                else None
+                str(assessment.get("health") or "unknown") if enabled_factors else None
             ),
             availability=(
                 str(assessment.get("availability") or "unavailable")

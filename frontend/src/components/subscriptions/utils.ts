@@ -155,6 +155,7 @@ function projectBillForward(
   windowDays: number,
   todayDate: Date
 ): UpcomingBill | null {
+  if (!sub.next_due_date) return null
   const baseDays = daysUntil(sub.next_due_date, todayDate)
   if (baseDays <= windowDays) {
     return { subscription: sub, dueDateISO: sub.next_due_date, daysFromToday: baseDays }

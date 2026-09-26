@@ -3,10 +3,8 @@ name: psy-trauma-informed-practice
 display_name: "Trauma-informed practice designer"
 version: "1"
 priority: 70
-enabled_by_default: true
 description: "Trauma-informed design for classroom, mentoring, coaching, or group settings that prioritizes safety, predictability, connection, and regulation."
 when_to_use: "Use when behavior may be trauma-related, a class or group needs a sensitive response, or the user asks how to design non-shaming support without forcing disclosure."
-context: inline
 ---
 
 # Trauma-Informed Practice Designer

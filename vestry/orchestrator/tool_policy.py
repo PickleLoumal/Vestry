@@ -149,9 +149,7 @@ class InMemoryToolPermissionStore:
         # A UI can resolve immediately after the permission event is persisted,
         # before the Responses loop reaches ``wait_for_resolution``. Latch that
         # decision so scheduling cannot lose an approval in this narrow window.
-        self._resolutions: dict[
-            tuple[str, str, str], ToolPermissionResolution
-        ] = {}
+        self._resolutions: dict[tuple[str, str, str], ToolPermissionResolution] = {}
 
     @staticmethod
     def _key(*, session_id: str, call_id: str, actor: str) -> tuple[str, str, str]:
@@ -305,7 +303,7 @@ class ToolPermissionRule:
     routes: tuple[str, ...] = ()
     modes: tuple[str, ...] = ()
     requires_user_interaction: bool | None = None
-    read_only: bool | None = None
+    permission_classes: tuple[Literal["read", "write", "dynamic"], ...] = ()
     open_world: bool | None = None
 
     def matches(self, context: ToolPermissionContext) -> bool:
@@ -329,8 +327,8 @@ class ToolPermissionRule:
             return False
 
         if (
-            self.read_only is not None
-            and context.tool_def.is_read_only is not self.read_only
+            self.permission_classes
+            and context.tool_def.catalog.permission_class not in self.permission_classes
         ):
             return False
 
@@ -414,7 +412,7 @@ class AutomationToolPolicyEngine:
                 rule_id="automation-tool-not-enabled",
             )
 
-        if context.tool_def.is_read_only:
+        if context.tool_def.catalog.permission_class != "write":
             return PermissionDecision.allow()
 
         for raw_grant in context.request_ctx.automation_grants:
@@ -493,7 +491,7 @@ def build_default_tool_policy_engine(
         ToolPermissionRule(
             rule_id="mutating-tool",
             decision="ask",
-            read_only=False,
+            permission_classes=("write",),
             reason="This tool can modify state and requires approval before execution.",
         ),
     )

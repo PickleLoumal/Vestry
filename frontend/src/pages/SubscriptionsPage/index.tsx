@@ -24,7 +24,8 @@ import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { cn } from '@/lib/utils'
-import type { AccountOption, SubscriptionResponse } from '@/shared/api/generated/model'
+import type { SubscriptionResponse } from '@/shared/api/generated/model'
+import type { AccountOption } from '@/components/transactions/types'
 import { Calendar03Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type ReactNode, useMemo, useState } from 'react'
@@ -72,7 +73,7 @@ function filterSubscriptions(
     if (filter === 'active') return sub.active
     if (filter === 'paused') return !sub.active
     if (filter === 'due-soon') {
-      if (!sub.active) return false
+      if (!sub.active || !sub.next_due_date) return false
       const days = Math.round(
         (new Date(`${sub.next_due_date}T00:00:00`).setHours(0, 0, 0, 0) - today) / 86_400_000
       )
@@ -82,6 +83,8 @@ function filterSubscriptions(
   })
 
   const sortByDue = (a: SubscriptionResponse, b: SubscriptionResponse) => {
+    if (!a.next_due_date) return b.next_due_date ? 1 : 0
+    if (!b.next_due_date) return -1
     return daysUntil(a.next_due_date, todayDate) - daysUntil(b.next_due_date, todayDate)
   }
 
@@ -131,6 +134,7 @@ export function SubscriptionsPage() {
       (sub) =>
         sub.active &&
         !sub.auto_post &&
+        sub.next_due_date != null &&
         classifyDue(daysUntil(sub.next_due_date, today)) === 'overdue'
     ).length
   }, [subscriptions, today])
@@ -140,6 +144,7 @@ export function SubscriptionsPage() {
       (sub) =>
         sub.active &&
         sub.auto_post &&
+        sub.next_due_date != null &&
         classifyDue(daysUntil(sub.next_due_date, today)) === 'overdue'
     ).length
   }, [subscriptions, today])

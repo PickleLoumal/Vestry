@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Awaitable, Mapping, Sequence
-from typing import Any, TypeVar
+from typing import Any
 from uuid import UUID, uuid4
 
 import structlog
@@ -53,8 +53,10 @@ from vestry.imports.review_resolver import (
 from vestry.imports.store import CsvImportStore, PostgresCsvImportStore
 from vestry.infrastructure.ai_usage import ai_usage_scope, summarize_ai_usage_for_run
 from vestry.ledger.tenancy import ledger_owner_scope
+from vestry.market.tools import MarketDataProvider
 from vestry.runtime.model_routing import (
-    load_actor_model_preferences,
+    ModelPreferencesRepository,
+    load_user_model_preferences,
     preferences_scope,
 )
 from vestry.runtime.provider_credentials import (
@@ -65,10 +67,9 @@ from vestry.runtime.provider_credentials import (
 logger = structlog.get_logger(__name__)
 
 _REVIEW_RESOLUTION_HEARTBEAT_SECONDS = 30.0
-_T = TypeVar("_T")
 
 
-async def _await_with_review_resolution_heartbeat(
+async def _await_with_review_resolution_heartbeat[T](
     *,
     store: CsvImportStore,
     run_id: UUID,
@@ -76,8 +77,8 @@ async def _await_with_review_resolution_heartbeat(
     lease_owner: str,
     session_id: UUID,
     event_bus: CsvReviewResolutionEventBus,
-    operation: Awaitable[_T],
-) -> _T:
+    operation: Awaitable[T],
+) -> T:
     """Keep one provider stream's lease alive and fail it on lease loss."""
 
     async def maintain_lease() -> None:
@@ -127,6 +128,11 @@ def _review_resolution_dependency_row_numbers(
         for value in relationship.get("related_row_numbers", ()):
             if isinstance(value, int) and value > 0:
                 dependencies.add(value)
+        for match in (row.duplicate or {}).get("matches", ()):
+            identifier = str(match.get("transaction_id") or "")
+            number = identifier.removeprefix("csv-row:")
+            if identifier.startswith("csv-row:") and number.isdigit():
+                dependencies.add(int(number))
     for group in recurring_candidate_row_groups_from_mapping(mapping):
         if selected.intersection(group):
             dependencies.update(group)
@@ -135,6 +141,7 @@ def _review_resolution_dependency_row_numbers(
 
 async def finalize_csv_import_post_commit(
     *,
+    market_data_provider: MarketDataProvider,
     store: CsvImportStore,
     session: CsvImportSession,
     session_id: UUID,
@@ -158,7 +165,9 @@ async def finalize_csv_import_post_commit(
             proposal_result = await create_csv_recurring_proposals(
                 session=session,
                 rows_by_number=rows,
-                handlers=create_default_recurring_proposal_handlers(),
+                handlers=create_default_recurring_proposal_handlers(
+                    market_data_provider=market_data_provider
+                ),
             )
             # Persist the completion marker even when every confirmed
             # subscription was created directly and no repair card is needed.
@@ -233,6 +242,8 @@ async def _persist_workflow_failure(
 
 async def run_csv_import_analysis(
     *,
+    market_data_provider: MarketDataProvider,
+    model_preferences_repository: ModelPreferencesRepository,
     session_id: str,
     version: int,
     owner_user_id: str,
@@ -242,9 +253,12 @@ async def run_csv_import_analysis(
     store = PostgresCsvImportStore()
     # The csv_import model slot must honor the owner's settings-page choice
     # in every runtime (in-process task or Celery worker).
-    model_preferences = await load_actor_model_preferences(owner_user_id)
-    provider_credentials = await load_actor_provider_credentials(owner_user_id)
     try:
+        model_preferences = await load_user_model_preferences(
+            model_preferences_repository,
+            actor=owner_user_id,
+        )
+        provider_credentials = await load_actor_provider_credentials(owner_user_id)
         with (
             preferences_scope(model_preferences),
             provider_credentials_scope(provider_credentials),
@@ -255,7 +269,14 @@ async def run_csv_import_analysis(
                 context_provider=load_csv_import_analysis_context,
                 ai_mapping_analyzer=analyze_csv_with_configured_ai,
                 semantic_analyzer=analyze_csv_semantics_with_configured_ai,
-                historical_fx_rate_provider=load_csv_import_historical_fx_rates,
+                historical_fx_rate_provider=lambda owner, ledger, requests: (
+                    load_csv_import_historical_fx_rates(
+                        owner,
+                        ledger,
+                        requests,
+                        market_data_provider=market_data_provider,
+                    )
+                ),
             ).analyze_import(
                 session_id=UUID(session_id),
                 owner_user_id=owner_user_id,
@@ -286,6 +307,7 @@ async def run_csv_import_analysis(
 
 async def run_csv_review_resolution(
     *,
+    model_preferences_repository: ModelPreferencesRepository,
     run_id: str,
     session_id: str,
     owner_user_id: str,
@@ -298,9 +320,12 @@ async def run_csv_review_resolution(
     event_bus = get_csv_review_resolution_event_bus()
     workflow_started_at = time.perf_counter()
     delivery_lease_owner = str(uuid4())
-    model_preferences = await load_actor_model_preferences(owner_user_id)
-    provider_credentials = await load_actor_provider_credentials(owner_user_id)
     try:
+        model_preferences = await load_user_model_preferences(
+            model_preferences_repository,
+            actor=owner_user_id,
+        )
+        provider_credentials = await load_actor_provider_credentials(owner_user_id)
         with (
             preferences_scope(model_preferences),
             provider_credentials_scope(provider_credentials),
@@ -558,6 +583,7 @@ async def run_csv_review_resolution(
 
 async def run_csv_import_commit(
     *,
+    market_data_provider: MarketDataProvider,
     session_id: str,
     version: int,
     owner_user_id: str,
@@ -571,6 +597,7 @@ async def run_csv_import_commit(
             session = await CsvImportCommitService(
                 store=store,
                 transaction_writer=LedgerTransactionModule(
+                    market_data_provider=market_data_provider,
                     owner_user_id=owner_user_id,
                 ),
             ).commit_import(
@@ -604,6 +631,7 @@ async def run_csv_import_commit(
         }
 
     session, proposal_group_count = await finalize_csv_import_post_commit(
+        market_data_provider=market_data_provider,
         store=store,
         session=session,
         session_id=UUID(session_id),

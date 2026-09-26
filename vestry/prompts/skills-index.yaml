@@ -11,7 +11,3 @@ skills:
     purpose: Claim attribution, evidence refs, sourced values, and citation coverage.
     source: ../runtime/skills/library/fact-citation/SKILL.md
     status: active
-  - id: travel-budget
-    purpose: Travel affordability and destination-cost research workflow.
-    source: ../runtime/skills/library/travel-budget/SKILL.md
-    status: active

@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { type PanInfo, animate, motion, useMotionValue } from 'framer-motion'
 import { startTransition, useCallback, useEffect, useRef, useState } from 'react'
 
@@ -11,11 +12,12 @@ import type { BudgetAllocationPaletteName } from './BudgetAllocationSankey'
 import {
   type BudgetPlanScope,
   budgetPlanScenarioTitle,
-  renderBudgetPlanScenarioActions,
+  BudgetPlanDecision,
   renderBudgetPlanScenarioCard,
 } from './index'
 
 type BudgetPlanCarouselProps = {
+  decisionContainer?: HTMLElement | null
   items: ProposalItemView[]
   approveScenario: (item: ProposalItemView, scope: Exclude<BudgetPlanScope, ''>) => Promise<void>
   rejectScenario: (item: ProposalItemView) => Promise<void>
@@ -98,6 +100,7 @@ const MeasuredCard = ({
 
 export const BudgetPlanCarousel = ({
   items,
+  decisionContainer,
   approveScenario,
   rejectScenario,
   pendingItemId,
@@ -220,15 +223,21 @@ export const BudgetPlanCarousel = ({
     renderBudgetPlanScenarioCard(item, categoryLabelById, allocationPalette)
 
   const renderScenarioActions = (item: ProposalItemView) =>
-    renderBudgetPlanScenarioActions(
-      item,
-      approveScenario,
-      rejectScenario,
-      pendingItemId,
-      pendingItemAction,
-      canApproveItem,
-      canRejectItem
-    )
+    decisionContainer
+      ? createPortal(
+          <BudgetPlanDecision
+            key={item.item_id}
+            item={item}
+            approveScenario={approveScenario}
+            rejectScenario={rejectScenario}
+            pendingItemId={pendingItemId}
+            pendingItemAction={pendingItemAction}
+            canApproveItem={canApproveItem}
+            canRejectItem={canRejectItem}
+          />,
+          decisionContainer
+        )
+      : null
 
   // Single scenario: no carousel chrome.
   if (total <= 1) {

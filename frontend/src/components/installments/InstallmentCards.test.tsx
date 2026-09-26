@@ -134,6 +134,7 @@ describe('Installment details', () => {
         open
         onOpenChange={vi.fn()}
         onEdit={onEdit}
+        onDelete={vi.fn()}
       />
     )
     expect(screen.getByRole('dialog', { name: 'Kyoto/2026' })).toBeInTheDocument()
@@ -151,6 +152,7 @@ describe('Installment details', () => {
         open
         onOpenChange={vi.fn()}
         onEdit={onEdit}
+        onDelete={vi.fn()}
       />
     )
     expect(screen.getByRole('dialog', { name: 'Updated plan' })).toBeInTheDocument()
@@ -164,6 +166,7 @@ describe('Installment details', () => {
         open
         onOpenChange={vi.fn()}
         onEdit={vi.fn()}
+        onDelete={vi.fn()}
       />
     )
     expect(screen.queryByText('2026-08-01')).not.toBeInTheDocument()

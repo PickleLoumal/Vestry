@@ -1,101 +1,58 @@
 ---
 name: fs-model-update
-display_name: "model-update"
-version: "1"
+display_name: Financial model update
+version: "2"
 priority: 52
-enabled_by_default: true
-description: "Update financial models with new data — quarterly earnings, management guidance, macro changes, or revised assumptions. Adjusts estimates, recalculates valuation, and flags material changes. Use after earnings, guidance updates, or when assumptions need refreshing. Triggers on \"update model\", \"plug…"
-when_to_use: "Update financial models with new data — quarterly earnings, management guidance, macro changes, or revised assumptions. Adjusts estimates, recalculates valuation, and flags material changes. Use after earnings, guidance updates, or when as…"
-context: inline
+description: "Update an evidenced financial-model analysis for new actuals, guidance, macro data, or assumptions while preserving prior-versus-current lineage."
+when_to_use: "Use after earnings, guidance changes, macro updates, transactions, or assumption revisions to refresh forecasts and valuation."
+allowed_tools:
+  - market_quote_history
+  - market_fx_rates
+  - market_macro_indicators
+  - web_search
+  - analysis_exec
+  - analysis_write
 ---
 
-# Model Update
+# Financial model update
 
-## Workflow
+Confirm company/security identity, model type, model as-of date, reporting
+currency, fiscal calendar, update trigger, prior model revision, and requested
+output. Require the prior assumptions, formulas, and outputs needed to reproduce
+the affected schedules as current-turn evidence. Do not claim to update an
+opaque workbook from a screenshot or summary.
 
-### Step 1: Identify What Changed
+Use web_search for the exact issuer release, filing, guidance, transaction, or
+other event, preferring issuer and regulator sources. Use canonical market reads
+for dated prices, FX, and macro observations. Reconcile GAAP versus adjusted,
+instant versus duration facts, restatements, segments, diluted shares, and
+one-time items before changing a forecast.
 
-Determine the update trigger:
-- **Earnings release**: New quarterly actuals to plug in
-- **Guidance change**: Company updated forward outlook
-- **Estimate revision**: Analyst changing assumptions based on new data
-- **Macro update**: Interest rates, FX, commodity prices changed
-- **Event-driven**: M&A, restructuring, new product, management change
+Use analysis_exec to reproduce the prior case, replace evidenced actuals or
+explicit assumptions, recalculate linked schedules, and compare prior versus
+updated revenue, margins, earnings, cash flow, balance sheet, valuation, and
+scenario outputs. Enforce all model tie-outs represented in the source model.
+Keep reported facts, prior assumptions, revised assumptions, formulas, and
+outputs separate. Every change must have a reason and an affected-output bridge.
 
-### Step 2: Plug New Data
+Return the update scope, source reconciliation, actual-versus-prior table,
+assumption change log, forecast bridge, valuation effect, thesis impact, risks,
+and unresolved model gaps. If requested, create a new versioned workbook or
+report artifact; never overwrite or directly operate the source workbook.
 
-#### After Earnings
-Update the model with reported actuals:
+## Analysis contract
 
-| Line Item | Prior Estimate | Actual | Delta | Notes |
-|-----------|---------------|--------|-------|-------|
-| Revenue | | | | |
-| Gross Margin | | | | |
-| Operating Expenses | | | | |
-| EBITDA | | | | |
-| EPS | | | | |
-| [Key metric 1] | | | | |
-| [Key metric 2] | | | | |
+Resolve searchable reads by exact name through tool_search and use_tool.
+Pass only needed current-turn {name, selection, evidence_ref} inputs to
+analysis_exec, choosing value, record, or result for one canonical
+quantity/literal, its complete evidence row, or the full immutable result.
+Inside Python read $VESTRY_DATA_DIR and inspect anchor. Publish each
+derived value and prior-versus-current bridge through publish a value in `$VESTRY_RESULTS_PATH` with unit,
+currency where applicable, precision, rounding, and
+scope_relation="comparison" for genuine cross-observation comparisons. The
+runtime automatically binds the complete inherited data manifest and execution receipt.
 
-**Segment Detail** (if applicable):
-- Update each segment's revenue and margin
-- Note any segment mix shifts
-
-**Balance Sheet / Cash Flow Updates**:
-- Cash and debt balances
-- Share count (buybacks, dilution)
-- Capex actual vs. estimate
-- Working capital changes
-
-### Step 3: Revise Forward Estimates
-
-Based on the new data, adjust forward estimates:
-
-| | Old FY Est | New FY Est | Change | Old Next FY | New Next FY | Change |
-|---|-----------|-----------|--------|------------|------------|--------|
-| Revenue | | | | | | |
-| EBITDA | | | | | | |
-| EPS | | | | | | |
-
-**Key Assumption Changes:**
-- What assumptions are you changing and why?
-- Revenue growth rate: old → new (reason)
-- Margin assumption: old → new (reason)
-- Any new items (restructuring charges, one-time gains, etc.)
-
-### Step 4: Valuation Impact
-
-Recalculate valuation with updated estimates:
-
-| Valuation Method | Prior | Updated | Change |
-|-----------------|-------|---------|--------|
-| DCF fair value | | | |
-| P/E (NTM EPS × target multiple) | | | |
-| EV/EBITDA (NTM EBITDA × target multiple) | | | |
-| **Price Target** | | | |
-
-### Step 5: Summary & Action
-
-**Estimate Change Summary:**
-- One paragraph: what changed, why, and what it means for the stock
-- Is this a thesis-changing event or noise?
-
-**Rating / Price Target:**
-- Maintain or change rating?
-- New price target (if changed) with methodology
-- Upside/downside to current price
-
-### Step 6: Output
-
-- Updated Excel model (if user provides the existing model)
-- Estimate change summary (markdown or Word)
-- Updated price target derivation
-
-## Important Notes
-
-- Always reconcile your estimates to the company's reported figures before projecting forward
-- Note any non-recurring items and whether your estimates are GAAP or adjusted
-- Track your estimate revision history — it shows your analytical progression
-- If the quarter was noisy, separate signal from noise in your estimate changes
-- Check consensus after updating — how do your revised estimates compare to the Street?
-- Share count matters — dilution from stock comp, converts, or buybacks can materially affect EPS
+Continue with analysis_write. Set terminate: true on analysis_write only to abandon an execution
+that is still running. Create files only through $VESTRY_OUTPUTS_DIR and expose them
+with `$VESTRY_RESULTS_PATH`. Never install packages, use external
+application, access private storage, or call providers from Python.

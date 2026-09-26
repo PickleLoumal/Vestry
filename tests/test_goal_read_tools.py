@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+from vestry.attribution.anchors import value_anchor
+
 import json
 from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
 
-from vestry.attribution.anchors import value_anchor
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.attribution.scope import (
     canonical_scope_payload,
     scope_payload_with_fingerprint,
@@ -135,7 +137,7 @@ async def test_goal_read_tools_are_one_canonical_surface(monkeypatch) -> None:
                 "freshness": freshness,
             }
 
-    async def context():
+    async def context(_market_data_provider):
         return Service(), "ledger-1", "HKD"
 
     monkeypatch.setattr(goal_handlers, "_build_goal_read_context", context)
@@ -144,7 +146,9 @@ async def test_goal_read_tools_are_one_canonical_surface(monkeypatch) -> None:
         "get_actor_timezone",
         lambda: "Asia/Shanghai",
     )
-    handlers = goal_handlers.build_goal_handlers()
+    handlers = goal_handlers.build_goal_handlers(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     portfolio = await handlers["goal_portfolio_read"](
         {"lifecycle_states": ["active", "paused"]}
@@ -209,7 +213,7 @@ async def test_goal_runtime_validates_then_attaches_one_evidence_set(
                 lifecycle_state="active",
             )
 
-    async def context():
+    async def context(_market_data_provider):
         return Service(), "ledger-1", "HKD"
 
     monkeypatch.setattr(goal_handlers, "_build_goal_read_context", context)
@@ -218,11 +222,14 @@ async def test_goal_runtime_validates_then_attaches_one_evidence_set(
         "get_actor_timezone",
         lambda: "Asia/Shanghai",
     )
-    raw_handler = goal_handlers.build_goal_handlers()["goal_definition_read"]
+    raw_handler = goal_handlers.build_goal_handlers(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )["goal_definition_read"]
     schema = next(
         item for item in _GOAL_TOOLS if item["name"] == "goal_definition_read"
     )
     tool_def = _custom_tool_def(schema, handler=raw_handler, group="goals")
+    assert tool_def.results.validate_materialized_output is not None
     runtime_handler = build_runtime_tool_handlers(
         custom_tool_handlers={"goal_definition_read": raw_handler},
         attribution_run=AttributionRun.open(
@@ -368,7 +375,12 @@ def test_goal_read_evidence_fails_closed_on_a_broken_locator(
         )
 
 
-def test_goal_evidence_preserves_producer_identity_and_executable_margins() -> None:
+@pytest.mark.parametrize(
+    "value_kind", ["current_period_actual", "current_period_run_rate"]
+)
+def test_goal_evidence_preserves_producer_identity_and_executable_margins(
+    value_kind,
+) -> None:
     from vestry.orchestrator.tools.evidence import _attach_evidence
 
     query_scope = scope_payload_with_fingerprint(
@@ -476,7 +488,7 @@ def test_goal_evidence_preserves_producer_identity_and_executable_margins() -> N
                                 ],
                                 "evaluator_version": "goal-assessment@2",
                                 "period_state": "current_partial",
-                                "value_kind": "current_period_run_rate",
+                                "value_kind": value_kind,
                                 "measure": "savings_rate_percent",
                                 "aggregation": "ratio_of_average_monthly_flows",
                                 "calculated_at": "2026-08-07T00:00:00Z",
@@ -537,7 +549,7 @@ def test_goal_evidence_preserves_producer_identity_and_executable_margins() -> N
         actual["metadata"]["scope_fingerprint"]
         == observation_scope["scope_fingerprint"]
     )
-    assert actual["metadata"]["value_kind"] == "current_period_run_rate"
+    assert actual["metadata"]["value_kind"] == value_kind
     assert actual["kind"] == "calculation"
     assert actual["derivation"]["expression"] == "((x0 - x1) / x0) * 100"
     assert gap["kind"] == "calculation"
@@ -552,9 +564,10 @@ def test_goal_evidence_preserves_producer_identity_and_executable_margins() -> N
     assert goal_health["literal"]["lexical_value"] == "at_risk"
     assert goal_health["source_revision"].startswith("goal-assessment-state@2:")
 
-    from vestry.attribution import AnswerAttributor, AttributionRun
+    from vestry.attribution.compiler import AnswerAttributor
     from vestry.attribution.contracts import EvidenceDraft
     from vestry.attribution.posthoc_verification import verify_answer_snapshot
+    from vestry.attribution.run import AttributionRun
     from vestry.attribution.source_snapshot import ToolResultSnapshot
 
     run = AttributionRun.open(
@@ -1334,9 +1347,10 @@ def test_goal_funding_evidence_uses_progress_producer_identity() -> None:
     assert account_is_virtual.literal.lexical_value == "true"
     assert account_is_virtual.metadata["source_record_key"] == "account-goal"
 
-    from vestry.attribution import AnswerAttributor, AttributionRun
+    from vestry.attribution.compiler import AnswerAttributor
     from vestry.attribution.contracts import EvidenceDraft
     from vestry.attribution.posthoc_verification import verify_answer_snapshot
+    from vestry.attribution.run import AttributionRun
     from vestry.attribution.source_snapshot import ToolResultSnapshot
     from vestry.orchestrator.tools.evidence import _attach_evidence
 

@@ -9,6 +9,7 @@ import {
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
 
 import { VestryLogo } from '@/components/brand/VestryLogo'
+import { AccountLabelWithLast4 } from '@/components/accounts/AccountLabelWithLast4'
 import { DesktopApiKeysCard } from '@/components/desktop/DesktopApiKeysCard'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { MoneyParts } from '@/components/common/MoneyParts'
@@ -36,7 +37,7 @@ import type {
   CsvImportSession,
 } from '../csv-import/types'
 import { NEW_USER_CHECKLIST_L2_BLUE_BACKGROUND } from '../guidance/checklistVisuals'
-import { OnboardingCompletionWelcome } from './OnboardingCompletionWelcome'
+import { OnboardingCompletionInsights } from './OnboardingCompletionInsights'
 import sourceBlankIllustration from './assets/source-blank.png'
 import sourceImportIllustration from './assets/source-import.png'
 import './onboarding-age-range.css'
@@ -1010,7 +1011,7 @@ export function CsvOnboardingFlow({
                   copy={
                     source === 'csv'
                       ? csvCashFlowCopy(prefill, values.reportingCurrency)
-                      : 'Enter your average monthly income and spending in your reporting currency.'
+                      : undefined
                   }
                 />
                 <div className="grid gap-4">
@@ -1282,7 +1283,7 @@ export function CsvOnboardingFlow({
             ) : null}
 
             {step === 'complete' ? (
-              <OnboardingCompletionWelcome onEnter={() => onEnterApp?.()} />
+              <OnboardingCompletionInsights onEnter={() => onEnterApp?.()} />
             ) : null}
           </motion.section>
         </AnimatePresence>
@@ -1529,7 +1530,10 @@ export function FinancialProfileCard({
           {accounts.map((account, index) => (
             <li key={index} className="flex items-center justify-between gap-4 py-3">
               <div className="min-w-0">
-                <div className="onboarding-detail flex min-w-0 items-baseline gap-2 text-zinc-900">
+                <AccountLabelWithLast4
+                  last4={account.cardLast4}
+                  className="onboarding-detail text-zinc-900"
+                >
                   {onAccountNameChange ? (
                     <div className="flex min-w-0 w-full flex-col gap-1">
                       <input
@@ -1557,12 +1561,7 @@ export function FinancialProfileCard({
                   ) : (
                     <span className="truncate font-normal">{account.name}</span>
                   )}
-                  {account.cardLast4 ? (
-                    <span className="onboarding-detail shrink-0 text-zinc-400">
-                      •••• {account.cardLast4}
-                    </span>
-                  ) : null}
-                </div>
+                </AccountLabelWithLast4>
               </div>
               <span className="onboarding-detail shrink-0 whitespace-nowrap text-zinc-900 tabular-nums">
                 {account.balance === undefined ? (

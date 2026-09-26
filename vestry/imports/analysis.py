@@ -38,6 +38,7 @@ from vestry.imports.matching import (
     transaction_fingerprint,
 )
 from vestry.imports.normalization import (
+    EXTERNAL_ID_HEADERS,
     CsvNormalizationDefaults,
     currency_from_amount_text,
     decode_base64_json_metadata,
@@ -203,18 +204,7 @@ _HEADER_SYNONYMS: dict[str, frozenset[str]] = {
             "secondarycategory",
         }
     ),
-    "external_id": frozenset(
-        {
-            "id",
-            "transactionid",
-            "referenceid",
-            "流水号",
-            "流水號",
-            "交易编号",
-            "交易单号",
-            "交易單號",
-        }
-    ),
+    "external_id": EXTERNAL_ID_HEADERS,
     "balance": frozenset(
         {"balance", "runningbalance", "availablebalance", "余额", "餘額"}
     ),

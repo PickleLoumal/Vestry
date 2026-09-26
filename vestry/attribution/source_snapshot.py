@@ -7,7 +7,7 @@ import hashlib
 import json
 import math
 from collections.abc import Awaitable, Callable, Mapping
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -18,6 +18,7 @@ from vestry.attribution.tool_evidence import (
     canonical_tool_result_payload,
     tool_result_payload_hash,
 )
+from vestry.canonical_json import canonical_json_hash
 from vestry.logging import get_logger
 
 TOOL_RESULT_CANONICALIZATION_VERSION = "tool-result-json-v1"
@@ -74,12 +75,8 @@ def _snapshot_id(
     arguments_hash: str,
     payload_hash: str,
 ) -> str:
-    encoded = json.dumps(
-        [run_id, call_id, tool_name, arguments_hash, payload_hash],
-        ensure_ascii=False,
-        separators=(",", ":"),
-    ).encode("utf-8")
-    return f"trs_{hashlib.sha256(encoded).hexdigest()[:40]}"
+    identity = [run_id, call_id, tool_name, arguments_hash, payload_hash]
+    return f"trs_{canonical_json_hash(identity)[:40]}"
 
 
 class ToolResultSnapshot(AttributionModel):
@@ -154,7 +151,7 @@ class ToolResultSnapshot(AttributionModel):
             payload_hash=payload_hash,
             canonical_arguments=canonical_arguments,
             canonical_payload=canonical_payload,
-            captured_at=datetime.now(timezone.utc),
+            captured_at=datetime.now(UTC),
         )
 
     @model_validator(mode="after")

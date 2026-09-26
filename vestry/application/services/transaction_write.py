@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -41,6 +41,7 @@ from vestry.ledger.repositories.fx import LedgerFxService, MissingFxRatesError
 from vestry.ledger.services.account_write_lock import lock_ledger_accounts_for_write
 from vestry.ledger.tag_query import normalize_transaction_tags_for_write
 from vestry.logging import get_logger
+from vestry.market.tools import MarketDataProvider
 
 logger = get_logger(__name__)
 
@@ -121,10 +122,16 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         self,
         ledger_id: str | None = None,
         *,
+        market_data_provider: MarketDataProvider,
         owner_user_id: str | None = None,
     ) -> None:
         super().__init__(ledger_id, owner_user_id=owner_user_id)
-        self._fx_service = LedgerFxService(ledger_id=ledger_id)
+        self._market_data_provider = market_data_provider
+        self._fx_service = LedgerFxService(
+            market_data_provider=market_data_provider,
+            ledger_id=ledger_id,
+            owner_user_id=owner_user_id,
+        )
 
     async def create(
         self,
@@ -321,6 +328,34 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             )
         )
 
+    async def revision_snapshot(
+        self,
+        transaction_id: str,
+        expected_journal_entry_id: str,
+        patch: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Read an eligible, revision-bound baseline without writing ledger data."""
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            current = await self._load_current_transaction(
+                session, self._coerce_uuid(transaction_id)
+            )
+            if current is None or current.ledger_id != ledger_id:
+                raise ValueError(
+                    "Transaction revision conflict; transaction is unavailable"
+                )
+            if str(current.journal_entry_id) != expected_journal_entry_id:
+                raise ValueError(
+                    "Transaction revision conflict; prepare a new proposal"
+                )
+            await self._assert_not_installment_contract_source(
+                session=session,
+                ledger_id=ledger_id,
+                transaction_id=current.id,
+            )
+            self._assert_transaction_user_revisable(current, patch)
+            return await self._payload_from_existing_row(session, current)
+
     async def revise(
         self,
         transaction_id: str,
@@ -428,10 +463,11 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             session=session,
             ledger_id=ledger_id,
             payload=merged_payload,
+            previous_category_id=self._uuid_str(current.category_id),
         )
 
         previous.status = "superseded"
-        previous.status_changed_at = datetime.now(timezone.utc)
+        previous.status_changed_at = datetime.now(UTC)
         previous.status_change_reason = "transaction_updated"
         # A partial unique index owns the single-current invariant. Flush the
         # predecessor transition before inserting its successor.
@@ -486,6 +522,71 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                 expected_journal_entry_id=expected_journal_entry_id,
             )
 
+    async def void_installment_transactions(
+        self,
+        *,
+        installment_id: str,
+        expected_revisions: dict[str, str],
+        session,
+        ledger_id,
+    ) -> None:
+        """Void only generated entries of a locked, ledger-owned installment."""
+        plan = await session.scalar(
+            select(InstallmentModel)
+            .where(
+                InstallmentModel.id == self._coerce_uuid(installment_id),
+                InstallmentModel.ledger_id == ledger_id,
+            )
+            .with_for_update()
+        )
+        if plan is None:
+            raise ValueError("Installment not found")
+        transaction_ids = [self._coerce_uuid(value) for value in expected_revisions]
+        # Lock aggregates, then all affected accounts in global order before
+        # any individual void takes a subset of those account locks.
+        await session.execute(
+            select(TransactionAggregateModel)
+            .where(
+                TransactionAggregateModel.ledger_id == ledger_id,
+                TransactionAggregateModel.id.in_(transaction_ids),
+            )
+            .order_by(TransactionAggregateModel.id)
+            .with_for_update()
+        )
+        currents = list(
+            (
+                await session.scalars(
+                    select(CurrentTransactionModel).where(
+                        CurrentTransactionModel.ledger_id == ledger_id,
+                        CurrentTransactionModel.id.in_(transaction_ids),
+                    )
+                )
+            ).all()
+        )
+        await lock_ledger_accounts_for_write(
+            session,
+            ledger_id=ledger_id,
+            account_ids=[
+                account_id
+                for current in currents
+                for account_id in (current.account_id, current.counter_account_id)
+                if account_id is not None
+            ],
+        )
+        for transaction_id, revision in sorted(expected_revisions.items()):
+            if plan.source_transaction_id == self._coerce_uuid(transaction_id):
+                raise ValueError("The original purchase must be preserved")
+            if not await self._void_in_session(
+                session=session,
+                ledger_id=ledger_id,
+                transaction_id=transaction_id,
+                expected_journal_entry_id=revision,
+                installment_id=installment_id,
+            ):
+                raise ValueError(
+                    "Installment transactions changed. Review deletion again."
+                )
+
     async def _void_in_session(
         self,
         *,
@@ -493,6 +594,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         ledger_id,
         transaction_id: str,
         expected_journal_entry_id: str | None = None,
+        installment_id: str | None = None,
     ) -> bool:
         aggregate = await session.get(
             TransactionAggregateModel,
@@ -526,13 +628,29 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             ledger_id=ledger_id,
             transaction_id=aggregate.id,
         )
-        self._assert_transaction_user_deletable(current)
+        if installment_id is None:
+            self._assert_transaction_user_deletable(current)
+        else:
+            source = await session.scalar(
+                select(TransactionSourceIdentityModel.id)
+                .where(
+                    TransactionSourceIdentityModel.ledger_id == ledger_id,
+                    TransactionSourceIdentityModel.transaction_id == aggregate.id,
+                    TransactionSourceIdentityModel.provider.in_(
+                        ("installment", "installment_fee")
+                    ),
+                    TransactionSourceIdentityModel.entity_id == installment_id,
+                )
+                .limit(1)
+            )
+            if source is None:
+                raise ValueError("Transaction was not generated by this installment")
         journal = await session.get(JournalEntryModel, current.journal_entry_id)
         if journal is None:
             raise RuntimeError("current transaction journal is missing")
         response = await self._build_response(session, current)
         journal.status = "voided"
-        journal.status_changed_at = datetime.now(timezone.utc)
+        journal.status_changed_at = datetime.now(UTC)
         journal.status_change_reason = "transaction_deleted"
         # Keep subscription occurrence bindings and source identities: deleting a
         # posted charge must not make the scheduler post that occurrence again.
@@ -844,7 +962,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                 event_type=event_type,
                 source_ref=f"transaction:{transaction_id}",
                 payload=payload,
-                occurred_at=datetime.now(timezone.utc),
+                occurred_at=datetime.now(UTC),
             )
         )
         await session.flush()
@@ -855,6 +973,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         session,
         ledger_id,
         payload: dict[str, Any],
+        previous_category_id: str | None = None,
     ) -> dict[str, Any]:
         transaction_type = self._normalize_transaction_type(
             payload.get("transaction_type") or payload.get("type")
@@ -905,6 +1024,10 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             ledger_id=ledger_id,
             transaction_type=transaction_type,
             category_id=payload.get("category_id"),
+            allow_archived=bool(
+                previous_category_id
+                and str(payload.get("category_id")) == previous_category_id
+            ),
         )
         fx_fee_category_id = None
         if payload.get("fx_fee_amount") is not None:
@@ -1070,10 +1193,26 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             executed_rate_source = payload.get("fx_rate_source") or "fx_rates"
         else:
             settled_amount = self._to_decimal(explicit_settled_amount)
-            executed_rate = (settled_amount / amount).quantize(
-                Decimal("0.0000000001"),
-                rounding=ROUND_HALF_UP,
-            )
+            if (
+                payload.get("fx_rate_source") == "fx_rates"
+                and payload.get("executed_fx_rate") is not None
+            ):
+                # Keep the reviewed quote, not a rate back-calculated from a
+                # rounded settlement. The live reference rate is tracked below.
+                executed_rate = self._to_decimal(payload["executed_fx_rate"])
+                if (
+                    executed_rate <= 0
+                    or quantize_currency_amount(
+                        amount * executed_rate, settlement_currency
+                    )
+                    != settled_amount
+                ):
+                    raise ValueError("Frozen FX quote does not match the settlement")
+            else:
+                executed_rate = (settled_amount / amount).quantize(
+                    Decimal("0.0000000001"),
+                    rounding=ROUND_HALF_UP,
+                )
             executed_rate_source = (
                 payload.get("fx_rate_source") or "actual_received_amount"
             )
@@ -1319,7 +1458,9 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             )
         if source_type == "subscription":
             accounting_fields = sorted(
-                set(payload) - POSTED_SUBSCRIPTION_EDITABLE_METADATA_FIELDS
+                set(payload)
+                - {"expected_journal_entry_id"}
+                - POSTED_SUBSCRIPTION_EDITABLE_METADATA_FIELDS
             )
             if accounting_fields:
                 raise ValueError(
@@ -1431,6 +1572,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         ledger_id,
         transaction_type: str,
         category_id: str | None,
+        allow_archived: bool = False,
     ) -> str | None:
         if not category_id:
             return None
@@ -1438,9 +1580,14 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         if category_uuid is None:
             raise ValueError("category_id must be a valid UUID")
 
+        # Serialize category assignment against tree edits and archival.
+        await session.get(LedgerModel, ledger_id, with_for_update={"read": True})
         row = await session.get(CategoryModel, category_uuid)
         if row is None or row.ledger_id != ledger_id:
             raise ValueError("Category not found in ledger")
+
+        if row.archived_at is not None and not allow_archived:
+            raise ValueError("Archived categories cannot receive new transactions")
 
         category_type = "income" if transaction_type == "income" else "expense"
         if row.type != category_type:
@@ -1461,6 +1608,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                 CategoryModel.ledger_id == ledger_id,
                 CategoryModel.name == name,
                 CategoryModel.type == category_type,
+                CategoryModel.archived_at.is_(None),
             )
         )
         if existing is not None:
@@ -1538,18 +1686,17 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             if tx_row.counter_account_id is not None
             else None
         )
-        category = (
-            await session.get(CategoryModel, tx_row.category_id)
-            if tx_row.category_id is not None
-            else None
-        )
         fx_row = await session.scalar(
             select(FxExecutionContextModel).where(
                 FxExecutionContextModel.journal_entry_id == tx_row.journal_entry_id
             )
         )
 
-        analytics = LedgerAnalyticsRepository(ledger_id=self._ledger_id)
+        analytics = LedgerAnalyticsRepository(
+            ledger_id=self._ledger_id,
+            market_data_provider=self._market_data_provider,
+            owner_user_id=self._owner_user_id,
+        )
         amounts_base = await analytics.convert_projection_amounts_to_base(
             [
                 (
@@ -1563,12 +1710,9 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         )
         amount_base = float(amounts_base[0]) if amounts_base else float(tx_row.amount)
         reporting_currency = await load_reporting_currency(session, tx_row.ledger_id)
-        category_name = category.name if category is not None else None
-        category_path = (
-            await self._category_path(session, category)
-            if category is not None
-            else None
-        )
+        category_snapshot = tx_row.category_snapshot or {}
+        category_name = category_snapshot.get("name")
+        category_path = category_snapshot.get("path")
 
         transaction_payload = {
             "id": self._uuid_str(tx_row.id),
@@ -1635,22 +1779,3 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             "transaction": transaction_payload,
             "message": "Transaction created successfully",
         }
-
-    async def _category_path(
-        self,
-        session,
-        category: CategoryModel,
-    ) -> str:
-        names = [category.name]
-        cursor = category.parent_id
-        visited = {category.id}
-
-        while cursor is not None and cursor not in visited:
-            parent = await session.get(CategoryModel, cursor)
-            if parent is None:
-                break
-            names.append(parent.name)
-            visited.add(parent.id)
-            cursor = parent.parent_id
-
-        return " / ".join(reversed(names))

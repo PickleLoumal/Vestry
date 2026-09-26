@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
 
 import vestry.imports.store as csv_store_module
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+from tests.support.model_preferences import EMPTY_MODEL_PREFERENCES_REPOSITORY
 from vestry.imports.contracts import (
     CsvImportProgress,
     CsvImportRow,
@@ -127,7 +129,7 @@ async def _seed_store(
     *rows: CsvImportRow,
 ) -> tuple[InMemoryCsvImportStore, CsvImportSession]:
     store = InMemoryCsvImportStore()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     raw_bytes = (
         b"Date,Description,Amount\n"
         + b"\n".join(
@@ -196,7 +198,7 @@ def _action_item(
     atomic_group_id: str | None = None,
     capability_id: str | None = None,
 ) -> CsvReviewResolutionItem:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return CsvReviewResolutionItem(
         id=uuid4(),
         run_id=run.id,
@@ -232,7 +234,7 @@ def _needs_user_item(
     session: CsvImportSession,
     row: CsvImportRow,
 ) -> CsvReviewResolutionItem:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return CsvReviewResolutionItem(
         id=uuid4(),
         run_id=run.id,
@@ -1079,7 +1081,7 @@ async def test_typed_entity_references_require_exact_live_catalog_identity() -> 
     assert not _review_action_catalog_records_match(
         account_references=account_references,
         category_references=category_references,
-        account_records={account_id: ("Cash", "CNY", datetime.now(timezone.utc))},
+        account_records={account_id: ("Cash", "CNY", datetime.now(UTC))},
         category_records=categories,
     )
     assert not _review_action_catalog_records_match(
@@ -1617,7 +1619,7 @@ async def test_active_run_reuse_is_pinned_and_expired_lease_is_terminated(
 ) -> None:
     row = _row(1)
     store, session = await _seed_store(row)
-    clock = datetime(2026, 8, 4, 10, 0, tzinfo=timezone.utc)
+    clock = datetime(2026, 8, 4, 10, 0, tzinfo=UTC)
 
     class TestClock(datetime):
         @classmethod
@@ -2026,7 +2028,7 @@ async def test_expired_queued_and_working_leases_cannot_be_revived(
 ) -> None:
     row = _row(1)
     store, session = await _seed_store(row)
-    clock = datetime(2026, 8, 4, 10, 0, tzinfo=timezone.utc)
+    clock = datetime(2026, 8, 4, 10, 0, tzinfo=UTC)
 
     class TestClock(datetime):
         @classmethod
@@ -2184,6 +2186,8 @@ async def test_mapping_accept_reanalyzes_once_and_retry_reuses_the_acceptance() 
         store=store,
         task_dispatcher=dispatcher,
         ledger_id_resolver=_ledger_id,
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
     )
 
     queued, accepted_update = await service.accept_review_resolution_item(

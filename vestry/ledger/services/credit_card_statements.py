@@ -436,7 +436,16 @@ def build_statement_drafts(
                 return candidate
         return None
 
-    def credit_cycle(flow_date: date) -> CardCycle | None:
+    def credit_cycle(flow_date: date, flow: dict[str, Any]) -> CardCycle | None:
+        # A targeted payment keeps its original cash window across manual close.
+        # Payments after the due date retain the later-cycle/FIFO contract.
+        if is_cash_payment(flow):
+            for candidate in cycles:
+                if (
+                    candidate.closing_date == flow.get("payment_closing_date")
+                    and candidate.cycle_start <= flow_date <= candidate.due_date
+                ):
+                    return candidate
         for candidate in cycles:
             if candidate.closing_date <= flow_date <= candidate.due_date:
                 closed_on = manual_close_date(candidate)
@@ -477,7 +486,7 @@ def build_statement_drafts(
                     balance_correction_amount += amount_signed
             elif amount_signed < 0 and charge_cycle(flow_date) == cycle:
                 new_charges += amount
-            elif amount_signed > 0 and credit_cycle(flow_date) == cycle:
+            elif amount_signed > 0 and credit_cycle(flow_date, flow) == cycle:
                 if is_cash_payment(flow):
                     cash_payments += amount
                 else:

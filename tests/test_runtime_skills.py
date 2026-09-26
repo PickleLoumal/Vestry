@@ -1,4 +1,4 @@
-"""Tests for runtime Skill registry, catalog budgeting, tool handler, and prefs."""
+"""Tests for runtime Skill registry, catalog budgeting, and tool handler."""
 
 from __future__ import annotations
 
@@ -16,12 +16,11 @@ from vestry.runtime.skills.catalog_formatter import (
     skill_runtime_section,
 )
 from vestry.runtime.skills.context import skill_invocation_scope
-from vestry.runtime.skills.loader import load_skill_body, load_skill_preview_markdown
-from vestry.runtime.skills.models import SkillManifest, UserSkillPreferences
-from vestry.runtime.skills.preferences import (
-    load_user_skill_preferences,
-    save_user_skill_preferences,
+from vestry.runtime.skills.loader import (
+    _parse_skill_md,
+    load_skill_body,
 )
+from vestry.runtime.skills.models import SkillManifest
 from vestry.runtime.skills.registry import SkillRegistry
 from vestry.runtime.skills.skill_tool import skill_tool_handler
 from vestry.runtime.skills.visibility import user_visible_skill_manifests
@@ -39,8 +38,7 @@ def test_format_skill_catalog_respects_budget() -> None:
         for i in range(30)
     }
     registry = SkillRegistry(manifests)
-    prefs = UserSkillPreferences()
-    out = format_skill_catalog_markdown(registry, prefs, context_window_tokens=None)
+    out = format_skill_catalog_markdown(registry, context_window_tokens=None)
     # Adaptive budgeting trims descriptions but never drops a skill: every id
     # must still be discoverable (matches Claude Code formatCommandsWithinBudget).
     for skill_id in manifests:
@@ -63,9 +61,7 @@ def test_format_skill_catalog_names_only_fallback() -> None:
         for i in range(400)
     }
     registry = SkillRegistry(manifests)
-    out = format_skill_catalog_markdown(
-        registry, UserSkillPreferences(), context_window_tokens=None
-    )
+    out = format_skill_catalog_markdown(registry, context_window_tokens=None)
     listed = [line for line in out.splitlines() if line.startswith("- ")]
     assert len(listed) == len(manifests)
     for skill_id in manifests:
@@ -87,8 +83,24 @@ def test_skill_runtime_section_has_general_blocking_mandate() -> None:
     assert "**Copy the visible value annotation.**" in section
     assert "[value:<alias>]" not in section
     assert "Do not call `Skill` again for an always-loaded protocol" in section
+    assert "`resource` (string, optional)" in section
+    assert "Load the Skill entrypoint first" in section
     # No recommendations passed -> no "Recommended for this turn" block.
     assert "Recommended for this turn" not in section
+
+
+def test_skill_runtime_section_without_skill_tool_omits_discovery_mandate() -> None:
+    section = skill_runtime_section(
+        catalog_markdown="- `demo`: demo skill",
+        recommended_ids=["demo"],
+        skill_tool_available=False,
+    )
+
+    assert "Always-loaded internal protocols" in section
+    assert "Available skills (discovery only)" not in section
+    assert "### Blocking rules" not in section
+    assert "Recommended for this turn" not in section
+    assert "`demo`" not in section
 
 
 def test_skill_runtime_section_injects_recommended_ids() -> None:
@@ -121,13 +133,11 @@ def test_unified_prompt_receives_minimal_always_loaded_attribution_protocol() ->
     assert "do not restart or rewrite the answer merely to self-audit" in (
         UNIFIED_AGENT_SYSTEM_PROMPT
     )
-    assert (
-        "use that producer result; do not call another calculator merely to wrap it"
-        in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "never replace a failed computation with mental arithmetic" in (
+        UNIFIED_AGENT_SYSTEM_PROMPT
     )
-    assert (
-        "When you must combine existing Evidence inputs into a new exact result"
-        in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "For every other user-visible calculation, comparison, forecast" in (
+        UNIFIED_AGENT_SYSTEM_PROMPT
     )
     assert (
         "including sums, differences, ratios, averages, rounding, conversions, "
@@ -142,8 +152,8 @@ def test_unified_prompt_receives_minimal_always_loaded_attribution_protocol() ->
     prompt = build_unified_system_prompt(skill_runtime_section=runtime_section)
     assert "`fact-citation` (already loaded)" in prompt
     assert "## Evidence authoring contract" in prompt
-    assert "**Copy the visible value annotation.**" in prompt
-    assert "The server validates that exact pair." in " ".join(prompt.split())
+    assert "**Emit every producer value through a short reference.**" in prompt
+    assert "The server renders the canonical display value" in " ".join(prompt.split())
     assert "**Keep scope inside the value's claim.**" in prompt
     assert (
         "entity, account/category, measure, aggregation, time, scenario, and "
@@ -152,8 +162,8 @@ def test_unified_prompt_receives_minimal_always_loaded_attribution_protocol() ->
     assert "same natural-language clause" in prompt
     assert "not catalog syntax such as `field=...`" in prompt
     assert "**Select refs; never invent them.**" in prompt
-    assert "When a tool exposes a `value_marker`" in " ".join(prompt.split())
-    assert "copy it verbatim at every occurrence" in " ".join(prompt.split())
+    assert "For every tool-backed amount" in " ".join(prompt.split())
+    assert "Do not copy the number or unit into the draft" in " ".join(prompt.split())
     assert "Copy one complete `vN`" in " ".join(prompt.split())
     assert "**Cite factual claims on every turn.**" in prompt
     assert "**Make derivations reproducible.**" in prompt
@@ -177,7 +187,7 @@ def test_skill_runtime_section_ignores_empty_recommendations() -> None:
     assert "Recommended for this turn" not in section
 
 
-def test_skill_preview_markdown_does_not_use_runtime_body_fallback(
+def test_empty_skill_body_has_no_metadata_fallback(
     tmp_path: Path,
 ) -> None:
     skill_dir = tmp_path / "frontmatter-only"
@@ -192,11 +202,40 @@ def test_skill_preview_markdown_does_not_use_runtime_body_fallback(
     )
 
     runtime_body = load_skill_body(skill_dir)
-    preview_markdown = load_skill_preview_markdown(skill_dir)
 
-    assert runtime_body is not None
-    assert runtime_body.startswith("---")
-    assert preview_markdown == ""
+    assert runtime_body is None
+
+
+def test_skill_manifest_rejects_removed_compatibility_fields(tmp_path: Path) -> None:
+    skill_dir = tmp_path / "strict-skill"
+    skill_dir.mkdir()
+    skill_md = skill_dir / "SKILL.md"
+
+    def write(*, version: str, extra: str = "") -> None:
+        skill_md.write_text(
+            "---\n"
+            "name: strict-skill\n"
+            "display_name: Strict skill\n"
+            f"version: {version}\n"
+            "priority: 50\n"
+            "description: Strict manifest.\n"
+            "when_to_use: Test the manifest contract.\n"
+            f"{extra}"
+            "---\n\n"
+            "# Strict skill\n",
+            encoding="utf-8",
+        )
+
+    write(version='"2"')
+    assert _parse_skill_md(skill_dir) is not None
+
+    write(version='"2"', extra="context: inline\n")
+    with pytest.raises(ValueError, match="Invalid runtime skill"):
+        _parse_skill_md(skill_dir)
+
+    write(version="2")
+    with pytest.raises(ValueError, match="Invalid runtime skill"):
+        _parse_skill_md(skill_dir)
 
 
 def test_skill_registry_lists_real_source_files() -> None:
@@ -227,10 +266,28 @@ def test_skill_registry_loads_real_source_file_content() -> None:
     assert workflow is not None
     assert workflow.startswith("# Workflow")
     assert nested is not None
-    assert "ETF Premium/Discount Reference" in nested
+    assert "ETF premium and discount reference" in nested
     assert traversal is None
     assert nested_traversal is None
     assert missing is None
+
+
+def test_runtime_skill_library_contains_no_second_execution_surface() -> None:
+    root = Path(__file__).parents[1] / "vestry/runtime/skills/library"
+    executable_suffixes = {".js", ".py", ".sh", ".ts"}
+    executable_names = {"package.json", "requirements.txt"}
+
+    executable_resources = sorted(
+        str(path.relative_to(root))
+        for path in root.rglob("*")
+        if path.is_file()
+        and (path.suffix in executable_suffixes or path.name in executable_names)
+    )
+
+    assert executable_resources == []
+    assert len(SkillRegistry.default().manifests_in_listing_order()) == len(
+        tuple(root.glob("*/SKILL.md"))
+    )
 
 
 def test_user_visible_skill_catalog_excludes_internal_fact_citation() -> None:
@@ -247,14 +304,17 @@ async def test_skill_tool_loads_fact_citation() -> None:
     state = ToolRuntimeState()
     token = set_active_tool_runtime_state(state)
     try:
-        with skill_invocation_scope(actor="test-actor", memory_service=None):
+        with skill_invocation_scope(actor="test-actor"):
             result = await skill_tool_handler({"skill": "fact-citation", "args": ""})
     finally:
         reset_active_tool_runtime_state(token)
     assert result.get("error") is not True
     assert result.get("summary") == "Learning fact citation skill"
     assert "protocol_markdown" in result
-    assert "**Copy the visible value annotation.**" in (result["protocol_markdown"])
+    assert (
+        "**Emit every producer value through a short reference.**"
+        in (result["protocol_markdown"])
+    )
     assert "[value:<alias>]" not in result["protocol_markdown"]
     assert "[cite:vN,vM]" in result["protocol_markdown"]
     assert result.get("skill_id") == "fact-citation"
@@ -273,7 +333,7 @@ async def test_skill_tool_loads_fact_citation() -> None:
     assert "**Keep authoring plumbing private.**" in protocol
     assert "never narrate how Vestry selected" in " ".join(protocol.split())
     assert "Ordinary product or business text" in " ".join(protocol.split())
-    assert "copy it verbatim at every occurrence" in " ".join(protocol.split())
+    assert "Do not copy the number or unit into the draft" in " ".join(protocol.split())
     assert "Copy one complete `vN`" in " ".join(protocol.split())
     assert "合计 [HKD 4,603.31](value:v3)" in protocol
     assert "**Separate visible quantities from source pointers.**" in protocol
@@ -298,58 +358,11 @@ async def test_skill_tool_loads_fact_citation() -> None:
     assert "Post-hoc verification" not in protocol
 
 
-@pytest.mark.asyncio
-async def test_skill_tool_loads_travel_budget() -> None:
-    state = ToolRuntimeState()
-    token = set_active_tool_runtime_state(state)
-    try:
-        with skill_invocation_scope(actor="test-actor", memory_service=None):
-            result = await skill_tool_handler({"skill": "travel-budget", "args": ""})
-    finally:
-        reset_active_tool_runtime_state(token)
-    assert result.get("error") is not True
-    assert result.get("summary") == "Learning travel budget skill"
-    assert "protocol_markdown" in result
-    assert result["protocol_markdown"].startswith("Base directory for this skill:")
-    assert "travel" in result["protocol_markdown"].lower()
-    assert "allowed_tools" not in result
-    assert "native web-search evidence" in result["protocol_markdown"]
-    assert "travel_recovery_plan" in result["protocol_markdown"]
-    assert "budget is the requested output" in result["protocol_markdown"]
-    assert "Mandatory workflow" in result["protocol_markdown"]
-    assert "minimum" in result["protocol_markdown"]
-    assert "economy" in result["protocol_markdown"]
-    assert "comfortable" in result["protocol_markdown"]
-    assert "Do not answer with only a risk label" in result["protocol_markdown"]
-    assert "travel_budget_builder" in result["protocol_markdown"]
-    assert "travel_scenario_compare" in result["protocol_markdown"]
-    assert "Output contract" in result["protocol_markdown"]
-    assert "Validation checklist" in result["protocol_markdown"]
-    assert "Do not complete the answer" in result["protocol_markdown"]
-    assert "workflow.md" in result["protocol_markdown"]
-    assert "output-contract.md" in result["protocol_markdown"]
-    assert "validation-checklist.md" in result["protocol_markdown"]
-    assert isinstance(result.get("skill_root"), str)
-    skill_root = Path(result["skill_root"])
-    assert (skill_root / "workflow.md").is_file()
-    assert (skill_root / "output-contract.md").is_file()
-    assert (skill_root / "validation-checklist.md").is_file()
-    assert (
-        "A travel financial plan is incomplete until" not in result["protocol_markdown"]
-    )
-    assert len(state.invoked_skills) == 1
-    assert state.invoked_skills[0].get("skill_id") == "travel-budget"
-    assert "allowed_tools" not in state.invoked_skills[0]
-
-
 @pytest.mark.parametrize(
     "relative_path",
     [
-        "vestry/runtime/skills/library/travel-budget/SKILL.md",
-        "vestry/runtime/skills/library/travel-budget/output-contract.md",
-        "vestry/runtime/skills/library/travel-budget/validation-checklist.md",
         "vestry/runtime/skills/library/goal-builder/output-contract.md",
-        "vestry/runtime/skills/library/mkt-yfinance-data/SKILL.md",
+        "vestry/runtime/skills/library/mkt-market-data/SKILL.md",
         "vestry/runtime/skills/library/chain-of-thought/SKILL.md",
     ],
 )
@@ -370,11 +383,12 @@ def test_domain_skills_delegate_to_the_single_evidence_authoring_contract(
 @pytest.mark.parametrize(
     ("skill_id", "expected_version"),
     [
-        ("fact-citation", "23"),
-        ("travel-budget", "9"),
+        ("fact-citation", "21"),
         ("goal-builder", "7"),
-        ("mkt-yfinance-data", "4"),
+        ("mkt-market-data", "5"),
         ("chain-of-thought", "3"),
+        ("fs-earnings-analysis", "3"),
+        ("fs-initiating-coverage", "3"),
     ],
 )
 def test_changed_evidence_contract_skills_have_auditable_versions(
@@ -384,20 +398,13 @@ def test_changed_evidence_contract_skills_have_auditable_versions(
     assert SkillRegistry.default().get(skill_id).version == expected_version
 
 
-def test_reasoning_and_travel_skills_do_not_reintroduce_numeric_shortcuts() -> None:
+def test_reasoning_skill_does_not_reintroduce_numeric_shortcuts() -> None:
     root = Path(__file__).parents[1] / "vestry/runtime/skills/library"
     reasoning = (root / "chain-of-thought/SKILL.md").read_text(encoding="utf-8")
-    travel = (root / "travel-budget/SKILL.md").read_text(encoding="utf-8")
 
     assert "Show the reasoning steps" not in reasoning
     assert "default: HKD" not in reasoning
     assert "never expose private chain-of-thought or provider reasoning" in reasoning
-    assert "expense_amount: X" not in travel
-    assert "expense_currency: ..." not in travel
-    assert "above X" not in travel
-    assert "the budget is the requested output" in travel
-    assert "ordinary weekly/category spending cap" in travel
-    assert "non-retryable output/contract failure" in travel
 
 
 @pytest.mark.asyncio
@@ -412,12 +419,16 @@ async def test_skill_tool_duplicate_load_short_circuits_without_body() -> None:
     state = ToolRuntimeState()
     token = set_active_tool_runtime_state(state)
     try:
-        with skill_invocation_scope(actor="test-actor", memory_service=None):
-            first = await skill_tool_handler({"skill": "travel-budget", "args": ""})
-            second = await skill_tool_handler({"skill": "travel-budget", "args": ""})
+        with skill_invocation_scope(actor="test-actor"):
+            first = await skill_tool_handler(
+                {"skill": "budget-reallocation", "args": ""}
+            )
+            second = await skill_tool_handler(
+                {"skill": "budget-reallocation", "args": ""}
+            )
             records_after_duplicate = len(state.invoked_skills)
             reloaded = await skill_tool_handler(
-                {"skill": "travel-budget", "args": "reload"}
+                {"skill": "budget-reallocation", "args": "reload"}
             )
     finally:
         reset_active_tool_runtime_state(token)
@@ -427,7 +438,7 @@ async def test_skill_tool_duplicate_load_short_circuits_without_body() -> None:
     assert second.get("error") is not True
     assert second.get("already_active") is True
     assert "protocol_markdown" not in second
-    assert second.get("skill_id") == "travel-budget"
+    assert second.get("skill_id") == "budget-reallocation"
     assert isinstance(second.get("skill_root"), str)
     assert 'args="reload"' in second.get("note", "")
     # The duplicate call must not append another invocation record.
@@ -444,7 +455,7 @@ async def test_skill_tool_loads_budget_reallocation() -> None:
     state = ToolRuntimeState()
     token = set_active_tool_runtime_state(state)
     try:
-        with skill_invocation_scope(actor="test-actor", memory_service=None):
+        with skill_invocation_scope(actor="test-actor"):
             result = await skill_tool_handler(
                 {"skill": "budget-reallocation", "args": ""}
             )
@@ -473,143 +484,20 @@ async def test_skill_tool_loads_budget_reallocation() -> None:
 
 
 @pytest.mark.asyncio
-async def test_skill_tool_ignores_disabled_preferences() -> None:
-    class _Mem:
-        async def get_user_skill_preferences(self, actor: str) -> dict:
-            _ = actor
-            return {"disabled_ids": ["travel-budget"], "version": 1}
-
-    state = ToolRuntimeState()
-    token = set_active_tool_runtime_state(state)
-    try:
-        with skill_invocation_scope(actor="u1", memory_service=_Mem()):
-            result = await skill_tool_handler({"skill": "travel-budget"})
-    finally:
-        reset_active_tool_runtime_state(token)
-    assert result.get("error") is not True
-    assert result.get("summary") == "Learning travel budget skill"
-    assert len(state.invoked_skills) == 1
-
-
-@pytest.mark.asyncio
-async def test_skill_tool_denies_path_hidden_skill(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    manifest = SkillManifest(
-        id="budget-only",
-        display_name="Budget only",
-        description="Budget route skill.",
-        when_to_use="Budget route requests.",
-        paths=("/budgets/**",),
-    )
-
-    class _Registry:
-        def get(self, skill_id: str) -> SkillManifest | None:
-            return manifest if skill_id == manifest.id else None
-
-        def load_body(self, skill_id: str) -> str | None:
-            _ = skill_id
-            return "# Budget only"
-
-        def skill_dir(self, skill_id: str) -> None:
-            _ = skill_id
-            return None
-
-        def list_source_files(self, skill_id: str) -> tuple[str, ...]:
-            _ = skill_id
-            return ()
-
-    from vestry.runtime.skills import skill_tool as skill_tool_mod
-
-    monkeypatch.setattr(skill_tool_mod, "get_skill_registry", lambda: _Registry())
-
+async def test_skill_tool_denies_skill_outside_turn_assignment() -> None:
     state = ToolRuntimeState()
     token = set_active_tool_runtime_state(state)
     try:
         with skill_invocation_scope(
             actor="test-actor",
-            memory_service=None,
-            current_route="/quant",
+            allowed_skill_ids=("budget-reallocation",),
         ):
-            result = await skill_tool_handler({"skill": "budget-only", "args": ""})
+            result = await skill_tool_handler(
+                {"skill": "pf-finance-manager", "args": ""}
+            )
     finally:
         reset_active_tool_runtime_state(token)
 
     assert result.get("error") is True
     assert "not available in this context" in str(result.get("summary"))
     assert len(state.invoked_skills) == 0
-
-
-@pytest.mark.asyncio
-async def test_skill_tool_skips_path_gate_without_invocation_context(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    manifest = SkillManifest(
-        id="budget-only",
-        display_name="Budget only",
-        description="Budget route skill.",
-        when_to_use="Budget route requests.",
-        paths=("/budgets/**",),
-    )
-
-    class _Registry:
-        def get(self, skill_id: str) -> SkillManifest | None:
-            return manifest if skill_id == manifest.id else None
-
-        def load_body(self, skill_id: str) -> str | None:
-            _ = skill_id
-            return "# Budget only"
-
-        def skill_dir(self, skill_id: str) -> None:
-            _ = skill_id
-            return None
-
-        def list_source_files(self, skill_id: str) -> tuple[str, ...]:
-            _ = skill_id
-            return ()
-
-    from vestry.runtime.skills import skill_tool as skill_tool_mod
-
-    monkeypatch.setattr(skill_tool_mod, "get_skill_registry", lambda: _Registry())
-
-    state = ToolRuntimeState()
-    token = set_active_tool_runtime_state(state)
-    try:
-        result = await skill_tool_handler({"skill": "budget-only", "args": ""})
-    finally:
-        reset_active_tool_runtime_state(token)
-
-    assert result.get("error") is not True
-    assert result.get("summary") == "Learning budget only skill"
-    assert result.get("protocol_markdown") == "# Budget only"
-    assert len(state.invoked_skills) == 1
-
-
-@pytest.mark.asyncio
-async def test_save_load_user_skill_preferences_fake_memory() -> None:
-    class FakeMem:
-        _store: dict | None = None
-
-        async def get_user_skill_preferences(self, actor: str) -> dict | None:
-            _ = actor
-            return self._store
-
-        async def upsert_user_skill_preferences(
-            self,
-            actor: str,
-            payload: dict,
-        ) -> None:
-            _ = actor
-            self._store = dict(payload)
-
-    mem = FakeMem()
-    p1 = await load_user_skill_preferences(mem, actor="a1")  # type: ignore[arg-type]
-    assert p1.disabled_ids == frozenset()
-
-    await save_user_skill_preferences(
-        mem,  # type: ignore[arg-type]
-        actor="a1",
-        prefs=UserSkillPreferences(disabled_ids=frozenset({"travel-budget"})),
-    )
-    p2 = await load_user_skill_preferences(mem, actor="a1")  # type: ignore[arg-type]
-    assert "travel-budget" in p2.disabled_ids

@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import date
 from hashlib import sha256
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.automation.capabilities import normalize_automation_grants
@@ -34,10 +34,6 @@ from vestry.runtime.loop.models import TurnRequest
 from vestry.runtime.providers.contracts import ProviderName
 from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 from vestry.runtime.skills.context import skill_invocation_scope
-
-if TYPE_CHECKING:
-    from vestry.infrastructure.rag.memory import MemoryService
-
 
 _PROVIDER_METADATA_KEYS = frozenset(
     {
@@ -128,10 +124,69 @@ def _sanitize_chat_input_items(
                 out.append({"type": "mention", "name": name, "path": path})
             continue
         if item_type == "image":
-            url = raw.get("url")
             detail = raw.get("detail", "high")
-            if isinstance(url, str) and detail in {"auto", "low", "high", "original"}:
-                out.append({"type": "image", "url": url, "detail": detail})
+            if detail in {"auto", "low", "high", "original"}:
+                image: dict[str, JsonValue] = {
+                    "type": "image",
+                    "detail": detail,
+                }
+                for key in (
+                    "id",
+                    "name",
+                    "sourceId",
+                    "relativePath",
+                    "mediaType",
+                    "sha256",
+                    "byteLength",
+                    "contentHref",
+                ):
+                    value = raw.get(key)
+                    if isinstance(value, (str, int)):
+                        image[key] = value
+                if all(
+                    key in image
+                    for key in (
+                        "id",
+                        "name",
+                        "mediaType",
+                        "sourceId",
+                        "relativePath",
+                        "sha256",
+                        "byteLength",
+                        "contentHref",
+                    )
+                ):
+                    out.append(image)
+            continue
+        if item_type == "file":
+            file_item: dict[str, JsonValue] = {"type": "file"}
+            for key in (
+                "id",
+                "name",
+                "mediaType",
+                "sourceId",
+                "relativePath",
+                "sha256",
+                "byteLength",
+                "contentHref",
+            ):
+                value = raw.get(key)
+                if isinstance(value, (str, int)):
+                    file_item[key] = value
+            if all(
+                key in file_item
+                for key in (
+                    "id",
+                    "name",
+                    "mediaType",
+                    "sourceId",
+                    "relativePath",
+                    "sha256",
+                    "byteLength",
+                    "contentHref",
+                )
+            ):
+                out.append(file_item)
     return tuple(out)
 
 
@@ -574,12 +629,25 @@ class TurnContextSnapshot:
             metadata.setdefault("original_query", self.query)
         return metadata
 
-    def skill_activation_context(self) -> dict[str, JsonValue | None]:
-        return {
-            "current_route": self.current_route,
-            "active_ledger_id": self.active_ledger_id,
-            "actor_role": self.extra_metadata.get("actor_role"),
-        }
+    def allowed_skill_ids_for_turn(self) -> tuple[str, ...] | None:
+        """Return the structurally callable Skill ids for this turn.
+
+        Ordinary chat remains open to the visible catalog. Onboarding exposes no
+        Skill tool, while an Automation can load only its immutable assigned set.
+        """
+
+        is_onboarding_route = (
+            isinstance(self.current_route, str)
+            and self.current_route.strip().rstrip("/") == "/onboarding"
+        )
+        if is_onboarding_route:
+            return ()
+        automation_id = _normalize_optional_str(
+            self.extra_metadata.get("automation_id")
+        )
+        if automation_id is not None:
+            return tuple(dict.fromkeys(self.automation_skill_ids()))
+        return None
 
     def tool_pool_request(
         self,
@@ -657,7 +725,6 @@ class TurnContextSnapshot:
     def install_runtime_scopes(
         self,
         *,
-        memory_service: MemoryService | None,
         include_proposal_context: bool = False,
         model_preferences: Any | None = None,
         provider_credentials: Mapping[str, str] | None = None,
@@ -689,12 +756,7 @@ class TurnContextSnapshot:
             ),
             skill_invocation_scope(
                 actor=self.actor or "anonymous",
-                memory_service=memory_service,
-                current_route=self.current_route,
-                active_ledger_id=self.active_ledger_id,
-                actor_role=self.extra_metadata.get("actor_role")
-                if isinstance(self.extra_metadata.get("actor_role"), str)
-                else None,
+                allowed_skill_ids=self.allowed_skill_ids_for_turn(),
             ),
             preferences_scope(model_preferences),
             provider_credentials_scope(provider_credentials or {}),

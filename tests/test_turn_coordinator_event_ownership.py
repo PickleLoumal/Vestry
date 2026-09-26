@@ -5,7 +5,9 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from vestry.attribution import AnswerAttributor, AttributionRun
+from tests.support.model_preferences import EMPTY_MODEL_PREFERENCES_REPOSITORY
+from vestry.attribution.compiler import AnswerAttributor
+from vestry.attribution.run import AttributionRun
 from vestry.orchestrator.tool_contract import (
     ResourceClaim,
     ToolCatalogSpec,
@@ -26,12 +28,11 @@ from vestry.orchestrator.tool_pool import (
 )
 from vestry.runtime import (
     AnswerDocumentEvent,
-    RunCompletedEvent,
-    RunOutput,
     RunStartedEvent,
     ToolPermissionRequestEvent,
     WorkActivityEvent,
 )
+from vestry.runtime.contracts import RunCompletedEvent, RunOutput
 from vestry.runtime.durable_intent import NullDurableIntentCheckpointStore
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.execution import compile_tool_snapshot_for_turn
@@ -140,7 +141,10 @@ async def _collect(
 
 @pytest.mark.asyncio
 async def test_new_turn_has_one_owner_and_one_started_event() -> None:
-    coordinator = TurnCoordinator(loop=_RouteLoop(TurnRoute.AGENTIC))  # type: ignore[arg-type]
+    coordinator = TurnCoordinator(
+        loop=_RouteLoop(TurnRoute.AGENTIC),  # type: ignore[arg-type]
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+    )
 
     events = await _collect(coordinator)
 
@@ -151,7 +155,10 @@ async def test_new_turn_has_one_owner_and_one_started_event() -> None:
 
 @pytest.mark.asyncio
 async def test_resumed_intent_continues_sequence_without_restarting_run() -> None:
-    coordinator = TurnCoordinator(loop=_RouteLoop(TurnRoute.AGENTIC))  # type: ignore[arg-type]
+    coordinator = TurnCoordinator(
+        loop=_RouteLoop(TurnRoute.AGENTIC),  # type: ignore[arg-type]
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+    )
 
     events = await _collect(
         coordinator,
@@ -171,7 +178,10 @@ async def test_resumed_intent_continues_sequence_without_restarting_run() -> Non
 
 @pytest.mark.asyncio
 async def test_preparation_failure_uses_same_emitter_terminal() -> None:
-    coordinator = TurnCoordinator(loop=_RouteLoop(TurnRoute.AGENTIC))  # type: ignore[arg-type]
+    coordinator = TurnCoordinator(
+        loop=_RouteLoop(TurnRoute.AGENTIC),  # type: ignore[arg-type]
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+    )
     coordinator._load_model_preferences = AsyncMock(  # type: ignore[method-assign]
         side_effect=RuntimeError("preparation unavailable")
     )
@@ -195,7 +205,10 @@ async def test_titles_cover_all_successful_routes_but_memory_is_agentic_only(
     expected_plan_count: int,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    coordinator = TurnCoordinator(loop=_RouteLoop(route))  # type: ignore[arg-type]
+    coordinator = TurnCoordinator(
+        loop=_RouteLoop(route),  # type: ignore[arg-type]
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+    )
     coordinator._memory_extractor = object()  # type: ignore[assignment]
     title_prepare = AsyncMock(return_value=True)
     dispatch = AsyncMock()
@@ -222,7 +235,10 @@ async def test_titles_cover_all_successful_routes_but_memory_is_agentic_only(
 async def test_post_terminal_llms_do_not_run_when_interaction_persistence_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    coordinator = TurnCoordinator(loop=_RouteLoop(TurnRoute.AGENTIC))  # type: ignore[arg-type]
+    coordinator = TurnCoordinator(
+        loop=_RouteLoop(TurnRoute.AGENTIC),  # type: ignore[arg-type]
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+    )
     title_prepare = AsyncMock(return_value=True)
     dispatch = AsyncMock()
     monkeypatch.setattr(
@@ -253,7 +269,10 @@ async def test_post_terminal_llms_do_not_run_when_interaction_persistence_fails(
 async def test_title_is_scheduled_before_history_commit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    coordinator = TurnCoordinator(loop=_RouteLoop(TurnRoute.AGENTIC))  # type: ignore[arg-type]
+    coordinator = TurnCoordinator(
+        loop=_RouteLoop(TurnRoute.AGENTIC),  # type: ignore[arg-type]
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+    )
     order: list[str] = []
 
     async def _schedule(**_kwargs) -> bool:
@@ -312,7 +331,9 @@ async def test_next_permission_checkpoint_commits_before_publication(
             attribution_snapshot=AttributionRun.open(
                 run_id="run-permission",
                 session_id="session-permission",
-            ).freeze().model_dump(mode="json"),
+            )
+            .freeze()
+            .model_dump(mode="json"),
             original_query="执行两项操作",
             run_id="run-permission",
             runtime_metadata={
@@ -390,9 +411,7 @@ async def test_next_permission_checkpoint_commits_before_publication(
         replace(
             pending,
             tool_snapshot_id=resumed_registry.snapshot_id,
-            tool_pool_request=tool_pool_request_payload(
-                resumed_registry.request
-            ),
+            tool_pool_request=tool_pool_request_payload(resumed_registry.request),
         )
     )
 
@@ -416,15 +435,11 @@ async def test_next_permission_checkpoint_commits_before_publication(
 
     memory = Mock()
     memory.get_user_model_preferences = AsyncMock(return_value={})
-    memory.persist_tool_continuation = AsyncMock(
-        side_effect=_persist_tool_continuation
-    )
+    memory.persist_tool_continuation = AsyncMock(side_effect=_persist_tool_continuation)
     memory.complete_tool_continuation = AsyncMock(
         side_effect=_complete_tool_continuation
     )
-    memory.claim_tool_continuation = AsyncMock(
-        side_effect=_claim_tool_continuation
-    )
+    memory.claim_tool_continuation = AsyncMock(side_effect=_claim_tool_continuation)
     memory.release_tool_continuation = AsyncMock(return_value=True)
     memory.store_interaction = AsyncMock()
     del memory.retrieve_latest_digest_for_session
@@ -440,6 +455,7 @@ async def test_next_permission_checkpoint_commits_before_publication(
     monkeypatch.setattr(RunEventEmitter, "emit", _record_emit)
     coordinator = TurnCoordinator(
         loop=_RouteLoop(TurnRoute.AGENTIC),  # type: ignore[arg-type]
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         memory_service=memory,
         tool_permission_store=permission_store,
         tool_registry_factory=lambda _request: registry,

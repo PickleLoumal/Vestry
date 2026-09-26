@@ -6,10 +6,14 @@ import json
 import pytest
 
 from vestry.orchestrator.tool_contract import (
+    ExecutionMode,
     ResourceClaim,
+    ToolCatalogSpec,
     ToolDef,
     ToolDisplaySpec,
     ToolPermissionSpec,
+    ToolResultSpec,
+    ToolRuntimeSpec,
     ToolSemanticsSpec,
 )
 from vestry.orchestrator.tool_policy import PermissionDecision
@@ -28,6 +32,9 @@ def _buffered_call(
     interrupt_behavior: str = "block",
     deadline_seconds: float | None = None,
     prepare_permission_matcher=None,
+    execution_mode: ExecutionMode = ExecutionMode.READ,
+    permission_class: str = "read",
+    results: ToolResultSpec | None = None,
 ):
     from vestry.orchestrator.tool_scheduler import BufferedToolCall
 
@@ -47,6 +54,7 @@ def _buffered_call(
             },
             handler=handler,
             description_builder=f"Run {tool_name}.",
+            runtime=ToolRuntimeSpec(execution_mode=execution_mode),
             semantics=ToolSemanticsSpec(
                 interrupt_behavior=interrupt_behavior,  # type: ignore[arg-type]
                 deadline_seconds=deadline_seconds,
@@ -54,6 +62,10 @@ def _buffered_call(
             permissions=ToolPermissionSpec(
                 prepare_permission_matcher=prepare_permission_matcher
             ),
+            catalog=ToolCatalogSpec(
+                permission_class=permission_class,  # type: ignore[arg-type]
+            ),
+            results=results or ToolResultSpec(),
         ),
         handler=handler,
         permission=permission,
@@ -119,12 +131,12 @@ async def test_scheduler_blocks_tool_after_nonretryable_reported_failure() -> No
     ) -> dict[str, object]:
         nonlocal calls
         calls += 1
-        assert call_id == "call_formula_1"
+        assert call_id == "call_analysis_1"
         return {
             "error": True,
-            "error_code": "tool_output_contract_invalid",
+            "error_code": "analysis_manifest_invalid",
             "retryable": False,
-            "summary": "The tool output contract is unavailable.",
+            "summary": "The analysis result manifest is invalid.",
         }
 
     state = ToolRuntimeState()
@@ -133,8 +145,8 @@ async def test_scheduler_blocks_tool_after_nonretryable_reported_failure() -> No
         (
             _buffered_call(
                 index=0,
-                call_id="call_formula_1",
-                tool_name="quant_eval_formula",
+                call_id="call_analysis_1",
+                tool_name="analysis_exec",
                 handler=_handler,
                 permission=PermissionDecision.allow(),
             ),
@@ -145,10 +157,10 @@ async def test_scheduler_blocks_tool_after_nonretryable_reported_failure() -> No
         (
             _buffered_call(
                 index=0,
-                call_id="call_formula_2",
-                tool_name="quant_eval_formula",
+                call_id="call_analysis_2",
+                tool_name="analysis_exec",
                 handler=_handler,
-                arguments={"formulas": [{"formula": "different_inputs"}]},
+                arguments={"cmd": "print('repaired')"},
                 permission=PermissionDecision.allow(),
             ),
         ),
@@ -156,8 +168,8 @@ async def test_scheduler_blocks_tool_after_nonretryable_reported_failure() -> No
     )
 
     assert calls == 1
-    assert state.nonretryable_failure_for("quant_eval_formula") == (
-        "tool_output_contract_invalid"
+    assert state.nonretryable_failure_for("analysis_exec") == (
+        "analysis_manifest_invalid"
     )
     first_result = next(
         event for event in first.events if isinstance(event, SchedulerToolResult)
@@ -169,6 +181,78 @@ async def test_scheduler_blocks_tool_after_nonretryable_reported_failure() -> No
     assert second_result.outcome.handler_executed is False
     assert second_result.output["error_code"] == "tool_nonretryable_retry_blocked"
     assert second_result.output["retryable"] is False
+
+
+@pytest.mark.asyncio
+async def test_scheduler_surfaces_value_error_as_domain_rejection() -> None:
+    from vestry.orchestrator.tool_scheduler import SchedulerToolResult, ToolSchedulerV2
+
+    async def _handler(
+        _arguments: dict[str, object], *, call_id: str
+    ) -> dict[str, object]:
+        assert call_id == "call_domain_rejection"
+        raise ValueError("unsupported scope")
+
+    result = await ToolSchedulerV2(tool_runtime_state=ToolRuntimeState()).execute_turn(
+        (
+            _buffered_call(
+                index=0,
+                call_id="call_domain_rejection",
+                tool_name="canonical_read",
+                handler=_handler,
+                permission=PermissionDecision.allow(),
+            ),
+        ),
+        session_id="session-1",
+    )
+
+    event = next(
+        item for item in result.events if isinstance(item, SchedulerToolResult)
+    )
+    assert event.outcome.error_code == "tool_domain_rejection"
+    assert event.output["summary"] == (
+        "canonical_read rejected the request: unsupported scope"
+    )
+
+
+@pytest.mark.asyncio
+async def test_persisted_result_keeps_full_live_event_and_compact_model_output(
+    tmp_path,
+) -> None:
+    from vestry.orchestrator.tool_result_store import FileToolResultStore
+    from vestry.orchestrator.tool_scheduler import SchedulerToolResult, ToolSchedulerV2
+
+    output = {"summary": "Analysis complete.", "rows": [{"value": "x" * 200}]}
+
+    async def _handler(
+        _arguments: dict[str, object], *, call_id: str
+    ) -> dict[str, object]:
+        assert call_id == "call_persisted"
+        return output
+
+    result = await ToolSchedulerV2(
+        tool_runtime_state=ToolRuntimeState(),
+        tool_result_store=FileToolResultStore(base_dir=tmp_path),
+    ).execute_turn(
+        (
+            _buffered_call(
+                index=0,
+                call_id="call_persisted",
+                tool_name="large_read",
+                handler=_handler,
+                permission=PermissionDecision.allow(),
+                results=ToolResultSpec(persist_above_chars=10),
+            ),
+        ),
+        session_id="session-persisted",
+    )
+
+    event = next(
+        item for item in result.events if isinstance(item, SchedulerToolResult)
+    )
+    assert event.event_output == output
+    provider_output = json.loads(result.pending_tool_outputs[0]["output"])
+    assert provider_output["kind"] == "tool_result_reference"
 
 
 def test_proposal_scheduling_uses_interaction_contract_not_tool_name() -> None:
@@ -700,9 +784,33 @@ async def test_parallel_display_group_reindexes_visible_members_around_hidden_sk
 
 
 @pytest.mark.asyncio
-async def test_tool_scheduler_enforces_deadlines_with_structured_timeout_output() -> (
-    None
-):
+@pytest.mark.parametrize(
+    ("execution_mode", "permission_class", "side_effect", "action", "retryable"),
+    (
+        (ExecutionMode.READ, "read", "none", "retry_runtime", True),
+        (
+            ExecutionMode.WORKSPACE_WRITE,
+            "read",
+            "uncertain",
+            "reconcile",
+            False,
+        ),
+        (
+            ExecutionMode.EXTERNAL_WRITE,
+            "write",
+            "uncertain",
+            "reconcile",
+            False,
+        ),
+    ),
+)
+async def test_tool_scheduler_enforces_deadlines_with_structured_timeout_output(
+    execution_mode: ExecutionMode,
+    permission_class: str,
+    side_effect: str,
+    action: str,
+    retryable: bool,
+) -> None:
     from vestry.orchestrator.tool_scheduler import SchedulerToolResult, ToolSchedulerV2
 
     async def _slow_handler(
@@ -723,6 +831,8 @@ async def test_tool_scheduler_enforces_deadlines_with_structured_timeout_output(
                 handler=_slow_handler,
                 permission=PermissionDecision.allow(),
                 deadline_seconds=0.01,
+                execution_mode=execution_mode,
+                permission_class=permission_class,
             ),
         ),
         session_id=None,
@@ -733,6 +843,15 @@ async def test_tool_scheduler_enforces_deadlines_with_structured_timeout_output(
     )
     assert tool_result.output["error"] is True
     assert tool_result.output["error_code"] == "tool_timeout"
+    assert tool_result.output["retryable"] is retryable
+    assert tool_result.outcome.audit_record() == {
+        "schema_version": 2,
+        "kind": "timed_out",
+        "execution_state": "started",
+        "side_effect_state": side_effect,
+        "response_action": action,
+        "error_code": "tool_timeout",
+    }
 
 
 @pytest.mark.asyncio
@@ -837,6 +956,33 @@ async def test_permission_request_can_add_trusted_confirmation_fields() -> None:
         "action": "create",
         "trusted_scope": "current user",
     }
+
+
+@pytest.mark.asyncio
+async def test_permission_matcher_contract_failure_is_fatal() -> None:
+    from vestry.orchestrator.tool_outcome import ToolRuntimeFatalError
+    from vestry.orchestrator.tool_scheduler import ToolSchedulerV2
+
+    async def _handler(
+        arguments: dict[str, object], *, call_id: str
+    ) -> dict[str, object]:
+        return {"arguments": arguments, "call_id": call_id}
+
+    scheduler = ToolSchedulerV2(tool_runtime_state=ToolRuntimeState())
+    with pytest.raises(ToolRuntimeFatalError, match="permission matcher"):
+        await scheduler.execute_turn(
+            (
+                _buffered_call(
+                    index=0,
+                    call_id="call-invalid-matcher",
+                    tool_name="approval_tool",
+                    handler=_handler,
+                    permission=PermissionDecision.ask(reason="Approval required."),
+                    prepare_permission_matcher=lambda _arguments: [],
+                ),
+            ),
+            session_id=None,
+        )
 
 
 @pytest.mark.asyncio

@@ -20,12 +20,9 @@ import type {
   EditCuratedResponse,
   SupersedeChainResponse,
 } from '@/shared/api/generated/model'
-import type { components } from '@/shared/api/schema'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 const MEMORY_BASE = '/memory'
-
-type ProfileSignalsAuditResponse = components['schemas']['ProfileSignalsAuditResponse']
 
 export type { DreamProfileResponse }
 
@@ -47,8 +44,6 @@ export const curatedKeys = {
     headRevisionId: string | null,
     baseRevisionId: string | null
   ) => [...curatedKeys.dream(), 'comparison', userId, headRevisionId, baseRevisionId] as const,
-  profileSignals: (params: { limit?: number }) =>
-    [...curatedKeys.all, 'profile-signals', params.limit ?? null] as const,
 }
 
 function buildQuery(params: object): string {
@@ -214,19 +209,6 @@ export function useDreamProfileWrite() {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: curatedKeys.dream() })
     },
-  })
-}
-
-export function useProfileSignals(params: { limit?: number }, options?: { enabled?: boolean }) {
-  return useQuery({
-    queryKey: curatedKeys.profileSignals(params),
-    queryFn: () =>
-      userClient.get<ProfileSignalsAuditResponse>(
-        `${MEMORY_BASE}/profile-signals${buildQuery({ limit: params.limit })}`
-      ),
-    enabled: options?.enabled ?? true,
-    retry: shouldRetryMemoryQuery,
-    staleTime: 30_000,
   })
 }
 

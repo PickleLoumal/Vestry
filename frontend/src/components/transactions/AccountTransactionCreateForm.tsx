@@ -60,6 +60,7 @@ import {
   WalletCardsIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   AnimatePresence,
   LayoutGroup,
@@ -83,10 +84,14 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
+import { TRANSACTION_DESCRIPTION_CLASS, TransactionFormLayout } from './TransactionFormLayout'
 
 import {
+  invalidateLedgerDerivedQueries,
+  undoCreatedTransaction,
+  undoUpdatedTransaction,
   useAccountsForType,
   useBookkeepingSuggestions,
   useCreateTransaction,
@@ -459,6 +464,7 @@ export function TransactionActionPicker<T extends string>({
   label,
   menuAriaLabel,
   value,
+  previousValue,
   options,
   onValueChange,
   disabled,
@@ -471,6 +477,7 @@ export function TransactionActionPicker<T extends string>({
   options: TransactionActionPickerOption<T>[]
   onValueChange: (value: T) => void
   disabled?: boolean
+  previousValue?: string
   fullWidth?: boolean
   tone?: ComponentProps<typeof Button>['tone']
 }) {
@@ -501,12 +508,21 @@ export function TransactionActionPicker<T extends string>({
               className="size-3.5"
               aria-hidden
             />
+            {previousValue ? (
+              <del
+                title={previousValue}
+                className="min-w-0 truncate text-zinc-400 decoration-zinc-300"
+              >
+                {previousValue}
+              </del>
+            ) : null}
             {selected.label}
           </Button>
         ) : (
           <AttributeChip
             icon={selected.icon}
             label={label}
+            previousValue={previousValue}
             value={selected.label}
             className={fullWidth ? 'w-full min-w-0 max-w-none' : undefined}
             open={open}
@@ -551,14 +567,16 @@ export function TransactionActionPicker<T extends string>({
   )
 }
 
-function TypePicker({
+export function TypePicker({
   value,
+  previousValue,
   onValueChange,
   disabled,
 }: {
   value: TransactionType
   onValueChange: (value: TransactionType) => void
   disabled?: boolean
+  previousValue?: string
 }) {
   const options = (Object.keys(TYPE_META) as TransactionType[]).map((type) => ({
     value: type,
@@ -570,6 +588,7 @@ function TypePicker({
       label="Type"
       menuAriaLabel="Choose transaction type"
       tone={value === 'income' ? 'green' : value === 'expense' ? 'red' : 'dark'}
+      previousValue={previousValue}
       value={value}
       options={options}
       onValueChange={onValueChange}
@@ -581,6 +600,7 @@ function TypePicker({
 export function AccountPicker({
   label,
   value,
+  previousValue,
   accounts,
   onValueChange,
   disabledAccountId,
@@ -596,6 +616,7 @@ export function AccountPicker({
   onValueChange: (value: string) => void
   disabledAccountId?: string
   disabled?: boolean
+  previousValue?: string
   loading?: boolean
   placeholder?: string
   readOnly?: boolean
@@ -613,6 +634,7 @@ export function AccountPicker({
     >
       <PopoverTrigger asChild>
         <AccountPickerTrigger
+          previousValue={previousValue}
           account={selected ?? null}
           label={label}
           placeholder={loading ? 'Loading accounts…' : placeholder}
@@ -643,6 +665,7 @@ type AccountPickerTriggerProps = Omit<
   'children' | 'value'
 > & {
   account: AccountOption | null
+  previousValue?: string
   label?: string
   placeholder?: string
   open?: boolean
@@ -653,11 +676,17 @@ const ACCOUNT_MARK_SIZE = VESTRY_ACCOUNT_PILL_ICON_SIZE.inline * 0.9
 function AccountPillIdentity({
   account,
   expanded = false,
-}: { account: AccountOption; expanded?: boolean }) {
+  previousValue,
+}: { account: AccountOption; expanded?: boolean; previousValue?: string }) {
   const maskedLast4 = formatMaskedCardLast4(account.card_last4)
   return (
     <>
       <AccountNetworkMark account={account} iconSize={ACCOUNT_MARK_SIZE} />
+      {previousValue ? (
+        <del title={previousValue} className="min-w-0 truncate text-zinc-400 decoration-zinc-300">
+          {previousValue}
+        </del>
+      ) : null}
       <span
         className={cn(
           'text-left font-medium text-zinc-800',
@@ -675,6 +704,7 @@ export const AccountPickerTrigger = forwardRef<HTMLButtonElement, AccountPickerT
   (
     {
       account,
+      previousValue,
       label = 'Account',
       placeholder = 'Choose an account',
       open = false,
@@ -690,13 +720,16 @@ export const AccountPickerTrigger = forwardRef<HTMLButtonElement, AccountPickerT
         icon={WalletCardsIcon}
         label={placeholder}
         value={account?.name}
+        previousValue={previousValue}
         open={open}
         disabled={disabled}
         className={className}
         {...buttonProps}
         aria-label={`${label}: ${account?.name || `Choose ${label.toLowerCase()}`}`}
       >
-        {account ? <AccountPillIdentity account={account} expanded={open} /> : null}
+        {account ? (
+          <AccountPillIdentity account={account} expanded={open} previousValue={previousValue} />
+        ) : null}
       </AttributeChip>
     )
   }
@@ -859,8 +892,9 @@ function TransferMoneyPanel({
   )
 }
 
-function TagPicker({
+export function TagPicker({
   value,
+  previousValue,
   options,
   onValueChange,
   disabled,
@@ -870,6 +904,7 @@ function TagPicker({
   options: string[]
   onValueChange: (value: string) => void
   disabled?: boolean
+  previousValue?: string
   invalid?: boolean
 }) {
   const [open, setOpen] = useState(false)
@@ -897,6 +932,7 @@ function TagPicker({
         <AttributeChip
           icon={HashtagIcon}
           label="Ledger tag"
+          previousValue={previousValue}
           value={displayValue}
           open={open}
           aria-invalid={invalid}
@@ -953,6 +989,7 @@ function TagPicker({
 
 export function DatePickerChip({
   value,
+  previousValue,
   onValueChange,
   disabled,
   trigger,
@@ -960,6 +997,7 @@ export function DatePickerChip({
   value: string
   onValueChange: (value: string) => void
   disabled?: boolean
+  previousValue?: string
   /** Custom PopoverTrigger (asChild). Defaults to the add-transaction date chip. */
   trigger?: ReactElement
 }) {
@@ -1011,6 +1049,7 @@ export function DatePickerChip({
     <AttributeChip
       icon={Calendar03Icon}
       label="Date"
+      previousValue={previousValue}
       value={formatDateChipLabel(value, timezone)}
       open={open}
       disabled={disabled}
@@ -1224,6 +1263,8 @@ export function AccountTransactionCreateForm({
   onSubmittingChange,
   presentation = 'dialog',
 }: AccountTransactionCreateFormProps) {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const timezone = useProfileTimezone()
   const { currency: reportingCurrency } = useReportingCurrency()
   const isPanel = presentation === 'panel'
@@ -1650,19 +1691,20 @@ export function AccountTransactionCreateForm({
             exclude_from_ei: transaction.exclude_from_ei ?? false,
           }
         : {}
-      const result = transaction
-        ? await updateTransaction.mutateAsync(
-            subscriptionAccountingLocked
-              ? {
-                  id: transaction.id,
-                  description: request.description,
-                  category_id: request.category_id,
-                  tags: request.tags,
-                  exclude_from_budget: transaction.exclude_from_budget ?? false,
-                  exclude_from_ei: transaction.exclude_from_ei ?? false,
-                }
-              : { id: transaction.id, ...request, ...editOnlyPatch }
-          )
+      const updateRequest = transaction
+        ? subscriptionAccountingLocked
+          ? {
+              id: transaction.id,
+              description: request.description,
+              category_id: request.category_id,
+              tags: request.tags,
+              exclude_from_budget: transaction.exclude_from_budget ?? false,
+              exclude_from_ei: transaction.exclude_from_ei ?? false,
+            }
+          : { id: transaction.id, ...request, ...editOnlyPatch }
+        : null
+      const result = updateRequest
+        ? await updateTransaction.mutateAsync(updateRequest)
         : createRequest
           ? await createRequest(request)
           : await createTransaction.mutateAsync(request)
@@ -1677,8 +1719,92 @@ export function AccountTransactionCreateForm({
         return
       }
 
-      toast.success(transaction ? 'Transaction updated' : 'Transaction added', {
+      const created = !transaction ? result.transaction : null
+      const createdId = created?.id
+      const createdRevision = created?.journal_entry_id
+      const updatedId = transaction && result.transaction?.id
+      const updatedRevision = transaction && result.transaction?.journal_entry_id
+      const beforeUpdate = transaction
+        ? {
+            ...transaction,
+            amount: initialAmount,
+            currency: initialCurrency,
+          }
+        : null
+      const updateFields =
+        updateRequest && beforeUpdate
+          ? Object.keys(updateRequest).filter(
+              (field) =>
+                field !== 'id' &&
+                field in beforeUpdate &&
+                JSON.stringify(updateRequest[field as keyof typeof updateRequest]) !==
+                  JSON.stringify(beforeUpdate[field as keyof typeof beforeUpdate])
+            )
+          : []
+      const canUndoUpdate = Boolean(
+        updatedId &&
+          updatedRevision &&
+          updateRequest &&
+          beforeUpdate &&
+          updateFields.length > 0 &&
+          Object.keys(updateRequest).every((field) => field === 'id' || field in beforeUpdate)
+      )
+      const viewId = result.transaction?.id ?? transaction?.id
+      const undo =
+        createdId && createdRevision
+          ? () => undoCreatedTransaction(createdId, createdRevision)
+          : canUndoUpdate && updatedId && updatedRevision && beforeUpdate
+            ? () => undoUpdatedTransaction(updatedId, updatedRevision, beforeUpdate, updateFields)
+            : null
+      let undoing = false
+      const toastId = toast.success(transaction ? 'Transaction updated' : 'Transaction added', {
         description: description.trim(),
+        action: (
+          <Button
+            size="xs"
+            className={undo ? undefined : 'ml-auto'}
+            onClick={() => {
+              toast.dismiss(toastId)
+              navigate(
+                viewId
+                  ? `/transactions?transaction_id=${encodeURIComponent(viewId)}`
+                  : '/transactions'
+              )
+            }}
+          >
+            View
+          </Button>
+        ),
+        cancel: undo ? (
+          <Button
+            size="xs"
+            variant="outline"
+            className="ml-auto rounded-full"
+            onClick={() => {
+              if (undoing) return
+              undoing = true
+              void undo()
+                .then(() => {
+                  toast.dismiss(toastId)
+                  void invalidateLedgerDerivedQueries(queryClient).catch(() => {
+                    toast.warning('Undo succeeded; reload to refresh the ledger.')
+                  })
+                  toast.success(
+                    transaction ? 'Transaction update undone' : 'Transaction addition undone'
+                  )
+                })
+                .catch((error) => {
+                  toast.dismiss(toastId)
+                  toast.error('Could not undo', {
+                    description: error instanceof Error ? error.message : 'Please try again.',
+                  })
+                })
+            }}
+          >
+            Undo
+          </Button>
+        ) : undefined,
+        duration: 5_000,
       })
       onCreated()
     } catch (error) {
@@ -1867,7 +1993,7 @@ export function AccountTransactionCreateForm({
         onSubmit={(event) => void handleSubmit(event)}
         noValidate
         className={cn(
-          'flex min-h-0 flex-1 flex-col text-[16px] font-normal tracking-[-0.01em] [font-family:var(--font-family-sans)]',
+          'flex min-h-0 flex-1 flex-col',
           // Dialog host is overflow-visible (so the status pill can sit below the
           // card); the form itself re-clips content to the card radius.
           !isPanel && 'overflow-hidden rounded-[18px]'
@@ -1876,274 +2002,271 @@ export function AccountTransactionCreateForm({
         data-mode={isEdit ? 'edit' : 'create'}
         data-transaction-type={type}
       >
-        <header
-          className={cn(
-            'flex h-14 shrink-0 items-center px-5',
-            isPanel ? 'justify-start border-b border-zinc-100' : 'justify-between'
-          )}
-        >
-          <div className="flex min-w-0 items-center gap-1.5 text-[13px] text-zinc-500">
-            <TypePicker
-              value={type}
-              onValueChange={selectType}
-              disabled={transactionPending || lockType || subscriptionAccountingLocked}
-            />
-            {isPanel ? (
-              <>
-                <h2 className="truncate text-[15px] font-medium leading-normal tracking-[-0.015em] text-zinc-900">
-                  {headerTitle}
-                </h2>
-                <p className="sr-only">
-                  {isEdit
-                    ? 'Update this expense, income entry, or transfer.'
-                    : 'Add an expense, income entry, or transfer to the ledger.'}
-                </p>
-              </>
-            ) : (
-              <>
-                <HugeiconsIcon
-                  icon={ArrowRight01Icon}
-                  size={12}
-                  strokeWidth={1.8}
-                  className="shrink-0 text-zinc-300"
-                  aria-hidden
+        <TransactionFormLayout
+          panel={isPanel}
+          header={
+            <>
+              <div className="flex min-w-0 items-center gap-1.5 text-[13px] text-zinc-500">
+                <TypePicker
+                  value={type}
+                  onValueChange={selectType}
+                  disabled={transactionPending || lockType || subscriptionAccountingLocked}
                 />
-                {suggestedTitle ? (
+                {isPanel ? (
                   <>
-                    <DialogTitle className="sr-only">{headerTitle}</DialogTitle>
-                    <TitleSuggestionPill
-                      title={suggestedTitle}
-                      confidence={suggestion?.title_confidence}
-                      disabled={transactionPending}
-                      onAccept={() => {
-                        setDescription(suggestedTitle)
-                        setTitleSuggestionDismissedKey(suggestionInputKey)
-                        setSubmitError(null)
-                      }}
-                      onDismiss={() => setTitleSuggestionDismissedKey(suggestionInputKey)}
-                    />
+                    <h2 className="truncate text-[15px] font-medium leading-normal tracking-[-0.015em] text-zinc-900">
+                      {headerTitle}
+                    </h2>
+                    <p className="sr-only">
+                      {isEdit
+                        ? 'Update this expense, income entry, or transfer.'
+                        : 'Add an expense, income entry, or transfer to the ledger.'}
+                    </p>
                   </>
                 ) : (
-                  <DialogTitle className="truncate text-[13px] font-medium leading-normal tracking-normal text-zinc-800">
-                    {headerTitle}
-                  </DialogTitle>
+                  <>
+                    <HugeiconsIcon
+                      icon={ArrowRight01Icon}
+                      size={12}
+                      strokeWidth={1.8}
+                      className="shrink-0 text-zinc-300"
+                      aria-hidden
+                    />
+                    {suggestedTitle ? (
+                      <>
+                        <DialogTitle className="sr-only">{headerTitle}</DialogTitle>
+                        <TitleSuggestionPill
+                          title={suggestedTitle}
+                          confidence={suggestion?.title_confidence}
+                          disabled={transactionPending}
+                          onAccept={() => {
+                            setDescription(suggestedTitle)
+                            setTitleSuggestionDismissedKey(suggestionInputKey)
+                            setSubmitError(null)
+                          }}
+                          onDismiss={() => setTitleSuggestionDismissedKey(suggestionInputKey)}
+                        />
+                      </>
+                    ) : (
+                      <DialogTitle className="truncate text-[13px] font-medium leading-normal tracking-normal text-zinc-800">
+                        {headerTitle}
+                      </DialogTitle>
+                    )}
+                    <DialogDescription className="sr-only">
+                      {isEdit
+                        ? 'Update this expense, income entry, or transfer.'
+                        : 'Add an expense, income entry, or transfer to the ledger.'}
+                    </DialogDescription>
+                  </>
                 )}
-                <DialogDescription className="sr-only">
-                  {isEdit
-                    ? 'Update this expense, income entry, or transfer.'
-                    : 'Add an expense, income entry, or transfer to the ledger.'}
-                </DialogDescription>
-              </>
-            )}
-          </div>
-          {isPanel ? null : (
-            <button
-              type="button"
-              onClick={onCancel}
-              aria-label={isEdit ? 'Close edit transaction' : 'Close new transaction'}
-              disabled={transactionPending}
-              className="flex size-8 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-[color,background-color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-800 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
-            </button>
-          )}
-        </header>
-
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-3 sm:pb-4">
-          <div className="flex min-h-0 flex-1 flex-col pt-3">
-            {type === 'transfer' ? (
-              <TransferMoneyPanel
-                sourceInvalid={submitAttempted && sourceInvalid}
-                destinationInvalid={submitAttempted && destinationInvalid}
-                sourceAccounts={sourceAccounts}
-                destinationAccounts={destinationAccounts}
-                sourceAccountId={sourceAccountId}
-                destinationAccountId={destinationAccountId}
-                accountsLoading={accountsLoading}
-                canSwap={canSwapTransferAccounts}
-                sourceAccountLocked={lockSourceAccount || subscriptionAccountingLocked}
-                destinationAccountLocked={lockDestinationAccount || subscriptionAccountingLocked}
-                onSourceAccountChange={selectSourceAccount}
-                onDestinationAccountChange={selectDestinationAccount}
-                onSwap={swapTransferAccounts}
-                amount={amount}
-                amountInputRef={amountRef}
-                amountInvalid={submitAttempted && amountInvalid}
-                receivedAmount={receivedAmount}
-                receivedAmountInvalid={submitAttempted && receivedAmountInvalid}
-                sourceCurrency={sourceCurrency}
-                destinationCurrency={destinationCurrency}
-                disabled={transactionPending || subscriptionAccountingLocked}
-                crossCurrency={isCrossCurrencyTransfer}
-                marketExchangeRate={marketExchangeRate}
-                fxRatesLoading={fxRatesLoading}
-                onAmountChange={(value) => {
-                  updateDecimalInput(value, setAmount)
-                  setSubmitError(null)
-                }}
-                onReceivedAmountChange={(value) => {
-                  updateDecimalInput(value, setReceivedAmount)
-                  setReceivedAmountTouched(true)
-                  setSubmitError(null)
-                }}
-              />
-            ) : (
-              <CurrencyAmountInput
-                id="new-transaction"
-                sign={type === 'income' ? '+' : '−'}
-                currency={currency}
-                amount={amount}
-                amountInputRef={amountRef}
-                amountAriaInvalid={submitAttempted && amountInvalid}
-                onAmountChange={(value) => {
-                  updateDecimalInput(value, setAmount)
-                  setSubmitError(null)
-                }}
-                disabled={transactionPending || subscriptionAccountingLocked}
-                required
-                className={cn(
-                  'shrink-0',
-                  submitAttempted && amountInvalid && 'border-red-300 focus-within:border-red-300'
+              </div>
+              {isPanel ? null : (
+                <button
+                  type="button"
+                  onClick={onCancel}
+                  aria-label={isEdit ? 'Close edit transaction' : 'Close new transaction'}
+                  disabled={transactionPending}
+                  className="flex size-8 shrink-0 items-center justify-center rounded-full text-zinc-400 transition-[color,background-color,transform] duration-150 hover:bg-zinc-100 hover:text-zinc-800 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
+                </button>
+              )}
+            </>
+          }
+          footer={
+            <>
+              <div className="mb-3 flex min-h-[26px] flex-wrap items-center gap-1.5 text-[12px]">
+                <span
+                  data-testid="vestry-intelligence-logo"
+                  data-matching={suggestionsMatching ? 'true' : 'false'}
+                  className="relative inline-flex size-4 shrink-0 items-center justify-center overflow-visible text-zinc-400"
+                  aria-hidden
+                >
+                  <HugeiconsIcon
+                    icon={BulbChargingIcon}
+                    size={16}
+                    strokeWidth={1.7}
+                    className="text-zinc-400"
+                  />
+                  {suggestionsMatching && !prefersReducedMotion ? (
+                    <motion.span
+                      data-testid="quick-suggestions-bulb-pulse"
+                      className="pointer-events-none absolute inset-0 inline-flex items-center justify-center"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: [0, 1, 0] }}
+                      transition={{
+                        duration: 1.15,
+                        ease: 'easeInOut',
+                        repeat: Number.POSITIVE_INFINITY,
+                      }}
+                    >
+                      <HugeiconsIcon
+                        icon={BulbChargingIcon}
+                        size={16}
+                        strokeWidth={1.7}
+                        className="text-zinc-800 [&_path:first-child]:opacity-0"
+                      />
+                    </motion.span>
+                  ) : null}
+                </span>
+                {suggestionsMatching ? (
+                  <Shimmer
+                    as="span"
+                    duration={1.8}
+                    spread={1.6}
+                    textSwapOnChange={false}
+                    className="text-[13px] font-normal"
+                  >
+                    Quick suggestions
+                  </Shimmer>
+                ) : (
+                  <span className="text-[13px] font-normal text-zinc-500">Quick suggestions</span>
                 )}
-              />
-            )}
-            <textarea
-              aria-label="Description"
-              aria-invalid={submitAttempted && descriptionInvalid}
-              value={description}
-              onChange={(event) => {
-                setDescription(event.target.value)
+                {suggestionsReady && suggestionsQuery.isError ? (
+                  <output className="inline-flex items-center gap-1 text-[12px] text-zinc-400">
+                    Suggestions unavailable
+                    <button
+                      type="button"
+                      className="rounded-full px-1.5 py-0.5 text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+                      onClick={() => void suggestionsQuery.refetch()}
+                    >
+                      Retry
+                    </button>
+                  </output>
+                ) : null}
+                {suggestedAccount ? (
+                  <SuggestionCandidate
+                    confidence={suggestion?.top_account_confidence}
+                    label={`Use suggested account: ${suggestedAccount.name}`}
+                    onSelect={() => selectSourceAccount(suggestedAccount.id)}
+                    disabled={transactionPending || subscriptionAccountingLocked}
+                  >
+                    <AccountPillIdentity account={suggestedAccount} />
+                  </SuggestionCandidate>
+                ) : null}
+                {suggestionsMatching && !suggestion?.top_account && !sourceAccountId ? (
+                  <SuggestionSkeleton label="Matching account" width="w-[208px]" />
+                ) : null}
+                {suggestedCategory ? (
+                  <SuggestionCandidate
+                    confidence={suggestion?.top_category_confidence}
+                    label={`Use suggested category: ${suggestedCategory.full_path || suggestedCategory.name}`}
+                    onSelect={() => {
+                      setCategoryTouched(true)
+                      setCategoryId(suggestedCategory.id)
+                      setSubmitError(null)
+                    }}
+                    disabled={transactionPending}
+                  >
+                    <HugeiconsIcon icon={Layers01Icon} size={14} strokeWidth={1.7} aria-hidden />
+                    <span className="truncate">
+                      {suggestedCategory.full_path || suggestedCategory.name}
+                    </span>
+                  </SuggestionCandidate>
+                ) : null}
+                {suggestionsMatching && !suggestion?.top_category && !categoryId ? (
+                  <SuggestionSkeleton label="Matching category" width="w-[104px]" />
+                ) : null}
+                {suggestedTag ? (
+                  <SuggestionCandidate
+                    confidence={suggestion?.tag_confidence}
+                    label={`Use suggested ledger tag: ${shortBusinessTagLabel(suggestedTag)}`}
+                    onSelect={() => {
+                      setTagTouched(true)
+                      setFormTag(suggestedTag)
+                    }}
+                    disabled={transactionPending}
+                  >
+                    <HugeiconsIcon icon={HashtagIcon} size={14} strokeWidth={1.7} aria-hidden />
+                    <span className="truncate">{shortBusinessTagLabel(suggestedTag)}</span>
+                  </SuggestionCandidate>
+                ) : null}
+                {suggestionsMatching && !suggestion?.suggested_tags?.length && !formTag ? (
+                  <SuggestionSkeleton label="Matching ledger tag" width="w-[76px]" />
+                ) : null}
+              </div>
+              {chipRow}
+            </>
+          }
+        >
+          {type === 'transfer' ? (
+            <TransferMoneyPanel
+              sourceInvalid={submitAttempted && sourceInvalid}
+              destinationInvalid={submitAttempted && destinationInvalid}
+              sourceAccounts={sourceAccounts}
+              destinationAccounts={destinationAccounts}
+              sourceAccountId={sourceAccountId}
+              destinationAccountId={destinationAccountId}
+              accountsLoading={accountsLoading}
+              canSwap={canSwapTransferAccounts}
+              sourceAccountLocked={lockSourceAccount || subscriptionAccountingLocked}
+              destinationAccountLocked={lockDestinationAccount || subscriptionAccountingLocked}
+              onSourceAccountChange={selectSourceAccount}
+              onDestinationAccountChange={selectDestinationAccount}
+              onSwap={swapTransferAccounts}
+              amount={amount}
+              amountInputRef={amountRef}
+              amountInvalid={submitAttempted && amountInvalid}
+              receivedAmount={receivedAmount}
+              receivedAmountInvalid={submitAttempted && receivedAmountInvalid}
+              sourceCurrency={sourceCurrency}
+              destinationCurrency={destinationCurrency}
+              disabled={transactionPending || subscriptionAccountingLocked}
+              crossCurrency={isCrossCurrencyTransfer}
+              marketExchangeRate={marketExchangeRate}
+              fxRatesLoading={fxRatesLoading}
+              onAmountChange={(value) => {
+                updateDecimalInput(value, setAmount)
                 setSubmitError(null)
               }}
-              placeholder="What is this transaction for?"
-              maxLength={500}
-              disabled={transactionPending}
+              onReceivedAmountChange={(value) => {
+                updateDecimalInput(value, setReceivedAmount)
+                setReceivedAmountTouched(true)
+                setSubmitError(null)
+              }}
+            />
+          ) : (
+            <CurrencyAmountInput
+              id="new-transaction"
+              sign={type === 'income' ? '+' : '−'}
+              currency={currency}
+              amount={amount}
+              amountInputRef={amountRef}
+              amountAriaInvalid={submitAttempted && amountInvalid}
+              onAmountChange={(value) => {
+                updateDecimalInput(value, setAmount)
+                setSubmitError(null)
+              }}
+              disabled={transactionPending || subscriptionAccountingLocked}
+              required
               className={cn(
-                'w-full min-h-16 flex-1 resize-none rounded-[16px] border-0 bg-gradient-to-b from-zinc-50/80 to-white px-3.5 py-3 text-[15px] font-normal leading-[1.5] tracking-[-0.01em] text-zinc-900 outline-none [font-family:var(--font-family-sans)] placeholder:text-zinc-400',
-                'transition-[opacity] disabled:opacity-50',
-                'focus:from-zinc-50/90 focus:to-white',
-                submitAttempted &&
-                  descriptionInvalid &&
-                  'from-red-50/60 to-white focus:from-red-50/70 focus:to-white',
-                type === 'transfer' ? 'mt-4' : 'mt-6'
+                'shrink-0',
+                submitAttempted && amountInvalid && 'border-red-300 focus-within:border-red-300'
               )}
             />
-          </div>
-
-          <div className="shrink-0 pt-4">
-            <div className="mb-3 flex min-h-[26px] flex-wrap items-center gap-1.5 text-[12px]">
-              <span
-                data-testid="vestry-intelligence-logo"
-                data-matching={suggestionsMatching ? 'true' : 'false'}
-                className="relative inline-flex size-4 shrink-0 items-center justify-center overflow-visible text-zinc-400"
-                aria-hidden
-              >
-                <HugeiconsIcon
-                  icon={BulbChargingIcon}
-                  size={16}
-                  strokeWidth={1.7}
-                  className="text-zinc-400"
-                />
-                {suggestionsMatching && !prefersReducedMotion ? (
-                  <motion.span
-                    data-testid="quick-suggestions-bulb-pulse"
-                    className="pointer-events-none absolute inset-0 inline-flex items-center justify-center"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: [0, 1, 0] }}
-                    transition={{
-                      duration: 1.15,
-                      ease: 'easeInOut',
-                      repeat: Number.POSITIVE_INFINITY,
-                    }}
-                  >
-                    <HugeiconsIcon
-                      icon={BulbChargingIcon}
-                      size={16}
-                      strokeWidth={1.7}
-                      className="text-zinc-800 [&_path:first-child]:opacity-0"
-                    />
-                  </motion.span>
-                ) : null}
-              </span>
-              {suggestionsMatching ? (
-                <Shimmer
-                  as="span"
-                  duration={1.8}
-                  spread={1.6}
-                  textSwapOnChange={false}
-                  className="text-[13px] font-normal"
-                >
-                  Quick suggestions
-                </Shimmer>
-              ) : (
-                <span className="text-[13px] font-normal text-zinc-500">Quick suggestions</span>
-              )}
-              {suggestionsReady && suggestionsQuery.isError ? (
-                <output className="inline-flex items-center gap-1 text-[12px] text-zinc-400">
-                  Suggestions unavailable
-                  <button
-                    type="button"
-                    className="rounded-full px-1.5 py-0.5 text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
-                    onClick={() => void suggestionsQuery.refetch()}
-                  >
-                    Retry
-                  </button>
-                </output>
-              ) : null}
-              {suggestedAccount ? (
-                <SuggestionCandidate
-                  confidence={suggestion?.top_account_confidence}
-                  label={`Use suggested account: ${suggestedAccount.name}`}
-                  onSelect={() => selectSourceAccount(suggestedAccount.id)}
-                  disabled={transactionPending || subscriptionAccountingLocked}
-                >
-                  <AccountPillIdentity account={suggestedAccount} />
-                </SuggestionCandidate>
-              ) : null}
-              {suggestionsMatching && !suggestion?.top_account && !sourceAccountId ? (
-                <SuggestionSkeleton label="Matching account" width="w-[208px]" />
-              ) : null}
-              {suggestedCategory ? (
-                <SuggestionCandidate
-                  confidence={suggestion?.top_category_confidence}
-                  label={`Use suggested category: ${suggestedCategory.full_path || suggestedCategory.name}`}
-                  onSelect={() => {
-                    setCategoryTouched(true)
-                    setCategoryId(suggestedCategory.id)
-                    setSubmitError(null)
-                  }}
-                  disabled={transactionPending}
-                >
-                  <HugeiconsIcon icon={Layers01Icon} size={14} strokeWidth={1.7} aria-hidden />
-                  <span className="truncate">
-                    {suggestedCategory.full_path || suggestedCategory.name}
-                  </span>
-                </SuggestionCandidate>
-              ) : null}
-              {suggestionsMatching && !suggestion?.top_category && !categoryId ? (
-                <SuggestionSkeleton label="Matching category" width="w-[104px]" />
-              ) : null}
-              {suggestedTag ? (
-                <SuggestionCandidate
-                  confidence={suggestion?.tag_confidence}
-                  label={`Use suggested ledger tag: ${shortBusinessTagLabel(suggestedTag)}`}
-                  onSelect={() => {
-                    setTagTouched(true)
-                    setFormTag(suggestedTag)
-                  }}
-                  disabled={transactionPending}
-                >
-                  <HugeiconsIcon icon={HashtagIcon} size={14} strokeWidth={1.7} aria-hidden />
-                  <span className="truncate">{shortBusinessTagLabel(suggestedTag)}</span>
-                </SuggestionCandidate>
-              ) : null}
-              {suggestionsMatching && !suggestion?.suggested_tags?.length && !formTag ? (
-                <SuggestionSkeleton label="Matching ledger tag" width="w-[76px]" />
-              ) : null}
-            </div>
-            {chipRow}
-          </div>
-        </div>
+          )}
+          <textarea
+            aria-label="Description"
+            aria-invalid={submitAttempted && descriptionInvalid}
+            value={description}
+            onChange={(event) => {
+              setDescription(event.target.value)
+              setSubmitError(null)
+            }}
+            placeholder="What is this transaction for?"
+            maxLength={500}
+            disabled={transactionPending}
+            className={cn(
+              TRANSACTION_DESCRIPTION_CLASS,
+              'transition-[opacity] disabled:opacity-50',
+              'focus:from-zinc-50/90 focus:to-white',
+              submitAttempted &&
+                descriptionInvalid &&
+                'from-red-50/60 to-white focus:from-red-50/70 focus:to-white',
+              type === 'transfer' ? 'mt-4' : 'mt-6'
+            )}
+          />
+        </TransactionFormLayout>
       </form>
       {statusPill}
     </>

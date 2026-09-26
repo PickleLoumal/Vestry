@@ -1,4 +1,5 @@
 import type { ChatMention } from '@/pages/ChatPage/mentions/types'
+import type { ChatAttachmentReferenceModel } from '@/shared/api/generated/model'
 
 /**
  * Explicit user request to run this turn as a Financial Mission.
@@ -11,17 +12,19 @@ export interface FinancialMissionIntent {
   expectedNodes?: number
 }
 
-export interface ChatImageAttachment {
-  id: string
-  name: string
-  url: string
+export interface ChatImageAttachment extends ChatAttachmentReferenceModel {
+  /** Local-only preview; never persisted or sent to the backend. */
+  previewUrl?: string
   detail: 'auto' | 'low' | 'high' | 'original'
 }
+
+export type ChatFileAttachment = ChatAttachmentReferenceModel
 
 export interface ChatTurnSendPayload {
   query: string
   mentions: ChatMention[]
   images?: ChatImageAttachment[]
+  files?: ChatFileAttachment[]
   financialMissionIntent?: FinancialMissionIntent
 }
 
@@ -31,6 +34,7 @@ export interface ChatTurnSubmission {
   query: string
   mentions: ChatMention[]
   images?: ChatImageAttachment[]
+  files?: ChatFileAttachment[]
   model: string
   effort: string
   currentRoute?: string | null
@@ -115,7 +119,15 @@ const emptyThreadQueue = (): ThreadQueueState => ({
 const copySubmission = (submission: ChatTurnSubmission): ChatTurnSubmission => ({
   ...submission,
   mentions: submission.mentions.map((mention) => ({ ...mention })),
-  images: (submission.images ?? []).map((image) => ({ ...image })),
+  ...(submission.images
+    ? {
+        images: submission.images.map(({ previewUrl: localPreviewUrl, ...image }) => {
+          void localPreviewUrl
+          return { ...image }
+        }),
+      }
+    : {}),
+  ...(submission.files ? { files: submission.files.map((file) => ({ ...file })) } : {}),
   createdAt: submission.createdAt ?? Date.now(),
 })
 
@@ -634,9 +646,15 @@ export class QueuedFollowUpsStore {
 
   async deleteForTransport(
     threadId: string,
-    clientUserMessageId: string
-  ): Promise<ChatTurnSubmission | null> {
-    return this.withTransportLock(threadId, () => {
+    clientUserMessageId: string,
+    beforeRemove?: (submission: ChatTurnSubmission) => Promise<void>
+  ): Promise<{ removed: ChatTurnSubmission; next: ChatTurnSubmission | null } | null> {
+    return this.withTransportLock(threadId, async () => {
+      const candidate = this.state(threadId).items.find(
+        (item) => item.submission.clientUserMessageId === clientUserMessageId
+      )
+      if (!candidate) return null
+      await beforeRemove?.(candidate.submission)
       const removed = this.takeQueued(threadId, clientUserMessageId)
       if (!removed) return null
       const state = this.state(threadId)
@@ -646,14 +664,14 @@ export class QueuedFollowUpsStore {
         state.pausedReason ||
         state.items.length === 0
       ) {
-        return null
+        return { removed, next: null }
       }
       const next = state.items[0]
-      if (!next) return null
+      if (!next) return { removed, next: null }
       next.delivery = 'pendingStart'
       state.startPending = next.submission
       this.changed(threadId)
-      return next.submission
+      return { removed, next: next.submission }
     })
   }
 

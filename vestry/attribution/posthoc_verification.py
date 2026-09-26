@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from vestry.attribution.quantity_parser import parse_visible_quantities, normalize_visible_unit
+
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
@@ -19,6 +21,7 @@ from vestry.attribution.contracts import (
     AttributionModel,
     EvidenceItem,
     StructuredEvidenceSpan,
+    TextEvidenceSpan,
 )
 from vestry.attribution.formula_constants import normalize_typed_formula_constant
 from vestry.attribution.scope import (
@@ -34,8 +37,9 @@ from vestry.attribution.source_locator import (
 )
 from vestry.attribution.source_snapshot import ToolResultProofRef, ToolResultSnapshot
 from vestry.attribution.validation import validate_attribution
+from vestry.canonical_json import canonical_json_bytes
 
-POSTHOC_ALGORITHM_VERSION = "snapshot-source-v12"
+POSTHOC_ALGORITHM_VERSION = "snapshot-source-v17"
 
 VerificationStatus = Literal["passed", "failed", "unverifiable", "not_applicable"]
 CheckStatus = Literal["passed", "failed", "unverifiable", "not_applicable"]
@@ -63,8 +67,6 @@ def _requires_tool_result_proof(
     *,
     formula_output_ids: set[str],
 ) -> bool:
-    if item.source == "user":
-        return False
     return not (
         item.evidence_id in formula_output_ids
         and item.tool_name == DETERMINISTIC_FORMULA_TOOL_NAME
@@ -253,16 +255,6 @@ def _period_check(
     )
 
 
-def _canonical_json(value: Any) -> str:
-    return json.dumps(
-        value,
-        allow_nan=False,
-        ensure_ascii=False,
-        separators=(",", ":"),
-        sort_keys=True,
-    )
-
-
 def _raw_fields_check(
     item: EvidenceItem,
     *,
@@ -276,7 +268,7 @@ def _raw_fields_check(
             "No separate raw-field projection was captured.",
         )
     try:
-        raw_fields_json = _canonical_json(raw_fields)
+        raw_fields_json = canonical_json_bytes(raw_fields)
     except (TypeError, ValueError):
         return _check(
             "RAW_FIELDS_INVALID",
@@ -290,7 +282,7 @@ def _raw_fields_check(
                 "unverifiable",
                 "The raw-field projection has no bound canonical source record.",
             )
-        source_record_matches = raw_fields_json == _canonical_json(source_record)
+        source_record_matches = raw_fields_json == canonical_json_bytes(source_record)
         return _check(
             "RAW_FIELDS_RECOMPUTED" if source_record_matches else "RAW_FIELDS_MISMATCH",
             "passed" if source_record_matches else "failed",
@@ -444,7 +436,24 @@ def _scope_check(
         )
     field_parent = resolved_source.field_parent if resolved_source is not None else None
     source_scope_owner: Mapping[str, Any] | None = None
-    if scope_kind == "formula_derivation" and field_parent is not None:
+    source_scope_locator = str(item.metadata.get("source_scope_locator") or "").strip()
+    if source_scope_locator:
+        try:
+            located_scope = resolve_source_locator_context(
+                snapshot.canonical_payload,
+                source_scope_locator,
+            ).value
+        except (IndexError, KeyError, TypeError):
+            located_scope = None
+        source_scope_owner = (
+            located_scope if isinstance(located_scope, Mapping) else None
+        )
+        source_scope = (
+            source_scope_owner.get("scope_payload")
+            if source_scope_owner is not None
+            else None
+        )
+    elif scope_kind == "formula_derivation" and field_parent is not None:
         source_scope = field_parent.get("derived_scope")
         source_scope_owner = field_parent
     else:
@@ -493,7 +502,7 @@ def _scope_check(
         or ""
     )
     recomputed = (
-        scope_fingerprint(source_scope_payload, digest_length=len(expected))
+        scope_fingerprint(source_scope_payload)
         if expected
         else ""
     )
@@ -629,7 +638,15 @@ def _decimal_from_raw(value: Any) -> Decimal:
             if key in value:
                 return _decimal_from_raw(value[key])
         raise InvalidOperation
-    candidate = Decimal(str(value))
+    try:
+        candidate = Decimal(str(value))
+    except InvalidOperation:
+        if not isinstance(value, str):
+            raise
+        quantities = parse_visible_quantities(value)
+        if len(quantities) != 1:
+            raise
+        candidate = quantities[0].decimal_value
     if not candidate.is_finite():
         raise InvalidOperation
     return candidate
@@ -663,14 +680,6 @@ def _source_checks(
     sources_by_id: Mapping[str, Any],
     spans_by_id: Mapping[str, Any],
 ) -> tuple[list[PostHocVerificationCheck], ResolvedSourceLocator | None]:
-    if item.source == "user":
-        return [
-            _check(
-                "USER_SNAPSHOT_BOUND",
-                "passed",
-                "The value is bound to the immutable user-query text snapshot.",
-            )
-        ], None
     if snapshot is None:
         return [
             _check(
@@ -700,14 +709,17 @@ def _source_checks(
         )
     )
 
-    structured_spans = [
+    source_spans = [
         span
         for span_id in item.source_span_ids
-        if isinstance((span := spans_by_id.get(span_id)), StructuredEvidenceSpan)
+        if isinstance(
+            (span := spans_by_id.get(span_id)),
+            (StructuredEvidenceSpan, TextEvidenceSpan),
+        )
     ]
     source_hashes = {
         source.content_hash
-        for span in structured_spans
+        for span in source_spans
         if (source := sources_by_id.get(span.source_id)) is not None
     }
     metadata_hash = item.metadata.get("source_content_hash")
@@ -727,20 +739,71 @@ def _source_checks(
         )
     )
 
-    span = structured_spans[0] if structured_spans else None
+    span = source_spans[0] if source_spans else None
     if span is None:
         checks.append(
             _check(
                 "STRUCTURED_SOURCE_SPAN_MISSING",
                 "failed",
-                "Tool evidence has no structured source locator.",
+                "Evidence has no source span.",
             )
         )
         return checks, None
+    if isinstance(span, TextEvidenceSpan):
+        input_kind = str(item.metadata.get("input_kind") or "").strip()
+        text_locator = str(item.metadata.get("source_text_locator") or "").strip()
+        try:
+            text_context = resolve_source_locator_context(
+                snapshot.canonical_payload,
+                text_locator,
+            )
+        except (IndexError, KeyError, TypeError):
+            text_context = None
+        source_text = text_context.value if text_context is not None else None
+        text_hash = (
+            hashlib.sha256(source_text.encode("utf-8")).hexdigest()
+            if isinstance(source_text, str)
+            else None
+        )
+        encoded_text = (
+            source_text.encode("utf-8") if isinstance(source_text, str) else b""
+        )
+        try:
+            source_quote = encoded_text[span.start_byte : span.end_byte].decode("utf-8")
+        except UnicodeDecodeError:
+            source_quote = None
+        text_matches = (
+            bool(input_kind)
+            and snapshot.canonical_payload.get("kind") == input_kind
+            and text_context is not None
+            and isinstance(text_context.field_parent, Mapping)
+            and text_context.field_parent.get("text_sha256") == text_hash
+            and item.metadata.get("source_text_hash") == text_hash
+            and item.source_revision == f"sha256:{text_hash}"
+            and span.source_revision == item.source_revision
+            and source_quote == span.quote
+            and hashlib.sha256(span.quote.encode("utf-8")).hexdigest()
+            == span.quote_hash
+        )
+        check_prefix = (
+            "USER_QUERY_TEXT" if input_kind == "user_query" else "RETRIEVED_TEXT"
+        )
+        checks.append(
+            _check(
+                f"{check_prefix}_BOUND" if text_matches else f"{check_prefix}_MISMATCH",
+                "passed" if text_matches else "failed",
+                "The text value is bound to its immutable UTF-8 source span."
+                if text_matches
+                else "The text proof does not reproduce its source span.",
+            )
+        )
+        locator = item.locator
+    else:
+        locator = span.locator
     try:
         resolved_source = resolve_source_locator_context(
             snapshot.canonical_payload,
-            span.locator,
+            locator,
         )
     except (IndexError, KeyError, TypeError):
         if item.kind == "calculation":
@@ -748,7 +811,7 @@ def _source_checks(
                 _check(
                     "DERIVED_LOCATOR_NOT_MATERIALIZED",
                     "not_applicable",
-                    "The derived value is verified through its stored Decimal formula.",
+                    "The derived value is verified through its stored derivation.",
                 )
             )
             return checks, None
@@ -759,7 +822,7 @@ def _source_checks(
                     "unverifiable",
                     (
                         "The derived value has neither a materialized source "
-                        "field nor a stored Decimal formula."
+                        "field nor a stored derivation."
                     ),
                 )
             )
@@ -799,6 +862,10 @@ def _source_checks(
         )
         if raw_currency in (None, ""):
             raw_currency = snapshot.canonical_payload.get("currency")
+        if raw_currency in (None, "") and isinstance(raw_value, str):
+            visible_quantities = parse_visible_quantities(raw_value)
+            if len(visible_quantities) == 1:
+                raw_currency = normalize_visible_unit(visible_quantities[0].unit)
         if raw_currency not in (None, ""):
             currency_matches = str(raw_currency).upper() == expected_currency
             checks.append(
@@ -814,7 +881,7 @@ def _source_checks(
             )
 
     expected_record_key = (
-        span.record_key
+        (span.record_key if isinstance(span, StructuredEvidenceSpan) else None)
         or item.metadata.get("source_record_key")
         or item.metadata.get("transaction_id")
     )
@@ -908,7 +975,6 @@ def verify_answer_snapshot(
         for evidence_id in ids:
             if evidence_id not in presented_evidence_ids:
                 presented_evidence_ids.append(evidence_id)
-
     result_cache: dict[
         str, tuple[str, tuple[str, ...], tuple[PostHocVerificationCheck, ...]]
     ] = {}
@@ -1051,10 +1117,7 @@ def verify_answer_snapshot(
                     _check(
                         "FORMULA_INPUTS_VERIFIED",
                         "passed",
-                        (
-                            "Every Decimal formula input was verified against its "
-                            "source proof."
-                        ),
+                        ("Every formula input was verified against its source proof."),
                     )
                 )
         elif item.kind == "calculation":

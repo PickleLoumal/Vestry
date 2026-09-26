@@ -53,8 +53,10 @@ export const proposalKindLabel = (group: ProposalGroupView): string => {
   if (group.kind === 'transaction_batch') {
     return group.items.length > 1 ? 'Transaction batch' : 'Transaction proposal'
   }
+  if (group.kind === 'transaction_change') return 'Transaction change'
   if (group.kind === 'budget_plan') return 'Budget plan'
   if (group.kind === 'create_subscription') return 'Subscription proposal'
+  if (group.kind === 'category_change') return 'Category change'
   if (group.kind === 'subscription_change') return 'Subscription changes'
   if (group.kind === 'create_installment') return 'Installment proposal'
   if (group.kind === 'goal_definition') return 'Goal definition'

@@ -19,7 +19,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useOutletContext, useParams } from 'react-router'
 import { toast } from 'sonner'
 
-import { AccountCardFace } from '@/components/accounts/AccountCardFace'
+import { AccountCardDesignControl } from '@/components/accounts/AccountCardArtPicker'
+import { AccountCardDetailFace } from '@/components/accounts/AccountCardDetailFace'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { BalanceReconciliationDialog } from '@/components/accounts/BalanceReconciliationDialog'
 import {
@@ -302,14 +303,18 @@ function isCardChargeTransaction(tx: TransactionResponse, accountId: string): bo
 }
 
 /**
- * Statement a credit belongs to, mirroring the backend `credit_cycle` allocation:
- * a payment in the grace window (closing..due) pays the prior statement first,
+ * Use the server-owned payment binding first; unbound credits mirror backend
+ * `credit_cycle` allocation: a payment in the grace window (closing..due) pays the prior statement first,
  * otherwise it falls into the cycle that contains its date.
  */
 function creditOwningStatement(
   tx: TransactionResponse,
   statements: CreditCardStatement[]
 ): CreditCardStatement | null {
+  const boundStatement = statements.find((statement) =>
+    statement.cash_payment_transaction_ids?.includes(tx.id)
+  )
+  if (boundStatement) return boundStatement
   const day = isoDateOnly(tx.date)
   for (const statement of statements) {
     if (day >= statement.closing_date && day <= statement.due_date) {
@@ -1244,7 +1249,8 @@ export function AccountDetailPage() {
       ...(nextAccountType !== account.type ? { account_type: nextAccountType } : {}),
       ...(data.currencyCode !== account.currency_code ? { currency_code: data.currencyCode } : {}),
       include_net_worth: data.includeNetWorth,
-      is_liquid: data.isLiquid,
+      liquidity_class: data.liquidityClass,
+      debt_class: data.debtClass,
       notes: data.notes,
       card_network: data.cardNetwork,
       card_last4: data.cardLast4 ?? null,
@@ -1497,7 +1503,10 @@ export function AccountDetailPage() {
         <div className="mb-4 flex shrink-0 flex-col gap-12 rounded-[24px] bg-gradient-to-b from-zinc-100/70 to-zinc-50/40 p-8 xl:mb-6 xl:flex-row xl:items-center">
           {/* Left: Card */}
           <div className="w-[320px] shrink-0">
-            <AccountCardFace account={account} surface="vestry" />
+            <AccountCardDetailFace key={account.id} account={account} />
+            <div className="mt-2 flex justify-center">
+              <AccountCardDesignControl accountId={account.id} />
+            </div>
           </div>
 
           {/* Middle: Balance & Flow */}
@@ -1657,16 +1666,16 @@ export function AccountDetailPage() {
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col">
-          {isSystemAccount ? (
+          {isSystemAccount && account.type === 'asset' ? (
             <div className="mb-4 max-w-sm">
               <AccountLiquidityField
-                value={account.is_liquid}
+                value={account.liquidity_class ?? 'unclassified'}
                 disabled={updateAccount.isPending}
-                onChange={async (isLiquid) => {
+                onChange={async (liquidityClass) => {
                   try {
                     await updateAccount.mutateAsync({
                       accountId: account.id,
-                      data: { is_liquid: isLiquid },
+                      data: { liquidity_class: liquidityClass },
                     })
                     await invalidateLedgerDerivedQueries(queryClient)
                   } catch (error) {
@@ -2365,6 +2374,7 @@ export function AccountDetailPage() {
               </DialogDescription>
               <CreateAccountMorphingForm
                 key={account.id}
+                existingAccountId={account.id}
                 accounts={accounts}
                 initialData={{
                   name: account.name,
@@ -2380,7 +2390,8 @@ export function AccountDetailPage() {
                       ? Math.max(-account.current_balance, 0)
                       : account.current_balance,
                   includeNetWorth: account.include_net_worth,
-                  isLiquid: account.is_liquid,
+                  liquidityClass: account.liquidity_class,
+                  debtClass: account.debt_class,
                   notes: account.notes ?? undefined,
                   cardNetwork: isCardNetworkOption(account.card_network)
                     ? account.card_network

@@ -56,8 +56,6 @@ export default defineConfig({
 
         // Query options
         query: {
-          useQuery: true,
-          useMutation: true,
           useInfinite: false,
           useSuspenseQuery: false,
           // Orval's fetch client currently passes the signal into the RequestInit
@@ -108,6 +106,8 @@ export default defineConfig({
       target: 'src/shared/api/generated/zod/index.ts',
       mode: 'single', // All Zod schemas in one file
       client: 'zod',
+      // Match the installed Zod 3 runtime; do not infer from generator dependencies.
+      override: { zod: { version: 3 } },
     },
     hooks: {
       afterAllFilesWrite: 'biome format --write',

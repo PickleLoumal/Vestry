@@ -1,0 +1,317 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+import pytest
+from pydantic import ValidationError
+
+from vestry.analysis_runtime import (
+    AnalysisArtifact,
+    AnalysisDataBinding,
+    AnalysisDataFile,
+    AnalysisExecRequest,
+    AnalysisExecutionReceipt,
+    AnalysisExecutionResult,
+    AnalysisStructuredOutput,
+    AnalysisValue,
+    AnalysisWorkspaceScope,
+    analysis_data_manifest_sha256,
+    analysis_published_output_sha256,
+    analysis_runtime_fingerprint,
+    analysis_workspace_manifest_sha256,
+)
+from vestry.analysis_runtime.contracts import analysis_request_hash, sha256_hex
+
+
+def _scope() -> AnalysisWorkspaceScope:
+    return AnalysisWorkspaceScope.create(
+        workspace_id="workspace-contract",
+        session_scope_id="session-contract",
+        ledger_scope_id="ledger-contract",
+    )
+
+
+def test_request_hash_covers_unified_exec_and_projected_data() -> None:
+    data = AnalysisDataFile.from_bytes(
+        source_id="ledger-csv",
+        relative_path="ledger.csv",
+        media_type="text/csv",
+        content=b"amount\n42\n",
+    )
+    request = AnalysisExecRequest(
+        workspace_scope=_scope(),
+        command="node -e 'console.log(42)'",
+        shell="/bin/zsh",
+        tty=True,
+        data_files=(data,),
+    )
+    original = analysis_request_hash(request)
+    for field, replacement in (
+        ("command", "ruby -e 'puts 42'"),
+        ("shell", "/bin/sh"),
+        ("tty", False),
+        ("login", True),
+        ("data_files", (data.model_copy(update={"source_id": "other"}),)),
+    ):
+        assert (
+            analysis_request_hash(request.model_copy(update={field: replacement}))
+            != original
+        )
+
+
+@pytest.mark.parametrize("workdir", ("/tmp", "../outside", "nested/../../outside"))
+def test_workdir_must_be_relative_to_the_workspace(workdir: str) -> None:
+    with pytest.raises(ValidationError, match="workdir"):
+        AnalysisExecRequest(
+            workspace_scope=_scope(),
+            command="true",
+            workdir=workdir,
+        )
+
+
+def test_execution_receipt_is_runtime_owned_and_hash_bound() -> None:
+    scope = _scope()
+    binding = AnalysisDataBinding.from_data_file(
+        AnalysisDataFile.from_bytes(
+            source_id="ledger-csv",
+            relative_path="ledger.csv",
+            media_type="text/csv",
+            content=b"amount\n42\n",
+        )
+    )
+    command = "python model.py"
+    now = datetime.now(UTC)
+    receipt = AnalysisExecutionReceipt.create(
+        execution_id="exec-1",
+        workspace_scope=scope,
+        command=command,
+        command_sha256=sha256_hex(command.encode()),
+        request_sha256="1" * 64,
+        shell="/bin/sh",
+        workdir=".",
+        data_files=(binding,),
+        data_manifest_sha256=analysis_data_manifest_sha256((binding,)),
+        workspace_input_manifest_sha256=analysis_workspace_manifest_sha256(()),
+        workspace_output_manifest_sha256=analysis_workspace_manifest_sha256(()),
+        published_output_sha256="2" * 64,
+        runner_version="analysis-unified-exec-v1",
+        runtime_fingerprint="3" * 64,
+        sandbox_policy_sha256="4" * 64,
+        dependency_fingerprint="5" * 64,
+        started_at=now,
+        finished_at=now,
+        duration_ms=0,
+        exit_code=0,
+    )
+    assert receipt.receipt_sha256 != "0" * 64
+    with pytest.raises(ValidationError, match="receipt hash"):
+        receipt.model_copy(update={"receipt_sha256": "0" * 64}, deep=True).__class__(
+            **receipt.model_copy(update={"receipt_sha256": "0" * 64}).model_dump()
+        )
+
+
+def test_financial_value_preserves_declared_decimal_precision() -> None:
+    value = AnalysisValue(
+        key="idle_cash",
+        value="248050.00",
+        currency="HKD",
+        precision=2,
+        rounding="ROUND_HALF_EVEN",
+        measure="idle_cash",
+        calculation_method="idle-cash-v1",
+    )
+    assert value.value == "248050.00"
+    with pytest.raises(ValidationError, match="declared precision"):
+        AnalysisValue(
+            key="idle_cash",
+            value="248050",
+            currency="HKD",
+            precision=2,
+            measure="idle_cash",
+            calculation_method="idle-cash-v1",
+        )
+
+
+def test_financial_value_uses_iso_currency_or_non_money_unit() -> None:
+    with pytest.raises(ValidationError, match="Unsupported currency code"):
+        AnalysisValue(
+            key="apy",
+            value="3.2575",
+            currency="PCT",
+            precision=4,
+            measure="apy",
+            calculation_method="apy-v1",
+        )
+    with pytest.raises(ValidationError, match="currency or unit"):
+        AnalysisValue(
+            key="cash",
+            value="100.00",
+            currency="HKD",
+            unit="dollars",
+            precision=2,
+            measure="cash",
+            calculation_method="cash-v1",
+        )
+
+
+@pytest.mark.parametrize(
+    ("measure", "unit"),
+    [
+        ("percentage", "percent"), ("percent", "%"), ("ratio", "scalar"),
+        ("count", "count"), ("record_count", "count"),
+    ],
+)
+def test_non_monetary_measure_rejects_currency_without_rewriting_value(
+    measure: str, unit: str,
+) -> None:
+    payload = {
+        "key": "share", "value": "92.0", "currency": "CNY", "precision": 1,
+        "measure": measure, "calculation_method": "declared program output",
+    }
+    with pytest.raises(ValidationError, match="is non-monetary"):
+        AnalysisValue(**payload)
+    payload.pop("currency")
+    corrected = AnalysisValue(**payload, unit=unit)
+    assert corrected.value == "92.0"
+    assert corrected.unit == unit
+    # A monetary amount can legitimately have the same value; never infer its unit.
+    amount = AnalysisValue(**{**payload, "measure": "amount_total"}, currency="CNY")
+    assert amount.currency == "CNY"
+
+
+def test_successful_result_cannot_rebind_values_to_another_receipt() -> None:
+    now = datetime.now(UTC)
+    scope = _scope()
+    request = AnalysisExecRequest(workspace_scope=scope, command="true")
+    original = AnalysisStructuredOutput(
+        values=(
+            AnalysisValue(
+                key="cash",
+                value="100.00",
+                currency="HKD",
+                measure="cash",
+                calculation_method="cash-v1",
+            ),
+        )
+    )
+    receipt = AnalysisExecutionReceipt.create(
+        execution_id="execution-receipt-binding",
+        workspace_scope=scope,
+        command=request.command,
+        command_sha256=sha256_hex(request.command.encode()),
+        request_sha256=analysis_request_hash(request),
+        shell="/bin/sh",
+        workdir=".",
+        tty=False,
+        login=False,
+        data_manifest_sha256=analysis_data_manifest_sha256(()),
+        workspace_input_manifest_sha256=analysis_workspace_manifest_sha256(()),
+        workspace_output_manifest_sha256=analysis_workspace_manifest_sha256(()),
+        published_output_sha256=analysis_published_output_sha256(
+            values=original.values,
+            artifacts=(),
+        ),
+        runner_version="analysis-unified-exec-v1",
+        runtime_fingerprint=analysis_runtime_fingerprint(
+            shell="/bin/sh",
+            runner_version="analysis-unified-exec-v1",
+        ),
+        sandbox_policy_sha256="1" * 64,
+        dependency_fingerprint="2" * 64,
+        started_at=now,
+        finished_at=now,
+        duration_ms=0,
+        exit_code=0,
+    )
+
+    with pytest.raises(ValidationError, match="structured output"):
+        AnalysisExecutionResult(
+            workspace_id=scope.workspace_id,
+            workspace_scope=scope,
+            session_id=123,
+            execution_id=receipt.execution_id,
+            status="succeeded",
+            command=request.command,
+            command_sha256=receipt.command_sha256,
+            request_sha256=receipt.request_sha256,
+            shell=receipt.shell,
+            workdir=receipt.workdir,
+            data_manifest_sha256=receipt.data_manifest_sha256,
+            values=(
+                AnalysisValue(
+                    key="cash",
+                    value="999.00",
+                    currency="HKD",
+                    measure="cash",
+                    calculation_method="cash-v1",
+                ),
+            ),
+            receipt=receipt,
+            started_at=now,
+            finished_at=now,
+            duration_ms=0,
+            exit_code=0,
+        )
+
+
+def test_successful_result_cannot_rebind_artifact_content_to_another_receipt() -> None:
+    now = datetime.now(UTC)
+    scope = _scope()
+    request = AnalysisExecRequest(workspace_scope=scope, command="true")
+    artifact = AnalysisArtifact(
+        artifact_id="scenario",
+        relative_path="scenario.csv",
+        mime_type="text/csv",
+        sha256="1" * 64,
+        byte_length=10,
+    )
+    receipt = AnalysisExecutionReceipt.create(
+        execution_id="execution-artifact-binding",
+        workspace_scope=scope,
+        command=request.command,
+        command_sha256=sha256_hex(request.command.encode()),
+        request_sha256=analysis_request_hash(request),
+        shell="/bin/sh",
+        workdir=".",
+        tty=False,
+        login=False,
+        data_manifest_sha256=analysis_data_manifest_sha256(()),
+        workspace_input_manifest_sha256=analysis_workspace_manifest_sha256(()),
+        workspace_output_manifest_sha256=analysis_workspace_manifest_sha256(()),
+        published_output_sha256=analysis_published_output_sha256(
+            values=(),
+            artifacts=(artifact,),
+        ),
+        runner_version="analysis-unified-exec-v1",
+        runtime_fingerprint=analysis_runtime_fingerprint(
+            shell="/bin/sh",
+            runner_version="analysis-unified-exec-v1",
+        ),
+        sandbox_policy_sha256="2" * 64,
+        dependency_fingerprint="3" * 64,
+        started_at=now,
+        finished_at=now,
+        duration_ms=0,
+        exit_code=0,
+    )
+
+    with pytest.raises(ValidationError, match="structured output"):
+        AnalysisExecutionResult(
+            workspace_id=scope.workspace_id,
+            workspace_scope=scope,
+            session_id=123,
+            execution_id=receipt.execution_id,
+            status="succeeded",
+            command=request.command,
+            command_sha256=receipt.command_sha256,
+            request_sha256=receipt.request_sha256,
+            shell=receipt.shell,
+            workdir=receipt.workdir,
+            data_manifest_sha256=receipt.data_manifest_sha256,
+            artifacts=(artifact.model_copy(update={"sha256": "4" * 64}),),
+            receipt=receipt,
+            started_at=now,
+            finished_at=now,
+            duration_ms=0,
+            exit_code=0,
+        )

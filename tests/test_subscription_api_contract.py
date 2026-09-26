@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+
 from datetime import date
 from uuid import uuid4
 
@@ -118,9 +120,9 @@ async def test_subscription_clear_category_survives_normalization_and_replay() -
         "as_of": "2026-09-09",
         "patch": {"category_id": None},
     }
-    normalized = await _normalize_update_subscription_payload(payload)
+    normalized = await _normalize_update_subscription_payload(payload, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER)
     assert normalized["patch"] == {"category_id": None}
-    assert await _normalize_update_subscription_payload(normalized) == normalized
+    assert await _normalize_update_subscription_payload(normalized, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER) == normalized
 
 
 def test_subscription_create_accepts_only_typed_schedule_contract() -> None:

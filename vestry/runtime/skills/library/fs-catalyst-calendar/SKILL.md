@@ -1,90 +1,61 @@
 ---
 name: fs-catalyst-calendar
-display_name: "catalyst-calendar"
-version: "1"
+display_name: Catalyst calendar
+version: "2"
 priority: 52
-enabled_by_default: true
-description: "Build and maintain a calendar of upcoming catalysts across a coverage universe — earnings dates, conferences, product launches, regulatory decisions, and macro events. Helps prioritize attention and position ahead of events. Triggers on \"catalyst calendar\", \"upcoming events\", \"what's coming up\", \"e…"
-when_to_use: "Build and maintain a calendar of upcoming catalysts across a coverage universe — earnings dates, conferences, product launches, regulatory decisions, and macro events. Helps prioritize attention and position ahead of events. Triggers on \"c…"
-context: inline
+description: "Build a sourced, time-zone-aware calendar of company, industry, regulatory, and macro catalysts for a defined coverage universe."
+when_to_use: "Use for upcoming catalysts, earnings and conference calendars, regulatory decisions, product milestones, macro events, or weekly event previews."
+allowed_tools:
+  - market_quote_history
+  - market_macro_indicators
+  - web_search
+  - analysis_exec
+  - analysis_write
 ---
 
-# Catalyst Calendar
+# Catalyst calendar
 
-## Workflow
+Confirm the coverage universe, start/end dates, user timezone, event types, and
+materiality criteria. Use `web_search` to gather issuer calendars and releases,
+regulator and government schedules, exchange notices, official conference
+pages, and other primary event sources. Record source publication time, event
+time and timezone, confirmation status, affected entity, event type, and the
+exact premise for expected impact. A tentative or third-party date must remain
+clearly tentative.
 
-### Step 1: Define Coverage Universe
+Cover relevant earnings, investor days, shareholder meetings, launches,
+regulatory decisions, transaction milestones, debt events, industry releases,
+conferences, and macro announcements. Use `market_macro_indicators` only for a
+dated macro observation and `market_quote_history` only when historical event
+reaction or current price context is requested. Do not infer private calendars,
+insider windows, consensus estimates, or portfolio positioning from missing
+data.
 
-- List of companies to track (tickers or names)
-- Sector / industry focus
-- Include macro events? (Fed meetings, economic data, regulatory deadlines)
-- Time horizon (next 2 weeks, month, quarter)
+Use `analysis_exec` to normalize timestamps, de-duplicate events, group by
+company/week/type, rank transparent impact factors, calculate intervals, and
+produce the calendar and weekly preview. Return a dated calendar table,
+high-impact watchlist, this-week/next-week preview, uncertainties, and source
+appendix. When requested, generate a CSV, spreadsheet, chart, or `.ics` file in
+the owned analysis workspace. An `.ics` artifact is the portable calendar
+output; the Skill does not perform external calendar writes.
 
-### Step 2: Gather Catalysts
+## Analysis contract
 
-For each company, identify upcoming events:
+Use only Vestry tools for facts. Resolve searchable reads by exact name with
+`tool_search` and invoke them through `use_tool`. Every `analysis_exec` input
+object must be `{name, selection, evidence_ref}`: choose `value` for one
+canonical quantity or literal, `record` for its complete evidence row, or
+`result` for the full immutable tool result. User-supplied events, positions,
+and ranking assumptions must use current-turn evidence references.
 
-**Earnings & Financial Events**
-- Quarterly earnings date and time (pre/post market)
-- Annual shareholder meeting
-- Investor day / analyst day
-- Capital markets day
-- Debt maturity / refinancing dates
+Each projected JSON file listed in `$VESTRY_DATA_DIR/_manifest.json` contains
+`{schema_version, selection, data, anchor}`. Read the files listed in `$VESTRY_DATA_DIR/_manifest.json` and inspect `anchor` for source,
+scope, and time semantics. Publish derived values with `$VESTRY_RESULTS_PATH`, including
+unit, currency when applicable, precision, rounding, and comparison scope. Do
+not declare input IDs; the runtime binds the complete inherited data manifest and execution receipt automatically.
 
-**Corporate Events**
-- Product launches or announcements
-- FDA approvals / regulatory decisions
-- Contract renewals or expirations
-- M&A milestones (close dates, regulatory approvals)
-- Management transitions
-- Insider trading windows (lockup expirations)
-
-**Industry Events**
-- Major conferences (dates, which companies presenting)
-- Trade shows and expos
-- Regulatory comment periods or rulings
-- Industry data releases (monthly sales, traffic, etc.)
-
-**Macro Events**
-- Fed meetings (FOMC dates)
-- Jobs report, CPI, GDP releases
-- Central bank decisions (ECB, BOJ, etc.)
-- Geopolitical events with market impact
-
-### Step 3: Calendar View
-
-| Date | Event | Company/Sector | Type | Impact (H/M/L) | Our Positioning | Notes |
-|------|-------|---------------|------|-----------------|----------------|-------|
-| | | | Earnings/Corp/Industry/Macro | | Long/Short/Neutral | |
-
-### Step 4: Weekly Preview
-
-Each week, generate a forward-looking summary:
-
-**This Week's Key Events:**
-1. [Day]: [Company] Q[X] earnings — consensus [$X EPS], our estimate [$X], key focus: [metric]
-2. [Day]: [Event] — why it matters for [stocks]
-3. [Day]: [Macro release] — expectations and positioning
-
-**Next Week Preview:**
-- Early heads-up on important events coming
-
-**Position Implications:**
-- Events that could move specific positions
-- Any pre-positioning recommended
-- Risk management ahead of binary events
-
-### Step 5: Output
-
-- Excel workbook with calendar view and sortable columns
-- Weekly preview email/note (markdown)
-- Optional: integration with Google Calendar
-
-## Important Notes
-
-- Earnings dates shift — verify against company IR pages and Bloomberg/FactSet closer to the date
-- Pre-announce risk: track companies with a history of pre-announcing (positive or negative)
-- Conference attendance lists are valuable — which companies are presenting and which are conspicuously absent?
-- Some catalysts are recurring (monthly industry data) — build a template and auto-populate
-- Color-code by impact level: Red = high impact, Yellow = moderate, Green = routine
-- Archive past catalysts with the actual outcome — builds pattern recognition over time
+If execution returns `running`, continue it with `analysis_write`. Use
+`analysis_write` with `terminate: true` only when the result is no longer needed. Create files only
+with `$VESTRY_OUTPUTS_DIR` and expose requested files with `$VESTRY_RESULTS_PATH`. Never
+install packages, use external application, access private
+storage, or call providers from Python.

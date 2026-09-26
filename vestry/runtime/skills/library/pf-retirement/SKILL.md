@@ -1,230 +1,59 @@
 ---
 name: pf-retirement
-display_name: "retirement-syncing"
-version: "1"
-priority: 80
-enabled_by_default: true
-description: "Sync retirement account data from Vanguard and Fidelity CSV exports to Google Sheets DataHub. Handles multiple accounts, aggregates holdings by ticker, and updates quantities in retirement section (rows 46-62). Triggers on sync retirement, update retirement, vanguard sync, 401k update, IRA sync, or…"
-when_to_use: "Use this skill when: - Syncing retirement account positions from `notebooks/retirement-accounts/` - User mentions: \"sync retirement\", \"update retirement\", \"vanguard sync\", \"401k update\", \"IRA sync\" - Working with files in `notebooks/retire…"
-context: inline
+display_name: Retirement planning
+version: "2"
+priority: 72
+description: "Model evidence-backed retirement saving, spending, withdrawal, tax, and portfolio scenarios without mutating the user's source records."
+when_to_use: "Use for retirement readiness, FIRE, target-date planning, withdrawal illustrations, pension or Social Security assumptions, and retirement cash-flow scenarios."
+allowed_tools:
+  - quant_get_balance
+  - quant_get_cashflow
+  - quant_get_income
+  - quant_get_expenses
+  - goal_portfolio_read
+  - ledger_accounts_read
+  - market_quote_history
+  - market_fx_rates
+  - web_search
+  - analysis_exec
+  - analysis_write
 ---
 
-# Retirement Account Syncing
+# Retirement planning
 
-## Purpose
+Before applying this Skill, call `Skill` again with
+`{"skill":"pf-retirement","resource":"domain-method.md"}`. The companion
+domain method is mandatory for method selection, calculations, validation, and
+interpretation.
 
-Safely import Vanguard and Fidelity retirement account CSV exports into the Google Sheets DataHub retirement section, updating only quantities (Column B).
+Start with the user's objective, jurisdiction, target dates, household members,
+spending needs, existing assets/liabilities, contribution plan, pensions or
+benefits, and risk constraints. Use canonical financial reads for Vestry-held
+facts. Use `web_search` for current tax rules, contribution limits, benefit
+rules, inflation or longevity research, preferring government and primary
+sources. Use market reads only for dated observations the scenario requires.
 
-## When to Use
+Use `analysis_exec` for accumulation, real/nominal cash flows, tax-aware
+withdrawal sequences, annuity or pension streams, safe-withdrawal illustrations,
+sequence risk, deterministic or seeded stochastic scenarios, and sensitivities.
+Keep reported facts, user assumptions, external rules, and model outputs
+separate. Show ranges and failure conditions rather than one guaranteed result.
 
-Use this skill when:
-- Syncing retirement account positions from `notebooks/retirement-accounts/`
-- User mentions: "sync retirement", "update retirement", "vanguard sync", "401k update", "IRA sync"
-- Working with files in `notebooks/retirement-accounts/` directory
+Do not write to a spreadsheet, account, goal, or portfolio from this skill.
+State changes require the dedicated user-requested proposal/write boundary.
+Retirement output is educational planning, not individualized legal, tax, or
+investment advice.
 
-## Source Files
+## Analysis contract
 
-**Location**: `notebooks/retirement-accounts/`
-
-| File | Source | Contents |
-|------|--------|----------|
-| `OfxDownload.csv` | Vanguard IRAs | Account 39321600 & 35407271 holdings |
-| `OfxDownload (1).csv` | Vanguard Brokerage | Account 53527429 & 50580939 holdings |
-| `Portfolio_Positions_*.csv` | Fidelity 401(k) | {employer_name} 401(k) Plan holdings |
-
-## CSV Formats
-
-### Vanguard OFX Format (OfxDownload.csv)
-```csv
-Account Number,Investment Name,Symbol,Shares,Share Price,Total Value,
-39321600,VANGUARD S&P 500 INDEX ETF,VOO,18.1817,629.3,11441.74,
-```
-
-**Key Fields:**
-- Column 3: Symbol
-- Column 4: Shares (quantity)
-
-### Fidelity 401k Format (Portfolio_Positions_*.csv)
-```csv
-Account Number,Account Name,Symbol,Description,Quantity,Last Price,...
-86689,{employer_name} 401(K) PLAN,FGCKX,FID GROWTH CO K,4.447,$50.04,...
-```
-
-**Key Fields:**
-- Column 3: Symbol
-- Column 5: Quantity
-
-## DataHub Target Location
-
-**Spreadsheet ID**: Read from `fin-guru/data/user-profile.yaml`
-
-**Retirement Section**: Rows 46-62 (after the "RETIREMENT ACCOUNTS (VANGUARD)" header at row 45)
-
-| Row | Ticker | Description |
-|-----|--------|-------------|
-| 46 | VOO | Vanguard S&P 500 ETF |
-| 47 | VUG | Vanguard Growth ETF |
-| 48 | VTSAX | Vanguard Total Stock Market |
-| 49 | SCHG | Schwab US Large-Cap Growth |
-| 50 | PLTR | Palantir |
-| 51 | NVDA | NVIDIA |
-| 52 | TSLA | Tesla |
-| 53 | VB | Vanguard Small-Cap ETF |
-| 54 | ARKK | ARK Innovation |
-| 55 | VMFXX | Vanguard Money Market |
-| 56 | FGCKX | Fidelity Growth Company K |
-| 57 | FXAIX | Fidelity 500 Index |
-| 58-62 | Reserved | Future holdings |
-
-## Core Workflow
-
-### 1. Read All CSV Files
-
-```python
-# Read Vanguard files
-vanguard_1 = read_csv("notebooks/retirement-accounts/OfxDownload.csv")
-vanguard_2 = read_csv("notebooks/retirement-accounts/OfxDownload (1).csv")
-
-# Read latest Fidelity file (by date in filename)
-fidelity = read_csv("notebooks/retirement-accounts/Portfolio_Positions_*.csv")
-```
-
-### 2. Aggregate Holdings by Ticker
-
-Since the same ticker can appear in multiple accounts, **SUM** all quantities:
-
-```python
-holdings = {}
-for file in [vanguard_1, vanguard_2, fidelity]:
-    for row in file:
-        ticker = row['Symbol']
-        shares = float(row['Shares'] or row['Quantity'])
-        holdings[ticker] = holdings.get(ticker, 0) + shares
-```
-
-**Expected Aggregations:**
-- VOO: Sum across accounts (IRA + Brokerage)
-- VUG: Sum across accounts
-- PLTR: Sum across accounts (53527429 + 50580939)
-- SCHG: Sum across accounts
-- VMFXX: Sum across accounts (all money market)
-- VTSAX: Sum across accounts
-
-### 3. Update DataHub Column B Only
-
-**WRITABLE**: Column B (Quantity) only
-
-**DO NOT TOUCH**:
-- Column A (Ticker) - already set
-- Column C onwards - formulas
-
-```javascript
-// Update VOO quantity (Row 46)
-mcp__gdrive__sheets(operation: "updateCells", params: {
-    spreadsheetId: SPREADSHEET_ID,
-    range: "DataHub!B46:B46",
-    values: [["214.7947"]]  // Aggregated quantity
-})
-```
-
-### 4. Update Pattern
-
-Loop through each retirement ticker and update Column B:
-
-| Ticker | Range | Aggregation |
-|--------|-------|-------------|
-| VOO | B46 | 18.1817 + 196.613 = 214.7947 |
-| VUG | B47 | 10.9488 + 2.1164 = 13.0652 |
-| VTSAX | B48 | 126.336 + 102.126 = 228.462 |
-| SCHG | B49 | 100 + 6 = 106 |
-| PLTR | B50 | 25 + 42 = 67 |
-| NVDA | B51 | 150 |
-| TSLA | B52 | 58 |
-| VB | B53 | 20 |
-| ARKK | B54 | 16.13 |
-| VMFXX | B55 | 2.94 + 0.57 + 179.92 + 428.42 = 611.85 |
-| FGCKX | B56 | 4.447 |
-| FXAIX | B57 | 3.705 |
-
-## Safety Checks
-
-**Before updating:**
-- Verify all 3 CSV files exist in `notebooks/retirement-accounts/`
-- Confirm row mapping matches expected tickers
-- Log any new tickers not in current sheet
-
-**Large Change Warning (>20%):**
-- If any quantity changes more than 20%, show diff and ask for confirmation
-
-## Example Execution
-
-```javascript
-// Step 1: Read CSVs and aggregate
-const holdings = aggregateFromCSVs();
-
-// Step 2: Update each ticker's quantity
-const updates = [
-    { range: "DataHub!B46:B46", values: [[holdings.VOO.toFixed(4)]] },
-    { range: "DataHub!B47:B47", values: [[holdings.VUG.toFixed(4)]] },
-    { range: "DataHub!B48:B48", values: [[holdings.VTSAX.toFixed(3)]] },
-    // ... etc
-];
-
-for (const update of updates) {
-    mcp__gdrive__sheets(operation: "updateCells", params: {
-        spreadsheetId: SPREADSHEET_ID,
-        ...update
-    });
-}
-
-// Step 3: Log summary
-console.log("Updated 12 retirement positions");
-```
-
-## Post-Update Validation
-
-**Verify:**
-- [ ] All quantities updated correctly
-- [ ] Formulas in columns C+ still working
-- [ ] Total retirement value approximately matches sum of CSV totals
-- [ ] No formula errors introduced
-
-**Log Summary:**
-```
-Updated 12 retirement positions:
-- VOO: 214.7947 shares
-- VUG: 13.0652 shares
-- VTSAX: 228.462 shares
-...
-Total Retirement Value: ~$387,806
-```
-
-## Critical Rules
-
-### WRITABLE Column
-- Column B: Quantity ONLY
-
-### DO NOT TOUCH
-- Column A: Tickers (pre-set)
-- Columns C-S: All formulas
-
-### Row Mapping
-Retirement section starts at row 46 (after header at row 45).
-Rows 46-62 are reserved for retirement holdings.
-
-## Trigger Keywords
-
-- "sync retirement"
-- "update retirement"
-- "retirement accounts"
-- "vanguard sync"
-- "401k update"
-- "IRA sync"
-- "retirement quantities"
-
----
-
-**Skill Type**: Domain (workflow guidance)
-**Enforcement**: SUGGEST
-**Priority**: Medium
-**Line Count**: < 200
+Use only Vestry tools and current-turn evidence. Resolve searchable reads with
+exact `tool_search` + `use_tool`. Pass required
+`{name, selection, evidence_ref}` inputs to `analysis_exec`, choosing `value`
+for one canonical quantity or literal, `record` for its complete evidence row,
+or `result` for the full immutable tool result. Read selected JSON with
+`$VESTRY_DATA_DIR` and inspect `anchor` for canonical semantics. Publish
+derived results with `$VESTRY_RESULTS_PATH`, including unit, currency when applicable,
+precision, rounding, and comparison scope. The runtime binds the complete
+complete inherited data manifest and execution receipt explicitly. Continue running work with `analysis_write`. Files use
+`$VESTRY_OUTPUTS_DIR` and `$VESTRY_RESULTS_PATH`. Never install packages, use external network access,
+access private storage, or call external providers from Python.

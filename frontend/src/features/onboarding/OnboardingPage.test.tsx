@@ -122,6 +122,7 @@ vi.mock('./CsvOnboardingFlow', () => ({
                   currencyCode: 'HKD',
                   cardNetwork: 'generic',
                   cardColor: 'pine',
+                  cardArtId: 'cardentify:487:1040',
                 },
               ],
               categories: [],
@@ -242,6 +243,9 @@ describe('OnboardingPage', () => {
       )
     )
     expect(mocks.updateState).toHaveBeenCalled()
+    expect(window.localStorage.getItem('vestry:account-card-art:onboarding:user-1:Cash')).toBe(
+      'cardentify:487:1040'
+    )
   })
 
   it('keeps the production flow mounted when an uploaded CSV session arrives', async () => {
@@ -353,6 +357,10 @@ describe('OnboardingPage', () => {
     window.localStorage.setItem('vestry_active_session:user-1', 'old-session')
     window.localStorage.setItem('vestry_chat_draft:old-session:user-1', 'unfinished')
     window.localStorage.setItem('vestry:active-csv-import', 'old-import')
+    window.localStorage.setItem(
+      'vestry:account-card-art:onboarding:user-1:Cash',
+      'cardentify:487:1040'
+    )
 
     render(
       <MemoryRouter>
@@ -365,6 +373,9 @@ describe('OnboardingPage', () => {
     await waitFor(() => expect(onboardingApi.complete).toHaveBeenCalledWith(1))
     await waitFor(() => expect(mocks.updateState).toHaveBeenCalledWith(completedState))
     expect(window.localStorage.getItem('vestry:account-card-color:created-cash')).toBe('pine')
+    expect(window.localStorage.getItem('vestry:account-card-art:created-cash')).toBe(
+      'cardentify:487:1040'
+    )
     expect(window.localStorage.getItem('vestry_onboarding_completion_pending:user-1')).toBe('1')
     expect(window.localStorage.getItem('vestry_getting_started_v2:user-1')).toBeNull()
     expect(window.localStorage.getItem('vestry_first_entry_welcome_v1:user-1')).toBeNull()

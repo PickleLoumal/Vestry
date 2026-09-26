@@ -1,14 +1,10 @@
+import { GoalMetricTooltip } from '@/components/goals/GoalMetricChart'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Goal, GoalMetricSeries } from '@/components/goals/api'
-import GoalsPage, {
-  buildMetricSeries,
-  GoalCreatePage,
-  GoalDetailPage,
-  GoalMetricTooltip,
-} from './index'
+import GoalsPage, { buildMetricSeries, GoalCreatePage, GoalDetailPage } from './index'
 
 const apiMocks = vi.hoisted(() => ({
   useGoal: vi.fn(),
@@ -310,7 +306,7 @@ describe('Goals library', () => {
             supported_scopes: ['ledger'],
             supported_windows: ['calendar_month', 'trailing_months'],
             historical_resolver: 'ledger_cashflow',
-            partial_period_policy: 'current_month_run_rate',
+            partial_period_policy: 'current_month_actual',
             evaluator_version: 'goal-assessment@2',
             description: 'Net cash flow divided by income.',
           },

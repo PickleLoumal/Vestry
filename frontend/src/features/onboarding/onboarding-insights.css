@@ -1,0 +1,166 @@
+.wealth-insights {
+  position: relative;
+}
+.wealth-insights-content {
+  position: relative;
+  display: grid;
+  gap: 32px;
+  /* Reserve the same title space for every insight, including three-line headings. */
+  padding-top: 132px;
+}
+.wealth-insights-title {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: 17ch;
+  /* Keep the approved serif consistent across the app and Storybook font bundles. */
+  font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, ui-serif, serif;
+  font-size: clamp(24px, 2.5vw, 30px);
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  line-height: 1.08;
+  color: #18181b;
+}
+.wealth-insights-hero {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 28px;
+  min-height: 300px;
+}
+.wealth-insights-number {
+  display: flex;
+  align-items: baseline;
+  white-space: nowrap;
+  font-size: clamp(58px, 6vw, 78px);
+  font-weight: 550;
+  line-height: 1.05;
+  letter-spacing: -0.065em;
+  color: #344b60;
+}
+.wealth-insights-prefix,
+.wealth-insights-suffix {
+  font-size: 0.43em;
+  font-weight: 400;
+  letter-spacing: -0.035em;
+}
+.wealth-insights-statement {
+  color: #18181b;
+  font-size: clamp(32px, 3vw, 40px);
+  line-height: 1.04;
+  letter-spacing: -0.045em;
+}
+.wealth-insights-statement strong {
+  font-weight: 650;
+}
+.wealth-insights-prefix {
+  margin-right: 5px;
+}
+.wealth-insights-suffix {
+  margin-left: 4px;
+}
+.wealth-insights-unit {
+  max-width: 26ch;
+  margin-top: 16px;
+  color: #27272a;
+  font-size: 18px;
+  line-height: 1.4;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+.wealth-insights-scope {
+  min-height: 60px;
+  max-width: 85ch;
+}
+.wealth-insights-illustration {
+  display: block;
+  width: 100%;
+  height: 300px;
+  object-fit: contain;
+  user-select: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .wealth-insights-navigation-button {
+    background: transparent;
+  }
+  .wealth-insights-navigation-button > svg {
+    visibility: hidden;
+  }
+  .wealth-insights-navigation-button:focus-visible > svg {
+    visibility: visible;
+  }
+  .wealth-insights-back:not(:disabled) {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M20 7L11 16L20 25' fill='none' stroke='%2318181b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      16 16, pointer;
+  }
+  .wealth-insights-next {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M12 7L21 16L12 25' fill='none' stroke='%2318181b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      16 16, pointer;
+  }
+}
+@media (min-width: 1100px) {
+  .wealth-insights-navigation {
+    display: flex;
+    justify-content: center;
+  }
+  .wealth-insights-back,
+  .wealth-insights-next {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    white-space: nowrap;
+  }
+  .wealth-insights-back {
+    right: calc(100% + 24px);
+  }
+  .wealth-insights-next {
+    left: calc(100% + 24px);
+  }
+}
+@media (min-width: 1100px) and (hover: hover) and (pointer: fine) {
+  .wealth-insights-navigation-button {
+    position: fixed;
+    top: 5rem;
+    bottom: 0;
+    width: calc((100vw - 48rem) / 2);
+    height: auto;
+    border-radius: 0;
+    transform: none;
+    scale: 1;
+  }
+  .wealth-insights-back {
+    right: auto;
+    left: 0;
+  }
+  .wealth-insights-next {
+    right: 0;
+    left: auto;
+  }
+}
+@media (max-width: 639px) {
+  .wealth-insights-content {
+    gap: 24px;
+    padding-top: 124px;
+  }
+  .wealth-insights-hero {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .wealth-insights-title {
+    max-width: 21ch;
+  }
+  .wealth-insights-message {
+    max-width: 100%;
+  }
+  .wealth-insights-number {
+    font-size: 64px;
+  }
+  .wealth-insights-illustration {
+    width: min(100%, 320px);
+    height: 240px;
+    justify-self: center;
+  }
+  .wealth-insights-scope {
+    min-height: 0;
+  }
+}

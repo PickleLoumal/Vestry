@@ -1,132 +1,50 @@
 ---
 name: lb-asset-allocation
-display_name: "longbridge-asset-allocation"
-version: "1"
+display_name: Asset allocation
+version: "2"
 priority: 46
-enabled_by_default: true
-description: "Asset allocation and portfolio optimisation via Longbridge — efficient frontier (MPT), Black-Litterman model overview, risk parity / risk budgeting, all-weather strategy, and practical allocation recommendations based on the user's Longbridge account data. Triggers: \"资产配置\", \"组合优化\", \"有效前沿\", \"Black-L…"
-when_to_use: "- *\"帮我做资产配置分析\"* / *\"資產配置分析\"* / *\"help me with asset allocation\"* - *\"什么是有效前沿\"* / *\"有效前沿\"* / *\"explain the efficient frontier\"* - *\"Black-Litterman 模型怎么用\"* / *\"Black-Litterman model\"* - *\"风险平价策略\"* / *\"風險平價策略\"* / *\"risk parity strategy\"* - *…"
-context: inline
+description: "Compare portfolio allocations and risk frameworks from user-authorized holdings and verified market observations."
+when_to_use: "Use for asset allocation, efficient frontier, risk parity, Black-Litterman, or portfolio diversification questions."
+allowed_tools:
+  - ledger_accounts_read
+  - ledger_transactions_query
+  - market_quote_history
+  - market_macro_indicators
+  - web_search
+  - analysis_exec
+  - analysis_write
 ---
 
-# longbridge-asset-allocation
+# Asset allocation
 
-Prompt-only analysis skill. Explains major asset-allocation frameworks (MPT efficient frontier, Black-Litterman, risk parity, all-weather) and, when the user is logged in, applies them to their actual Longbridge portfolio data.
+## Required domain method
 
-> **Response language**: match the user's input language — Simplified Chinese / Traditional Chinese / English.
+Read [domain-method.md](domain-method.md) before comparing or constructing an
+allocation. It is mandatory and owns framework selection, portfolio formulas,
+reconciliation, estimation limits, scenarios, and evidence-bearing output.
 
-## When to use
+Read only holdings or cash flows that Vestry can verify. If security-level
+positions, cost bases, constraints, or target weights are not available from
+canonical reads, request them from the user instead of inferring them. Fetch one
+common market-history window for all named assets and macro observations only
+when they are material to the requested framework.
 
-- *"帮我做资产配置分析"* / *"資產配置分析"* / *"help me with asset allocation"*
-- *"什么是有效前沿"* / *"有效前沿"* / *"explain the efficient frontier"*
-- *"Black-Litterman 模型怎么用"* / *"Black-Litterman model"*
-- *"风险平价策略"* / *"風險平價策略"* / *"risk parity strategy"*
-- *"全天候策略怎么配置"* / *"全天候策略"* / *"all-weather portfolio allocation"*
-- *"帮我优化组合配置"* / *"optimize my portfolio allocation"*
+Use `analysis_exec` for weights, return/covariance matrices, diversification,
+risk contributions, efficient-frontier exploration, or scenario comparison.
+Treat outputs as analysis, not an official portfolio metric or trade command.
+State assumptions, estimation window, currency, and constraints beside results.
 
-## Workflow
+## Execution boundary
 
-1. **Framework selection**: identify which allocation approach the user wants (MPT / Black-Litterman / risk parity / all-weather / practical advice).
-2. **Account data** (if logged in): fetch current positions and 252-day price history for each holding.
-3. **Explain the framework** with the user's actual holdings as context.
-4. **Generate suggested target weights** based on the chosen framework.
-5. Present the allocation with rationale.
+Use only Vestry tools for facts. Never install packages, use external network access,
+read private storage, or call external providers from Python. Resolve searchable
+reads by exact name with `tool_search`, invoke them through `use_tool`, and pass
+only needed current-turn `{name, selection, evidence_ref}` inputs to `analysis_exec`, choosing `value` for one canonical quantity or literal, `record` for its complete evidence row, or `result` for the full immutable tool result. read each
+input with `$VESTRY_DATA_DIR`; publish answerable results with
+`$VESTRY_RESULTS_PATH` including unit, currency when applicable, precision, rounding, and
+`scope_relation="comparison"` for intentional cross-scope work. The runtime
+binds the complete inherited data manifest and execution receipt explicitly. Continue a running
+execution with `analysis_write`.
 
-## CLI
-
-Run `longbridge <subcommand> --help` to verify exact flags before calling.
-
-```bash
-# Current holdings (if user is logged in)
-longbridge portfolio --format json
-longbridge positions --format json
-
-# 252-day daily price history for each holding (run concurrently; ~1 year for covariance)
-longbridge kline <SYMBOL> --period day --count 252 --format json
-
-# Optional: valuation context
-longbridge calc-index <SYMBOL> --format json
-```
-
-## Framework Reference
-
-### MPT (Modern Portfolio Theory)
-- Compute expected return (historical mean daily return × 252) and covariance matrix from 252-day returns.
-- Find minimum-variance portfolio and tangency portfolio (max Sharpe).
-- Caution: MPT is sensitive to input estimation error; treat outputs as directional, not prescriptive.
-
-### Black-Litterman
-- Start from market-cap equilibrium weights (CAPM implied returns).
-- Blend user's views (e.g. "I expect TSLA to outperform by 5%") via Bayesian update.
-- Output: posterior expected returns + revised weights.
-- Explain conceptually; provide numeric illustration when user supplies explicit views.
-
-### Risk Parity
-- Allocate so each asset contributes equally to total portfolio volatility.
-- Approximate weight ∝ 1 / volatility (simplified). For full risk parity use covariance.
-- Result: typically overweights low-volatility assets (bonds, gold) vs equities.
-
-### All-Weather (Bridgewater style)
-- 4 economic quadrants: growth up/down × inflation up/down.
-- Suggested weight guidance: 30% equities, 40% long bonds, 15% intermediate bonds, 7.5% gold, 7.5% commodities.
-- Map user's holdings to quadrant exposure; identify gaps.
-
-## Output template
-
-```
-Asset Allocation Analysis — Source: Longbridge Securities
-Framework: <MPT / Black-Litterman / Risk Parity / All-Weather / Practical>
-Date: <today>
-
-[Current Portfolio]
-Asset       Weight   Expected Return   Volatility (ann.)
-<symbol>    <N>%     <N>%              <N>%
-...
-
-[Suggested Allocation — <Framework>]
-Asset       Target Weight   Rationale
-<symbol>    <N>%            <reason>
-...
-
-[Key Metrics]
-- Portfolio expected return (ann.): N%
-- Portfolio volatility (ann.): N%
-- Sharpe ratio (rf=4%): N
-
-[Caveats]
-- Historical returns do not guarantee future results.
-- Covariance estimates are noisy over short windows.
-- <framework-specific caveats>
-
-⚠️ 仅供参考，不构成投资建议。/ 僅供參考，不構成投資建議。/ For reference only. Not investment advice.
-```
-
-## Error handling
-
-| Situation | 简体回复 | 繁體回復 | English reply |
-|---|---|---|---|
-| `command not found: longbridge` | 回退到 MCP；若也不可用，请安装 longbridge-terminal | 回退到 MCP；若也不可用，請安裝 longbridge-terminal | Fall back to MCP; if unavailable, install longbridge-terminal. |
-| stderr `not logged in` | 未登录时将使用用户指定的标的做示例分析 | 未登入時將使用用戶指定的標的做示例分析 | Not logged in — will analyse user-specified symbols instead. |
-| Price history < 60 days | 数据不足，降级为简单波动率估算 | 數據不足，降級為簡單波動率估算 | Insufficient history; degrade to simple volatility estimate. |
-| No positions and no symbols given | 请提供要分析的标的或登录账户 | 請提供要分析的標的或登入賬戶 | Please provide symbols to analyse or log in to your account. |
-
-## MCP fallback
-
-If `longbridge` CLI is not installed, use MCP tools:
-
-When the CLI is unavailable, fall back to the MCP server. Discover available tools from the MCP server's tool list at runtime — do not rely on hardcoded tool names.
-
-MCP setup: `claude mcp add --transport http longbridge https://openapi.longbridge.com/mcp` (`quote` scope; `trade_read` for account data).
-
-## Related skills
-
-- Rebalance to a new target → `longbridge-portfolio-rebalance`
-- Portfolio health-check → `longbridge-portfolio-diagnosis`
-- Risk metrics (VaR, drawdown) → `longbridge-risk-analysis`
-
-## File layout
-
-```
-longbridge-asset-allocation/
-└── SKILL.md          # prompt-only, no scripts/
-```
+If a required observation is unavailable, say so and narrow the conclusion.
+Never substitute an uncited value, a stale profile claim, or a model estimate.

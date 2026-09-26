@@ -31,6 +31,7 @@ from vestry.ledger.currencies import (
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.ledger.repositories.goal import LedgerGoalRepository
+from vestry.market.tools import MarketDataProvider
 
 
 class GoalNotFoundError(LookupError):
@@ -59,13 +60,20 @@ class GoalFundingActionService:
     def __init__(
         self,
         *,
+        market_data_provider: MarketDataProvider,
         goal_repository: LedgerGoalRepository | None = None,
         account_repository: LedgerAccountRepository | None = None,
         fx_service: LedgerFxService | None = None,
     ) -> None:
-        self._goals = goal_repository or LedgerGoalRepository()
-        self._accounts = account_repository or LedgerAccountRepository()
-        self._fx = fx_service or LedgerFxService()
+        self._goals = goal_repository or LedgerGoalRepository(
+            market_data_provider=market_data_provider
+        )
+        self._accounts = account_repository or LedgerAccountRepository(
+            market_data_provider=market_data_provider
+        )
+        self._fx = fx_service or LedgerFxService(
+            market_data_provider=market_data_provider
+        )
 
     async def preview_binding(
         self,
@@ -147,9 +155,7 @@ class GoalFundingActionService:
             and str(funding.get("funding_mode") or "") == "virtual"
             and attributed_amount != 0
         ):
-            blockers.append(
-                "Release all virtual Goal funds before unbinding."
-            )
+            blockers.append("Release all virtual Goal funds before unbinding.")
 
         account: dict[str, Any] | None = None
         account_currency: str | None = None

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from vestry.market.engine import MarketDataEngine
+
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -25,7 +27,7 @@ app = typer.Typer(help="Manage recurring subscriptions.")
 
 
 def _repo(ledger_id: str | None) -> LedgerSubscriptionRepository:
-    return LedgerSubscriptionRepository(ledger_id=ledger_id)
+    return LedgerSubscriptionRepository(ledger_id=ledger_id, market_data_provider=MarketDataEngine())
 
 
 def _schedule(

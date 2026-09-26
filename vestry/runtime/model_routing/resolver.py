@@ -71,11 +71,13 @@ def preferences_scope(prefs: UserModelPreferences | None) -> Iterator[None]:
 
 
 def _default_mode_for_binding(provider: ProviderId, model: str) -> str | None:
-    """Choose a concrete direct/off mode for legacy bindings without a mode."""
+    """Choose a concrete direct/off mode when a binding omits an effort mode."""
 
     from vestry.orchestrator.chat_model_modes import CHAT_MODEL_MODES
     from vestry.runtime.providers.contracts import ProviderName
 
+    if provider == "typesafe":
+        return None
     provider_name = ProviderName(provider)
     matches = [
         profile
@@ -102,10 +104,10 @@ def _validated_mode(
     )
 
     if mode not in chat_model_mode_ids():
-        return _default_mode_for_binding(provider, model)
+        raise ValueError(f"Unknown canonical model mode: {mode}")
     profile = resolve_chat_model_mode(mode)
     if profile.provider.value != provider or profile.provider_model != model:
-        return _default_mode_for_binding(provider, model)
+        raise ValueError("Model mode does not match its provider/model binding")
     return profile.id
 
 
@@ -161,6 +163,8 @@ def resolve(
 
     # The shared visual-input default applies to every consumer. A text-only
     # slot preference must not silently select a non-visual model for an image.
+    if input_modality == "image" and slot_id is ModelSlot.TRANSACTION_DEFAULTS:
+        raise ValueError("Quick suggestions accepts text only")
     if input_modality == "image":
         provider = DEFAULT_VISION_MODEL.provider
         model = DEFAULT_VISION_MODEL.model

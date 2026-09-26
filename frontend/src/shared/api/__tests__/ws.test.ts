@@ -259,11 +259,10 @@ describe('ChatWsClient canonical notifications', () => {
         tool_name: 'propose_account_reconciliation',
         status: 'success',
         outcome: {
-          schema_version: 1,
+          schema_version: 2,
           kind: 'succeeded',
           execution_state: 'completed',
           side_effect_state: 'possible',
-          publication_state: 'published',
           response_action: 'continue',
           error_code: null,
         },
@@ -284,5 +283,63 @@ describe('ChatWsClient canonical notifications', () => {
         tool_name: 'propose_account_reconciliation',
       }),
     })
+  })
+
+  it('accepts only the v2 artifact envelope on the live stream', async () => {
+    const onSidecarEnvelope = vi.fn()
+    const onProtocolViolation = vi.fn()
+    const client = new ChatWsClient({ onSidecarEnvelope, onProtocolViolation })
+    const socket = await drive(client)
+
+    socket.emit({
+      method: 'vestry/artifact/created',
+      seq: 1,
+      params: {
+        run_id: 'turn-1',
+        sequence: 1,
+        artifact: {
+          schema_version: 2,
+          artifact_id: 'artifact-1',
+          kind: 'image',
+          name: 'chart.png',
+          mime: 'image/png',
+          sha256: 'a'.repeat(64),
+          byte_length: 128,
+          content: {
+            kind: 'stored',
+            href:
+              '/agents/sessions/session-1/analysis-artifacts/workspace-1/cell-1/artifact-1',
+          },
+          source_ids: [],
+          evidence_ids: [],
+          derivation_ids: [],
+        },
+      },
+    })
+    socket.emit({
+      method: 'vestry/artifact/created',
+      seq: 2,
+      params: {
+        run_id: 'turn-1',
+        sequence: 2,
+        artifact: {
+          artifact_id: 'legacy-artifact',
+          kind: 'text',
+          mime_type: 'text/plain',
+          data: 'legacy',
+        },
+      },
+    })
+
+    expect(onSidecarEnvelope).toHaveBeenCalledTimes(1)
+    expect(onSidecarEnvelope).toHaveBeenCalledWith({
+      globalSeq: 1,
+      event: expect.objectContaining({
+        event: 'artifact',
+        artifact: expect.objectContaining({ schema_version: 2, artifact_id: 'artifact-1' }),
+      }),
+    })
+    expect(onProtocolViolation).toHaveBeenCalledTimes(1)
+    expect(client.getLastSeq()).toBe(1)
   })
 })

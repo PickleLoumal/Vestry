@@ -10,16 +10,31 @@ from collections.abc import Awaitable, Callable, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from difflib import SequenceMatcher
+from functools import partial
 from typing import Any
 
 import structlog
-from pydantic import ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    ValidationError,
+    create_model,
+    field_validator,
+)
 from pydantic_core import to_jsonable_python
 
 from vestry.application.services.bookkeeping_defaults import BookkeepingDefaultsService
+from vestry.application.services.category_tools import (
+    CategoryProposalArguments,
+    category_revision_content,
+    execute_category_change,
+    normalize_category_payload,
+    patch_category_payload,
+    prepare_category_change,
+)
 from vestry.application.services.credit_card_payment import (
     CreditCardPaymentActionCommand,
     CreditCardPaymentService,
@@ -93,6 +108,7 @@ from vestry.ledger.tag_query import (
     extract_business_tag_from_stored,
     normalize_transaction_tags_for_write,
 )
+from vestry.market.tools import MarketDataProvider
 from vestry.orchestrator.tool_contract import ToolInputContractError
 from vestry.presentation.schemas.goals import (
     GoalArchiveRequest,
@@ -110,8 +126,10 @@ from vestry.presentation.schemas.goals import (
 )
 from vestry.presentation.schemas.subscriptions import (
     SubscriptionCreateRequest,
+    SubscriptionMetadataPatch,
     SubscriptionUpdateRequest,
 )
+from vestry.presentation.schemas.transactions import TransactionUpdateRequest
 
 logger = structlog.get_logger(__name__)
 
@@ -136,11 +154,17 @@ async def _settings_reporting_currency() -> str:
     return await LedgerRepository().get_reporting_currency()
 
 
-async def _account_currency(account_id: object) -> str:
+async def _account_currency(
+    account_id: object,
+    *,
+    market_data_provider: MarketDataProvider,
+) -> str:
     normalized_id = str(account_id or "").strip()
     if not normalized_id:
         raise ValueError("account_id is required before resolving currency")
-    accounts = await LedgerTransactionRepository().get_all_accounts()
+    accounts = await LedgerTransactionRepository(
+        market_data_provider=market_data_provider
+    ).get_all_accounts()
     account = next(
         (row for row in accounts if str(row.get("id") or "") == normalized_id),
         None,
@@ -218,7 +242,11 @@ def _function_tool(
     }
 
 
-async def _assert_account_exists(account_id: str) -> None:
+async def _assert_account_exists(
+    account_id: str,
+    *,
+    market_data_provider: MarketDataProvider,
+) -> None:
     try:
         account_uuid = uuid.UUID(str(account_id).strip())
     except ValueError:
@@ -228,7 +256,11 @@ async def _assert_account_exists(account_id: str) -> None:
         ) from None
     async with session_scope() as session:
         row = await session.get(AccountModel, account_uuid)
-        ledger_id = uuid.UUID(await LedgerTransactionModule().resolved_ledger_id())
+        ledger_id = uuid.UUID(
+            await LedgerTransactionModule(
+                market_data_provider=market_data_provider
+            ).resolved_ledger_id()
+        )
         if row is None or row.ledger_id != ledger_id:
             raise ValueError("Account not found")
 
@@ -236,6 +268,7 @@ async def _assert_account_exists(account_id: str) -> None:
 async def _assert_category_exists(
     category_id: str,
     *,
+    market_data_provider: MarketDataProvider,
     expected_type: str | None = None,
 ) -> None:
     try:
@@ -245,11 +278,15 @@ async def _assert_category_exists(
             f"Category not found: {category_id!r} is not a known category name or id. "
             "Resolve the category to a valid category_id before proposing the change."
         ) from None
-    ledger_id = uuid.UUID(await LedgerTransactionModule().resolved_ledger_id())
+    ledger_id = uuid.UUID(
+        await LedgerTransactionModule(
+            market_data_provider=market_data_provider
+        ).resolved_ledger_id()
+    )
     async with session_scope() as session:
         row = await session.get(CategoryModel, category_uuid)
-        if row is None or row.ledger_id != ledger_id:
-            raise ValueError("Category not found in ledger")
+        if row is None or row.ledger_id != ledger_id or row.archived_at is not None:
+            raise ValueError("Category not found in ledger or archived")
         if expected_type is not None and row.type != expected_type:
             raise ValueError("Category type does not match transaction type")
 
@@ -498,6 +535,7 @@ async def _apply_foreign_purchase_settlement(
     original_amount: Decimal,
     original_currency: str,
     settlement_currency: str,
+    market_data_provider: MarketDataProvider,
 ) -> dict[str, Any]:
     """Fill account-currency settlement the same way the manual write path does."""
 
@@ -521,14 +559,34 @@ async def _apply_foreign_purchase_settlement(
         )
         if settled_amount <= 0:
             raise ValueError("settled_amount must be positive")
-        executed_rate = (settled_amount / original_amount).quantize(
-            Decimal("0.0000000001"),
-            rounding=ROUND_HALF_UP,
-        )
-        fx_rate_source = "actual_received_amount"
+        if resolved.get("fx_rate_source") == "fx_rates":
+            # This settlement was frozen by the server, not supplied by the
+            # user. Preserve the quoted rate, including its rounding basis.
+            try:
+                executed_rate = Decimal(str(resolved.get("executed_fx_rate")))
+            except InvalidOperation as exc:
+                raise ValueError("Frozen FX quote requires its executed rate") from exc
+            if (
+                not executed_rate.is_finite()
+                or executed_rate <= 0
+                or quantize_currency_amount(
+                    original_amount * executed_rate, settlement_currency
+                )
+                != settled_amount
+            ):
+                raise ValueError("Frozen FX quote does not match the settlement")
+            fx_rate_source = "fx_rates"
+        else:
+            executed_rate = (settled_amount / original_amount).quantize(
+                Decimal("0.0000000001"),
+                rounding=ROUND_HALF_UP,
+            )
+            fx_rate_source = "actual_received_amount"
     else:
         try:
-            executed_rate = await LedgerFxService().get_rate(
+            executed_rate = await LedgerFxService(
+                market_data_provider=market_data_provider
+            ).get_rate(
                 original_currency,
                 settlement_currency,
                 as_of=occurred_at,
@@ -559,6 +617,7 @@ async def _normalize_cross_currency_transfer_settlement(
     resolved: dict[str, Any],
     *,
     accounts: list[dict[str, Any]],
+    market_data_provider: MarketDataProvider,
 ) -> dict[str, Any]:
     transaction_type = str(resolved.get("type") or "").strip().lower()
     if transaction_type not in {"expense", "income", "transfer"}:
@@ -621,6 +680,7 @@ async def _normalize_cross_currency_transfer_settlement(
                 original_amount=original_amount,
                 original_currency=provided_currency,
                 settlement_currency=source_currency,
+                market_data_provider=market_data_provider,
             )
         return normalized
 
@@ -704,9 +764,11 @@ async def _normalize_cross_currency_transfer_settlement(
 
 async def _resolve_transaction_references(
     arguments: dict[str, Any],
+    *,
+    market_data_provider: MarketDataProvider,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     resolved_arguments = dict(arguments)
-    repo = LedgerTransactionRepository()
+    repo = LedgerTransactionRepository(market_data_provider=market_data_provider)
     accounts = await repo.get_all_accounts()
     categories = await repo.get_categories()
     transaction_type = str(arguments.get("type") or "").strip().lower() or None
@@ -753,9 +815,11 @@ async def _resolve_transaction_references(
 
 async def _resolve_installment_references(
     arguments: dict[str, Any],
+    *,
+    market_data_provider: MarketDataProvider,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     resolved_arguments = dict(arguments)
-    repo = LedgerTransactionRepository()
+    repo = LedgerTransactionRepository(market_data_provider=market_data_provider)
     accounts: list[dict[str, Any]] = []
     categories: list[dict[str, Any]] = []
 
@@ -792,6 +856,8 @@ async def _resolve_installment_references(
 
 async def _resolve_subscription_references(
     arguments: dict[str, Any],
+    *,
+    market_data_provider: MarketDataProvider,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     """Resolve account/category name references on a subscription payload or patch.
 
@@ -805,7 +871,7 @@ async def _resolve_subscription_references(
     """
 
     resolved_arguments = dict(arguments)
-    repo = LedgerTransactionRepository()
+    repo = LedgerTransactionRepository(market_data_provider=market_data_provider)
     accounts: list[dict[str, Any]] = []
     categories: list[dict[str, Any]] = []
 
@@ -882,6 +948,8 @@ _SUBSCRIPTION_CJK_PATTERN = re.compile(
 
 
 PROPOSAL_EDITABLE_FIELDS: dict[str, tuple[str, ...]] = {
+    "revise_transaction": ("patch",),
+    "category_change": ("change",),
     "create_transaction": TRANSACTION_EDITABLE_FIELDS,
     "save_budget_plan": ("scope",),
     "create_subscription": SUBSCRIPTION_CREATE_EDITABLE_FIELDS,
@@ -1107,11 +1175,193 @@ def _budget_plan_display_content(
     return details, impact
 
 
+# Expose the existing update contract's user-editable fields. Journal/FX-derived
+# fields remain server-owned; do not advertise parameters the normalizer replaces.
+TransactionChangePatch = create_model(
+    "TransactionChangePatch",
+    __config__=TransactionUpdateRequest.model_config,
+    **{
+        key: (field.annotation, field)
+        for key, field in TransactionUpdateRequest.model_fields.items()
+        if (field.alias or key)
+        in {
+            *TRANSACTION_EDITABLE_FIELDS,
+            "exclude_from_budget",
+            "exclude_from_ei",
+        }
+    },
+)
+
+
+class TransactionChangeArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    transaction_id: uuid.UUID
+    expected_journal_entry_id: uuid.UUID
+    patch: TransactionChangePatch
+
+    @field_validator("patch")
+    @classmethod
+    def require_changes(cls, patch):
+        if not patch.model_fields_set:
+            raise ValueError("Provide at least one changed field")
+        for key in patch.model_fields_set:
+            if getattr(patch, key) is None and key not in {
+                "category_id",
+                "destination_account_id",
+                "settled_amount",
+                "settled_currency",
+                "fx_fee_amount",
+                "fx_fee_currency",
+            }:
+                raise ValueError(f"{key} cannot be cleared")
+        TransactionUpdateRequest.model_validate(
+            patch.model_dump(exclude_unset=True, by_alias=True)
+        )
+        return patch
+
+
+def _revision_patch(payload: dict[str, Any]) -> dict[str, Any]:
+    before, after = payload["_before"], payload["_after"]
+    keys = {
+        field.alias or key
+        for key, field in TransactionUpdateRequest.model_fields.items()
+    }
+    numeric = {
+        "amount",
+        "original_amount",
+        "settled_amount",
+        "executed_fx_rate",
+        "fx_fee_amount",
+    }
+    return {
+        key: after.get(key)
+        for key in sorted(keys - {"expected_journal_entry_id"})
+        if (
+            Decimal(str(before[key]))
+            if key in numeric and before.get(key) is not None
+            else before.get(key)
+        )
+        != (
+            Decimal(str(after[key]))
+            if key in numeric and after.get(key) is not None
+            else after.get(key)
+        )
+    }
+
+
+async def _prepare_transaction_change(arguments, *, market_data_provider):
+    request = TransactionChangeArguments.model_validate(arguments)
+    public = request.model_dump(mode="json", by_alias=True, exclude_unset=True)
+    patch = public["patch"]
+    before = await LedgerTransactionModule(
+        market_data_provider=market_data_provider
+    ).revision_snapshot(
+        public["transaction_id"],
+        public["expected_journal_entry_id"],
+        patch,
+    )
+    before["amount"] = before.get("original_amount", before["amount"])
+    before["currency"] = before.get("original_currency", before["currency"])
+    before.pop("transaction_date", None)
+    before = to_jsonable_python(before)
+    after = {**before, **patch}
+    financial = set(patch) - {
+        "description",
+        "category_id",
+        "tags",
+        "exclude_from_budget",
+        "exclude_from_ei",
+    }
+    if financial:
+        after = await _normalize_transaction_patched_payload(
+            after,
+            before,
+            patch,
+            market_data_provider=market_data_provider,
+        )
+    elif patch.get("category_id") is not None and patch["category_id"] != before.get(
+        "category_id"
+    ):
+        await _assert_category_exists(
+            str(patch["category_id"]),
+            market_data_provider=market_data_provider,
+            expected_type=str(after["type"]),
+        )
+
+    def canonical(values):
+        known = {
+            field.alias or key
+            for key, field in TransactionUpdateRequest.model_fields.items()
+        }
+        typed = TransactionUpdateRequest.model_validate(
+            {key: value for key, value in values.items() if key in known}
+        ).model_dump(mode="json", by_alias=True, exclude_unset=True)
+        return {**values, **typed}
+
+    payload = {**public, "_before": canonical(before), "_after": canonical(after)}
+    if not _revision_patch(payload):
+        raise ValueError("The proposed values are unchanged")
+    return payload
+
+
+async def _normalize_transaction_change(payload):
+    if not isinstance(payload.get("_before"), dict) or not isinstance(
+        payload.get("_after"), dict
+    ):
+        raise ValueError("Transaction change lacks its reviewed snapshot")
+    TransactionChangeArguments.model_validate(
+        {
+            key: payload[key]
+            for key in ("transaction_id", "expected_journal_entry_id", "patch")
+        }
+    )
+    # revise owns the locked version/eligibility check; re-reading here would
+    # duplicate it without closing the race before the write.
+    return payload
+
+
+async def _patch_transaction_change(
+    payload, previous_payload, patch, *, market_data_provider
+):
+    del previous_payload, patch
+    return await _prepare_transaction_change(
+        {
+            key: payload[key]
+            for key in ("transaction_id", "expected_journal_entry_id", "patch")
+        },
+        market_data_provider=market_data_provider,
+    )
+
+
+async def _transaction_change_content(
+    payload, previous_revision, *, market_data_provider
+):
+    del previous_revision
+    repo = LedgerTransactionRepository(market_data_provider=market_data_provider)
+    accounts, categories = await repo.get_all_accounts(), await repo.get_categories()
+    return ProposalRevisionContent(
+        summary=str(payload["_after"].get("description") or "Transaction change"),
+        details={
+            "before": payload["_before"],
+            "after": payload["_after"],
+            "changed_fields": list(_revision_patch(payload)),
+            "before_display": _build_transaction_display_details(
+                payload["_before"], accounts=accounts, categories=categories
+            ),
+            "after_display": _build_transaction_display_details(
+                payload["_after"], accounts=accounts, categories=categories
+            ),
+        },
+    )
+
+
 async def _transaction_revision_content(
     payload: dict[str, Any],
     previous_revision,
+    *,
+    market_data_provider: MarketDataProvider,
 ) -> ProposalRevisionContent:
-    repo = LedgerTransactionRepository()
+    repo = LedgerTransactionRepository(market_data_provider=market_data_provider)
     accounts = await repo.get_all_accounts()
     categories = await repo.get_categories()
     details = _build_transaction_display_details(
@@ -1194,6 +1444,7 @@ async def _subscription_revision_content(
 async def _subscription_update_details(
     payload: dict[str, Any],
     previous_details: dict[str, Any],
+    *, market_data_provider: MarketDataProvider,
 ) -> dict[str, Any]:
     """Creation and edits render the same canonical target-state projection."""
     current = dict(previous_details.get("current_subscription") or {})
@@ -1204,7 +1455,7 @@ async def _subscription_update_details(
             after.get("currency", current.get("currency")),
         )
     if payload.get("active") is not None or payload.get("schedule_change") is not None:
-        after = await LedgerSubscriptionRepository().preview_update(
+        after = await LedgerSubscriptionRepository(market_data_provider=market_data_provider).preview_update(
             str(payload["subscription_id"]),
             expected_version=int(payload["expected_version"]),
             as_of=date.fromisoformat(str(payload["as_of"])),
@@ -1214,7 +1465,7 @@ async def _subscription_update_details(
         )
     before = {key: current.get(key) for key in after}
     if "account_id" in after or "category_id" in after:
-        repo = LedgerTransactionRepository()
+        repo = LedgerTransactionRepository(market_data_provider=market_data_provider)
         if "account_id" in after:
             accounts = await repo.get_all_accounts()
             before["account_display"] = _account_display_name(
@@ -1243,42 +1494,66 @@ async def _subscription_update_details(
 async def _subscription_update_revision_content(
     payload: dict[str, Any],
     previous_revision,
+    *, market_data_provider: MarketDataProvider,
 ) -> ProposalRevisionContent:
     return ProposalRevisionContent(
         summary=previous_revision.summary,
         details=await _subscription_update_details(
-            payload, dict(previous_revision.details)
+            payload, dict(previous_revision.details), market_data_provider=market_data_provider
         ),
         impact_snapshot=dict(previous_revision.impact_snapshot),
     )
 
 
+def _build_installment_display_details(
+    payload: dict[str, Any],
+    *,
+    accounts: list[dict[str, Any]],
+    categories: list[dict[str, Any]],
+) -> dict[str, Any]:
+    account_id = str(payload.get("account_id") or "")
+    category_id = str(payload.get("category_id") or "")
+    return {
+        "name": str(payload.get("name") or ""),
+        "currency": str(payload.get("currency") or ""),
+        "frequency": str(payload.get("frequency") or "monthly"),
+        "origin": str(payload.get("origin") or ""),
+        "repayment_total": payload.get("total_amount"),
+        "principal_total": payload.get("original_amount"),
+        "installments_total": payload.get("installments_total"),
+        "installments_paid": payload.get("installments_paid"),
+        "regular_payment_amount": payload.get("installment_amount"),
+        "fee_total": payload.get("fee_total"),
+        "fee_per_period": payload.get("fee_per_period"),
+        "start_date": str(payload.get("start_date") or ""),
+        "next_due_date": str(payload.get("next_due_date") or ""),
+        "first_payment_date": str(payload.get("first_payment_date") or ""),
+        "account_id": account_id,
+        "account_display": _account_display_name(account_id, accounts),
+        "category_id": category_id,
+        "category_display": _category_display_name(category_id, categories),
+        "tags_display": _format_tags_line(payload.get("tags")),
+        "conversion_context": dict(payload.get("conversion_context") or {}),
+    }
+
+
 async def _installment_revision_content(
     payload: dict[str, Any],
     previous_revision,
+    *,
+    market_data_provider: MarketDataProvider,
 ) -> ProposalRevisionContent:
     summary = str(
         payload.get("name") or previous_revision.summary or "Installment"
     ).strip()
-    repo = LedgerTransactionRepository()
+    repo = LedgerTransactionRepository(market_data_provider=market_data_provider)
     accounts = await repo.get_all_accounts()
     categories = await repo.get_categories()
-    account_id = str(payload.get("account_id") or "")
-    category_id = str(payload.get("category_id") or "")
     return ProposalRevisionContent(
         summary=summary or "Installment",
-        details={
-            "name": str(payload.get("name") or ""),
-            "currency": str(payload.get("currency") or ""),
-            "frequency": str(payload.get("frequency") or "monthly"),
-            "start_date": str(payload.get("start_date") or ""),
-            "next_due_date": str(payload.get("next_due_date") or ""),
-            "account_id": account_id,
-            "account_display": _account_display_name(account_id, accounts),
-            "category_id": category_id,
-            "category_display": _category_display_name(category_id, categories),
-            "tags_display": _format_tags_line(payload.get("tags")),
-        },
+        details=_build_installment_display_details(
+            payload, accounts=accounts, categories=categories
+        ),
         impact_snapshot={"total_amount": payload.get("total_amount")},
     )
 
@@ -1365,29 +1640,44 @@ def _goal_display_details(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def _goal_metric_snapshot(payload: dict[str, Any]) -> dict[str, Any] | None:
+async def _goal_metric_snapshot(
+    payload: dict[str, Any],
+    *,
+    market_data_provider: MarketDataProvider,
+) -> dict[str, Any] | None:
     """Freeze an exact, generation-time factor assessment for proposal review."""
     definition = payload.get("definition")
     if not isinstance(definition, dict) or not definition.get("factors"):
         return None
     from vestry.application.services.goal_assessment import GoalAssessmentService
 
-    assessment = await GoalAssessmentService().preview_definition(definition)
+    assessment = await GoalAssessmentService(
+        market_data_provider=market_data_provider
+    ).preview_definition(definition)
     return _goal_exact_json_value(
-        {"captured_at": datetime.now(timezone.utc).isoformat(), **assessment}
+        {"captured_at": datetime.now(UTC).isoformat(), **assessment}
     )
 
 
-async def _goal_details_with_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
+async def _goal_details_with_snapshot(
+    payload: dict[str, Any],
+    *,
+    market_data_provider: MarketDataProvider,
+) -> dict[str, Any]:
     """Build approval details with a required generation-time metric snapshot."""
     details = _goal_display_details(payload)
     goal_id = str(payload.get("goal_id") or "").strip()
     if goal_id:
-        current = await LedgerGoalRepository().get_by_id(goal_id)
+        current = await LedgerGoalRepository(
+            market_data_provider=market_data_provider
+        ).get_by_id(goal_id)
         if current is None:
             raise ValueError("Goal not found")
         details["lifecycle_state"] = str(current["lifecycle_state"])
-    snapshot = await _goal_metric_snapshot(payload)
+    snapshot = await _goal_metric_snapshot(
+        payload,
+        market_data_provider=market_data_provider,
+    )
     if snapshot is not None:
         details["metric_snapshot"] = snapshot
         payload["_base_factor_actionability_fingerprint"] = (
@@ -1449,14 +1739,21 @@ def _goal_factor_actionability_fingerprint(snapshot: dict[str, Any]) -> str:
     )
 
 
-async def _assert_goal_definition_proposal_fresh(payload: dict[str, Any]) -> None:
+async def _assert_goal_definition_proposal_fresh(
+    payload: dict[str, Any],
+    *,
+    market_data_provider: MarketDataProvider,
+) -> None:
     from vestry.domain.goals import GOAL_FACTOR_CATALOG_VERSION
 
     if payload.get("_base_factor_catalog_version") != GOAL_FACTOR_CATALOG_VERSION:
         raise ValueError("Goal factor catalog changed; create a fresh proposal")
     baseline = payload.get("_base_factor_actionability_fingerprint")
     if baseline is not None:
-        snapshot = await _goal_metric_snapshot(payload)
+        snapshot = await _goal_metric_snapshot(
+            payload,
+            market_data_provider=market_data_provider,
+        )
         if (
             snapshot is None
             or _goal_factor_actionability_fingerprint(snapshot) != baseline
@@ -1467,18 +1764,33 @@ async def _assert_goal_definition_proposal_fresh(payload: dict[str, Any]) -> Non
 
     goal_id = str(payload.get("goal_id") or "").strip()
     if goal_id:
-        await _assert_goal_operational_state_fresh(payload)
+        await _assert_goal_operational_state_fresh(
+            payload,
+            market_data_provider=market_data_provider,
+        )
 
 
-async def _assert_goal_lifecycle_proposal_fresh(payload: dict[str, Any]) -> None:
-    await _assert_goal_operational_state_fresh(payload)
+async def _assert_goal_lifecycle_proposal_fresh(
+    payload: dict[str, Any],
+    *,
+    market_data_provider: MarketDataProvider,
+) -> None:
+    await _assert_goal_operational_state_fresh(
+        payload,
+        market_data_provider=market_data_provider,
+    )
 
 
 async def _goal_revision_content(
     payload: dict[str, Any],
     previous_revision,
+    *,
+    market_data_provider: MarketDataProvider,
 ) -> ProposalRevisionContent:
-    details = await _goal_details_with_snapshot(payload)
+    details = await _goal_details_with_snapshot(
+        payload,
+        market_data_provider=market_data_provider,
+    )
     summary = str(
         details.get("title") or previous_revision.summary or "Goal definition"
     ).strip()
@@ -1498,8 +1810,12 @@ async def _goal_revision_content(
 async def _goal_lifecycle_revision_content(
     payload: dict[str, Any],
     previous_revision,
+    *,
+    market_data_provider: MarketDataProvider,
 ) -> ProposalRevisionContent:
-    goal = await LedgerGoalRepository().get_by_id(str(payload.get("goal_id") or ""))
+    goal = await LedgerGoalRepository(
+        market_data_provider=market_data_provider
+    ).get_by_id(str(payload.get("goal_id") or ""))
     if goal is None:
         raise ValueError("Goal not found")
     title = str(goal["definition"]["title"])
@@ -1539,8 +1855,12 @@ def _goal_operational_state(goal: dict[str, Any]) -> dict[str, Any]:
 
 async def _assert_goal_operational_state_fresh(
     payload: dict[str, Any],
+    *,
+    market_data_provider: MarketDataProvider,
 ) -> dict[str, Any]:
-    goal = await LedgerGoalRepository().get_by_id(str(payload.get("goal_id") or ""))
+    goal = await LedgerGoalRepository(
+        market_data_provider=market_data_provider
+    ).get_by_id(str(payload.get("goal_id") or ""))
     if goal is None:
         raise ValueError("Goal not found")
     expected = GoalExpectedOperationalState.model_validate(
@@ -1555,11 +1875,14 @@ async def _goal_funding_binding_actionability(
     payload: dict[str, Any],
     *,
     action: str,
+    market_data_provider: MarketDataProvider,
 ) -> GoalFundingBindingActionability:
     goal_id = str(payload.get("goal_id") or "")
     if not goal_id:
         raise ValueError("goal_id is required")
-    actionability = await GoalFundingActionService().preview_binding(
+    actionability = await GoalFundingActionService(
+        market_data_provider=market_data_provider
+    ).preview_binding(
         goal_id=goal_id,
         action=action,
         funding_mode=(
@@ -1598,11 +1921,14 @@ def _goal_funding_binding_details(
 async def _goal_funding_binding_revision_content(
     payload: dict[str, Any],
     previous_revision,
+    *,
+    market_data_provider: MarketDataProvider,
 ) -> ProposalRevisionContent:
     action = str(payload.get("action") or "")
     actionability = await _goal_funding_binding_actionability(
         payload,
         action=action,
+        market_data_provider=market_data_provider,
     )
     expected_state = actionability.expected_state.model_dump(mode="json")
     if expected_state != payload.get("expected_state"):
@@ -1662,12 +1988,18 @@ def _goal_transfer_command(
     return command
 
 
-async def _normalize_transaction_payload(payload: dict[str, Any]) -> dict[str, Any]:
+async def _normalize_transaction_payload(
+    payload: dict[str, Any],
+    *,
+    market_data_provider: MarketDataProvider,
+) -> dict[str, Any]:
     resolved_arguments, accounts, _categories = await _resolve_transaction_references(
-        payload
+        payload,
+        market_data_provider=market_data_provider,
     )
     resolved_arguments = await _normalize_cross_currency_transfer_settlement(
         resolved_arguments,
+        market_data_provider=market_data_provider,
         accounts=accounts,
     )
     if float(resolved_arguments.get("amount", 0)) <= 0:
@@ -1675,14 +2007,24 @@ async def _normalize_transaction_payload(payload: dict[str, Any]) -> dict[str, A
     account_id = str(resolved_arguments.get("source_account_id") or "")
     if not account_id:
         raise ValueError("source_account_id is required")
-    await _assert_account_exists(account_id)
+    await _assert_account_exists(
+        account_id,
+        market_data_provider=market_data_provider,
+    )
     if not str(resolved_arguments.get("currency") or "").strip():
-        resolved_arguments["currency"] = await _account_currency(account_id)
+        resolved_arguments["currency"] = await _account_currency(
+            account_id,
+            market_data_provider=market_data_provider,
+        )
     if resolved_arguments.get("destination_account_id"):
-        await _assert_account_exists(str(resolved_arguments["destination_account_id"]))
+        await _assert_account_exists(
+            str(resolved_arguments["destination_account_id"]),
+            market_data_provider=market_data_provider,
+        )
     if resolved_arguments.get("category_id"):
         await _assert_category_exists(
             str(resolved_arguments["category_id"]),
+            market_data_provider=market_data_provider,
             expected_type=(
                 "income"
                 if str(resolved_arguments.get("type") or "").lower() == "income"
@@ -1695,6 +2037,48 @@ async def _normalize_transaction_payload(payload: dict[str, Any]) -> dict[str, A
         )
     )
     return dict(resolved_arguments)
+
+
+async def _normalize_transaction_patched_payload(
+    payload: dict[str, Any],
+    previous_payload: dict[str, Any],
+    patch: dict[str, Any],
+    *,
+    market_data_provider: MarketDataProvider,
+) -> dict[str, Any]:
+    changed = {key for key in patch if payload.get(key) != previous_payload.get(key)}
+    quote_basis_changed = bool(
+        changed
+        & {
+            "amount",
+            "currency",
+            "source_account_id",
+            "type",
+            "date",
+            "transaction_date",
+        }
+    )
+    settlement_changed = bool(changed & {"settled_amount", "settled_currency"})
+    inputs = dict(payload)
+    if quote_basis_changed or settlement_changed:
+        # Only a user edit may replace a frozen quote. Metadata edits retain it;
+        # financial edits author a new quote or explicit settlement revision.
+        if previous_payload.get("fx_rate_source") == "fx_rates" and quote_basis_changed:
+            for field in ("settled_amount", "settled_currency"):
+                if field not in changed:
+                    inputs.pop(field, None)
+        for field in (
+            "original_amount",
+            "original_currency",
+            "executed_fx_rate",
+            "fx_rate_source",
+        ):
+            inputs.pop(field, None)
+        if inputs.get("entry_kind") == "foreign_purchase":
+            inputs.pop("entry_kind")
+    return await _normalize_transaction_payload(
+        inputs, market_data_provider=market_data_provider
+    )
 
 
 async def _normalize_budget_plan_payload(payload: dict[str, Any]) -> dict[str, Any]:
@@ -1713,12 +2097,12 @@ async def _normalize_budget_plan_payload(payload: dict[str, Any]) -> dict[str, A
     return normalized
 
 
-async def _normalize_subscription_payload(payload: dict[str, Any]) -> dict[str, Any]:
+async def _normalize_subscription_payload(payload: dict[str, Any], *, market_data_provider: MarketDataProvider) -> dict[str, Any]:
     request = SubscriptionCreateRequest.model_validate(payload)
     normalize_subscription_money(request.amount, request.currency)
-    await _assert_account_exists(request.account_id)
+    await _assert_account_exists(request.account_id, market_data_provider=market_data_provider)
     if request.category_id is not None:
-        await _assert_category_exists(request.category_id, expected_type="expense")
+        await _assert_category_exists(request.category_id, market_data_provider=market_data_provider, expected_type="expense")
     normalized = request.model_dump(mode="python")
     normalized["tags"] = normalize_transaction_tags_for_write(request.tags)
     return to_jsonable_python(normalized)
@@ -1726,6 +2110,7 @@ async def _normalize_subscription_payload(payload: dict[str, Any]) -> dict[str, 
 
 async def _normalize_update_subscription_payload(
     payload: dict[str, Any],
+    *, market_data_provider: MarketDataProvider,
 ) -> dict[str, Any]:
     subscription_id = str(payload.get("subscription_id") or "").strip()
     if not subscription_id:
@@ -1741,7 +2126,7 @@ async def _normalize_update_subscription_payload(
     )
     patch = request.patch.model_dump(exclude_unset=True) if request.patch else None
     if patch:
-        await _validate_subscription_update_patch_references(patch)
+        await _validate_subscription_update_patch_references(patch, market_data_provider=market_data_provider)
         if "tags" in patch:
             patch["tags"] = normalize_transaction_tags_for_write(patch["tags"])
     command = {
@@ -1752,6 +2137,19 @@ async def _normalize_update_subscription_payload(
     if patch:
         command["patch"] = patch
     return to_jsonable_python({"subscription_id": subscription_id, **command})
+
+
+
+
+def _validate_subscription_update_patch(raw_patch: Any) -> dict[str, Any]:
+    if not isinstance(raw_patch, dict):
+        raise ValueError("patch is required")
+    patch = SubscriptionMetadataPatch.model_validate(raw_patch).model_dump(
+        exclude_unset=True
+    )
+    if not patch:
+        raise ValueError("patch must be non-empty")
+    return patch
 
 
 def _subscription_metadata_value_changed(
@@ -1862,12 +2260,18 @@ def _subscription_text_matches_query(value: Any, query: str) -> bool:
 
 async def _validate_subscription_update_patch_references(
     patch: dict[str, Any],
+    *,
+    market_data_provider: MarketDataProvider,
 ) -> None:
     if "account_id" in patch:
-        await _assert_account_exists(str(patch.get("account_id") or ""))
+        await _assert_account_exists(
+            str(patch.get("account_id") or ""),
+            market_data_provider=market_data_provider,
+        )
     if "category_id" in patch and patch.get("category_id") is not None:
         await _assert_category_exists(
             str(patch["category_id"]),
+            market_data_provider=market_data_provider,
             expected_type="expense",
         )
 
@@ -1940,7 +2344,11 @@ def _normalize_installment_amounts(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-async def _normalize_installment_payload(payload: dict[str, Any]) -> dict[str, Any]:
+async def _normalize_installment_payload(
+    payload: dict[str, Any],
+    *,
+    market_data_provider: MarketDataProvider,
+) -> dict[str, Any]:
     payload = dict(payload)
     if not payload.get("start_date") and payload.get("first_due_date"):
         # Read-only compatibility for proposal snapshots created before the
@@ -1949,10 +2357,16 @@ async def _normalize_installment_payload(payload: dict[str, Any]) -> dict[str, A
     payload.pop("settle_date", None)
     payload.pop("first_due_date", None)
     if not str(payload.get("currency") or "").strip():
-        payload["currency"] = await _account_currency(payload.get("account_id"))
+        payload["currency"] = await _account_currency(
+            payload.get("account_id"),
+            market_data_provider=market_data_provider,
+        )
     if not str(payload.get("frequency") or "").strip():
         raise ValueError("frequency is required")
-    await _assert_account_exists(str(payload.get("account_id") or ""))
+    await _assert_account_exists(
+        str(payload.get("account_id") or ""),
+        market_data_provider=market_data_provider,
+    )
     is_statement_conversion = bool(payload.get("conversion_context"))
     if (
         not is_statement_conversion
@@ -1962,6 +2376,7 @@ async def _normalize_installment_payload(payload: dict[str, Any]) -> dict[str, A
     if str(payload.get("category_id") or "").strip():
         await _assert_category_exists(
             str(payload["category_id"]),
+            market_data_provider=market_data_provider,
             expected_type="expense",
         )
     date.fromisoformat(str(payload["start_date"]))
@@ -2012,6 +2427,31 @@ async def _normalize_installment_payload(payload: dict[str, Any]) -> dict[str, A
     return normalized
 
 
+async def _normalize_installment_patched_payload(
+    payload: dict[str, Any],
+    _previous_payload: dict[str, Any],
+    _patch: dict[str, Any],
+    *,
+    market_data_provider: MarketDataProvider,
+) -> dict[str, Any]:
+    # Editing authors a new revision from input terms. Derived values from the
+    # previous revision are not additional user assertions. In particular,
+    # regular_payment_amount remains an explicit assertion and is not removed.
+    inputs = dict(payload)
+    for field in (
+        "total_amount",
+        "original_amount",
+        "installment_amount",
+        "fee_total",
+        "fee_per_period",
+        "next_due_date",
+    ):
+        inputs.pop(field, None)
+    return await _normalize_installment_payload(
+        inputs, market_data_provider=market_data_provider
+    )
+
+
 async def _normalize_create_goal_payload(payload: dict[str, Any]) -> dict[str, Any]:
     normalized = GoalCreateRequest.model_validate(
         {
@@ -2031,12 +2471,15 @@ async def _normalize_create_goal_payload(payload: dict[str, Any]) -> dict[str, A
 async def _normalize_goal_definition_revision_payload(
     payload: dict[str, Any],
     *,
+    market_data_provider: MarketDataProvider,
     freeze_expected_state: bool = False,
 ) -> dict[str, Any]:
     goal_id = str(payload.get("goal_id") or "").strip()
     if not goal_id:
         raise ValueError("goal_id is required")
-    goal = await LedgerGoalRepository().get_by_id(goal_id)
+    goal = await LedgerGoalRepository(
+        market_data_provider=market_data_provider
+    ).get_by_id(goal_id)
     if goal is None:
         raise ValueError("Goal not found")
     request = GoalDefinitionRevisionRequest.model_validate(
@@ -2094,12 +2537,15 @@ async def _normalize_goal_definition_revision_payload(
 async def _normalize_goal_lifecycle_payload(
     payload: dict[str, Any],
     *,
+    market_data_provider: MarketDataProvider,
     freeze_expected_state: bool = False,
 ) -> dict[str, Any]:
     goal_id = str(payload.get("goal_id") or "").strip()
     if not goal_id:
         raise ValueError("goal_id is required")
-    goal = await LedgerGoalRepository().get_by_id(goal_id)
+    goal = await LedgerGoalRepository(
+        market_data_provider=market_data_provider
+    ).get_by_id(goal_id)
     if goal is None:
         raise ValueError("Goal not found")
     transition = GoalLifecycleTransitionRequest.model_validate(
@@ -2139,6 +2585,7 @@ async def _normalize_goal_funding_binding_payload(
     payload: dict[str, Any],
     *,
     action: str,
+    market_data_provider: MarketDataProvider,
     freeze_expected_state: bool = False,
     actionability: GoalFundingBindingActionability | None = None,
 ) -> dict[str, Any]:
@@ -2150,6 +2597,7 @@ async def _normalize_goal_funding_binding_payload(
     actionability = actionability or await _goal_funding_binding_actionability(
         payload,
         action=action,
+        market_data_provider=market_data_provider,
     )
     if actionability.action != action or actionability.goal_id != goal_id:
         raise ValueError("Goal funding actionability identity mismatch")
@@ -2199,12 +2647,14 @@ async def _normalize_goal_funding_binding_payload(
 async def _normalize_goal_funding_bind_payload(
     payload: dict[str, Any],
     *,
+    market_data_provider: MarketDataProvider,
     freeze_expected_state: bool = False,
     actionability: GoalFundingBindingActionability | None = None,
 ) -> dict[str, Any]:
     return await _normalize_goal_funding_binding_payload(
         payload,
         action="bind",
+        market_data_provider=market_data_provider,
         freeze_expected_state=freeze_expected_state,
         actionability=actionability,
     )
@@ -2213,12 +2663,14 @@ async def _normalize_goal_funding_bind_payload(
 async def _normalize_goal_funding_rebind_payload(
     payload: dict[str, Any],
     *,
+    market_data_provider: MarketDataProvider,
     freeze_expected_state: bool = False,
     actionability: GoalFundingBindingActionability | None = None,
 ) -> dict[str, Any]:
     return await _normalize_goal_funding_binding_payload(
         payload,
         action="rebind",
+        market_data_provider=market_data_provider,
         freeze_expected_state=freeze_expected_state,
         actionability=actionability,
     )
@@ -2227,12 +2679,14 @@ async def _normalize_goal_funding_rebind_payload(
 async def _normalize_goal_funding_unbind_payload(
     payload: dict[str, Any],
     *,
+    market_data_provider: MarketDataProvider,
     freeze_expected_state: bool = False,
     actionability: GoalFundingBindingActionability | None = None,
 ) -> dict[str, Any]:
     return await _normalize_goal_funding_binding_payload(
         payload,
         action="unbind",
+        market_data_provider=market_data_provider,
         freeze_expected_state=freeze_expected_state,
         actionability=actionability,
     )
@@ -2287,6 +2741,8 @@ async def _normalize_goal_definition_revision_patched_payload(
     payload: dict[str, Any],
     _previous_payload: dict[str, Any],
     _patch: dict[str, Any],
+    *,
+    market_data_provider: MarketDataProvider,
 ) -> dict[str, Any]:
     goal_id = str(payload.get("goal_id") or "").strip()
     return await _normalize_goal_definition_revision_payload(
@@ -2297,6 +2753,7 @@ async def _normalize_goal_definition_revision_patched_payload(
                 goal_id=goal_id,
             ),
         },
+        market_data_provider=market_data_provider,
         freeze_expected_state=True,
     )
 
@@ -2305,6 +2762,8 @@ async def _normalize_goal_lifecycle_patched_payload(
     payload: dict[str, Any],
     _previous_payload: dict[str, Any],
     _patch: dict[str, Any],
+    *,
+    market_data_provider: MarketDataProvider,
 ) -> dict[str, Any]:
     goal_id = str(payload.get("goal_id") or "").strip()
     return await _normalize_goal_lifecycle_payload(
@@ -2315,6 +2774,7 @@ async def _normalize_goal_lifecycle_patched_payload(
                 goal_id=goal_id,
             ),
         },
+        market_data_provider=market_data_provider,
         freeze_expected_state=True,
     )
 
@@ -2323,6 +2783,8 @@ async def _normalize_goal_funding_binding_patched_payload(
     payload: dict[str, Any],
     _previous_payload: dict[str, Any],
     _patch: dict[str, Any],
+    *,
+    market_data_provider: MarketDataProvider,
 ) -> dict[str, Any]:
     action = str(payload.get("action") or "").strip()
     normalizers = {
@@ -2342,24 +2804,47 @@ async def _normalize_goal_funding_binding_patched_payload(
                 goal_id=goal_id,
             ),
         },
+        market_data_provider=market_data_provider,
         freeze_expected_state=True,
     )
 
 
-def create_default_proposal_service() -> ProposalService:
+def create_default_proposal_service(
+    *,
+    market_data_provider: MarketDataProvider,
+) -> ProposalService:
+    async def _revise_transaction(payload: dict[str, Any]) -> dict[str, Any]:
+        execution = require_proposal_execution_context()
+        if execution.session is None:
+            raise RuntimeError(
+                "Ledger proposal approval requires a PostgreSQL unit of work"
+            )
+        return await LedgerTransactionModule(
+            market_data_provider=market_data_provider
+        ).revise(
+            payload["transaction_id"],
+            {
+                **_revision_patch(payload),
+                "expected_journal_entry_id": payload["expected_journal_entry_id"],
+            },
+            session=execution.session,
+        )
+
     async def _create_transaction(payload: dict[str, Any]) -> dict[str, Any]:
         execution = require_proposal_execution_context()
         if execution.session is None:
             raise RuntimeError(
                 "Ledger proposal approval requires a PostgreSQL unit of work"
             )
-        return await LedgerTransactionModule().create(
+        return await LedgerTransactionModule(
+            market_data_provider=market_data_provider
+        ).create(
             dict(payload),
             session=execution.session,
         )
 
     async def _save_budget_plan(payload: dict[str, Any]) -> dict[str, Any]:
-        repo = LedgerBudgetRepository()
+        repo = LedgerBudgetRepository(market_data_provider=market_data_provider)
         source_revision = str(payload.get("_base_source_revision") or "").strip()
         scope_fingerprint = str(payload.get("_scope_fingerprint") or "").strip()
         raw_as_of = str(payload.get("_as_of") or "").strip()
@@ -2400,7 +2885,7 @@ def create_default_proposal_service() -> ProposalService:
                 "Account reconciliation approval requires a PostgreSQL unit of work"
             )
         return await AccountReconciliationService(
-            owner_user_id=execution.actor
+            market_data_provider=market_data_provider, owner_user_id=execution.actor
         ).apply_target_balance(
             account_id=str(payload["account_id"]),
             target_balance=str(payload["target_balance"]),
@@ -2416,7 +2901,7 @@ def create_default_proposal_service() -> ProposalService:
         )
 
     async def _create_subscription(payload: dict[str, Any]) -> dict[str, Any]:
-        repo = LedgerSubscriptionRepository()
+        repo = LedgerSubscriptionRepository(market_data_provider=market_data_provider)
         source_url = (
             str(payload["source_url"])
             if payload.get("source_url") is not None
@@ -2445,10 +2930,22 @@ def create_default_proposal_service() -> ProposalService:
             as_of=date.fromisoformat(str(payload["as_of"])),
         )
 
+    async def _subscription_update_patch(payload: dict[str, Any]) -> dict[str, Any]:
+        if payload.get("patch") is None:
+            return {}
+        patch = _validate_subscription_update_patch(payload.get("patch"))
+        await _validate_subscription_update_patch_references(
+            patch,
+            market_data_provider=market_data_provider,
+        )
+        if "amount" in patch:
+            patch["amount"] = Decimal(str(patch["amount"]))
+        return patch
+
     async def _update_subscription(payload: dict[str, Any]) -> dict[str, Any]:
         subscription_id = str(payload["subscription_id"])
-        repo = LedgerSubscriptionRepository()
-        patch = dict(payload.get("patch") or {})
+        repo = LedgerSubscriptionRepository(market_data_provider=market_data_provider)
+        patch = await _subscription_update_patch(payload)
         as_of = date.fromisoformat(str(payload["as_of"]))
         if "name" in patch or "source_url" in patch:
             existing = await repo.get_by_id(subscription_id, as_of=as_of)
@@ -2485,8 +2982,32 @@ def create_default_proposal_service() -> ProposalService:
             raise ValueError("Subscription not found")
         return result
 
+    async def _pause_subscription(payload: dict[str, Any]) -> dict[str, Any]:
+        repo = LedgerSubscriptionRepository(market_data_provider=market_data_provider)
+        subscription_id = str(payload["subscription_id"])
+        result = await repo.pause(
+            subscription_id,
+            expected_version=int(payload["expected_version"]),
+            as_of=date.fromisoformat(str(payload["as_of"])),
+        )
+        if result is None:
+            raise ValueError("Subscription not found")
+        return result
+
+    async def _resume_subscription(payload: dict[str, Any]) -> dict[str, Any]:
+        repo = LedgerSubscriptionRepository(market_data_provider=market_data_provider)
+        subscription_id = str(payload["subscription_id"])
+        result = await repo.resume(
+            subscription_id,
+            expected_version=int(payload["expected_version"]),
+            as_of=date.fromisoformat(str(payload["as_of"])),
+        )
+        if result is None:
+            raise ValueError("Subscription not found")
+        return result
+
     async def _delete_subscription(payload: dict[str, Any]) -> dict[str, Any]:
-        repo = LedgerSubscriptionRepository()
+        repo = LedgerSubscriptionRepository(market_data_provider=market_data_provider)
         subscription_id = str(payload["subscription_id"])
         deleted = await repo.delete(
             subscription_id,
@@ -2497,13 +3018,16 @@ def create_default_proposal_service() -> ProposalService:
         return {"success": True}
 
     async def _create_installment(payload: dict[str, Any]) -> dict[str, Any]:
-        return await InstallmentLifecycle().create(
-            InstallmentCommand.from_mapping(payload)
-        )
+        return await InstallmentLifecycle(
+            market_data_provider=market_data_provider
+        ).create(InstallmentCommand.from_mapping(payload))
 
     async def _create_goal(payload: dict[str, Any]) -> dict[str, Any]:
-        repo = LedgerGoalRepository()
-        await _assert_goal_definition_proposal_fresh(payload)
+        repo = LedgerGoalRepository(market_data_provider=market_data_provider)
+        await _assert_goal_definition_proposal_fresh(
+            payload,
+            market_data_provider=market_data_provider,
+        )
         normalized = await _normalize_create_goal_payload(payload)
         # Freshness metadata is part of the immutable proposal payload, not
         # part of the canonical Goal create command accepted by the repository.
@@ -2515,9 +3039,15 @@ def create_default_proposal_service() -> ProposalService:
         return _goal_command_execution_result(row)
 
     async def _revise_goal_definition(payload: dict[str, Any]) -> dict[str, Any]:
-        repo = LedgerGoalRepository()
-        await _assert_goal_definition_proposal_fresh(payload)
-        normalized = await _normalize_goal_definition_revision_payload(payload)
+        repo = LedgerGoalRepository(market_data_provider=market_data_provider)
+        await _assert_goal_definition_proposal_fresh(
+            payload,
+            market_data_provider=market_data_provider,
+        )
+        normalized = await _normalize_goal_definition_revision_payload(
+            payload,
+            market_data_provider=market_data_provider,
+        )
         result = await repo.create_definition_revision(
             str(normalized["goal_id"]),
             dict(normalized["definition"]),
@@ -2529,9 +3059,17 @@ def create_default_proposal_service() -> ProposalService:
         return _goal_command_execution_result(result)
 
     async def _transition_goal_lifecycle(payload: dict[str, Any]) -> dict[str, Any]:
-        await _assert_goal_lifecycle_proposal_fresh(payload)
-        normalized = await _normalize_goal_lifecycle_payload(payload)
-        result = await LedgerGoalRepository().transition_lifecycle(
+        await _assert_goal_lifecycle_proposal_fresh(
+            payload,
+            market_data_provider=market_data_provider,
+        )
+        normalized = await _normalize_goal_lifecycle_payload(
+            payload,
+            market_data_provider=market_data_provider,
+        )
+        result = await LedgerGoalRepository(
+            market_data_provider=market_data_provider
+        ).transition_lifecycle(
             str(normalized["goal_id"]),
             to_state=str(normalized["to_state"]),
             reason=normalized.get("reason"),
@@ -2543,18 +3081,18 @@ def create_default_proposal_service() -> ProposalService:
         return _goal_command_execution_result(result)
 
     async def _bind_goal_funding(payload: dict[str, Any]) -> dict[str, Any]:
-        normalized = await _normalize_goal_funding_bind_payload(payload)
-        result = await LedgerGoalRepository().bind_funding(
+        normalized = await _normalize_goal_funding_bind_payload(
+            payload,
+            market_data_provider=market_data_provider,
+        )
+        result = await LedgerGoalRepository(
+            market_data_provider=market_data_provider
+        ).bind_funding(
             str(normalized["goal_id"]),
             {
-                key: normalized[key]
-                for key in (
-                    "funding_mode",
-                    "existing_account_id",
-                    "expected_state",
-                    "idempotency_key",
-                )
-                if key in normalized
+                key: value
+                for key, value in normalized.items()
+                if key not in {"goal_id", "action"}
             },
         )
         if result is None:
@@ -2562,19 +3100,18 @@ def create_default_proposal_service() -> ProposalService:
         return _goal_command_execution_result(result)
 
     async def _rebind_goal_funding(payload: dict[str, Any]) -> dict[str, Any]:
-        normalized = await _normalize_goal_funding_rebind_payload(payload)
-        result = await LedgerGoalRepository().rebind_funding(
+        normalized = await _normalize_goal_funding_rebind_payload(
+            payload,
+            market_data_provider=market_data_provider,
+        )
+        result = await LedgerGoalRepository(
+            market_data_provider=market_data_provider
+        ).rebind_funding(
             str(normalized["goal_id"]),
             {
-                key: normalized[key]
-                for key in (
-                    "funding_mode",
-                    "existing_account_id",
-                    "reason",
-                    "expected_state",
-                    "idempotency_key",
-                )
-                if key in normalized
+                key: value
+                for key, value in normalized.items()
+                if key not in {"goal_id", "action"}
             },
         )
         if result is None:
@@ -2582,8 +3119,13 @@ def create_default_proposal_service() -> ProposalService:
         return _goal_command_execution_result(result)
 
     async def _unbind_goal_funding(payload: dict[str, Any]) -> dict[str, Any]:
-        normalized = await _normalize_goal_funding_unbind_payload(payload)
-        result = await LedgerGoalRepository().unbind_funding(
+        normalized = await _normalize_goal_funding_unbind_payload(
+            payload,
+            market_data_provider=market_data_provider,
+        )
+        result = await LedgerGoalRepository(
+            market_data_provider=market_data_provider
+        ).unbind_funding(
             str(normalized["goal_id"]),
             reason=normalized.get("reason"),
             idempotency_key=str(normalized["idempotency_key"]),
@@ -2596,7 +3138,9 @@ def create_default_proposal_service() -> ProposalService:
     async def _contribute_goal_funds(payload: dict[str, Any]) -> dict[str, Any]:
         normalized = await _normalize_goal_contribution_payload(payload)
         command = _goal_transfer_command(normalized, direction="contribution")
-        result = await GoalFundingActionService().execute_transfer(
+        result = await GoalFundingActionService(
+            market_data_provider=market_data_provider
+        ).execute_transfer(
             command,
             idempotency_key=str(normalized["idempotency_key"]),
         )
@@ -2612,7 +3156,9 @@ def create_default_proposal_service() -> ProposalService:
     async def _release_goal_funds(payload: dict[str, Any]) -> dict[str, Any]:
         normalized = await _normalize_goal_release_payload(payload)
         command = _goal_transfer_command(normalized, direction="release")
-        result = await GoalFundingActionService().execute_transfer(
+        result = await GoalFundingActionService(
+            market_data_provider=market_data_provider
+        ).execute_transfer(
             command,
             idempotency_key=str(normalized["idempotency_key"]),
         )
@@ -2631,7 +3177,9 @@ def create_default_proposal_service() -> ProposalService:
         command = GoalArchiveWriteCommand.model_validate(
             request.write_payload.model_dump(mode="python")
         )
-        result = await GoalFundingActionService().execute_archive(
+        result = await GoalFundingActionService(
+            market_data_provider=market_data_provider
+        ).execute_archive(
             command,
             idempotency_key=request.idempotency_key,
         )
@@ -2644,7 +3192,9 @@ def create_default_proposal_service() -> ProposalService:
         payload = command.model_dump(mode="json")
         raw_custom_amount = payload.get("custom_amount")
         raw_funding_amount = payload.get("funding_amount")
-        return await CreditCardPaymentService().pay_statement(
+        return await CreditCardPaymentService(
+            market_data_provider=market_data_provider
+        ).pay_statement(
             account_id=str(payload["account_id"]),
             statement_id=str(payload["statement_id"]),
             mode=str(payload["mode"]),
@@ -2678,7 +3228,9 @@ def create_default_proposal_service() -> ProposalService:
     return ProposalService(
         store=store,
         executors={
+            "category_change": execute_category_change,
             "create_transaction": _create_transaction,
+            "revise_transaction": _revise_transaction,
             "reconcile_account_balance": _reconcile_account_balance,
             "save_budget_plan": _save_budget_plan,
             "create_subscription": _create_subscription,
@@ -2697,44 +3249,122 @@ def create_default_proposal_service() -> ProposalService:
             "pay_credit_card_statement": _pay_credit_card_statement,
         },
         revision_builders={
-            "create_transaction": _transaction_revision_content,
+            "revise_transaction": partial(_transaction_change_content, market_data_provider=market_data_provider),
+            "category_change": category_revision_content,
+            "create_transaction": partial(
+                _transaction_revision_content,
+                market_data_provider=market_data_provider,
+            ),
             "save_budget_plan": _budget_plan_revision_content,
             "create_subscription": _subscription_revision_content,
-            "update_subscription": _subscription_update_revision_content,
-            "create_installment": _installment_revision_content,
-            "create_goal": _goal_revision_content,
-            "revise_goal_definition": _goal_revision_content,
-            "transition_goal_lifecycle": _goal_lifecycle_revision_content,
-            "bind_goal_funding": _goal_funding_binding_revision_content,
-            "rebind_goal_funding": _goal_funding_binding_revision_content,
-            "unbind_goal_funding": _goal_funding_binding_revision_content,
+            "update_subscription": partial(_subscription_update_revision_content, market_data_provider=market_data_provider),
+            "create_installment": partial(
+                _installment_revision_content,
+                market_data_provider=market_data_provider,
+            ),
+            "create_goal": partial(
+                _goal_revision_content,
+                market_data_provider=market_data_provider,
+            ),
+            "revise_goal_definition": partial(
+                _goal_revision_content,
+                market_data_provider=market_data_provider,
+            ),
+            "transition_goal_lifecycle": partial(
+                _goal_lifecycle_revision_content,
+                market_data_provider=market_data_provider,
+            ),
+            "bind_goal_funding": partial(
+                _goal_funding_binding_revision_content,
+                market_data_provider=market_data_provider,
+            ),
+            "rebind_goal_funding": partial(
+                _goal_funding_binding_revision_content,
+                market_data_provider=market_data_provider,
+            ),
+            "unbind_goal_funding": partial(
+                _goal_funding_binding_revision_content,
+                market_data_provider=market_data_provider,
+            ),
         },
         payload_normalizers={
-            "create_transaction": _normalize_transaction_payload,
+            "revise_transaction": _normalize_transaction_change,
+            "category_change": normalize_category_payload,
+            "create_transaction": partial(
+                _normalize_transaction_payload,
+                market_data_provider=market_data_provider,
+            ),
             "save_budget_plan": _normalize_budget_plan_payload,
-            "create_subscription": _normalize_subscription_payload,
-            "update_subscription": _normalize_update_subscription_payload,
-            "create_installment": _normalize_installment_payload,
+            "create_subscription": partial(
+                _normalize_subscription_payload,
+                market_data_provider=market_data_provider,
+            ),
+            "update_subscription": partial(
+                _normalize_update_subscription_payload,
+                market_data_provider=market_data_provider,
+            ),
+            "create_installment": partial(
+                _normalize_installment_payload,
+                market_data_provider=market_data_provider,
+            ),
             "create_goal": _normalize_create_goal_payload,
-            "revise_goal_definition": _normalize_goal_definition_revision_payload,
-            "transition_goal_lifecycle": _normalize_goal_lifecycle_payload,
-            "bind_goal_funding": _normalize_goal_funding_bind_payload,
-            "rebind_goal_funding": _normalize_goal_funding_rebind_payload,
-            "unbind_goal_funding": _normalize_goal_funding_unbind_payload,
+            "revise_goal_definition": partial(
+                _normalize_goal_definition_revision_payload,
+                market_data_provider=market_data_provider,
+            ),
+            "transition_goal_lifecycle": partial(
+                _normalize_goal_lifecycle_payload,
+                market_data_provider=market_data_provider,
+            ),
+            "bind_goal_funding": partial(
+                _normalize_goal_funding_bind_payload,
+                market_data_provider=market_data_provider,
+            ),
+            "rebind_goal_funding": partial(
+                _normalize_goal_funding_rebind_payload,
+                market_data_provider=market_data_provider,
+            ),
+            "unbind_goal_funding": partial(
+                _normalize_goal_funding_unbind_payload,
+                market_data_provider=market_data_provider,
+            ),
             "contribute_goal_funds": _normalize_goal_contribution_payload,
             "release_goal_funds": _normalize_goal_release_payload,
             "archive_goal": _normalize_goal_archive_payload,
             "pay_credit_card_statement": _normalize_credit_card_payment_payload,
         },
         payload_patch_normalizers={
-            "create_goal": _normalize_create_goal_patched_payload,
-            "revise_goal_definition": (
-                _normalize_goal_definition_revision_patched_payload
+            "revise_transaction": partial(_patch_transaction_change, market_data_provider=market_data_provider),
+            "category_change": patch_category_payload,
+            "create_transaction": partial(
+                _normalize_transaction_patched_payload,
+                market_data_provider=market_data_provider,
             ),
-            "transition_goal_lifecycle": _normalize_goal_lifecycle_patched_payload,
-            "bind_goal_funding": _normalize_goal_funding_binding_patched_payload,
-            "rebind_goal_funding": _normalize_goal_funding_binding_patched_payload,
-            "unbind_goal_funding": _normalize_goal_funding_binding_patched_payload,
+            "create_installment": partial(
+                _normalize_installment_patched_payload,
+                market_data_provider=market_data_provider,
+            ),
+            "create_goal": _normalize_create_goal_patched_payload,
+            "revise_goal_definition": partial(
+                _normalize_goal_definition_revision_patched_payload,
+                market_data_provider=market_data_provider,
+            ),
+            "transition_goal_lifecycle": partial(
+                _normalize_goal_lifecycle_patched_payload,
+                market_data_provider=market_data_provider,
+            ),
+            "bind_goal_funding": partial(
+                _normalize_goal_funding_binding_patched_payload,
+                market_data_provider=market_data_provider,
+            ),
+            "rebind_goal_funding": partial(
+                _normalize_goal_funding_binding_patched_payload,
+                market_data_provider=market_data_provider,
+            ),
+            "unbind_goal_funding": partial(
+                _normalize_goal_funding_binding_patched_payload,
+                market_data_provider=market_data_provider,
+            ),
         },
         editable_fields=PROPOSAL_EDITABLE_FIELDS,
     )
@@ -2758,8 +3388,20 @@ def _proposal_group_memo_from_arguments(arguments: dict[str, Any]) -> str:
 
 def create_ledger_proposal_tools(
     proposal_service: ProposalService,
+    *,
+    market_data_provider: MarketDataProvider,
 ) -> tuple[list[dict[str, Any]], dict[str, ProposalToolHandler]]:
     tools = [
+        _function_tool(
+            name="propose_transaction_change",
+            description="Prepare a revision of one posted transaction for approval. Locate the exact transaction with ledger_transactions_query or an explicit selected record first. Copy transaction_id and journal_entry_id; never invent IDs or treat top-1 fuzzy ranking as identity. Supply only changed fields in patch. Existing proposal approval performs the write; never use propose_transaction to replace a posted transaction. No memo required.",
+            parameters=TransactionChangeArguments.model_json_schema(),
+        ),
+        _function_tool(
+            name="propose_category_change",
+            description="Prepare a category creation, rename, reparent, income/expense type change, or deletion for approval. Read ledger_categories_read for current IDs first. Structural changes clear affected category budget allocations from this month forward, preserving totals, tags, other categories and past months. Existing transactions retain their booking-time ancestry. Referenced categories are archived; active subscriptions/installments and child categories block deletion. Never change the type of a category with financial history.",
+            parameters=CategoryProposalArguments.model_json_schema(),
+        ),
         _function_tool(
             name="bookkeeping_suggest_defaults",
             description=(
@@ -3525,7 +4167,7 @@ def create_ledger_proposal_tools(
             txn_type = raw_type.strip().lower()
             if txn_type not in ("expense", "income", "transfer"):
                 txn_type = None
-        svc = BookkeepingDefaultsService()
+        svc = BookkeepingDefaultsService(market_data_provider=market_data_provider)
         return await svc.suggest(
             query=query,
             amount=arguments.get("amount"),
@@ -3547,9 +4189,13 @@ def create_ledger_proposal_tools(
             resolved_arguments,
             accounts,
             categories,
-        ) = await _resolve_transaction_references(txn_arguments)
+        ) = await _resolve_transaction_references(
+            txn_arguments,
+            market_data_provider=market_data_provider,
+        )
         resolved_arguments = await _normalize_cross_currency_transfer_settlement(
             resolved_arguments,
+            market_data_provider=market_data_provider,
             accounts=accounts,
         )
         if float(resolved_arguments.get("amount", 0)) <= 0:
@@ -3557,14 +4203,19 @@ def create_ledger_proposal_tools(
         account_id = str(resolved_arguments.get("source_account_id") or "")
         if not account_id:
             raise ValueError("source_account_id is required")
-        await _assert_account_exists(account_id)
+        await _assert_account_exists(
+            account_id,
+            market_data_provider=market_data_provider,
+        )
         if resolved_arguments.get("destination_account_id"):
             await _assert_account_exists(
-                str(resolved_arguments["destination_account_id"])
+                str(resolved_arguments["destination_account_id"]),
+                market_data_provider=market_data_provider,
             )
         if resolved_arguments.get("category_id"):
             await _assert_category_exists(
                 str(resolved_arguments["category_id"]),
+                market_data_provider=market_data_provider,
                 expected_type=(
                     "income"
                     if str(resolved_arguments.get("type") or "").lower() == "income"
@@ -3661,7 +4312,9 @@ def create_ledger_proposal_tools(
             raise ValueError("custom_amount is only valid when mode='custom'")
 
         options = LedgerCreditCardPaymentOptionsReadResponse.model_validate(
-            await LedgerReadService().credit_card_payment_options(
+            await LedgerReadService(
+                market_data_provider=market_data_provider
+            ).credit_card_payment_options(
                 account_id=account_id,
                 as_of=as_of,
             )
@@ -3820,6 +4473,30 @@ def create_ledger_proposal_tools(
             },
         )
 
+    async def propose_transaction_change(arguments, *, session_id=None, actor=None):
+        context = ProposalRuntimeContext(
+            session_id=session_id or _current_runtime_context().session_id,
+            actor=actor or _current_runtime_context().actor,
+        )
+        payload = await _prepare_transaction_change(
+            arguments, market_data_provider=market_data_provider
+        )
+        content = await _transaction_change_content(
+            payload, None, market_data_provider=market_data_provider
+        )
+        return await _grouped_single_item_result(
+            context=context,
+            action_type="revise_transaction",
+            kind="transaction_change",
+            title="Transaction change",
+            group_summary="",
+            item_summary=content.summary,
+            tool_summary="Prepared transaction change",
+            payload=payload,
+            details=content.details,
+            impact_snapshot=content.impact_snapshot,
+        )
+
     async def propose_transactions(
         arguments: dict[str, Any],
         *,
@@ -3872,7 +4549,7 @@ def create_ledger_proposal_tools(
             raise ValueError("account_id is required")
         transaction_date = date.fromisoformat(str(arguments.get("date") or ""))
         snapshot = await AccountReconciliationService(
-            owner_user_id=context.actor
+            market_data_provider=market_data_provider, owner_user_id=context.actor
         ).get_target_balance_snapshot(account_id=account_id)
         currency = snapshot.currency
         try:
@@ -3992,7 +4669,7 @@ def create_ledger_proposal_tools(
                     scenario["currency"] = reporting_currency
 
         entries: list[dict[str, Any]] = []
-        repo = LedgerBudgetRepository()
+        repo = LedgerBudgetRepository(market_data_provider=market_data_provider)
         current_plan = await repo.get_plan(month=month, as_of_date=as_of)
         availability = current_plan.get("availability")
         if availability not in {"available", "unavailable"}:
@@ -4123,7 +4800,7 @@ def create_ledger_proposal_tools(
         query = str(arguments.get("query") or "").strip()
         active_only = bool(arguments.get("active_only", False))
         as_of = date.fromisoformat(str(arguments.get("as_of") or ""))
-        rows = await LedgerSubscriptionRepository().list(
+        rows = await LedgerSubscriptionRepository(market_data_provider=market_data_provider).list(
             as_of=as_of, active_only=active_only
         )
         if query:
@@ -4166,9 +4843,9 @@ def create_ledger_proposal_tools(
             subscription_id: str,
             patch: dict[str, Any] | None = None,
         ) -> tuple[dict[str, Any], dict[str, Any] | None]:
-            current = await LedgerSubscriptionRepository().get_by_id(
-                subscription_id, as_of=as_of
-            )
+            current = await LedgerSubscriptionRepository(
+                market_data_provider=market_data_provider
+            ).get_by_id(subscription_id, as_of=as_of)
             if current is None:
                 raise ValueError("Subscription not found")
 
@@ -4189,7 +4866,9 @@ def create_ledger_proposal_tools(
             accounts: list[dict[str, Any]] = []
             categories: list[dict[str, Any]] = []
             if needs_rows:
-                repo = LedgerTransactionRepository()
+                repo = LedgerTransactionRepository(
+                    market_data_provider=market_data_provider
+                )
                 accounts = await repo.get_all_accounts()
                 categories = await repo.get_categories()
 
@@ -4210,6 +4889,9 @@ def create_ledger_proposal_tools(
                 "subscription_id": subscription_id,
                 "current_subscription": current_summary,
             }
+            if action == "update" and patch_dict:
+                details["before"] = _augment({key: current.get(key) for key in patch_dict})
+                details["after"] = _augment(patch_dict)
             if action == "delete":
                 details["before"] = current_summary
                 details["after"] = {"deleted": True}
@@ -4229,7 +4911,14 @@ def create_ledger_proposal_tools(
                     normalized_patch,
                     _patch_accounts,
                     _patch_categories,
-                ) = await _resolve_subscription_references(normalized_patch)
+                ) = await _resolve_subscription_references(
+                    normalized_patch,
+                    market_data_provider=market_data_provider,
+                )
+                await _validate_subscription_update_patch_references(
+                    normalized_patch,
+                    market_data_provider=market_data_provider,
+                )
             payload = {
                 key: value
                 for key, value in change.items()
@@ -4263,8 +4952,27 @@ def create_ledger_proposal_tools(
                 }
             )
             if action == "update":
-                payload = await _normalize_update_subscription_payload(payload)
-                details = await _subscription_update_details(payload, details)
+                payload = await _normalize_update_subscription_payload(
+                    payload,
+                    market_data_provider=market_data_provider,
+                )
+                if payload.get("schedule_change") is not None:
+                    preview = await LedgerSubscriptionRepository(
+                        market_data_provider=market_data_provider
+                    ).preview_schedule_change(
+                        subscription_id,
+                        expected_version=int(payload["expected_version"]),
+                        as_of=as_of,
+                        schedule_change=dict(payload["schedule_change"]),
+                    )
+                    details["before_schedule"] = details["current_subscription"].get(
+                        "schedule"
+                    )
+                    details["after_schedule"] = preview["schedule"]
+                    details["before_next_due_date"] = details[
+                        "current_subscription"
+                    ].get("next_due_date")
+                    details["after_next_due_date"] = preview["next_due_date"]
             return {
                 "action_type": f"{action}_subscription",
                 "payload": payload,
@@ -4274,8 +4982,14 @@ def create_ledger_proposal_tools(
             }
         payload = {key: value for key, value in change.items() if key != "action"}
         payload["as_of"] = as_of.isoformat()
-        payload, accounts, categories = await _resolve_subscription_references(payload)
-        normalized = await _normalize_subscription_payload(payload)
+        payload, accounts, categories = await _resolve_subscription_references(
+            payload,
+            market_data_provider=market_data_provider,
+        )
+        normalized = await _normalize_subscription_payload(
+            payload,
+            market_data_provider=market_data_provider,
+        )
         account_id = str(normalized.get("account_id") or "")
         category_id = str(normalized.get("category_id") or "")
         # _resolve_subscription_references only loads reference rows when it has to
@@ -4283,7 +4997,9 @@ def create_ledger_proposal_tools(
         # demand so the approval card renders names, not raw UUIDs — mirroring the
         # transaction proposal precedent which always resolves display names.
         if (account_id and not accounts) or (category_id and not categories):
-            display_repo = LedgerTransactionRepository()
+            display_repo = LedgerTransactionRepository(
+                market_data_provider=market_data_provider
+            )
             if account_id and not accounts:
                 accounts = await display_repo.get_all_accounts()
             if category_id and not categories:
@@ -4306,6 +5022,24 @@ def create_ledger_proposal_tools(
                 "source_url": normalized.get("source_url"),
             },
         }
+
+    async def propose_category_change(arguments: dict[str, Any], *, session_id: str | None = None, actor: str | None = None) -> dict[str, Any]:
+        context = ProposalRuntimeContext(
+            session_id=session_id or _current_runtime_context().session_id,
+            actor=actor or _current_runtime_context().actor,
+        )
+        try:
+            validated = CategoryProposalArguments.model_validate(arguments)
+        except ValidationError as exc:
+            raise ToolInputContractError("propose_category_change", cause=exc) from exc
+        payload = await prepare_category_change(validated.change.model_dump(mode="json", exclude_unset=True))
+        content = await category_revision_content(payload)
+        return await _grouped_single_item_result(
+            context=context, action_type="category_change", kind="category_change",
+            title="Category change", group_summary="",
+            item_summary=content.summary, tool_summary="Prepared category change for approval",
+            payload=payload, details=content.details, impact_snapshot=content.impact_snapshot,
+        )
 
     async def propose_subscription_change(
         arguments: dict[str, Any],
@@ -4370,7 +5104,10 @@ def create_ledger_proposal_tools(
             resolved_arguments,
             _accounts,
             _categories,
-        ) = await _resolve_installment_references(arguments)
+        ) = await _resolve_installment_references(
+            arguments,
+            market_data_provider=market_data_provider,
+        )
         if (
             resolved_arguments.get("amount") is None
             and resolved_arguments.get("total_amount") is None
@@ -4378,13 +5115,20 @@ def create_ledger_proposal_tools(
             raise ValueError("amount_basis and amount are required")
         if not str(resolved_arguments.get("frequency") or "").strip():
             raise ValueError("frequency is required")
-        await _assert_account_exists(str(resolved_arguments.get("account_id") or ""))
+        await _assert_account_exists(
+            str(resolved_arguments.get("account_id") or ""),
+            market_data_provider=market_data_provider,
+        )
         if resolved_arguments.get("category_id"):
             await _assert_category_exists(
                 str(resolved_arguments["category_id"]),
+                market_data_provider=market_data_provider,
                 expected_type="expense",
             )
-        resolved_arguments = await _normalize_installment_payload(resolved_arguments)
+        resolved_arguments = await _normalize_installment_payload(
+            resolved_arguments,
+            market_data_provider=market_data_provider,
+        )
         is_statement_conversion = (
             resolved_arguments.get("origin") == "statement_conversion"
         )
@@ -4405,38 +5149,9 @@ def create_ledger_proposal_tools(
             if is_statement_conversion
             else "Create installment proposal"
         )
-        details = {
-            "name": str(resolved_arguments.get("name") or ""),
-            "currency": str(resolved_arguments.get("currency") or ""),
-            "frequency": str(resolved_arguments.get("frequency") or "monthly"),
-            "origin": str(resolved_arguments.get("origin") or ""),
-            "repayment_total": resolved_arguments.get("total_amount"),
-            "principal_total": resolved_arguments.get("original_amount"),
-            "installments_total": resolved_arguments.get("installments_total"),
-            "installments_paid": resolved_arguments.get("installments_paid"),
-            "regular_payment_amount": resolved_arguments.get("installment_amount"),
-            "fee_total": resolved_arguments.get("fee_total"),
-            "fee_per_period": resolved_arguments.get("fee_per_period"),
-            "start_date": str(resolved_arguments.get("start_date") or ""),
-            "next_due_date": str(resolved_arguments.get("next_due_date") or ""),
-            "first_payment_date": str(
-                resolved_arguments.get("first_payment_date") or ""
-            ),
-            "account_id": str(resolved_arguments.get("account_id") or ""),
-            "account_display": _account_display_name(
-                str(resolved_arguments.get("account_id") or ""),
-                _accounts,
-            ),
-            "category_id": str(resolved_arguments.get("category_id") or ""),
-            "category_display": _category_display_name(
-                str(resolved_arguments.get("category_id") or ""),
-                _categories,
-            ),
-            "tags_display": _format_tags_line(resolved_arguments.get("tags")),
-            "conversion_context": dict(
-                resolved_arguments.get("conversion_context") or {}
-            ),
-        }
+        details = _build_installment_display_details(
+            resolved_arguments, accounts=_accounts, categories=_categories
+        )
         return await _grouped_single_item_result(
             context=context,
             action_type=action_type,
@@ -4485,7 +5200,9 @@ def create_ledger_proposal_tools(
             action_type = "release_goal_funds"
             title = "1 Goal release ready"
             item_summary = "Release from Goal"
-        quote = await GoalFundingActionService().quote_transfer(
+        quote = await GoalFundingActionService(
+            market_data_provider=market_data_provider
+        ).quote_transfer(
             goal_id=goal_id,
             direction=direction,
             counterparty_account_id=counterparty_account_id,
@@ -4577,6 +5294,7 @@ def create_ledger_proposal_tools(
                     ),
                     "definition": arguments.get("definition"),
                 },
+                market_data_provider=market_data_provider,
                 freeze_expected_state=True,
             )
             action_type = "revise_goal_definition"
@@ -4584,7 +5302,10 @@ def create_ledger_proposal_tools(
             item_summary = str(payload["definition"]["title"])
             tool_summary = "Prepared Goal definition revision"
 
-        details = await _goal_details_with_snapshot(payload)
+        details = await _goal_details_with_snapshot(
+            payload,
+            market_data_provider=market_data_provider,
+        )
         return await _grouped_single_item_result(
             context=context,
             action_type=action_type,
@@ -4631,9 +5352,12 @@ def create_ledger_proposal_tools(
                     goal_id=str(arguments.get("goal_id") or ""),
                 ),
             },
+            market_data_provider=market_data_provider,
             freeze_expected_state=True,
         )
-        goal = await LedgerGoalRepository().get_by_id(payload["goal_id"])
+        goal = await LedgerGoalRepository(
+            market_data_provider=market_data_provider
+        ).get_by_id(payload["goal_id"])
         if goal is None:
             raise ValueError("Goal not found")
         details = {
@@ -4684,6 +5408,7 @@ def create_ledger_proposal_tools(
         actionability = await _goal_funding_binding_actionability(
             arguments,
             action=action,
+            market_data_provider=market_data_provider,
         )
         payload = await normalizer(
             {
@@ -4704,6 +5429,7 @@ def create_ledger_proposal_tools(
                     goal_id=str(arguments.get("goal_id") or ""),
                 )
             },
+            market_data_provider=market_data_provider,
             freeze_expected_state=True,
             actionability=actionability,
         )
@@ -4754,7 +5480,9 @@ def create_ledger_proposal_tools(
         goal_id = str(arguments["goal_id"])
         replacements = arguments["replacement_account_ids"]
         overrides = arguments["fx_overrides"]
-        actionability = await GoalFundingActionService().preview_archive(
+        actionability = await GoalFundingActionService(
+            market_data_provider=market_data_provider
+        ).preview_archive(
             goal_id=goal_id,
             replacement_account_ids={
                 str(key): str(value) for key, value in replacements.items()
@@ -4800,6 +5528,7 @@ def create_ledger_proposal_tools(
         "propose_credit_card_payment": propose_credit_card_payment,
         "propose_account_reconciliation": propose_account_reconciliation,
         "propose_transactions": propose_transactions,
+        "propose_transaction_change": propose_transaction_change,
         "propose_transaction": propose_transaction,
         "propose_budget_plan": propose_budget_plan,
         "propose_goal_definition_change": propose_goal_definition_change,
@@ -4809,5 +5538,6 @@ def create_ledger_proposal_tools(
         "propose_goal_archive": propose_goal_archive,
         "subscription_search": subscription_search,
         "propose_subscription_change": propose_subscription_change,
+        "propose_category_change": propose_category_change,
         "propose_installment": propose_installment,
     }

@@ -88,6 +88,10 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      '@vestry/runtime-contracts': path.resolve(
+        __dirname,
+        '../packages/runtime-contracts/src/index.ts'
+      ),
       // Ensure single React instance to prevent "Invalid hook call" errors
       // when using @assistant-ui/react with React 19
       react: path.resolve(__dirname, './node_modules/react'),

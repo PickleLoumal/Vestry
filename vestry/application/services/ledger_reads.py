@@ -78,6 +78,7 @@ from vestry.ledger.transaction_query import (
     TRANSACTION_FRONTIER_ALGORITHM,
     LedgerTransactionQueryRequest,
 )
+from vestry.market.tools import MarketDataProvider
 
 SpendingPeriod = Literal["this_week", "recent"]
 
@@ -122,6 +123,7 @@ class LedgerReadService:
     def __init__(
         self,
         *,
+        market_data_provider: MarketDataProvider,
         transaction_repo: LedgerTransactionRepository | None = None,
         account_repo: LedgerAccountRepository | None = None,
         category_repo: LedgerCategoryRepository | None = None,
@@ -130,11 +132,19 @@ class LedgerReadService:
         statement_repo: CreditCardStatementRepository | None = None,
         today_provider: Callable[[], date] | None = None,
     ) -> None:
-        self._transaction_repo = transaction_repo or LedgerTransactionRepository()
-        self._account_repo = account_repo or LedgerAccountRepository()
+        self._transaction_repo = transaction_repo or LedgerTransactionRepository(
+            market_data_provider=market_data_provider
+        )
+        self._account_repo = account_repo or LedgerAccountRepository(
+            market_data_provider=market_data_provider
+        )
         self._category_repo = category_repo or LedgerCategoryRepository()
-        self._subscription_repo = subscription_repo or LedgerSubscriptionRepository()
-        self._installment_repo = installment_repo or LedgerInstallmentRepository()
+        self._subscription_repo = subscription_repo or LedgerSubscriptionRepository(
+            market_data_provider=market_data_provider
+        )
+        self._installment_repo = installment_repo or LedgerInstallmentRepository(
+            market_data_provider=market_data_provider
+        )
         self._statement_repo = statement_repo or CreditCardStatementRepository()
         self._today_provider = today_provider or ledger_business_date
 
@@ -300,7 +310,6 @@ class LedgerReadService:
         account_ids: list[str] | None = None,
         category_ids: list[str] | None = None,
         currencies: list[str] | None = None,
-        small_charge_max_by_currency: Mapping[str, Decimal] | None = None,
         cursor: str | None = None,
         limit: int = 20,
     ) -> dict[str, Any]:
@@ -321,20 +330,6 @@ class LedgerReadService:
             for currency in normalized_currencies
         ):
             raise ValueError("currencies must contain three-letter ISO codes")
-        thresholds: dict[str, Decimal] = {}
-        for raw_currency, raw_amount in (small_charge_max_by_currency or {}).items():
-            currency = str(raw_currency).strip().upper()
-            amount = Decimal(str(raw_amount))
-            if (
-                len(currency) != 3
-                or not currency.isascii()
-                or not currency.isalpha()
-                or not amount.is_finite()
-                or amount < 0
-            ):
-                raise ValueError("small-charge thresholds are invalid")
-            thresholds[currency] = amount
-
         ledger_id = await self._transaction_repo.resolved_ledger_id()
         grouped: dict[tuple[str, str], _MerchantAccumulator] = {}
         matched_transaction_count = 0
@@ -395,7 +390,6 @@ class LedgerReadService:
                 currency_groups,
                 start=1,
             ):
-                threshold = thresholds.get(currency)
                 if (
                     aggregate.minimum is None
                     or aggregate.maximum is None
@@ -419,42 +413,8 @@ class LedgerReadService:
                         "first_transaction_date": aggregate.first_date.isoformat(),
                         "last_transaction_date": aggregate.last_date.isoformat(),
                         "is_repeated": aggregate.count >= 2,
-                        "is_small_repeated": bool(
-                            aggregate.count >= 2
-                            and threshold is not None
-                            and aggregate.maximum <= threshold
-                        ),
                     }
                 )
-
-        reduction_rank_by_key: dict[tuple[str, str], int] = {}
-        for currency in sorted({item["currency"] for item in ranked_merchants}):
-            candidates = [
-                item
-                for item in ranked_merchants
-                if item["currency"] == currency and item["is_small_repeated"]
-            ]
-            candidates.sort(
-                key=lambda item: (
-                    -Decimal(str(item["total_amount"])),
-                    str(item["merchant_key"]),
-                )
-            )
-            reduction_rank_by_key.update(
-                {
-                    (currency, str(item["merchant_key"])): rank
-                    for rank, item in enumerate(candidates, start=1)
-                }
-            )
-        ranked_merchants = [
-            {
-                **item,
-                "reduction_rank": reduction_rank_by_key.get(
-                    (str(item["currency"]), str(item["merchant_key"]))
-                ),
-            }
-            for item in ranked_merchants
-        ]
         ranked_merchants.sort(
             key=lambda item: (
                 str(item["currency"]),
@@ -475,10 +435,6 @@ class LedgerReadService:
             "account_ids": list(normalized_accounts),
             "category_ids": list(normalized_categories),
             "currencies": list(normalized_currencies),
-            "small_charge_max_by_currency": {
-                currency: format(amount, "f")
-                for currency, amount in sorted(thresholds.items())
-            },
         }
         query_fingerprint = str(
             scope_payload_with_fingerprint(query_identity)["scope_fingerprint"]
@@ -1395,7 +1351,7 @@ class LedgerReadService:
             "source_types": [item.value for item in scope.source_types],
             "scope_fingerprint": scope.fingerprint,
             "query_scope": query_scope,
-            "summary": summaries,
+            "source_currency_totals": summaries,
         }
 
     async def payment_occurrences(
@@ -1482,7 +1438,6 @@ class LedgerReadService:
             "opening_balance_as_of": account.get("opening_balance_as_of"),
             "account_role": account.get("account_role"),
             "include_net_worth": bool(account.get("include_net_worth", True)),
-            "is_liquid": account.get("is_liquid"),
             "is_system": bool(account.get("is_system", False)),
             "system_purpose": account.get("system_purpose"),
             "managed_by_goal_id": account.get("managed_by_goal_id"),

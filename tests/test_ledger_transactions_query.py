@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from vestry.attribution.anchors import value_anchor
+
 import json
 import re
 from copy import deepcopy
@@ -11,15 +13,24 @@ from typing import Any
 
 import pytest
 
+from tests.support.analysis_runtime import (
+    CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+    CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+    construction_only_proposal_service,
+)
 from vestry.agents.guardian.agent import GuardianAgent
 from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.application.services.ledger_transaction_query_contract import (
     LedgerTransactionQueryArgumentError,
     decode_ledger_transaction_cursor,
+    ledger_transaction_query_materialized_output_schema,
+    ledger_transaction_query_output_schema,
+    validate_ledger_transaction_query_materialized_result,
     validate_ledger_transaction_query_result,
 )
-from vestry.attribution import AnswerAttributor
-from vestry.attribution.anchors import value_anchor
+from vestry.attribution.authoring import EvidenceAuthoringResolver
+from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import EvidenceDraft
 from vestry.attribution.posthoc_verification import verify_answer_snapshot
 from vestry.attribution.references import EvidenceRecordIndex
@@ -34,10 +45,12 @@ from vestry.ledger.transaction_query import (
     transaction_source_revision,
     validate_selected_transaction_snapshot,
 )
-from vestry.orchestrator.tools import _attach_evidence, create_all_tools
+from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+from vestry.orchestrator.tools.evidence import _attach_evidence
 from vestry.orchestrator.tools.model_projection import (
     project_transactions_query_for_model,
 )
+from vestry.orchestrator.tools.registry import create_tool_registry
 from vestry.runtime.loop.evidence_catalog import format_evidence_catalog
 
 
@@ -88,6 +101,18 @@ def test_transaction_source_revision_binds_current_journal_identity() -> None:
     )
 
 
+def _projected_transaction_row(item: dict[str, Any]) -> str:
+    fields = {field["field_id"]: field for field in item["record"]["fields"]}
+    transaction_date = fields["transaction_date"]
+    description = fields["description"]
+    amount = fields["amount"]
+    return (
+        f"| {transaction_date['value']}{transaction_date['citation_marker']} "
+        f"| {description['value']}{description['citation_marker']} "
+        f"| {amount['value_marker']} |"
+    )
+
+
 class _TransactionRepository:
     def __init__(self, rows: list[Transaction]) -> None:
         self.rows = rows
@@ -124,7 +149,10 @@ class _TransactionRepository:
 
 class _AccountRepository:
     async def list_accounts(
-        self, account_type: str | None = None, *, balance_as_of: date | None = None
+        self,
+        account_type: str | None = None,
+        *,
+        balance_as_of: date | None = None,
     ):
         del account_type, balance_as_of
         return [
@@ -216,6 +244,7 @@ async def test_transaction_query_finds_person_across_categories_and_binds_scope(
         transaction_repo=_TransactionRepository(rows),
         account_repo=_AccountRepository(),
         today_provider=lambda: date(2026, 7, 25),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     output = await service.query_transactions(
@@ -300,6 +329,19 @@ async def test_transaction_query_finds_person_across_categories_and_binds_scope(
     )
 
     enriched = _attach_evidence("ledger_transactions_query", output)
+    producer_schema = ledger_transaction_query_output_schema()
+    materialized_schema = ledger_transaction_query_materialized_output_schema()
+    assert "tool_name" not in producer_schema["properties"]
+    assert "evidence" not in producer_schema["properties"]
+    assert materialized_schema["properties"]["tool_name"]["const"] == (
+        "ledger_transactions_query"
+    )
+    with pytest.raises(ValueError, match="Extra inputs are not permitted"):
+        validate_ledger_transaction_query_result(enriched)
+    materialized = validate_ledger_transaction_query_materialized_result(enriched)
+    assert materialized["tool_name"] == "ledger_transactions_query"
+    assert materialized["evidence"]
+
     count = next(
         item for item in enriched["evidence"] if item["locator"] == "matched_count"
     )
@@ -384,7 +426,7 @@ async def test_transaction_query_finds_person_across_categories_and_binds_scope(
 
 
 @pytest.mark.asyncio
-async def test_transaction_activity_date_counts_do_not_imply_meeting_counts() -> None:
+async def test_transaction_query_proves_activity_dates_without_meeting_claims() -> None:
     service = LedgerReadService(
         transaction_repo=_TransactionRepository(
             [
@@ -405,6 +447,7 @@ async def test_transaction_activity_date_counts_do_not_imply_meeting_counts() ->
         ),
         account_repo=_AccountRepository(),
         today_provider=lambda: date(2026, 7, 25),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     payload = await service.query_transactions(
@@ -481,6 +524,7 @@ async def test_transaction_query_uses_source_owned_repository_page_contract() ->
         transaction_repo=repository,
         account_repo=_AccountRepository(),
         today_provider=lambda: date(2026, 7, 25),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     output = await service.query_transactions(
@@ -499,7 +543,15 @@ async def test_transaction_query_uses_source_owned_repository_page_contract() ->
 def test_registry_exposes_one_transaction_detail_query_without_quant_overlap() -> None:
     from types import SimpleNamespace
 
-    registry = create_all_tools(quant_agent=SimpleNamespace())
+    registry = compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=SimpleNamespace(),
+            proposal_service=construction_only_proposal_service(),
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        )
+    )
     names = {tool_def.name for tool_def in registry.tool_defs}
 
     assert "ledger_transactions_query" in names
@@ -550,6 +602,7 @@ async def test_transaction_query_sorts_and_paginates_without_losing_match_count(
         ),
         account_repo=_AccountRepository(),
         today_provider=lambda: date(2026, 7, 25),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
     arguments = {
         "as_of": date(2026, 7, 25),
@@ -646,6 +699,7 @@ async def test_query_rejects_cursor_after_matching_frontier_changes() -> None:
         transaction_repo=repository,
         account_repo=_AccountRepository(),
         today_provider=lambda: date(2026, 7, 25),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
     arguments = {
         "as_of": date(2026, 7, 25),
@@ -699,6 +753,7 @@ async def test_query_rejects_retired_business_tags_in_read_projection() -> None:
         ),
         account_repo=_AccountRepository(),
         today_provider=lambda: date(2026, 7, 25),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     with pytest.raises(ValueError, match="Retired transaction tag"):
@@ -733,6 +788,7 @@ async def test_transaction_query_exact_match_preserves_numeric_identity() -> Non
         ),
         account_repo=_AccountRepository(),
         today_provider=lambda: date(2026, 7, 25),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     output = await service.query_transactions(
@@ -750,6 +806,7 @@ async def test_transaction_query_requires_fuzzy_matching_for_relevance_sort() ->
         transaction_repo=_TransactionRepository([]),
         account_repo=_AccountRepository(),
         today_provider=lambda: date(2026, 7, 25),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     with pytest.raises(
@@ -807,6 +864,7 @@ async def test_transaction_amount_replays_against_immutable_source_record() -> N
         ),
         account_repo=_AccountRepository(),
         today_provider=lambda: date(2026, 7, 25),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
     payload = await service.query_transactions(
         as_of=date(2026, 7, 25),
@@ -879,6 +937,7 @@ async def test_transaction_match_count_replays_from_complete_record_frontier() -
         ),
         account_repo=_AccountRepository(),
         today_provider=lambda: date(2026, 7, 25),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
     payload = await service.query_transactions(
         as_of=date(2026, 7, 25),
@@ -1050,6 +1109,7 @@ async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
         ),
         account_repo=_AccountRepository(),
         today_provider=lambda: date(2026, 7, 25),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
     payload = await service.query_transactions(
         as_of=date(2026, 7, 25),
@@ -1130,21 +1190,20 @@ async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
     for evidence_id in record_index.grouped_evidence_ids:
         assert refs[evidence_id] in catalog
 
-    from vestry.runtime.loop.execution import _compile_answer_for_delivery
-
-    rows = [
-        "| "
-        + " | ".join(
-            value_anchor(field["ref"], field["value"])
-            for field in projected_by_id[transaction_id]["record"]["fields"]
-        )
-        + " |"
-        for transaction_id in ("transport", "dining")
-    ]
-    answer, _issues = _compile_answer_for_delivery(
-        draft="| 日期 | 描述 | 金额 |\n| --- | --- | --- |\n" + "\n".join(rows),
-        snapshot=snapshot,
-        visibility="user",
+    model_draft = (
+        "| 日期 | 描述 | 金额 |\n"
+        "| --- | --- | --- |\n"
+        f"{_projected_transaction_row(projected_by_id['transport'])}\n"
+        f"{_projected_transaction_row(projected_by_id['dining'])}"
+    )
+    authored = EvidenceAuthoringResolver.from_snapshot(snapshot).normalize_draft(
+        model_draft
+    )
+    assert authored.used_model_references is True
+    assert authored.issues == ()
+    answer = AnswerAttributor.compile_model_draft(
+        raw_markdown=authored.markdown,
+        evidence=snapshot,
     )
     bound_ids = {
         binding.evidence_id
@@ -1326,6 +1385,7 @@ async def test_transaction_query_binds_multiple_unique_amounts_and_date_total() 
         ),
         account_repo=_AccountRepository(),
         today_provider=lambda: date(2026, 7, 30),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
     payload = await service.query_transactions(
         as_of=date(2026, 7, 30),
@@ -1371,24 +1431,20 @@ async def test_transaction_query_binds_multiple_unique_amounts_and_date_total() 
         value_anchor(refs["returned_date_totals.0.amount"], "HKD 1,750.00")
     )
 
-    amount_handles = {
-        item.metadata["source_record_key"]: handle
-        for handle in handles
-        if (item := evidence_by_id[handle.evidence_id]).locator.startswith("items.")
-        and item.locator.endswith(".amount")
-    }
-    gokan = amount_handles["gokan"]
-    birdie = amount_handles["birdie"]
-    authored_value_1 = value_anchor(gokan.alias, gokan.display_value)
-    authored_value_2 = value_anchor(birdie.alias, birdie.display_value)
-    answer = AnswerAttributor.compile(
-        raw_markdown=(
-            "| 日期 | 活动 | 金额 |\n"
-            "| --- | --- | --- |\n"
-            "| 7/5 | Kiona Gokan 喝酒 + Kiona Birdie 晚餐 | "
-            f"{authored_value_1} + "
-            f"{authored_value_2} |"
-        ),
+    projected_by_id = {item["transaction_id"]: item for item in projected["items"]}
+    model_draft = (
+        "| 日期 | 活动 | 金额 |\n"
+        "| --- | --- | --- |\n"
+        f"{_projected_transaction_row(projected_by_id['gokan'])}\n"
+        f"{_projected_transaction_row(projected_by_id['birdie'])}"
+    )
+    authored = EvidenceAuthoringResolver.from_snapshot(snapshot).normalize_draft(
+        model_draft
+    )
+    assert authored.used_model_references is True
+    assert authored.issues == ()
+    answer = AnswerAttributor.compile_model_draft(
+        raw_markdown=authored.markdown,
         evidence=snapshot,
     )
 

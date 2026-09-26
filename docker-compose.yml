@@ -42,6 +42,11 @@ services:
       dockerfile: Dockerfile.brain
     container_name: vestry-brain
     restart: unless-stopped
+    # Docker's built-in seccomp profile blocks the namespace and mount syscalls
+    # bubblewrap needs to create its inner sandbox. Keep Docker's default deny
+    # policy and admit only the exact bwrap no-proc syscall surface.
+    security_opt:
+      - seccomp=./docker/bwrap-seccomp.json
     depends_on:
       ledger_db:
         condition: service_healthy
@@ -61,6 +66,7 @@ services:
       RAG_DB_LOCAL_SCHEMA_BOOTSTRAP: "true"
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/1
+      PORT: "8000"
       # OpenTelemetry Configuration (for Docker network)
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       OTEL_EXPORTER_OTLP_PROTOCOL: grpc
@@ -68,12 +74,11 @@ services:
       OTEL_EXPORTER_OTLP_INSECURE: "true"
     volumes:
       - ./vestry:/app/vestry
+      - analysis_workspace_data:/var/lib/vestry/analysis-workspaces
     networks:
       - vestry_internal_net
     ports:
       - "127.0.0.1:8000:8000"
-    command: uvicorn vestry.presentation.app:app --host 0.0.0.0 --port 8000
-
   csv_worker:
     build:
       context: .
@@ -83,6 +88,8 @@ services:
     depends_on:
       ledger_db:
         condition: service_healthy
+      pgvector_db:
+        condition: service_healthy
       redis:
         condition: service_healthy
     env_file:
@@ -90,6 +97,9 @@ services:
     environment:
       LEDGER_DB_MODE: local
       LEDGER_DB_LOCAL_DSN: postgresql://vestry:vestry_password@ledger_db:5432/vestry_ledger
+      RAG_DB_MODE: local
+      RAG_DB_LOCAL_DSN: postgresql://vestry:vestry_password@pgvector_db:5432/vestry_rag
+      RAG_DB_LOCAL_SCHEMA_BOOTSTRAP: "true"
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/1
     volumes:
@@ -173,6 +183,7 @@ networks:
     driver: bridge
 
 volumes:
+  analysis_workspace_data:
   ledger_pg_data:
   pgvector_data:
   redis_data:

@@ -1,8 +1,7 @@
 import { Button } from '@/components/ui/Button'
 import * as Dialog from '@radix-ui/react-dialog'
 import { useState } from 'react'
-import wordmarkUrl from './assets/leviathanvestry-display.svg'
-import brandBackgroundUrl from './assets/leviathanvestry-saas-abstract-muted-v4.png'
+import brandBackgroundUrl from './assets/leviathanvestry-orange-sail.png'
 import workspacePreviewUrl from './assets/vestry-workspace.png'
 import './siri-welcome.css'
 
@@ -30,10 +29,6 @@ function WelcomePresentation({
       <div className="siri-welcome__art" aria-hidden="true">
         <div className="siri-welcome__scene siri-welcome__scene--brand">
           <img className="siri-welcome__brand-background" src={brandBackgroundUrl} alt="" />
-          <span
-            className="siri-welcome__brand-wordmark"
-            style={{ maskImage: `url("${wordmarkUrl}")` }}
-          />
         </div>
         <div className="siri-welcome__scene siri-welcome__scene--workspace">
           <img className="siri-welcome__workspace" src={workspacePreviewUrl} alt="" />

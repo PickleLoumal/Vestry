@@ -1,46 +1,31 @@
-# Company Valuation
+# Company valuation
 
-Estimate the intrinsic value of a public company via DCF, relative (peer multiple), and sum-of-parts (SOTP) methods, and blend into a triangulated implied share price with sensitivity tables.
+This skill triangulates a public company's value with DCF, comparable-company,
+and sum-of-the-parts methods. It keeps sourced observations separate from model
+assumptions and omits methods whose required inputs are unavailable.
 
-## What it does
+## Runtime path
 
-- Pulls 5 years of financials + analyst estimates via yfinance
-- Builds a 5-year DCF with explicit revenue / margin / WACC / terminal-value assumptions
-- Applies peer median P/E, EV/Revenue, EV/EBITDA multiples across 4-6 peers
-- Runs SOTP when the company has 2+ distinct reporting segments
-- Presents a blended implied price with method weights, WACC × g sensitivity matrix, and Bull/Base/Bear scenarios
-- Handles banks/REITs/pre-revenue/cyclical edge cases with appropriate fallbacks
+- Use `web_search` for issuer filings, regulatory disclosures, share count,
+  debt, cash, segment data, management guidance, and dated peer facts.
+- Use `market_quote_history` for current and historical market prices.
+- Use `market_macro_indicators` only for explicit current macro context that
+  the valuation actually requires.
+- Use structured `analysis_exec` for normalization, DCF, comparable multiples,
+  enterprise-to-equity bridges, SOTP, sensitivities, and blended ranges.
 
-## Triggers
+Searchable reads are resolved by exact name through `tool_search` and executed
+through `use_tool`. Analysis receives only current-turn `{name, selection, evidence_ref}`
+inputs, reads each value with `$VESTRY_DATA_DIR`, and publishes answerable outputs with
+`$VESTRY_RESULTS_PATH`. Every output declares unit, currency when applicable, precision,
+rounding, and comparison scope; the runtime binds the complete inherited data manifest and execution receipt.
 
-`what is AAPL worth`, `valuation of NVDA`, `fair value of TSLA`, `DCF for MSFT`, `build a DCF`, `intrinsic value`, `implied share price`, `is X overvalued/undervalued`, `relative valuation`, `EV/EBITDA target`, `SOTP`, `sum of the parts`, `price target from fundamentals`, `value this company`
+## Method references
 
-## Prerequisites
+- `references/dcf.md` — forecast, discount-rate, terminal-value, and sensitivity
+  requirements.
+- `references/relative_valuation.md` — peer selection and multiple normalization.
+- `references/sotp.md` — segment valuation and corporate-level adjustments.
+- `references/wacc_erp_rates.md` — dated rate inputs and WACC construction.
 
-- Python 3.8+
-- `yfinance`, `numpy`, `pandas` (auto-installed if missing)
-
-Optional: `finance-data-providers:funda-data` skill as a fallback data source.
-
-## Platform
-
-CLI-based agents (Claude Code). Requires shell + pip.
-
-## Setup
-
-No authentication required. First run will auto-install dependencies.
-
-## Reference Files
-
-- `references/dcf.md` — DCF methodology, industry-specific guidance (software, retail, financials, healthcare, energy, manufacturing, CPG, telecom, REITs, streaming), common pitfalls
-- `references/relative_valuation.md` — Peer selection heuristics, multiple adjustment rules, Rule of 40 for SaaS, default peer sets by theme
-- `references/sotp.md` — Sum-of-parts methodology, conglomerate discount detection, catalyst framework, position sizing
-- `references/wacc_erp_rates.md` — Risk-free rates (live + default), equity risk premiums, sector WACC bands, sector-default betas, terminal growth ceilings
-
-## Output
-
-Structured briefing with: headline verdict, snapshot, three-method summary, DCF build, peer comparison, SOTP (if applicable), sensitivity matrix, scenarios, key risks, and caveats.
-
-## Disclaimer
-
-For research and educational purposes only. Not financial advice.
+This is an analytical estimate, not an executable trade recommendation.

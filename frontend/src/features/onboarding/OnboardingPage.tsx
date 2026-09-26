@@ -1,4 +1,6 @@
 import { readAccountCardColor, setAccountCardColor } from '@/components/accounts/accountCardColor'
+import { readAccountCardArt, setAccountCardArt } from '@/components/accounts/accountCardArt'
+import { toast } from 'sonner'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import {
   confirmCsvImportAccounts,
@@ -77,7 +79,8 @@ function serializeAccount(account: CsvOnboardingValues['accounts'][number]) {
     opening_balance: account.openingBalance ?? 0,
     opening_balance_as_of: account.openingBalanceAsOf ?? null,
     include_net_worth: account.includeNetWorth ?? true,
-    is_liquid: account.isLiquid ?? true,
+    liquidity_class: account.liquidityClass,
+    debt_class: account.debtClass,
     notes: account.notes ?? null,
     card_network: account.cardNetwork,
     card_last4: account.cardLast4 ?? null,
@@ -197,6 +200,15 @@ export function OnboardingPage() {
       for (const account of values.accounts) {
         if (account.cardColor)
           setAccountCardColor(`onboarding:${me.id}:${account.name.trim()}`, account.cardColor)
+        if (account.cardArtId !== undefined) {
+          try {
+            setAccountCardArt(`onboarding:${me.id}:${account.name.trim()}`, account.cardArtId)
+          } catch {
+            toast.error(
+              'Your account was saved, but its card face could not be saved on this device.'
+            )
+          }
+        }
       }
     }
     stateRef.current = next
@@ -216,6 +228,7 @@ export function OnboardingPage() {
     prefill.accounts = prefill.accounts.map((account) => ({
       ...account,
       cardColor: readAccountCardColor(`onboarding:${me.id}:${account.name.trim()}`),
+      cardArtId: readAccountCardArt(`onboarding:${me.id}:${account.name.trim()}`),
     }))
   }
   return (
@@ -290,6 +303,20 @@ export function OnboardingPage() {
                   account.cardColor ??
                     readAccountCardColor(`onboarding:${me.id}:${account.name.trim()}`)
                 )
+              if (id) {
+                try {
+                  setAccountCardArt(
+                    id,
+                    account.cardArtId === undefined
+                      ? readAccountCardArt(`onboarding:${me.id}:${account.name.trim()}`)
+                      : account.cardArtId
+                  )
+                } catch {
+                  toast.error(
+                    'Account created, but its card face could not be saved on this device.'
+                  )
+                }
+              }
             })
           }
           clearCompletedOnboardingStorage(me.id)

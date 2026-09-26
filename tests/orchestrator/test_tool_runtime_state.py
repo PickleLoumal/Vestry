@@ -85,8 +85,8 @@ def test_tool_runtime_state_round_trips_serialized_refs_and_replacements() -> No
         model_char_count=128,
     )
     state.record_nonretryable_tool_failure(
-        tool_name="quant_eval_formula",
-        error_code="formula_batch_failed",
+        tool_name="analysis_exec",
+        error_code="analysis_manifest_invalid",
     )
 
     payload = state.to_dict()
@@ -95,8 +95,8 @@ def test_tool_runtime_state_round_trips_serialized_refs_and_replacements() -> No
     assert restored.to_dict() == payload
     assert set(restored.discovered_capabilities) == {"quant_deep_scan@1"}
     assert restored.permission_overrides == {"call-approve-1": "allow"}
-    assert restored.nonretryable_failure_for("quant_eval_formula") == (
-        "formula_batch_failed"
+    assert restored.nonretryable_failure_for("analysis_exec") == (
+        "analysis_manifest_invalid"
     )
     assert restored.reference_for_id("tr_123") == reference
     assert restored.replacement_for_call("call-2") is not None

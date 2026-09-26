@@ -40,7 +40,7 @@
         "source": "src/components/widgets/AttributedAnswerRenderer.tsx",
         "lines": [
           1668,
-          2494
+          2492
         ]
       }
     ]
@@ -55,7 +55,7 @@
         "source": "src/components/widgets/AttributedAnswerRenderer.tsx",
         "lines": [
           1690,
-          2542
+          2540
         ]
       }
     ]
@@ -127,7 +127,7 @@
       {
         "source": "src/components/widgets/AttributedAnswerRenderer.tsx",
         "lines": [
-          2631
+          2629
         ]
       }
     ]
@@ -169,7 +169,7 @@
       {
         "source": "src/components/widgets/AttributedAnswerRenderer.tsx",
         "lines": [
-          2558
+          2556
         ]
       }
     ]
@@ -239,7 +239,7 @@
       {
         "source": "src/components/widgets/AttributedAnswerRenderer.tsx",
         "lines": [
-          2597
+          2595
         ]
       }
     ]
@@ -281,7 +281,7 @@
       {
         "source": "src/components/widgets/AttributedAnswerRenderer.tsx",
         "lines": [
-          2627
+          2625
         ]
       }
     ]
@@ -323,7 +323,7 @@
       {
         "source": "src/components/widgets/AttributedAnswerRenderer.tsx",
         "lines": [
-          2586
+          2584
         ]
       }
     ]
@@ -337,7 +337,7 @@
       {
         "source": "src/components/widgets/AttributedAnswerRenderer.tsx",
         "lines": [
-          2611
+          2609
         ]
       }
     ]
@@ -351,7 +351,7 @@
       {
         "source": "src/components/widgets/AttributedAnswerRenderer.tsx",
         "lines": [
-          2742
+          2740
         ]
       }
     ]
@@ -1880,16 +1880,16 @@
       {
         "source": "src/components/transactions/TransactionCard.tsx",
         "lines": [
-          323,
-          363
+          347,
+          387
         ]
       },
       {
         "source": "src/components/transactions/TransactionList.tsx",
         "lines": [
-          244,
-          251,
-          853
+          246,
+          253,
+          892
         ]
       },
       {
@@ -1913,9 +1913,9 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          617,
-          788,
-          1974
+          621,
+          792,
+          1978
         ]
       },
       {
@@ -2079,8 +2079,8 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1572,
-          1701
+          1576,
+          1705
         ]
       },
       {
@@ -2156,8 +2156,8 @@
         "source": "src/components/desktop/DesktopApiKeysCard.tsx",
         "lines": [
           266,
-          364,
-          380
+          370,
+          386
         ]
       },
       {
@@ -2227,7 +2227,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          2289
+          2293
         ]
       },
       {
@@ -2305,12 +2305,12 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1581,
-          1596,
-          1611,
-          1626,
-          1641,
-          1825
+          1585,
+          1600,
+          1615,
+          1630,
+          1645,
+          1829
         ]
       },
       {
@@ -2608,8 +2608,8 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          659,
-          794
+          663,
+          798
         ]
       },
       {
@@ -3128,7 +3128,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1963
+          1967
         ]
       },
       {
@@ -3167,7 +3167,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1489
+          1493
         ]
       },
       {
@@ -3309,7 +3309,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          871
+          875
         ]
       },
       {
@@ -3471,8 +3471,8 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1848,
-          1852
+          1852,
+          1856
         ]
       },
       {
@@ -3730,7 +3730,83 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          2429
+          2433
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "font-normal",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 13,
+    "sources": [
+      {
+        "source": "src/components/memory/UserCombobox.tsx",
+        "lines": [
+          78
+        ]
+      },
+      {
+        "source": "src/components/subscriptions/RecurringChargeCount.tsx",
+        "lines": [
+          17
+        ]
+      },
+      {
+        "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
+        "lines": [
+          1158
+        ]
+      },
+      {
+        "source": "src/components/ui/OverviewKpiCard.tsx",
+        "lines": [
+          80
+        ]
+      },
+      {
+        "source": "src/components/ui/VestrySelectionPill.tsx",
+        "lines": [
+          27
+        ]
+      },
+      {
+        "source": "src/components/ui/VestryStatusPill.tsx",
+        "lines": [
+          25
+        ]
+      },
+      {
+        "source": "src/features/csv-import/CsvImportCategoriesConfirm.tsx",
+        "lines": [
+          304
+        ]
+      },
+      {
+        "source": "src/features/onboarding/CsvOnboardingFlow.tsx",
+        "lines": [
+          1558
+        ]
+      },
+      {
+        "source": "src/pages/AccountDetailPage/index.tsx",
+        "lines": [
+          2010
+        ]
+      },
+      {
+        "source": "src/pages/AccountsPage/index.tsx",
+        "lines": [
+          1049
+        ]
+      },
+      {
+        "source": "src/pages/AiUsagePage.tsx",
+        "lines": [
+          620,
+          621,
+          627
         ]
       }
     ]
@@ -3856,7 +3932,7 @@
       {
         "source": "src/components/transactions/TransactionList.tsx",
         "lines": [
-          233
+          235
         ]
       },
       {
@@ -4026,71 +4102,61 @@
     ]
   },
   {
-    "signature": "font-normal",
-    "kind": "utility",
+    "signature": "font-weight: 400",
+    "kind": "css",
     "scope": "Core application",
     "count": 12,
     "sources": [
       {
-        "source": "src/components/memory/UserCombobox.tsx",
+        "source": "src/components/accounts/credit-card-payment.css",
         "lines": [
-          78
+          4
         ]
       },
       {
-        "source": "src/components/transactions/AccountTransactionCreateForm.tsx",
+        "source": "src/components/subscriptions/subscription-calendar.css",
         "lines": [
-          1158
+          62
         ]
       },
       {
-        "source": "src/components/ui/OverviewKpiCard.tsx",
+        "source": "src/components/ui/holdings-table.css",
         "lines": [
-          80
+          62
         ]
       },
       {
-        "source": "src/components/ui/VestrySelectionPill.tsx",
-        "lines": [
-          27
-        ]
-      },
-      {
-        "source": "src/components/ui/VestryStatusPill.tsx",
+        "source": "src/features/onboarding/onboarding-age-range.css",
         "lines": [
           25
         ]
       },
       {
-        "source": "src/features/csv-import/CsvImportCategoriesConfirm.tsx",
+        "source": "src/features/onboarding/onboarding-insights.css",
         "lines": [
-          304
+          34
         ]
       },
       {
-        "source": "src/features/onboarding/CsvOnboardingFlow.tsx",
+        "source": "src/features/onboarding/onboarding-typography.css",
         "lines": [
-          1558
+          6,
+          30,
+          38,
+          50
         ]
       },
       {
-        "source": "src/pages/AccountDetailPage/index.tsx",
+        "source": "src/pages/invitation/invitation.css",
         "lines": [
-          2006
+          4,
+          189
         ]
       },
       {
-        "source": "src/pages/AccountsPage/index.tsx",
+        "source": "src/pages/PluginsPage/PluginsPage.css",
         "lines": [
-          1049
-        ]
-      },
-      {
-        "source": "src/pages/AiUsagePage.tsx",
-        "lines": [
-          620,
-          621,
-          627
+          67
         ]
       }
     ]
@@ -4148,7 +4214,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          2428
+          2432
         ]
       },
       {
@@ -4205,8 +4271,8 @@
       {
         "source": "src/components/transactions/TransactionList.tsx",
         "lines": [
-          875,
-          903
+          914,
+          942
         ]
       },
       {
@@ -4277,7 +4343,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1835
+          1839
         ]
       },
       {
@@ -4500,60 +4566,6 @@
     ]
   },
   {
-    "signature": "font-weight: 400",
-    "kind": "css",
-    "scope": "Core application",
-    "count": 11,
-    "sources": [
-      {
-        "source": "src/components/accounts/credit-card-payment.css",
-        "lines": [
-          4
-        ]
-      },
-      {
-        "source": "src/components/subscriptions/subscription-calendar.css",
-        "lines": [
-          62
-        ]
-      },
-      {
-        "source": "src/components/ui/holdings-table.css",
-        "lines": [
-          62
-        ]
-      },
-      {
-        "source": "src/features/onboarding/onboarding-age-range.css",
-        "lines": [
-          25
-        ]
-      },
-      {
-        "source": "src/features/onboarding/onboarding-typography.css",
-        "lines": [
-          6,
-          30,
-          38,
-          50
-        ]
-      },
-      {
-        "source": "src/pages/invitation/invitation.css",
-        "lines": [
-          4,
-          189
-        ]
-      },
-      {
-        "source": "src/pages/PluginsPage/PluginsPage.css",
-        "lines": [
-          67
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-[12px] text-zinc-700",
     "kind": "utility",
     "scope": "Core application",
@@ -4583,10 +4595,10 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1709,
-          1772,
-          2137,
-          2147
+          1713,
+          1776,
+          2141,
+          2151
         ]
       },
       {
@@ -4698,7 +4710,7 @@
       {
         "source": "src/components/transactions/TransactionList.tsx",
         "lines": [
-          975
+          1014
         ]
       },
       {
@@ -4734,8 +4746,8 @@
       {
         "source": "src/components/transactions/TransactionList.tsx",
         "lines": [
-          776,
-          909
+          815,
+          948
         ]
       },
       {
@@ -4921,6 +4933,48 @@
           622,
           623,
           624
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "font-weight: 500",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 9,
+    "sources": [
+      {
+        "source": "src/components/accounts/credit-card-payment.css",
+        "lines": [
+          11
+        ]
+      },
+      {
+        "source": "src/features/onboarding/onboarding-insights.css",
+        "lines": [
+          58
+        ]
+      },
+      {
+        "source": "src/features/onboarding/onboarding-typography.css",
+        "lines": [
+          15,
+          23,
+          44
+        ]
+      },
+      {
+        "source": "src/pages/invitation/invitation.css",
+        "lines": [
+          244
+        ]
+      },
+      {
+        "source": "src/pages/PluginsPage/PluginsPage.css",
+        "lines": [
+          33,
+          39,
+          63
         ]
       }
     ]
@@ -5208,42 +5262,6 @@
     ]
   },
   {
-    "signature": "font-weight: 500",
-    "kind": "css",
-    "scope": "Core application",
-    "count": 8,
-    "sources": [
-      {
-        "source": "src/components/accounts/credit-card-payment.css",
-        "lines": [
-          11
-        ]
-      },
-      {
-        "source": "src/features/onboarding/onboarding-typography.css",
-        "lines": [
-          15,
-          23,
-          44
-        ]
-      },
-      {
-        "source": "src/pages/invitation/invitation.css",
-        "lines": [
-          244
-        ]
-      },
-      {
-        "source": "src/pages/PluginsPage/PluginsPage.css",
-        "lines": [
-          33,
-          39,
-          63
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-[10px] text-zinc-400",
     "kind": "utility",
     "scope": "Core application",
@@ -5270,7 +5288,7 @@
       {
         "source": "src/components/transactions/TransactionCard.tsx",
         "lines": [
-          378
+          402
         ]
       },
       {
@@ -5283,8 +5301,8 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          633,
-          642
+          637,
+          646
         ]
       }
     ]
@@ -5475,7 +5493,7 @@
       {
         "source": "src/pages/AccountsPage/CreateAccountMorphingForm.tsx",
         "lines": [
-          1088
+          1089
         ]
       },
       {
@@ -5688,10 +5706,10 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          878,
-          881,
           882,
-          885
+          885,
+          886,
+          889
         ]
       }
     ]
@@ -6000,9 +6018,9 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1543,
-          1553,
-          2290
+          1547,
+          1557,
+          2294
         ]
       },
       {
@@ -6076,7 +6094,7 @@
       {
         "source": "src/components/transactions/TransactionList.tsx",
         "lines": [
-          235
+          237
         ]
       },
       {
@@ -6689,7 +6707,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1978
+          1982
         ]
       }
     ]
@@ -6852,7 +6870,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          2122
+          2126
         ]
       },
       {
@@ -6958,7 +6976,7 @@
       {
         "source": "src/components/transactions/TransactionList.tsx",
         "lines": [
-          935
+          974
         ]
       },
       {
@@ -6971,7 +6989,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          864
+          868
         ]
       }
     ]
@@ -7154,10 +7172,10 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          607,
-          612,
-          778,
-          783
+          611,
+          616,
+          782,
+          787
         ]
       }
     ]
@@ -7171,15 +7189,15 @@
       {
         "source": "src/components/transactions/TransactionCard.tsx",
         "lines": [
-          366
+          390
         ]
       },
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          622,
-          664,
-          799
+          626,
+          668,
+          803
         ]
       }
     ]
@@ -7286,10 +7304,10 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1597,
-          1612,
-          1627,
-          1642
+          1601,
+          1616,
+          1631,
+          1646
         ]
       }
     ]
@@ -7631,7 +7649,7 @@
       {
         "source": "src/components/transactions/TransactionList.tsx",
         "lines": [
-          524
+          538
         ]
       }
     ]
@@ -7962,6 +7980,32 @@
     ]
   },
   {
+    "signature": "text-[11px] tabular-nums text-zinc-500",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 3,
+    "sources": [
+      {
+        "source": "src/components/installments/InstallmentTimeline.tsx",
+        "lines": [
+          63
+        ]
+      },
+      {
+        "source": "src/components/subscriptions/RecurringChargeCount.tsx",
+        "lines": [
+          20
+        ]
+      },
+      {
+        "source": "src/components/transactions/TransactionCard.tsx",
+        "lines": [
+          287
+        ]
+      }
+    ]
+  },
+  {
     "signature": "text-[12px] font-medium text-zinc-600",
     "kind": "utility",
     "scope": "Core application",
@@ -8092,7 +8136,7 @@
       {
         "source": "src/components/transactions/TransactionList.tsx",
         "lines": [
-          972
+          1011
         ]
       }
     ]
@@ -8153,14 +8197,14 @@
       {
         "source": "src/components/transactions/TransactionCard.tsx",
         "lines": [
-          260
+          277
         ]
       },
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          596,
-          767
+          600,
+          771
         ]
       }
     ]
@@ -8248,8 +8292,8 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          603,
-          774
+          607,
+          778
         ]
       }
     ]
@@ -8295,7 +8339,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          2425
+          2429
         ]
       },
       {
@@ -8653,7 +8697,7 @@
       {
         "source": "src/components/desktop/DesktopApiKeysCard.tsx",
         "lines": [
-          376
+          382
         ]
       }
     ]
@@ -8688,7 +8732,7 @@
       {
         "source": "src/components/desktop/DesktopApiKeysCard.tsx",
         "lines": [
-          345
+          351
         ]
       },
       {
@@ -8809,7 +8853,7 @@
       {
         "source": "src/pages/legal/PrivacyNoticePage.tsx",
         "lines": [
-          100
+          102
         ]
       },
       {
@@ -9036,6 +9080,26 @@
     ]
   },
   {
+    "signature": "italic",
+    "kind": "utility",
+    "scope": "Core application",
+    "count": 2,
+    "sources": [
+      {
+        "source": "src/components/memory/DreamMarkdownEditor.tsx",
+        "lines": [
+          49
+        ]
+      },
+      {
+        "source": "src/features/onboarding/OnboardingCompletionInsights.tsx",
+        "lines": [
+          123
+        ]
+      }
+    ]
+  },
+  {
     "signature": "leading-4",
     "kind": "utility",
     "scope": "Core application",
@@ -9086,6 +9150,21 @@
         "lines": [
           96,
           107
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "letter-spacing: -0.045em",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 2,
+    "sources": [
+      {
+        "source": "src/features/onboarding/onboarding-insights.css",
+        "lines": [
+          10,
+          41
         ]
       }
     ]
@@ -9606,26 +9685,6 @@
     ]
   },
   {
-    "signature": "text-[11px] tabular-nums text-zinc-500",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 2,
-    "sources": [
-      {
-        "source": "src/components/installments/InstallmentTimeline.tsx",
-        "lines": [
-          63
-        ]
-      },
-      {
-        "source": "src/components/transactions/TransactionCard.tsx",
-        "lines": [
-          270
-        ]
-      }
-    ]
-  },
-  {
     "signature": "text-[11px] tabular-nums tracking-tight",
     "kind": "utility",
     "scope": "Core application",
@@ -9834,7 +9893,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          2440
+          2444
         ]
       },
       {
@@ -10174,7 +10233,7 @@
       {
         "source": "src/components/transactions/TransactionList.tsx",
         "lines": [
-          867
+          906
         ]
       },
       {
@@ -11409,8 +11468,8 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1542,
-          1552
+          1546,
+          1556
         ]
       }
     ]
@@ -11801,6 +11860,20 @@
     ]
   },
   {
+    "signature": "font-family: var(--font-serif)",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/onboarding/onboarding-insights.css",
+        "lines": [
+          7
+        ]
+      }
+    ]
+  },
+  {
     "signature": "font-feature-settings: \"lnum\" 1, \"tnum\" 0, \"pnum\" 1",
     "kind": "css",
     "scope": "Core application",
@@ -12159,7 +12232,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1994
+          1998
         ]
       }
     ]
@@ -12467,21 +12540,7 @@
       {
         "source": "src/pages/AccountsPage/CreateAccountMorphingForm.tsx",
         "lines": [
-          1201
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "font-normal text-emerald-700",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/components/subscriptions/SubscriptionPreviewDialog.tsx",
-        "lines": [
-          161
+          1202
         ]
       }
     ]
@@ -12697,20 +12756,6 @@
     ]
   },
   {
-    "signature": "font-sans text-2xl font-light text-zinc-950",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/features/onboarding/OnboardingCompletionWelcome.tsx",
-        "lines": [
-          95
-        ]
-      }
-    ]
-  },
-  {
     "signature": "font-sans text-sm font-normal tracking-normal",
     "kind": "utility",
     "scope": "Core application",
@@ -12733,7 +12778,7 @@
       {
         "source": "src/pages/TransactionsPage/index.tsx",
         "lines": [
-          141
+          157
         ]
       }
     ]
@@ -12851,6 +12896,20 @@
     ]
   },
   {
+    "signature": "font-size: 0.43em",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/onboarding/onboarding-insights.css",
+        "lines": [
+          33
+        ]
+      }
+    ]
+  },
+  {
     "signature": "font-size: 1.25rem",
     "kind": "css",
     "scope": "Core application",
@@ -12879,6 +12938,34 @@
     ]
   },
   {
+    "signature": "font-size: 18px",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/onboarding/onboarding-insights.css",
+        "lines": [
+          56
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "font-size: 64px",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/onboarding/onboarding-insights.css",
+        "lines": [
+          87
+        ]
+      }
+    ]
+  },
+  {
     "signature": "font-size: 6px",
     "kind": "css",
     "scope": "Core application",
@@ -12888,6 +12975,48 @@
         "source": "src/components/accounts/account-card-face.css",
         "lines": [
           90
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "font-size: clamp(24px, 2.5vw, 30px)",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/onboarding/onboarding-insights.css",
+        "lines": [
+          8
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "font-size: clamp(32px, 3vw, 40px)",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/onboarding/onboarding-insights.css",
+        "lines": [
+          39
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "font-size: clamp(58px, 6vw, 78px)",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/onboarding/onboarding-insights.css",
+        "lines": [
+          25
         ]
       }
     ]
@@ -12916,6 +13045,48 @@
         "source": "src/pages/ChangelogPage/index.tsx",
         "lines": [
           304
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "font-weight: 550",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/onboarding/onboarding-insights.css",
+        "lines": [
+          26
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "font-weight: 600",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/onboarding/onboarding-insights.css",
+        "lines": [
+          9
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "font-weight: 650",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/onboarding/onboarding-insights.css",
+        "lines": [
+          44
         ]
       }
     ]
@@ -13014,20 +13185,6 @@
         "source": "src/pages/invitation/invitation.css",
         "lines": [
           138
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "italic",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/components/memory/DreamMarkdownEditor.tsx",
-        "lines": [
-          49
         ]
       }
     ]
@@ -13173,6 +13330,48 @@
     ]
   },
   {
+    "signature": "letter-spacing: -0.02em",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/onboarding/onboarding-insights.css",
+        "lines": [
+          59
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "letter-spacing: -0.035em",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/onboarding/onboarding-insights.css",
+        "lines": [
+          35
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "letter-spacing: -0.065em",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/onboarding/onboarding-insights.css",
+        "lines": [
+          28
+        ]
+      }
+    ]
+  },
+  {
     "signature": "letter-spacing: 0.02em",
     "kind": "css",
     "scope": "Core application",
@@ -13257,6 +13456,48 @@
     ]
   },
   {
+    "signature": "line-height: 1.04",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/onboarding/onboarding-insights.css",
+        "lines": [
+          40
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "line-height: 1.05",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/onboarding/onboarding-insights.css",
+        "lines": [
+          27
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "line-height: 1.08",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/onboarding/onboarding-insights.css",
+        "lines": [
+          11
+        ]
+      }
+    ]
+  },
+  {
     "signature": "line-height: 1.33",
     "kind": "css",
     "scope": "Core application",
@@ -13266,6 +13507,20 @@
         "source": "src/features/onboarding/onboarding-typography.css",
         "lines": [
           16
+        ]
+      }
+    ]
+  },
+  {
+    "signature": "line-height: 1.4",
+    "kind": "css",
+    "scope": "Core application",
+    "count": 1,
+    "sources": [
+      {
+        "source": "src/features/onboarding/onboarding-insights.css",
+        "lines": [
+          57
         ]
       }
     ]
@@ -13895,7 +14150,7 @@
       {
         "source": "src/components/transactions/TransactionFilterChips.tsx",
         "lines": [
-          26
+          31
         ]
       }
     ]
@@ -13909,7 +14164,7 @@
       {
         "source": "src/components/transactions/TransactionFilterChips.tsx",
         "lines": [
-          97
+          102
         ]
       }
     ]
@@ -14413,7 +14668,7 @@
       {
         "source": "src/components/transactions/TransactionList.tsx",
         "lines": [
-          881
+          920
         ]
       }
     ]
@@ -14651,7 +14906,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          2436
+          2440
         ]
       }
     ]
@@ -15043,7 +15298,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1922
+          1926
         ]
       }
     ]
@@ -15057,7 +15312,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          863
+          867
         ]
       }
     ]
@@ -15365,7 +15620,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1936
+          1940
         ]
       }
     ]
@@ -15603,7 +15858,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1933
+          1937
         ]
       }
     ]
@@ -15785,7 +16040,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1569
+          1573
         ]
       }
     ]
@@ -15981,7 +16236,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1517
+          1521
         ]
       }
     ]
@@ -16121,7 +16376,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1516
+          1520
         ]
       }
     ]
@@ -16219,7 +16474,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1509
+          1513
         ]
       }
     ]
@@ -16416,20 +16671,6 @@
         "source": "src/features/csv-import/CsvImportWorkspace.tsx",
         "lines": [
           989
-        ]
-      }
-    ]
-  },
-  {
-    "signature": "text-[clamp(3.5rem,10vw,7.5rem)] font-normal leading-none tracking-normal text-zinc-950",
-    "kind": "utility",
-    "scope": "Core application",
-    "count": 1,
-    "sources": [
-      {
-        "source": "src/features/onboarding/OnboardingCompletionWelcome.tsx",
-        "lines": [
-          26
         ]
       }
     ]
@@ -16947,7 +17188,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          2042
+          2046
         ]
       }
     ]
@@ -17815,7 +18056,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          888
+          892
         ]
       }
     ]
@@ -17899,7 +18140,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1582
+          1586
         ]
       }
     ]
@@ -18179,7 +18420,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1683
+          1687
         ]
       }
     ]
@@ -18221,7 +18462,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1525
+          1529
         ]
       }
     ]
@@ -18235,7 +18476,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1521
+          1525
         ]
       }
     ]
@@ -18585,7 +18826,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1988
+          1992
         ]
       }
     ]
@@ -18921,7 +19162,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1690
+          1694
         ]
       }
     ]
@@ -18935,7 +19176,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          2320
+          2324
         ]
       }
     ]
@@ -19201,7 +19442,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1696
+          1700
         ]
       }
     ]
@@ -19271,7 +19512,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          2294
+          2298
         ]
       }
     ]
@@ -19299,7 +19540,7 @@
       {
         "source": "src/pages/AccountDetailPage/index.tsx",
         "lines": [
-          1505
+          1509
         ]
       }
     ]
@@ -19431,17 +19672,17 @@
       {
         "source": "src/index.css",
         "lines": [
-          181,
-          631,
-          692,
-          725,
-          732,
-          739,
-          807,
-          814,
-          908,
-          955,
-          964
+          192,
+          642,
+          703,
+          736,
+          743,
+          750,
+          818,
+          825,
+          919,
+          966,
+          975
         ]
       }
     ]
@@ -19466,10 +19707,10 @@
       {
         "source": "src/index.css",
         "lines": [
-          168,
-          191,
-          449,
-          769
+          179,
+          202,
+          460,
+          780
         ]
       }
     ]
@@ -19483,12 +19724,12 @@
       {
         "source": "src/index.css",
         "lines": [
-          628,
-          689,
-          811,
-          818,
-          939,
-          999
+          639,
+          700,
+          822,
+          829,
+          950,
+          1010
         ]
       }
     ]
@@ -19502,11 +19743,11 @@
       {
         "source": "src/index.css",
         "lines": [
-          448,
-          921,
-          952,
-          961,
-          980
+          459,
+          932,
+          963,
+          972,
+          991
         ]
       }
     ]
@@ -19520,11 +19761,11 @@
       {
         "source": "src/index.css",
         "lines": [
-          729,
-          757,
-          804,
-          905,
-          1239
+          740,
+          768,
+          815,
+          916,
+          1250
         ]
       }
     ]
@@ -19538,11 +19779,11 @@
       {
         "source": "src/index.css",
         "lines": [
-          629,
-          690,
-          812,
-          819,
-          940
+          640,
+          701,
+          823,
+          830,
+          951
         ]
       }
     ]
@@ -19556,11 +19797,11 @@
       {
         "source": "src/index.css",
         "lines": [
-          923,
-          954,
-          982,
-          1000,
-          1007
+          934,
+          965,
+          993,
+          1011,
+          1018
         ]
       }
     ]
@@ -19574,11 +19815,11 @@
       {
         "source": "src/index.css",
         "lines": [
-          630,
-          691,
-          813,
-          820,
-          941
+          641,
+          702,
+          824,
+          831,
+          952
         ]
       }
     ]
@@ -19592,11 +19833,11 @@
       {
         "source": "src/index.css",
         "lines": [
-          731,
-          759,
-          806,
-          907,
-          1240
+          742,
+          770,
+          817,
+          918,
+          1251
         ]
       }
     ]
@@ -19628,10 +19869,10 @@
       {
         "source": "src/index.css",
         "lines": [
-          167,
-          390,
-          447,
-          1402
+          178,
+          401,
+          458,
+          1413
         ]
       }
     ]
@@ -19645,10 +19886,10 @@
       {
         "source": "src/index.css",
         "lines": [
-          922,
-          953,
-          962,
-          981
+          933,
+          964,
+          973,
+          992
         ]
       }
     ]
@@ -19662,10 +19903,10 @@
       {
         "source": "src/index.css",
         "lines": [
-          730,
-          758,
-          805,
-          906
+          741,
+          769,
+          816,
+          917
         ]
       }
     ]
@@ -19679,9 +19920,9 @@
       {
         "source": "src/index.css",
         "lines": [
-          951,
-          960,
-          979
+          962,
+          971,
+          990
         ]
       }
     ]
@@ -19734,7 +19975,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          842
+          853
         ]
       }
     ]
@@ -19755,7 +19996,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          391
+          402
         ]
       }
     ]
@@ -19776,7 +20017,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          392
+          403
         ]
       }
     ]
@@ -19820,8 +20061,8 @@
       {
         "source": "src/index.css",
         "lines": [
-          736,
-          1193
+          747,
+          1204
         ]
       }
     ]
@@ -19835,8 +20076,8 @@
       {
         "source": "src/index.css",
         "lines": [
-          714,
-          832
+          725,
+          843
         ]
       }
     ]
@@ -19850,8 +20091,8 @@
       {
         "source": "src/index.css",
         "lines": [
-          715,
-          833
+          726,
+          844
         ]
       }
     ]
@@ -19871,7 +20112,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          450
+          461
         ]
       }
     ]
@@ -19885,8 +20126,8 @@
       {
         "source": "src/index.css",
         "lines": [
-          717,
-          835
+          728,
+          846
         ]
       }
     ]
@@ -19900,8 +20141,8 @@
       {
         "source": "src/index.css",
         "lines": [
-          709,
-          821
+          720,
+          832
         ]
       }
     ]
@@ -19915,8 +20156,8 @@
       {
         "source": "src/index.css",
         "lines": [
-          738,
-          1194
+          749,
+          1205
         ]
       }
     ]
@@ -19930,8 +20171,8 @@
       {
         "source": "src/index.css",
         "lines": [
-          716,
-          834
+          727,
+          845
         ]
       }
     ]
@@ -19945,7 +20186,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          920
+          931
         ]
       }
     ]
@@ -19959,7 +20200,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          189
+          200
         ]
       }
     ]
@@ -19973,7 +20214,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          172
+          183
         ]
       }
     ]
@@ -20029,7 +20270,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          190
+          201
         ]
       }
     ]
@@ -20043,7 +20284,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          768
+          779
         ]
       }
     ]
@@ -20057,7 +20298,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          825
+          836
         ]
       }
     ]
@@ -20071,7 +20312,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          722
+          733
         ]
       }
     ]
@@ -20085,7 +20326,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          847
+          858
         ]
       }
     ]
@@ -20099,7 +20340,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          737
+          748
         ]
       }
     ]
@@ -20113,7 +20354,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          826
+          837
         ]
       }
     ]
@@ -20127,7 +20368,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          723
+          734
         ]
       }
     ]
@@ -20141,7 +20382,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          173
+          184
         ]
       }
     ]
@@ -20155,7 +20396,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          843
+          854
         ]
       }
     ]
@@ -20169,7 +20410,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          848
+          859
         ]
       }
     ]
@@ -20197,7 +20438,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          828
+          839
         ]
       }
     ]
@@ -20211,7 +20452,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          192
+          203
         ]
       }
     ]
@@ -20239,7 +20480,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          451
+          462
         ]
       }
     ]
@@ -20253,7 +20494,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          1073
+          1084
         ]
       }
     ]
@@ -20267,7 +20508,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          174
+          185
         ]
       }
     ]
@@ -20295,7 +20536,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          855
+          866
         ]
       }
     ]
@@ -20309,7 +20550,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          963
+          974
         ]
       }
     ]
@@ -20323,7 +20564,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          770
+          781
         ]
       }
     ]
@@ -20337,7 +20578,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          827
+          838
         ]
       }
     ]
@@ -20351,7 +20592,7 @@
       {
         "source": "src/index.css",
         "lines": [
-          724
+          735
         ]
       }
     ]

@@ -1,6 +1,6 @@
-import type { MaterializedToolEvidence } from '@/shared/api/attribution'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/hooks/useReportingCurrency', () => ({
@@ -989,22 +989,21 @@ describe('RunActivityTimeline tool groups', () => {
       <RunActivityTimeline
         messageScopeId="message-skills"
         renderItem={renderTimelineItem}
-        items={['finance-manager', 'Travel budget & affordability', 'net-worth'].map(
-          (skillName, index) =>
-            tool({
-              callId: `skill-${index}`,
-              label: null,
-              collapseKind: index === 0 ? 'read' : 'skill',
-              capabilityKind: 'skill',
-              toolName: 'Skill',
-              userFacingName: skillName,
-              executionGroup: {
-                id: 'parallel-skills',
-                mode: 'parallel',
-                index,
-                size: 3,
-              },
-            })
+        items={['finance-manager', 'Budget reallocation', 'net-worth'].map((skillName, index) =>
+          tool({
+            callId: `skill-${index}`,
+            label: null,
+            collapseKind: index === 0 ? 'read' : 'skill',
+            capabilityKind: 'skill',
+            toolName: 'Skill',
+            userFacingName: skillName,
+            executionGroup: {
+              id: 'parallel-skills',
+              mode: 'parallel',
+              index,
+              size: 3,
+            },
+          })
         )}
       />
     )

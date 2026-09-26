@@ -63,6 +63,41 @@ const mockAnchorContentGeometry = (
 }
 
 describe('useChatScroll (ChatGPT-style active turn lock)', () => {
+  it('does not rescan historical timelines for each active stream update', () => {
+    const readKind = vi.fn(() => 'commentary')
+    const history = Array.from({ length: 100 }, (_, id) => ({
+      id,
+      role: 'strategist',
+      streamComplete: true,
+      runTimeline: Array.from({ length: 20 }, (_, item) => ({
+        get kind() {
+          return readKind()
+        },
+        itemId: `${id}-${item}`,
+        text: 'Historical work',
+      })),
+    }))
+    const { rerender } = renderHook(
+      ({ chatHistory }) => useChatScroll({ chatHistory, isProcessing: false }),
+      { initialProps: { chatHistory: history } }
+    )
+    readKind.mockClear()
+    for (let index = 0; index < 10; index += 1) {
+      rerender({
+        chatHistory: [
+          ...history,
+          {
+            id: 100,
+            role: 'strategist',
+            streamComplete: false,
+            runTimeline: [{ kind: 'commentary', itemId: 'active', text: `Live ${index}` }],
+          },
+        ],
+      })
+    }
+    expect(readKind.mock.calls.length).toBe(0)
+  })
+
   it('invalidates the transcript layout signature when an in-place run item grows or completes', () => {
     const baseMessage = {
       id: 2,

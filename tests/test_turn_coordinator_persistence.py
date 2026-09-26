@@ -10,6 +10,8 @@ Verifies:
 
 from __future__ import annotations
 
+from vestry.orchestrator.tool_outcome import ToolOutcome
+
 import json
 import time
 import uuid
@@ -17,21 +19,20 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from tests.support.model_preferences import EMPTY_MODEL_PREFERENCES_REPOSITORY
 from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
 from vestry.infrastructure.rag.models import Interaction
 from vestry.runtime import (
     AnswerDocumentEvent,
     ReasoningDeltaEvent,
     ReasoningWindowCompletedEvent,
-    RunCompletedEvent,
-    RunOutput,
     ToolCallEvent,
-    ToolDisplayPayload,
     ToolPermissionRequestEvent,
     ToolPermissionResolvedEvent,
     ToolResultEvent,
     WorkActivityEvent,
 )
+from vestry.runtime.contracts import RunCompletedEvent, RunOutput, ToolDisplayPayload
 from vestry.runtime.loop.models import TurnOutcome, TurnRequest, TurnStatus
 from vestry.runtime.turn_coordinator import (
     TurnCoordinator,
@@ -314,7 +315,8 @@ def test_question_permission_snapshot_persists_stable_answer_ids() -> None:
                 result_surface="interaction",
                 state="success",
             ),
-        ),
+        outcome=ToolOutcome.succeeded_result(tool_name='ask_user_question', output={}).audit_record(),
+),
     ]
 
     result = _tool_permissions_from_events(events)
@@ -459,6 +461,7 @@ async def test_stream_yields_reasoning_events_for_the_thinking_surface() -> None
 
     svc = TurnCoordinator(
         loop=Loop(),  # type: ignore[arg-type]
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         memory_service=None,
     )
 
@@ -513,6 +516,7 @@ async def test_persist_interaction_stores_reasoning_events_in_thinking_steps() -
 
     svc = TurnCoordinator(
         loop=MagicMock(),
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         memory_service=memory_service,
     )
     await svc._persist_interaction(request, result, events=events)
@@ -557,6 +561,7 @@ async def test_persist_interaction_populates_reasoning_text_from_deltas() -> Non
 
     svc = TurnCoordinator(
         loop=MagicMock(),
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         memory_service=memory_service,
     )
     await svc._persist_interaction(request, result, events=events)
@@ -592,6 +597,7 @@ async def test_persist_interaction_reasoning_text_is_none_when_no_deltas() -> No
 
     svc = TurnCoordinator(
         loop=MagicMock(),
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         memory_service=memory_service,
     )
     await svc._persist_interaction(request, result, events=events)
@@ -618,7 +624,8 @@ async def test_persist_interaction_thinking_steps_preserves_event_order() -> Non
             call_id="c1",
             tool_name="ledger_query",
             status="success",
-        ),
+        outcome=ToolOutcome.succeeded_result(tool_name='ledger_query', output={}).audit_record(),
+),
         _reasoning_delta(run_id, 3, "Post-tool reasoning."),
         _reasoning_completed(run_id, 4, 6, provider_turn=1),
         _make_completed_event(run_id, sequence=5),
@@ -638,6 +645,7 @@ async def test_persist_interaction_thinking_steps_preserves_event_order() -> Non
 
     svc = TurnCoordinator(
         loop=MagicMock(),
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         memory_service=memory_service,
     )
     await svc._persist_interaction(request, result, events=events)

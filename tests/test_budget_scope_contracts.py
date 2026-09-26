@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.ledger.models import LedgerModel
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
 from vestry.presentation.schemas.budgets import (
@@ -186,6 +187,7 @@ def test_budget_upsert_request_rejects_invalid_month(period_value: str) -> None:
 # scope_family list filtering
 # ---------------------------------------------------------------------------
 
+
 class _FakeSession:
     def __init__(self, ledger: LedgerModel) -> None:
         self._ledger = ledger
@@ -205,8 +207,10 @@ class _FakeSession:
                 class _Scalars:
                     def __init__(self, rows):
                         self._rows = rows
+
                     def all(self):
                         return self._rows
+
                 return _Scalars(self._rows)
 
         return _Result(self._execute_result)
@@ -249,7 +253,9 @@ async def test_list_budgets_scope_family_tag_filters_to_tag_rows(monkeypatch) ->
     async def _fake_scope():
         yield session
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr("vestry.ledger.repositories.budget.session_scope", _fake_scope)
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
 
@@ -273,7 +279,9 @@ async def test_list_budgets_scope_family_category_filters_to_category_rows(
     async def _fake_scope():
         yield session
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr("vestry.ledger.repositories.budget.session_scope", _fake_scope)
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
 
@@ -292,7 +300,9 @@ async def test_get_budget_vs_spending_rejects_invalid_scope_family(monkeypatch) 
     async def _fake_scope():
         yield session
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr("vestry.ledger.repositories.budget.session_scope", _fake_scope)
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
 

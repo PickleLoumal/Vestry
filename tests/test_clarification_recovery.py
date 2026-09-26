@@ -1,3 +1,4 @@
+from tests.support.responses import assistant_message_events
 # ruff: noqa: RUF001
 """Clarification repairs cross the same projection and resume seam as production."""
 
@@ -12,7 +13,6 @@ from tests.test_model_tool_loop import (
 )
 from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
-    ResponseTextDelta,
     ResponseToolCall,
 )
 from vestry.orchestrator.ask_user_question import (
@@ -88,7 +88,7 @@ async def test_duplicate_option_repair_reaches_model_and_then_user_once():
                 ResponseCompleted(response_id="fixed-response", usage={}),
             ],
             [
-                ResponseTextDelta(text="已收到分类选择。"),
+                *assistant_message_events("已收到分类选择。"),
                 ResponseCompleted(response_id="answer", usage={}),
             ],
         ]
@@ -166,7 +166,7 @@ async def test_rewording_the_same_invalid_field_is_bounded_without_false_complet
         )
     streams.append(
         [
-            ResponseTextDelta(text="记好了。"),
+            *assistant_message_events("记好了。"),
             ResponseCompleted(response_id="false-finish", usage={}),
         ]
     )

@@ -4,6 +4,8 @@ from uuid import UUID
 
 import pytest
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+from tests.support.model_preferences import EMPTY_MODEL_PREFERENCES_REPOSITORY
 from vestry.imports.contracts import CsvImportRow, CsvImportStatus
 from vestry.imports.parser import parse_csv
 from vestry.imports.service import CsvImportService
@@ -42,7 +44,7 @@ class SwitchableDispatcher:
 
 
 class _SuccessfulWriter:
-    async def create_transaction(self, _payload: dict, **_kwargs) -> dict:
+    async def create(self, _payload: dict) -> dict:
         return {
             "success": True,
             "transaction": {"id": "00000000-0000-0000-0000-000000000777"},
@@ -102,6 +104,8 @@ async def test_analysis_dispatch_failure_leaves_created_import_retryable() -> No
         store=store,
         task_dispatcher=dispatcher,
         ledger_id_resolver=_ledger_id,
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
     )
 
     with pytest.raises(ConnectionError, match="broker unavailable"):
@@ -128,6 +132,8 @@ async def test_commit_dispatch_failure_releases_committing_claim_for_retry() -> 
         store=store,
         task_dispatcher=dispatcher,
         ledger_id_resolver=_ledger_id,
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
     )
     created = await service.create_import(
         owner_user_id="owner-1",
@@ -204,6 +210,8 @@ async def test_background_dispatch_uses_the_claimed_generation() -> None:
         store=store,
         task_dispatcher=dispatcher,
         ledger_id_resolver=_ledger_id,
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
     )
     created = await service.create_import(
         owner_user_id="owner-1",
@@ -263,6 +271,8 @@ async def test_lost_publish_ack_preserves_completed_commit() -> None:
         store=store,
         task_dispatcher=dispatcher,
         ledger_id_resolver=_ledger_id,
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
     )
     created = await service.create_import(
         owner_user_id="owner-1",

@@ -5,12 +5,10 @@ from decimal import Decimal
 import pytest
 from pydantic import ValidationError
 
-from vestry.attribution import (
-    AnswerAttributor,
-    AttributionRun,
-    CanonicalQuantity,
-    EvidenceDraft,
-)
+from vestry.attribution.compiler import AnswerAttributor
+from vestry.attribution.run import AttributionRun
+from vestry.attribution.contracts import CanonicalQuantity
+from vestry.attribution.contracts import EvidenceDraft
 from vestry.attribution.anchors import value_anchor
 from vestry.runtime.contracts import AnswerDocumentEvent, RunOutput
 

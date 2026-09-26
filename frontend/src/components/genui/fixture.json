@@ -1,0 +1,180 @@
+{
+  "schema_version": 2,
+  "artifact_id": "ui_837952492cd6fe30e4b59336",
+  "kind": "chart",
+  "name": "Charts",
+  "mime": "application/vnd.vestry.genui+json",
+  "sha256": "837952492cd6fe30e4b59336a5819275c3e15bdce59d1333dae0badc35426a19",
+  "byte_length": 2532,
+  "content": {
+    "kind": "inline",
+    "data": {
+      "schema_version": 1,
+      "view_id": "ui:genui-test:compose",
+      "revision": 1,
+      "previous_artifact_id": null,
+      "spec": {
+        "root": "root",
+        "elements": {
+          "root": {
+            "type": "Grid",
+            "props": {
+              "columns": 2
+            },
+            "children": [
+              "data_c38c84778699ec870bae",
+              "data_931249863e84b4b30947",
+              "data_4638183dc2e4d9deb875",
+              "data_a110ba01312803625e67",
+              "data_e1351ae14e83fd7a5710"
+            ]
+          },
+          "data_c38c84778699ec870bae": {
+            "type": "PieChart",
+            "props": {
+              "datasetId": "data_c38c84778699ec870bae"
+            },
+            "children": []
+          },
+          "data_931249863e84b4b30947": {
+            "type": "PieChart",
+            "props": {
+              "datasetId": "data_931249863e84b4b30947"
+            },
+            "children": []
+          },
+          "data_4638183dc2e4d9deb875": {
+            "type": "PieChart",
+            "props": {
+              "datasetId": "data_4638183dc2e4d9deb875"
+            },
+            "children": []
+          },
+          "data_a110ba01312803625e67": {
+            "type": "LineChart",
+            "props": {
+              "datasetId": "data_a110ba01312803625e67"
+            },
+            "children": []
+          },
+          "data_e1351ae14e83fd7a5710": {
+            "type": "LineChart",
+            "props": {
+              "datasetId": "data_e1351ae14e83fd7a5710"
+            },
+            "children": []
+          }
+        }
+      },
+      "datasets": {
+        "data_c38c84778699ec870bae": {
+          "title": "budget category monthly amount \u00b7 2026-01",
+          "unit": "HKD",
+          "axis": "category",
+          "points": [
+            {
+              "label": "Food",
+              "value": "100.25",
+              "evidence_id": "ev_genui-test_f25c1d25f0b09965ec02"
+            },
+            {
+              "label": "Travel",
+              "value": "300",
+              "evidence_id": "ev_genui-test_49408349c867e6f28ea9"
+            }
+          ]
+        },
+        "data_931249863e84b4b30947": {
+          "title": "budget category monthly amount \u00b7 2026-02",
+          "unit": "HKD",
+          "axis": "category",
+          "points": [
+            {
+              "label": "Food",
+              "value": "200",
+              "evidence_id": "ev_genui-test_6c8c21825bbececcd285"
+            },
+            {
+              "label": "Travel",
+              "value": "400.75",
+              "evidence_id": "ev_genui-test_33a3305d7ac064a90d6c"
+            }
+          ]
+        },
+        "data_4638183dc2e4d9deb875": {
+          "title": "budget category monthly amount \u00b7 2026-03",
+          "unit": "HKD",
+          "axis": "category",
+          "points": [
+            {
+              "label": "Food",
+              "value": "150",
+              "evidence_id": "ev_genui-test_0049e75e435807835674"
+            },
+            {
+              "label": "Travel",
+              "value": "500",
+              "evidence_id": "ev_genui-test_b57df3f7553b87e95b0a"
+            }
+          ]
+        },
+        "data_a110ba01312803625e67": {
+          "title": "budget category monthly amount \u00b7 Food",
+          "unit": "HKD",
+          "axis": "time",
+          "points": [
+            {
+              "label": "2026-01",
+              "value": "100.25",
+              "evidence_id": "ev_genui-test_f25c1d25f0b09965ec02"
+            },
+            {
+              "label": "2026-02",
+              "value": "200",
+              "evidence_id": "ev_genui-test_6c8c21825bbececcd285"
+            },
+            {
+              "label": "2026-03",
+              "value": "150",
+              "evidence_id": "ev_genui-test_0049e75e435807835674"
+            }
+          ]
+        },
+        "data_e1351ae14e83fd7a5710": {
+          "title": "budget category monthly amount \u00b7 Travel",
+          "unit": "HKD",
+          "axis": "time",
+          "points": [
+            {
+              "label": "2026-01",
+              "value": "300",
+              "evidence_id": "ev_genui-test_49408349c867e6f28ea9"
+            },
+            {
+              "label": "2026-02",
+              "value": "400.75",
+              "evidence_id": "ev_genui-test_33a3305d7ac064a90d6c"
+            },
+            {
+              "label": "2026-03",
+              "value": "500",
+              "evidence_id": "ev_genui-test_b57df3f7553b87e95b0a"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "source_ids": [
+    "src_genui-test_e95adf07a3ff16ecaa06"
+  ],
+  "evidence_ids": [
+    "ev_genui-test_0049e75e435807835674",
+    "ev_genui-test_33a3305d7ac064a90d6c",
+    "ev_genui-test_49408349c867e6f28ea9",
+    "ev_genui-test_6c8c21825bbececcd285",
+    "ev_genui-test_b57df3f7553b87e95b0a",
+    "ev_genui-test_f25c1d25f0b09965ec02"
+  ],
+  "derivation_ids": []
+}

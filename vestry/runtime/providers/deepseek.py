@@ -1,25 +1,26 @@
 from __future__ import annotations
 
-from vestry.config import settings
-from vestry.infrastructure.clients.deepseek_responses import DeepSeekResponsesClient
-
 from .base import BaseProviderAdapter
-from .contracts import ProviderCapabilities, ProviderClientProtocol, ProviderName
+from .contracts import (
+    ProviderCapabilities,
+    ProviderClientProtocol,
+    ProviderGenerationPolicy,
+    ProviderName,
+)
 
 
 class DeepSeekProviderAdapter(BaseProviderAdapter):
     def __init__(
         self,
         *,
-        client: ProviderClientProtocol | None = None,
-        default_model: str | None = None,
+        client: ProviderClientProtocol,
+        default_model: str,
+        generation_policy: ProviderGenerationPolicy,
     ) -> None:
         super().__init__(
             provider=ProviderName.DEEPSEEK,
-            client=client or DeepSeekResponsesClient(),
-            default_model=(
-                settings.deepseek_model if default_model is None else default_model
-            ),
+            client=client,
+            default_model=default_model,
             capabilities=ProviderCapabilities(
                 supports_request_metadata=False,
                 supports_reasoning_encryption=False,
@@ -27,6 +28,7 @@ class DeepSeekProviderAdapter(BaseProviderAdapter):
                 supports_tool_resumption=True,
                 supports_web_search_call_replay=True,
             ),
+            generation_policy=generation_policy,
         )
 
 

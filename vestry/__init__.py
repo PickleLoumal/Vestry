@@ -14,15 +14,15 @@ Architecture:
     - **application/**: Use cases and orchestration services
     - **infrastructure/**: External system adapters (DB, APIs, LLM clients)
     - **presentation/**: FastAPI routes, Pydantic schemas, and DI setup
-    - **agents/**: AI agent implementations (Scout, Quant, Guardian, Strategist)
-    - **orchestrator/**: Intent classification and directive routing
+    - **agents/**: Specialist implementations for Quant, Guardian, Ledger, and Dream
+    - **orchestrator/**: Tool contracts, policy, scheduling, and runtime prompts
     - **prompts/**: Atomic prompt management system
 
 Key Features:
-    - **Multi-Agent Pipeline**: Scout → Quant → Guardian → Strategist workflow
+    - **Vestry Loop**: Retrieval → model/tool loop → verification → finalization
     - **SDUI (Server-Driven UI)**: Backend controls UI rendering via semantic intents
     - **Data Health Reporting**: Graceful degradation with status feedback
-    - **Cost-Controlled Search**: Directive-based agent execution with caching
+    - **Cost-Controlled Search**: Request-scoped search and market reads with caching
 
 Example:
     Start the API server::
@@ -33,8 +33,8 @@ Example:
 
 See Also:
     - `vestry.presentation.app`: FastAPI application factory
-    - `vestry.agents.pipeline`: Agent pipeline orchestration
-    - `vestry.orchestrator`: Intent classification and routing
+    - `vestry.runtime.loop`: Vestry Loop execution
+    - `vestry.orchestrator`: Tool policy, contracts, and scheduling
 """
 
 from vestry._version import __version__

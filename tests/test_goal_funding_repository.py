@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.ledger.repositories.goal import LedgerGoalRepository
 
 
@@ -101,7 +102,9 @@ async def test_transfer_quote_ignores_unattributed_account_balance(
         rate,
     )
 
-    await LedgerGoalRepository()._assert_frozen_transfer_state(
+    await LedgerGoalRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )._assert_frozen_transfer_state(
         session=Session(),
         ledger_id=uuid4(),
         goal=goal,
@@ -129,7 +132,9 @@ async def test_transfer_quote_ignores_unattributed_account_balance(
 
 
 def test_goal_transfer_fee_is_one_complete_money_value() -> None:
-    repo = LedgerGoalRepository()
+    repo = LedgerGoalRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     assert repo._validate_fx_fee_pair({}) == (Decimal("0"), None)
     assert repo._validate_fx_fee_pair(
@@ -140,7 +145,9 @@ def test_goal_transfer_fee_is_one_complete_money_value() -> None:
 
 
 def test_goal_transfer_fee_must_use_debited_currency() -> None:
-    repo = LedgerGoalRepository()
+    repo = LedgerGoalRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     payload = {"fx_fee_amount": "1.25", "fx_fee_currency": "USD"}
 
     with pytest.raises(ValueError, match="Goal account currency"):
@@ -152,7 +159,9 @@ def test_goal_transfer_fee_must_use_debited_currency() -> None:
 
 
 def test_goal_transfer_fee_is_quantized_in_debited_currency() -> None:
-    repo = LedgerGoalRepository()
+    repo = LedgerGoalRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     payload = {"fx_fee_amount": "1.25", "fx_fee_currency": "HKD"}
 
     result = repo._normalize_transfer_fee(

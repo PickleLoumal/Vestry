@@ -128,9 +128,11 @@ export function QuantPage() {
                   startDate={startDate}
                   endDate={endDate}
                   isLoading={overviewPeriodPending}
-                  baseCurrency={reportingCurrency}
+                  baseCurrency={reportingCurrency ?? undefined}
                 />
-                <OverviewSidebar stacked className="min-w-0" baseCurrency={reportingCurrency} />
+                {reportingCurrency ? (
+                  <OverviewSidebar stacked className="min-w-0" baseCurrency={reportingCurrency} />
+                ) : null}
               </aside>
             </div>
           </section>

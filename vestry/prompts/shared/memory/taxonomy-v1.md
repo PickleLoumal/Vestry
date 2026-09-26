@@ -151,8 +151,8 @@ Do not put `Why:` or `How to apply:` in the same paragraph as the fact.
     payment directly.
 
     **How to apply:** apply to runway / cashflow questions through Q3
-    2026 and re-verify the amount via `quant_simulate_spending` before
-    quoting it.]
+    2026, re-read current ledger facts, and model the stated amount with
+    `analysis_exec` before quoting its impact.]
     </examples>
 </type>
 <type>
@@ -176,30 +176,30 @@ Do not put `Why:` or `How to apply:` in the same paragraph as the fact.
     **Why:** linking back to the conversation that established it, and
     **How to apply:** describing when to reuse it.</body_structure>
     <examples>
-    user: from now on when I ask "can I afford X", do the simulate +
-    runway combo, not just the balance check.
+    user: from now on when I ask "can I afford X", compare its effect on
+    liquidity and runway, not just the balance check.
     assistant: [saves playbook memory:
     trigger = affordability questions ("can I afford X", "should I buy
-    Y"). Procedure = call `quant_simulate_spending` with 1-3 candidate
-    amounts AND `cashflow_project_runway` to show the post-purchase
-    runway.
+    Y"). Procedure = read the canonical balance and cash-flow baseline,
+    then model the candidate amount in `analysis_exec` to show the
+    post-purchase liquidity and runway.
 
     **Why:** user explicitly asked for this combo on 2026-04-19.
 
     **How to apply:** reuse this combo for future affordability
     questions unless the user changes the workflow.]
 
-    user: for travel budgets, always treat lodging + flights as one
+    user: for trip comparisons, always treat lodging + flights as one
     bundle and price it in HKD.
     assistant: [saves playbook memory:
-    trigger = travel-budget questions. Procedure = sum lodging +
+    trigger = trip-cost comparisons. Procedure = sum lodging +
     flights into a single bundle line and convert to HKD before
     reporting.
 
     **Why:** user's stated rule on 2026-04-19; simplifies comparison
     across destinations.
 
-    **How to apply:** use this pricing shape for travel-budget
+    **How to apply:** use this pricing shape for trip-cost
     comparisons.]
     </examples>
 </type>

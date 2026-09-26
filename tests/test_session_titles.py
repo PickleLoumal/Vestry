@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -12,6 +12,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from scripts.backfill_session_titles import backfill_session_titles
+from tests.support.model_preferences import EMPTY_MODEL_PREFERENCES_REPOSITORY
+from tests.support.responses import assistant_message_events
 from vestry.application.services.analysis import AnalysisService
 from vestry.application.services.session_history import (
     MemorySessionHistoryBackend,
@@ -25,6 +27,7 @@ from vestry.application.services.session_titles import (
 )
 from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
 from vestry.infrastructure.rag.memory import MemoryService
+from vestry.infrastructure.rag.models import Interaction
 from vestry.presentation.dependencies import (
     CurrentUser,
     get_analysis_service,
@@ -35,10 +38,9 @@ from vestry.presentation.routers import agents
 from vestry.presentation.schemas.agents import SessionTitleLookupResponse
 from vestry.runtime import (
     AnswerDocumentEvent,
-    RunCompletedEvent,
-    RunOutput,
     WorkActivityEvent,
 )
+from vestry.runtime.contracts import RunCompletedEvent, RunOutput
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.models import (
     TurnOutcome,
@@ -91,6 +93,17 @@ class _FailingGenerator:
         assistant_response_excerpt: str,  # noqa: ARG002
     ) -> str:
         raise RuntimeError("title model unavailable")
+
+
+class _ReadStates:
+    async def get_states(
+        self,
+        session_ids: list[str],
+        *,
+        user_id: str,
+    ) -> dict[str, SessionReadState]:
+        del session_ids, user_id
+        return {}
 
 
 @pytest.mark.asyncio
@@ -165,12 +178,8 @@ async def test_qwen_session_title_uses_streaming_with_saved_mode(
             requests.append(kwargs)
 
             async def events():
-                from vestry.infrastructure.clients.responses_types import (
-                    ResponseTextDelta,
-                )
-
-                yield ResponseTextDelta("财务")
-                yield ResponseTextDelta("焦虑支持")
+                for event in assistant_message_events("财务", "焦虑支持"):
+                    yield event
 
             return events()
 
@@ -274,59 +283,22 @@ async def test_memory_session_history_backend_marks_manual_patch_titles_ready() 
 
 
 @pytest.mark.asyncio
-async def test_session_summary_failure_falls_back_to_legacy_session_list() -> None:
+async def test_session_summary_failure_raises_canonical_history_error() -> None:
     memory = SimpleNamespace(
         get_session_summaries=AsyncMock(
             side_effect=RuntimeError("missing summary table")
         ),
-        get_session_ids=AsyncMock(return_value=["session-1"]),
-        get_session_title_lookup_for_ids=AsyncMock(
-            return_value=(
-                {"session-1": "Recovered session"},
-                {
-                    "session-1": {
-                        "title_status": "ready",
-                        "title_source": "manual",
-                        "title_error": None,
-                        "title_updated_at": "2026-07-29T00:00:00Z",
-                    }
-                },
-            )
-        ),
     )
-
-    rows = await MemorySessionHistoryBackend(memory).get_session_summaries(  # type: ignore[arg-type]
-        user_id="user-1"
-    )
-
-    assert rows == [
-        {
-            "session_id": "session-1",
-            "title": "Recovered session",
-            "title_status": "ready",
-            "title_source": "manual",
-            "title_error": None,
-            "title_updated_at": "2026-07-29T00:00:00Z",
-            "last_activity_at": None,
-            "proposal_kinds": [],
-        }
-    ]
-    memory.get_session_ids.assert_awaited_once_with(limit=100, user_id="user-1")
-
-
-@pytest.mark.asyncio
-async def test_session_summary_failure_is_not_reported_as_an_empty_history() -> None:
-    class Memory:
-        async def get_session_summaries(self, **_kwargs: Any) -> list[dict[str, Any]]:
-            raise RuntimeError("summary schema unavailable")
-
-        async def get_session_ids(self, **_kwargs: Any) -> list[str]:
-            raise RuntimeError("conversation schema unavailable")
 
     with pytest.raises(SessionHistoryUnavailable):
-        await MemorySessionHistoryBackend(Memory()).get_session_summaries(  # type: ignore[arg-type]
+        await MemorySessionHistoryBackend(memory).get_session_summaries(  # type: ignore[arg-type]
             user_id="user-1"
         )
+    memory.get_session_summaries.assert_awaited_once_with(
+        limit=100,
+        user_id="user-1",
+        archived=False,
+    )
 
 
 @pytest.mark.asyncio
@@ -340,6 +312,54 @@ async def test_archived_session_summary_failure_is_not_reported_as_empty() -> No
             user_id="user-1",
             archived=True,
         )
+
+
+@pytest.mark.asyncio
+async def test_posthoc_sidecar_failure_fails_turn_history() -> None:
+    interaction = Interaction(
+        interaction_id="turn-1",
+        session_id="session-1",
+        query="failed turn",
+        response_summary="",
+        interaction_kind="chat_turn",
+        success=False,
+    )
+
+    class Memory:
+        async def retrieve_interactions(
+            self,
+            interaction_ids: list[str],
+            *,
+            user_id: str | None,
+        ) -> list[Interaction]:
+            assert interaction_ids == ["turn-1"]
+            assert user_id == "user-1"
+            return [interaction]
+
+        async def get_posthoc_verifications(self, **_kwargs: Any) -> dict[str, Any]:
+            raise RuntimeError("posthoc store unavailable")
+
+    with pytest.raises(SessionHistoryUnavailable, match="turn history unavailable"):
+        await MemorySessionHistoryBackend(Memory()).get_turn_history(  # type: ignore[arg-type]
+            ["turn-1"],
+            user_id="user-1",
+        )
+
+
+@pytest.mark.asyncio
+async def test_session_metadata_requires_authoritative_store() -> None:
+    backend = MemorySessionHistoryBackend(None)
+
+    with pytest.raises(SessionHistoryUnavailable):
+        await backend.set_session_title("session-1", "Title", user_id="user-1")
+    with pytest.raises(SessionHistoryUnavailable):
+        await backend.update_session_organization(
+            "session-1",
+            user_id="user-1",
+            is_pinned=True,
+        )
+    with pytest.raises(SessionHistoryUnavailable):
+        await backend.get_session_title_lookup(["session-1"], user_id="user-1")
 
 
 def test_session_titles_route_returns_title_statuses_from_service() -> None:
@@ -547,6 +567,76 @@ def test_session_read_state_route_advances_only_the_authenticated_owner() -> Non
     assert missing_cursor.status_code == 422
 
 
+def test_authoritative_session_sidecar_routes_report_unavailable() -> None:
+    class Service:
+        async def set_session_title(self, *_args: Any, **_kwargs: Any) -> None:
+            raise SessionHistoryUnavailable("title unavailable")
+
+        async def update_session_organization(
+            self,
+            *_args: Any,
+            **_kwargs: Any,
+        ) -> None:
+            raise SessionHistoryUnavailable("organization unavailable")
+
+        async def get_session_title_lookup(
+            self,
+            *_args: Any,
+            **_kwargs: Any,
+        ) -> None:
+            raise SessionHistoryUnavailable("title lookup unavailable")
+
+    app = FastAPI()
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        id="dev-token",  # type: ignore[arg-type]
+        username="dev-token",
+        display_name=None,
+        avatar_url=None,
+        is_admin=True,
+    )
+    app.dependency_overrides[get_analysis_service] = lambda: Service()
+    app.include_router(agents.router, prefix="/agents")
+    client = TestClient(app)
+
+    responses = (
+        client.patch("/agents/sessions/session-1", json={"title": "Title"}),
+        client.put(
+            "/agents/sessions/session-1/organization",
+            json={"is_pinned": True},
+        ),
+        client.post(
+            "/agents/session-titles",
+            json={"session_ids": ["session-1"]},
+        ),
+    )
+
+    assert [response.status_code for response in responses] == [503, 503, 503]
+
+
+def test_session_read_state_route_reports_authoritative_failure() -> None:
+    class ReadStates:
+        async def mark_read(self, **_kwargs: Any) -> None:
+            raise SessionHistoryUnavailable("read state unavailable")
+
+    app = FastAPI()
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(
+        id="dev-token",  # type: ignore[arg-type]
+        username="dev-token",
+        display_name=None,
+        avatar_url=None,
+        is_admin=True,
+    )
+    app.dependency_overrides[get_session_read_state_service] = lambda: ReadStates()
+    app.include_router(agents.router, prefix="/agents")
+
+    response = TestClient(app).put(
+        "/agents/sessions/session-1/read-state",
+        json={"through_global_seq": 12},
+    )
+
+    assert response.status_code == 503
+
+
 @pytest.mark.asyncio
 async def test_analysis_session_summaries_merge_live_pending_proposals() -> None:
     class History:
@@ -555,9 +645,11 @@ async def test_analysis_session_summaries_merge_live_pending_proposals() -> None
             limit: int = 100,
             *,
             user_id: str | None = None,
+            archived: bool = False,
         ) -> list[dict[str, Any]]:
             assert limit == 25
             assert user_id == "user-1"
+            assert archived is False
             return [
                 {"session_id": "pending-session", "needs_input": False},
                 {"session_id": "settled-session", "needs_input": False},
@@ -577,12 +669,94 @@ async def test_analysis_session_summaries_merge_live_pending_proposals() -> None
     service = AnalysisService(
         history_service=History(),  # type: ignore[arg-type]
         proposal_service=Proposals(),
+        session_read_service=_ReadStates(),  # type: ignore[arg-type]
     )
 
     summaries = await service.get_session_summaries(limit=25, user_id="user-1")
 
     assert summaries[0]["needs_input"] is True
     assert summaries[1]["needs_input"] is False
+
+
+@pytest.mark.asyncio
+async def test_analysis_session_summaries_propagate_proposal_lookup_failure() -> None:
+    class History:
+        async def get_session_summaries(
+            self,
+            limit: int = 100,
+            *,
+            user_id: str | None = None,
+            archived: bool = False,
+        ) -> list[dict[str, Any]]:
+            del limit, user_id, archived
+            return [{"session_id": "session-1"}]
+
+    class Proposals:
+        async def get_pending_session_ids(
+            self,
+            session_ids: list[str],
+            *,
+            actor: str,
+        ) -> set[str]:
+            del session_ids, actor
+            raise RuntimeError("proposal store unavailable")
+
+    service = AnalysisService(
+        history_service=History(),  # type: ignore[arg-type]
+        proposal_service=Proposals(),  # type: ignore[arg-type]
+        session_read_service=_ReadStates(),  # type: ignore[arg-type]
+    )
+
+    with pytest.raises(RuntimeError, match="proposal store unavailable"):
+        await service.get_session_summaries(user_id="user-1")
+
+
+@pytest.mark.asyncio
+async def test_session_history_propagates_proposal_hydration_failure() -> None:
+    class History:
+        async def get_session_history(
+            self,
+            **_kwargs: Any,
+        ) -> list[dict[str, Any]]:
+            return [
+                {
+                    "id": "interaction-1",
+                    "interaction_kind": "tool_permission",
+                    "interaction_metadata": {
+                        "proposal_groups": [{"group_id": "group-1"}]
+                    },
+                }
+            ]
+
+    class Proposals:
+        async def get_group_document(self, *_args: Any, **_kwargs: Any) -> None:
+            raise RuntimeError("proposal hydration unavailable")
+
+    service = AnalysisService(
+        history_service=History(),  # type: ignore[arg-type]
+        proposal_service=Proposals(),  # type: ignore[arg-type]
+    )
+
+    with pytest.raises(RuntimeError, match="proposal hydration unavailable"):
+        await service.get_session_history("session-1", user_id="user-1")
+
+
+@pytest.mark.asyncio
+async def test_analysis_session_summaries_require_read_state_owner() -> None:
+    class History:
+        async def get_session_summaries(
+            self,
+            **_kwargs: Any,
+        ) -> list[dict[str, Any]]:
+            return [{"session_id": "session-1"}]
+
+    service = AnalysisService(
+        history_service=History(),  # type: ignore[arg-type]
+        proposal_service=SimpleNamespace(),  # type: ignore[arg-type]
+    )
+
+    with pytest.raises(SessionHistoryUnavailable, match="read state unavailable"):
+        await service.get_session_summaries(user_id="user-1")
 
 
 @pytest.mark.asyncio
@@ -593,9 +767,11 @@ async def test_analysis_session_summaries_merge_durable_read_state() -> None:
             limit: int = 100,
             *,
             user_id: str | None = None,
+            archived: bool = False,
         ) -> list[dict[str, Any]]:
             assert limit == 25
             assert user_id == "user-1"
+            assert archived is False
             return [
                 {"session_id": "unread-session"},
                 {"session_id": "read-session"},
@@ -623,9 +799,21 @@ async def test_analysis_session_summaries_merge_durable_read_state() -> None:
                 ),
             }
 
+    class Proposals:
+        async def get_pending_session_ids(
+            self,
+            session_ids: list[str],
+            *,
+            actor: str,
+        ) -> set[str]:
+            assert session_ids == ["unread-session", "read-session"]
+            assert actor == "user-1"
+            return set()
+
     service = AnalysisService(
         history_service=History(),  # type: ignore[arg-type]
-        session_read_store=ReadStates(),  # type: ignore[arg-type]
+        proposal_service=Proposals(),  # type: ignore[arg-type]
+        session_read_service=ReadStates(),  # type: ignore[arg-type]
     )
 
     summaries = await service.get_session_summaries(limit=25, user_id="user-1")
@@ -805,7 +993,7 @@ async def test_session_summary_proposal_kinds_use_persistent_history() -> None:
             return [
                 {
                     "session_id": "old-proposal-session",
-                    "last_activity_at": datetime(2026, 5, 1, tzinfo=timezone.utc),
+                    "last_activity_at": datetime(2026, 5, 1, tzinfo=UTC),
                     "title": "Old proposal",
                     "title_status": "ready",
                     "title_source": "auto",
@@ -1095,6 +1283,7 @@ async def test_turn_coordinator_starts_title_beside_answer_before_persistence() 
     background_tasks: set[asyncio.Task[Any]] = set()
     coordinator = TurnCoordinator(
         loop=Loop(),  # type: ignore[arg-type]
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         memory_service=Memory(),  # type: ignore[arg-type]
         session_title_service=title_service,  # type: ignore[arg-type]
         background_tasks=background_tasks,
@@ -1201,6 +1390,7 @@ async def test_direct_turn_generates_title_without_memory_extraction() -> None:
     )
     coordinator = TurnCoordinator(
         loop=Loop(),  # type: ignore[arg-type]
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         memory_service=memory,  # type: ignore[arg-type]
         memory_extractor=extractor,  # type: ignore[arg-type]
         session_title_service=title_service,  # type: ignore[arg-type]
@@ -1274,6 +1464,7 @@ async def test_turn_coordinator_title_generation_writes_auto_title() -> None:
     background_tasks: set[asyncio.Task[Any]] = set()
     coordinator = TurnCoordinator(
         loop=object(),  # type: ignore[arg-type]
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         memory_service=memory,  # type: ignore[arg-type]
         session_title_service=title_service,  # type: ignore[arg-type]
         background_tasks=background_tasks,
@@ -1321,6 +1512,7 @@ async def test_turn_coordinator_title_reservation_skips_manual_or_ready_title() 
     )
     coordinator = TurnCoordinator(
         loop=object(),  # type: ignore[arg-type]
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         memory_service=Memory(),  # type: ignore[arg-type]
         session_title_service=title_service,  # type: ignore[arg-type]
         background_tasks=set(),
@@ -1373,6 +1565,7 @@ async def test_turn_coordinator_title_failure_marks_pending_failed() -> None:
     memory = Memory()
     coordinator = TurnCoordinator(
         loop=object(),  # type: ignore[arg-type]
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         memory_service=memory,  # type: ignore[arg-type]
         session_title_service=_RaisingTitleService(),  # type: ignore[arg-type]
         background_tasks=set(),

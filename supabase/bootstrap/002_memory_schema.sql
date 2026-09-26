@@ -344,7 +344,7 @@ create table if not exists rag_conversations (
             document is null
             or (
                 document @> '{"schema_version": 2}'::jsonb
-                and attribution @> '{"schema_version": 2}'::jsonb
+                and attribution @> '{"schema_version": 3}'::jsonb
                 and document->>'document_id' = attribution->>'document_id'
                 and document->>'revision' = attribution->>'revision'
             )
@@ -481,7 +481,10 @@ create table if not exists rag_intent_tool_executions (
     tool_name text not null,
     provider_turn bigint not null check (provider_turn >= 0),
     arguments_hash text not null,
-    read_only boolean not null,
+    semantic_key text not null check (btrim(semantic_key) <> ''),
+    execution_mode text not null check (
+        execution_mode in ('read', 'workspace_write', 'external_write')
+    ),
     status text not null default 'executing'
         check (status in ('executing', 'completed', 'uncertain')),
     lease_id uuid not null,
@@ -497,11 +500,16 @@ create table if not exists rag_intent_tool_executions (
 create index if not exists idx_intent_tool_executions_status
     on rag_intent_tool_executions (user_id, session_id, run_id, status);
 
-create unique index if not exists idx_intent_write_execution_once
+create unique index if not exists idx_intent_mutating_execution_once
     on rag_intent_tool_executions (
-        user_id, session_id, run_id, provider_turn, tool_name, arguments_hash
+        user_id, session_id, run_id, tool_name, semantic_key
     )
-    where read_only = false;
+    where execution_mode <> 'read';
+
+create index if not exists idx_intent_tool_execution_semantic
+    on rag_intent_tool_executions (
+        user_id, session_id, run_id, tool_name, semantic_key
+    );
 
 -- Immutable execution facts distinguish provider-visible logical calls,
 -- journal replay/dedupe, and physical work. Raw arguments and outputs never
@@ -521,7 +529,9 @@ create table if not exists rag_intent_tool_execution_attempts (
     arguments_hash text not null
         check (arguments_hash ~ '^sha256:[0-9a-f]{64}$'),
     semantic_key text not null check (btrim(semantic_key) <> ''),
-    read_only boolean not null,
+    execution_mode text not null check (
+        execution_mode in ('read', 'workspace_write', 'external_write')
+    ),
     stage text not null check (stage in (
         'logical_admitted', 'deduplicated', 'journal_claimed',
         'replay', 'physical_started', 'physical_completed',
@@ -574,12 +584,6 @@ create index if not exists idx_session_meta_owner_archive
 create index if not exists idx_session_meta_owner_pinned
     on rag_session_meta (user_id, updated_at desc)
     where is_pinned = true and archived_at is null;
-
-create table if not exists rag_user_skill_preferences (
-    actor text primary key,
-    payload jsonb not null default '{}'::jsonb,
-    updated_at timestamptz default now()
-);
 
 create table if not exists rag_user_model_preferences (
     actor text primary key,
@@ -1302,7 +1306,7 @@ create table if not exists rag_memory_short (
             document is null
             or (
                 document @> '{"schema_version": 2}'::jsonb
-                and attribution @> '{"schema_version": 2}'::jsonb
+                and attribution @> '{"schema_version": 3}'::jsonb
                 and document->>'document_id' = attribution->>'document_id'
                 and document->>'revision' = attribution->>'revision'
             )
@@ -1901,12 +1905,6 @@ to vestry_memory;
 create policy rag_memory_curated_owner_all on rag_memory_curated
 for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
-
-alter table rag_user_skill_preferences enable row level security;
-drop policy if exists rag_user_skill_preferences_owner_all on rag_user_skill_preferences;
-create policy rag_user_skill_preferences_owner_all on rag_user_skill_preferences
-for all using (actor = current_memory_user_id())
-with check (actor = current_memory_user_id());
 
 alter table rag_user_model_preferences enable row level security;
 drop policy if exists rag_user_model_preferences_owner_all on rag_user_model_preferences;

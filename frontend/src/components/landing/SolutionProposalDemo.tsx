@@ -146,7 +146,6 @@ export function SolutionProposalDemo() {
               proposalGroup={completedDemo.proposalGroup}
               messageId={completedDemo.messageId}
               canAct
-              hideActions
               compactTransactionTable={completedDemo.compactTransactionTable}
               onApproveProposalGroup={noop}
               onRejectProposalGroup={noop}

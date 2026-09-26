@@ -52,7 +52,6 @@ def test_goal_builder_manifest_maps_only_to_real_registry_tools() -> None:
     skills = SkillRegistry.default()
     manifest = skills.get("goal-builder")
     assert manifest is not None
-    assert manifest.enabled_by_default is True
     analytical_skill = skills.get("pf-savings-goals")
     assert analytical_skill is not None
     assert manifest.priority > analytical_skill.priority
@@ -149,7 +148,7 @@ async def test_goal_builder_protocol_loads_without_inlining_companions() -> None
     state = ToolRuntimeState()
     token = set_active_tool_runtime_state(state)
     try:
-        with skill_invocation_scope(actor="test-actor", memory_service=None):
+        with skill_invocation_scope(actor="test-actor"):
             result = await skill_tool_handler({"skill": "goal-builder", "args": ""})
     finally:
         reset_active_tool_runtime_state(token)
@@ -197,13 +196,13 @@ async def test_goal_builder_companions_load_through_skill_tool() -> None:
     state = ToolRuntimeState()
     token = set_active_tool_runtime_state(state)
     try:
-        with skill_invocation_scope(actor="test-actor", memory_service=None):
+        with skill_invocation_scope(actor="test-actor"):
             await skill_tool_handler({"skill": "goal-builder"})
             result = await skill_tool_handler(
                 {"skill": "goal-builder", "resource": "workflow.md"}
             )
             traversal = await skill_tool_handler(
-                {"skill": "goal-builder", "resource": "../travel-budget/SKILL.md"}
+                {"skill": "goal-builder", "resource": "../fact-citation/SKILL.md"}
             )
     finally:
         reset_active_tool_runtime_state(token)

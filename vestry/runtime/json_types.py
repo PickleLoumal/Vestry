@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from types import MappingProxyType
 
@@ -23,10 +24,7 @@ def _normalize_json_branch(value: object) -> tuple[object, bool]:
         return (normalized, True) if normalized is not None else (value, False)
     if isinstance(value, Mapping):
         return (
-            {
-                key: _normalize_json_branch(item)[0]
-                for key, item in value.items()
-            },
+            {key: _normalize_json_branch(item)[0] for key, item in value.items()},
             True,
         )
     if isinstance(value, list):
@@ -39,9 +37,7 @@ def _normalize_json_branch(value: object) -> tuple[object, bool]:
                 normalized_items = list(value)
             normalized_items[index] = normalized_item
         return (
-            (normalized_items, True)
-            if normalized_items is not None
-            else (value, False)
+            (normalized_items, True) if normalized_items is not None else (value, False)
         )
     if isinstance(value, tuple):
         return ([_normalize_json_branch(item)[0] for item in value], True)
@@ -57,6 +53,8 @@ def freeze_json_value(
     value: object,
 ) -> JsonValue | Mapping[str, JsonValue] | tuple[object, ...]:
     """Deep-freeze one JSON value and reject non-JSON input."""
+    if isinstance(value, float) and not math.isfinite(value):
+        raise TypeError(f"{value!r} is not a valid JSON number")
     if isinstance(value, _IMMUTABLE_SCALARS):
         return value
     if isinstance(value, Mapping):

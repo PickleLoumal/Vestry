@@ -1,11 +1,4 @@
-"""
-Agent request/response schemas.
-
-SDUI v3.0:
-- IntentInfo: Routing details
-- ExecutionMetadata: Pipeline execution metadata
-- ChatStreamResponseV3: Structured multi-format output
-"""
+"""Agent request/response schemas."""
 
 from __future__ import annotations
 
@@ -15,39 +8,6 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from vestry.attribution.tool_evidence import MaterializedToolEvidence
-
-
-class IntentInfo(BaseModel):
-    """Information about the detected intent."""
-
-    model_config = ConfigDict(strict=True)
-
-    code: str = Field(..., description="Intent code (e.g., 'rsu_vesting_strategy')")
-    domain: str = Field(..., description="Intent domain (e.g., 'equity_comp')")
-    confidence: float = Field(
-        ...,
-        ge=0.0,
-        le=1.0,
-        description="Confidence score from semantic router",
-    )
-
-
-class ExecutionMetadata(BaseModel):
-    """Metadata about the execution pipeline."""
-
-    model_config = ConfigDict(strict=True)
-
-    session_id: str | None = Field(default=None, description="Session identifier")
-    execution_stages: list[str] = Field(
-        default_factory=list,
-        description="Ordered Vestry Loop stages that were executed",
-    )
-    status: str = Field(default="completed", description="Final execution status")
-    total_duration_ms: int = Field(default=0, description="Total execution time in ms")
-    errors: list[str] = Field(
-        default_factory=list,
-        description="Any errors encountered during execution",
-    )
 
 
 class ToolPermissionDecisionRequest(BaseModel):
@@ -96,14 +56,17 @@ class ToolResultMetadata(BaseModel):
     reference_kind: Literal["json_ref", "text_ref"]
     fetch_tool_name: str | None = None
     emits_evidence: bool
-    evidence_source_override: Literal[
-        "quant",
-        "calc",
-        "scout",
-        "ledger",
-        "web",
-        "user",
-    ] | None = None
+    evidence_source_override: (
+        Literal[
+            "quant",
+            "calc",
+            "market",
+            "ledger",
+            "web",
+            "user",
+        ]
+        | None
+    ) = None
     default_summary: str
 
 
@@ -200,8 +163,7 @@ class InteractionFeedbackRequest(BaseModel):
     vote: Literal[1, -1] | None = Field(
         default=None,
         description=(
-            "Current feedback vote for the assistant turn: "
-            "1=up, -1=down, null=clear."
+            "Current feedback vote for the assistant turn: 1=up, -1=down, null=clear."
         ),
     )
 
@@ -283,76 +245,6 @@ class ProviderSelectionResponse(BaseModel):
     provider: Literal["xai", "gemini", "glm", "deepseek", "qwen"]
     provider_model: str
     status: Literal["ok"] = "ok"
-
-
-class ChatStreamResponseV3(BaseModel):
-    """
-    Response schema for chat streaming v3.0.
-
-    Supports multiple output formats:
-    - tactical_action: RSU, TLH, rebalancing decisions
-    - simulation_matrix: Buy vs Rent, FIRE planning
-    - deep_context: Financial concept explanations
-    - general_advice: Fallback for unmatched queries
-    """
-
-    model_config = ConfigDict(
-        strict=True,
-        json_schema_extra={
-            "example": {
-                "query": "Should I sell my RSUs?",
-                "is_quick_reply": False,
-                "response_type": "tactical_action",
-                "intent": {
-                    "code": "rsu_vesting_strategy",
-                    "domain": "equity_comp",
-                    "confidence": 0.92,
-                },
-                "result": {},
-                "metadata": {
-                    "execution_stages": [
-                        "admission",
-                        "retrieval",
-                        "agent",
-                        "verification",
-                        "finalize",
-                    ],
-                    "status": "completed",
-                    "total_duration_ms": 1500,
-                },
-            }
-        },
-    )
-
-    query: str = Field(..., description="Original user query")
-    is_quick_reply: bool = Field(
-        default=False,
-        description="Whether this was a quick reply (no full analysis)",
-    )
-    query_type: str | None = Field(
-        default=None,
-        description="Quick reply type if is_quick_reply=True",
-    )
-    response_type: str = Field(
-        default="general_advice",
-        description="Type of response format",
-    )
-    intent: IntentInfo | None = Field(
-        default=None,
-        description="Detected intent information",
-    )
-    result: dict[str, Any] = Field(
-        default_factory=dict,
-        description="Structured response matching response_type schema",
-    )
-    metadata: ExecutionMetadata | None = Field(
-        default=None,
-        description="Execution metadata",
-    )
-    execution_logs: list[dict[str, str]] = Field(
-        default_factory=list,
-        description="Execution logs for debugging",
-    )
 
 
 class SessionTitleLookupRequest(BaseModel):

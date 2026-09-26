@@ -1,3 +1,4 @@
+import type { ChatImageAttachment } from '@/components/chat/chatTurnQueue'
 import { ArrowDown01Icon, ArrowUp01Icon } from '@/components/common/sharpArrowIcons'
 import {
   APP_SIDEBAR_RESIZE_END_EVENT,
@@ -5,7 +6,11 @@ import {
 } from '@/components/layout/appSidebarResizeLifecycle'
 import { IconSwapPair } from '@/components/ui/icon-swap'
 import { cn } from '@/lib/utils'
-import { CheckmarkCircle01Icon, Copy01Icon, PencilEdit01Icon } from '@hugeicons/core-free-icons'
+import {
+  CheckmarkCircle01Icon,
+  Copy01Icon,
+  PencilEdit01Icon,
+} from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import {
   type ReactNode,
@@ -18,9 +23,11 @@ import {
 } from 'react'
 import { toast } from 'sonner'
 import { ImagePreviewDialog } from './ImagePreviewDialog'
+import { ChatSourceAttachment } from './ChatCsvPreview'
 import { copyTextToClipboard } from './clipboard'
 import { ChatMentionPill } from './mentions/ChatMentionPill'
 import type { ChatMessage, RunTimelineItem } from './types'
+import { useChatAttachmentImageUrl } from './useChatAttachmentImageUrl'
 
 interface TranscriptRowProps {
   msg: ChatMessage
@@ -205,42 +212,75 @@ function UserMessageImages({ msg }: { msg: ChatMessage }) {
     >
       <div className="flex min-w-max items-end gap-2">
         {images.map((image, index) => (
-          <ImagePreviewDialog
+          <UserMessageImage
             key={image.id}
-            src={image.url}
-            alt={image.name}
-            filename={image.name}
-            open={activeImageIndex === index}
-            onOpenChange={(open) => setActiveImageIndex(open ? index : null)}
-            onPreviousImage={index === 0 ? undefined : () => setActiveImageIndex(index - 1)}
-            onNextImage={
-              index === images.length - 1 ? undefined : () => setActiveImageIndex(index + 1)
-            }
-            disableOpenAnimation={images.length > 1}
-            triggerContent={
-              <div
-                className="size-20 cursor-pointer rounded-[10px] border border-[rgba(24,24,27,0.12)] focus:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
-                // biome-ignore lint/a11y/useSemanticElements: recovered Codex image trigger is a focusable role=button div
-                role="button"
-                tabIndex={0}
-                aria-label={image.name}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault()
-                    setActiveImageIndex(index)
-                  }
-                }}
-              >
-                <img
-                  src={image.url}
-                  alt={image.name}
-                  className="size-full rounded-[8px] object-cover"
-                />
-              </div>
-            }
+            image={image}
+            index={index}
+            imageCount={images.length}
+            activeImageIndex={activeImageIndex}
+            setActiveImageIndex={setActiveImageIndex}
           />
         ))}
       </div>
+    </div>
+  )
+}
+
+function UserMessageImage({
+  image,
+  index,
+  imageCount,
+  activeImageIndex,
+  setActiveImageIndex,
+}: {
+  image: ChatImageAttachment
+  index: number
+  imageCount: number
+  activeImageIndex: number | null
+  setActiveImageIndex: (index: number | null) => void
+}) {
+  const imageUrl = useChatAttachmentImageUrl(image)
+  if (!imageUrl) {
+    return <div className="size-20 rounded-[10px] bg-zinc-100" aria-label={image.name} />
+  }
+  return (
+    <ImagePreviewDialog
+      src={imageUrl}
+      alt={image.name}
+      filename={image.name}
+      open={activeImageIndex === index}
+      onOpenChange={(open) => setActiveImageIndex(open ? index : null)}
+      onPreviousImage={index === 0 ? undefined : () => setActiveImageIndex(index - 1)}
+      onNextImage={index === imageCount - 1 ? undefined : () => setActiveImageIndex(index + 1)}
+      disableOpenAnimation={imageCount > 1}
+      triggerContent={
+        <div
+          className="size-20 cursor-pointer rounded-[10px] border border-[rgba(24,24,27,0.12)] focus:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
+          // biome-ignore lint/a11y/useSemanticElements: recovered Codex image trigger is a focusable role=button div
+          role="button"
+          tabIndex={0}
+          aria-label={image.name}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault()
+              setActiveImageIndex(index)
+            }
+          }}
+        >
+          <img src={imageUrl} alt={image.name} className="size-full rounded-[8px] object-cover" />
+        </div>
+      }
+    />
+  )
+}
+
+function UserMessageFiles({ msg }: { msg: ChatMessage }) {
+  if (!msg.files?.length) return null
+  return (
+    <div className="flex w-full min-w-0 flex-col gap-2" data-user-message-files>
+      {msg.files.map((file) => (
+        <ChatSourceAttachment key={file.sourceId ?? file.id} file={file} />
+      ))}
     </div>
   )
 }
@@ -262,6 +302,7 @@ export const SteeringUserMessageBubble = memo(function SteeringUserMessageBubble
     content: item.content,
     mentions: item.mentions,
     images: item.images,
+    files: item.files,
     timestamp: '',
   }
 
@@ -285,6 +326,7 @@ export const SteeringUserMessageBubble = memo(function SteeringUserMessageBubble
     >
       <div className="flex w-full min-w-0 flex-col items-end gap-2" data-user-message-content>
         <UserMessageImages msg={msg} />
+        <UserMessageFiles msg={msg} />
         {bubble}
       </div>
       <div className="flex flex-row-reverse items-center gap-1">
@@ -309,6 +351,7 @@ export const TranscriptRow = memo(function TranscriptRow({
         <div className="group flex w-full min-w-0 flex-col items-end justify-end gap-1">
           <div className="flex w-full min-w-0 flex-col items-end gap-2" data-user-message-content>
             <UserMessageImages msg={msg} />
+            <UserMessageFiles msg={msg} />
             {msg.content ? (
               <div data-user-message-bubble className={userMessageBubbleClass}>
                 <CollapsibleMessageBody

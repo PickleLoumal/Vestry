@@ -1,5 +1,6 @@
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { vestrySelectionMenuShellClassName } from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
+import * as TooltipPrimitive from '@radix-ui/react-tooltip'
 import type { ContextWindowUsage } from './types'
 
 interface ContextWindowIndicatorProps {
@@ -27,9 +28,9 @@ export function ContextWindowIndicator({ usage, className }: ContextWindowIndica
   const accessibleLabel = `Context window ${usedPercent}% full, ${formatCompactTokens(usage.activeContextTokens)} of ${formatCompactTokens(usage.modelContextWindow)} tokens used`
 
   return (
-    <TooltipProvider delayDuration={150}>
-      <Tooltip>
-        <TooltipTrigger asChild>
+    <TooltipPrimitive.Provider delayDuration={150} skipDelayDuration={0}>
+      <TooltipPrimitive.Root>
+        <TooltipPrimitive.Trigger asChild>
           <button
             type="button"
             aria-label={accessibleLabel}
@@ -37,8 +38,8 @@ export function ContextWindowIndicator({ usage, className }: ContextWindowIndica
               'flex size-7 items-center justify-center rounded-full text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/50',
               className
             )}
-            >
-            <svg viewBox="0 0 18 18" className="size-[18px] -rotate-90" aria-hidden>
+          >
+            <svg viewBox="0 0 18 18" className="size-[14px] -rotate-90" aria-hidden>
               <title>Context window usage</title>
               <circle
                 cx="9"
@@ -62,16 +63,26 @@ export function ContextWindowIndicator({ usage, className }: ContextWindowIndica
               />
             </svg>
           </button>
-        </TooltipTrigger>
-        <TooltipContent side="top" className="px-4 py-3 text-center text-[13px] leading-5">
-          <span className="block text-zinc-500">Context window:</span>
-          <span className="block text-zinc-500">{usedPercent}% full</span>
-          <span className="mt-0.5 block font-medium text-zinc-900">
-            {formatCompactTokens(usage.activeContextTokens)} /{' '}
-            {formatCompactTokens(usage.modelContextWindow)} tokens used
-          </span>
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
+        </TooltipPrimitive.Trigger>
+        <TooltipPrimitive.Portal>
+          <TooltipPrimitive.Content
+            side="top"
+            sideOffset={8}
+            collisionPadding={8}
+            className={cn(
+              vestrySelectionMenuShellClassName,
+              'z-[100] w-max max-w-[calc(100vw-1rem)] text-center font-[family-name:var(--font-family-sans)] text-[13px] font-normal leading-5 tracking-[-0.01em] normal-nums [font-feature-settings:normal]'
+            )}
+          >
+            <span className="block text-zinc-500">Context window:</span>
+            <span className="block text-zinc-500">{usedPercent}% full</span>
+            <span className="mt-0.5 block text-zinc-900">
+              {formatCompactTokens(usage.activeContextTokens)} /{' '}
+              {formatCompactTokens(usage.modelContextWindow)} tokens used
+            </span>
+          </TooltipPrimitive.Content>
+        </TooltipPrimitive.Portal>
+      </TooltipPrimitive.Root>
+    </TooltipPrimitive.Provider>
   )
 }

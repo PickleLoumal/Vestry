@@ -68,12 +68,10 @@ class UserModelPreferences:
             provider = str(raw_value.get("provider") or "").strip().lower()
             model = str(raw_value.get("model") or "").strip()
             if (
-                provider
-                not in {"xai", "gemini", "glm", "deepseek", "qwen"}
+                provider not in {"xai", "gemini", "glm", "deepseek", "qwen", "typesafe"}
                 or not model
             ):
                 continue
-            # Skip retired / non-settings slots (e.g. legacy chat_default).
             try:
                 definition = get_slot_definition(slot)
             except KeyError:
@@ -102,9 +100,10 @@ class UserModelPreferences:
                     profile.provider.value != provider
                     or profile.provider_model != model
                 ):
-                    mode = None
-                else:
-                    mode = profile.id
+                    raise ValueError(
+                        "Persisted model mode does not match its provider/model"
+                    )
+                mode = profile.id
             overrides[slot] = SlotOverride(
                 provider=provider,  # type: ignore[arg-type]
                 model=model,

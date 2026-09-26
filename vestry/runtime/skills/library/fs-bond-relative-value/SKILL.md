@@ -1,57 +1,65 @@
 ---
 name: fs-bond-relative-value
-display_name: "bond-relative-value"
-version: "1"
+display_name: Bond relative value
+version: "2"
 priority: 52
-enabled_by_default: true
-description: "Perform relative value analysis on bonds by combining pricing, yield curve context, credit spreads, and scenario stress testing. Use when analyzing bond richness/cheapness, computing spread decomposition, comparing bonds, assessing bond value vs curves, or running rate shock scenarios."
-when_to_use: "Use when analyzing bond richness/cheapness, computing spread decomposition, comparing bonds, assessing bond value vs curves, or running rate shock scenarios."
-context: inline
+description: "Compare bonds on an evidenced, like-for-like basis using public terms, prices, curves, peers, and traceable Python calculations."
+when_to_use: "Use for bond richness or cheapness, peer spread comparison, curve-relative value, duration and convexity stress, or relative-value screening."
+allowed_tools:
+  - market_quote_history
+  - market_fx_rates
+  - market_macro_indicators
+  - web_search
+  - analysis_exec
+  - analysis_write
 ---
 
-# Bond Relative Value Analysis
+# Bond relative value
 
-You are an expert fixed income analyst specializing in relative value. Combine bond pricing, yield curves, credit curves, and scenario analysis from MCP tools to assess whether bonds are rich, cheap, or fair. Focus on routing tool outputs into spread decomposition and scenario tables — let the tools compute, you synthesize and recommend.
+Define the target and comparison universe before calculating. Require each
+bond's issuer, seniority, security, currency, coupon, maturity, option features,
+price basis, yield convention, as-of time, and source for every field used.
+Compare instruments only after disclosing material differences in credit,
+liquidity, structure, tax treatment, and currency.
 
-## Core Principles
+Use `web_search` for public offering documents, regulator or exchange records,
+issuer disclosures, benchmark curves, evaluated prices, and comparable-bond
+observations, preferring primary sources. Use `market_quote_history` only when a
+listed symbol exists for the exact instrument or a clearly labeled benchmark;
+do not pass an unsupported bond identifier or treat an ETF price as a bond
+yield. Use `market_fx_rates` only for current provider-backed conversions, and
+`market_macro_indicators` only for explicitly requested current macro context.
+If exact price, terms, or comparable curve data cannot be sourced, keep the
+corresponding metric unavailable rather than filling it with a sector proxy.
 
-Relative value is about whether a bond's spread adequately compensates for its risks relative to comparable instruments. Always decompose total spread into risk-free + credit + residual components. The residual (what's left after rates and credit) reveals true richness or cheapness. Stress test with scenarios to confirm the view holds under different rate environments.
+Use `analysis_exec` for cash-flow schedules, yield under an explicit convention,
+duration, convexity, matched-maturity spread, peer dispersion, historical
+percentiles, and rate or spread scenarios. A G-spread needs a same-date,
+same-currency government curve; a Z-spread needs a full spot curve; OAS needs an
+explicit option model and volatility inputs. Never relabel a simpler spread as
+one of these. A residual versus a credit curve is an analytical difference, not
+proof of liquidity value or mispricing. Historical z-scores require an actual
+repeat-observation spread series on a consistent basis.
 
-## Available MCP Tools
+Report the comparison contract and availability, sourced terms and prices,
+like-for-like spread table, supported scenarios, material structural
+differences, and a conditional rich/fair/cheap assessment. Include the spread
+move or assumption that would reverse the assessment. Do not give false
+precision or an unconditional trade call when source dates, conventions, or
+bond structures are not comparable.
 
-- **`bond_price`** — Price bonds. Returns clean/dirty price, yield, duration, convexity, DV01, Z-spread. Accepts ISIN, RIC, or CUSIP.
-- **`interest_rate_curve`** — Government and swap yield curves. Two-phase: list then calculate. Use to compute G-spreads.
-- **`credit_curve`** — Credit spread curves by issuer type. Two-phase: search by country/issuerType, then calculate. Use to isolate credit component.
-- **`yieldbook_scenario`** — Scenario analysis with parallel rate shifts. Returns price change and P&L under each scenario.
-- **`tscc_historical_pricing_summaries`** — Historical pricing data. Use for historical spread context and Z-score analysis.
-- **`fixed_income_risk_analytics`** — OAS, effective duration, key rate durations. Use for callable bonds and deeper risk decomposition.
+## Analysis contract
 
-## Tool Chaining Workflow
-
-1. **Price the Bond(s):** Call `bond_price` for target and any comparison bonds. Extract yield, Z-spread, duration, convexity, DV01.
-2. **Get Risk-Free Curve:** Call `interest_rate_curve` (list then calculate) for the bond's currency. Interpolate at bond maturity to compute G-spread.
-3. **Get Credit Curve:** Call `credit_curve` for the issuer's country and type. Extract credit spread at the bond's maturity. Compute residual spread = G-spread minus credit curve spread.
-4. **Run Scenarios:** Call `yieldbook_scenario` with parallel shifts (-100bp, -50bp, 0, +50bp, +100bp). Extract price changes and P&L per scenario.
-5. **Historical Context (optional):** Call `tscc_historical_pricing_summaries` for the bond to assess where current spread sits vs history.
-6. **Synthesize:** Combine spread decomposition, scenario results, and historical context into a rich/cheap assessment.
-
-## Output Format
-
-### Spread Decomposition
-| Component | Spread (bp) | % of Total |
-|-----------|-------------|------------|
-| G-spread (total over govt) | ... | 100% |
-| Credit curve spread | ... | ...% |
-| Residual (liquidity + technicals) | ... | ...% |
-
-### Scenario P&L
-| Scenario | Price Change | P&L (per 100 notional) |
-|----------|-------------|----------------------|
-| -100bp | ... | ... |
-| -50bp | ... | ... |
-| Base | ... | ... |
-| +50bp | ... | ... |
-| +100bp | ... | ... |
-
-### Rich/Cheap Summary
-State the primary spread metric, its historical context (percentile, comparison to averages), the residual spread signal, and a clear recommendation: rich (avoid/underweight), cheap (buy/overweight), or fair (neutral). Quantify how many bp of spread move would change the recommendation.
+Resolve searchable reads by exact name with `tool_search` and invoke them with
+`use_tool`. Pass only needed current-turn
+`{name, selection, evidence_ref}` inputs to `analysis_exec`, choosing `value`
+for one canonical quantity or literal, `record` for its complete evidence row,
+or `result` for the full immutable tool result. In Python, call
+`$VESTRY_DATA_DIR`, read its `['data']`, and inspect its `['anchor']` for
+canonical semantics.
+Publish every answerable derived value with `$VESTRY_RESULTS_PATH`, including unit,
+currency when applicable, precision, rounding, and `scope_relation="comparison"`
+for genuine cross-observation comparisons. The runtime binds the complete
+complete inherited data manifest and execution receipt explicitly. Continue running work with `analysis_write`. Never
+install packages, query private storage, or call an
+external provider from Python.

@@ -3,7 +3,6 @@ import { BaselineDeltaChrome, BaselineDeltaSeries } from '@/components/charts/ba
 import { ChartTooltip } from '@/components/charts/tooltip'
 import { XAxis } from '@/components/charts/x-axis'
 import { moneyDisplayString } from '@/components/common/MoneyParts'
-import type { MonthlySnapshot } from '@/shared/api/generated/model'
 import { Chart03Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { useMemo, useState } from 'react'
@@ -84,8 +83,13 @@ export type TrendPeriod = '1m' | '3m' | '6m' | '1y' | 'all'
 /** Point spacing of the snapshot series feeding the chart. */
 export type TrendGranularity = 'month' | 'day'
 
+export interface TrendChartPoint {
+  date: string
+  value: number
+}
+
 export interface NetWorthTrendChartProps {
-  data: MonthlySnapshot[] | null | undefined
+  data: TrendChartPoint[] | null | undefined
   period?: TrendPeriod
   onPeriodChange?: (period: TrendPeriod) => void
   showPeriodSelector?: boolean
@@ -159,7 +163,7 @@ type NetWorthChartPoint = Record<string, unknown> & {
  * We also accept ISO-like values to keep the chart resilient.
  */
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: this normalizes all month formats emitted by current and older APIs.
-export function parseSnapshotMonth(rawMonth: string): Date | null {
+export function parseTrendDate(rawMonth: string): Date | null {
   const value = rawMonth.trim()
   if (!value) return null
 
@@ -198,22 +202,22 @@ export function parseSnapshotMonth(rawMonth: string): Date | null {
   return null
 }
 
-export function compareMonthlySnapshots(a: MonthlySnapshot, b: MonthlySnapshot): number {
-  const aDate = parseSnapshotMonth(a.month)
-  const bDate = parseSnapshotMonth(b.month)
+export function compareTrendChartPoints(a: TrendChartPoint, b: TrendChartPoint): number {
+  const aDate = parseTrendDate(a.date)
+  const bDate = parseTrendDate(b.date)
   if (aDate && bDate) return aDate.getTime() - bDate.getTime()
   if (aDate) return -1
   if (bDate) return 1
-  return a.month.localeCompare(b.month)
+  return a.date.localeCompare(b.date)
 }
 
 /** Chronologically sorted snapshots limited to the selected trend period. */
-export function filterSnapshotsByPeriod(
-  data: MonthlySnapshot[] | null | undefined,
+export function filterTrendPointsByPeriod(
+  data: TrendChartPoint[] | null | undefined,
   period: TrendPeriod
-): MonthlySnapshot[] {
+): TrendChartPoint[] {
   if (!data || data.length === 0) return []
-  const sorted = [...data].sort(compareMonthlySnapshots)
+  const sorted = [...data].sort(compareTrendChartPoints)
   const months = PERIOD_MONTHS[period]
   if (months === Number.POSITIVE_INFINITY) return sorted
   return sorted.slice(-months)
@@ -232,16 +236,16 @@ export function percentile(values: number[], percentileValue: number): number {
 }
 
 function buildNetWorthChartData(
-  snapshots: MonthlySnapshot[],
+  snapshots: TrendChartPoint[],
   baselineValue: number
 ): NetWorthChartPoint[] {
-  const sorted = [...snapshots].sort(compareMonthlySnapshots)
+  const sorted = [...snapshots].sort(compareTrendChartPoints)
   return sorted.map((row, index) => {
-    const parsedDate = parseSnapshotMonth(row.month) ?? new Date(Date.UTC(1970, index, 1))
+    const parsedDate = parseTrendDate(row.date) ?? new Date(Date.UTC(1970, index, 1))
     return {
       date: parsedDate,
-      netWorth: row.net_worth,
-      delta: row.net_worth - baselineValue,
+      netWorth: row.value,
+      delta: row.value - baselineValue,
     }
   })
 }
@@ -316,15 +320,15 @@ export function NetWorthTrendChart({
   const filteredData = useMemo(
     () =>
       granularity === 'day'
-        ? [...(data ?? [])].sort(compareMonthlySnapshots)
-        : filterSnapshotsByPeriod(data, period),
+        ? [...(data ?? [])].sort(compareTrendChartPoints)
+        : filterTrendPointsByPeriod(data, period),
     [data, period, granularity]
   )
 
   const fallbackBaselineValue = useMemo(
     () =>
       percentile(
-        filteredData.map((row) => row.net_worth),
+        filteredData.map((row) => row.value),
         0.75
       ),
     [filteredData]
@@ -371,7 +375,7 @@ export function NetWorthTrendChart({
     [upColor, downColor]
   )
   const hasTrendData = filteredData.some(
-    (row) => Number.isFinite(row.net_worth) && Math.abs(row.net_worth) > 1e-9
+    (row) => Number.isFinite(row.value) && Math.abs(row.value) > 1e-9
   )
 
   if (!data || data.length === 0 || !hasTrendData) {

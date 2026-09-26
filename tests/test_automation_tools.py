@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 from uuid import UUID
 
@@ -29,6 +29,7 @@ from vestry.orchestrator.tool_runtime_context import (
 )
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+from vestry.orchestrator.tool_search import apply_catalog_exposure_policy
 from vestry.orchestrator.tools_automation import make_automation_tool_defs
 
 
@@ -58,6 +59,13 @@ def test_automation_tool_contract_compiles_for_sidecar_startup() -> None:
     snapshot = compile_tool_execution_snapshot(ToolRegistry(tool_defs))
 
     assert snapshot.get_tool_def("automation_manage") is not None
+
+
+def test_automation_manage_uses_catalog_discovery_while_query_stays_direct() -> None:
+    query, manage, _finalize = apply_catalog_exposure_policy(_defs(AsyncMock()))
+
+    assert query.catalog.exposure == "direct"
+    assert manage.catalog.exposure == "searchable"
 
 
 def test_chat_can_query_and_confirm_management_but_attempt_cannot() -> None:
@@ -173,7 +181,7 @@ def test_manage_schema_declares_the_canonical_trigger_ast() -> None:
 @pytest.mark.asyncio
 async def test_chat_create_inherits_runtime_without_definition_session() -> None:
     automation_id = UUID("00000000-0000-0000-0000-000000000654")
-    now = datetime(2026, 7, 10, tzinfo=timezone.utc)
+    now = datetime(2026, 7, 10, tzinfo=UTC)
     created = Automation(
         id=automation_id,
         user_id="user-1",
@@ -207,9 +215,7 @@ async def test_chat_create_inherits_runtime_without_definition_session() -> None
             session_id="chat-1",
             provider="deepseek",
             provider_model="deepseek-v4-flash-vision-exp",
-            model_profile_id=(
-                "deepseek-v4-flash-vision-exp-effort-low"
-            ),
+            model_profile_id=("deepseek-v4-flash-vision-exp-effort-low"),
         ),
         actor_timezone_scope("Asia/Hong_Kong"),
     ):
@@ -233,9 +239,7 @@ async def test_chat_create_inherits_runtime_without_definition_session() -> None
     assert kwargs["user_id"] == "user-1"
     assert kwargs["triggers"]["root"]["schedule"]["timezone"] == "Asia/Hong_Kong"
     assert kwargs["execution_config"]["provider"] == "deepseek"
-    assert kwargs["execution_config"]["model"] == (
-        "deepseek-v4-flash-vision-exp"
-    )
+    assert kwargs["execution_config"]["model"] == ("deepseek-v4-flash-vision-exp")
     assert kwargs["execution_config"]["options"] == {
         "mode": "deepseek-v4-flash-vision-exp-effort-low"
     }
@@ -245,7 +249,7 @@ async def test_chat_create_inherits_runtime_without_definition_session() -> None
 @pytest.mark.asyncio
 async def test_chat_update_drops_stale_mode_when_model_changes() -> None:
     automation_id = UUID("00000000-0000-0000-0000-000000000659")
-    now = datetime(2026, 7, 10, tzinfo=timezone.utc)
+    now = datetime(2026, 7, 10, tzinfo=UTC)
     current = Automation(
         id=automation_id,
         user_id="user-1",
@@ -286,9 +290,7 @@ async def test_chat_update_drops_stale_mode_when_model_changes() -> None:
             }
         )
 
-    config = service.update_automation.await_args.kwargs["changes"][
-        "execution_config"
-    ]
+    config = service.update_automation.await_args.kwargs["changes"]["execution_config"]
     assert config == {
         "provider": "deepseek",
         "model": "deepseek-v4-pro",
@@ -299,7 +301,7 @@ async def test_chat_update_drops_stale_mode_when_model_changes() -> None:
 @pytest.mark.asyncio
 async def test_chat_create_preserves_canonical_capability_name() -> None:
     automation_id = UUID("00000000-0000-0000-0000-000000000655")
-    now = datetime(2026, 7, 10, tzinfo=timezone.utc)
+    now = datetime(2026, 7, 10, tzinfo=UTC)
     created = Automation(
         id=automation_id,
         user_id="user-1",
@@ -480,7 +482,7 @@ async def test_finalize_stages_memory_and_independent_publication_metadata() -> 
 
 @pytest.mark.asyncio
 async def test_query_list_is_bounded_and_preserves_full_detail_lookup() -> None:
-    now = datetime(2026, 7, 10, tzinfo=timezone.utc)
+    now = datetime(2026, 7, 10, tzinfo=UTC)
     automations = [
         Automation(
             id=UUID(int=index + 1),
@@ -510,9 +512,7 @@ async def test_query_list_is_bounded_and_preserves_full_detail_lookup() -> None:
 
     with set_runtime_identity(user_id="user-1", session_id="chat-1"):
         first = await handler({"action": "list"})
-        second = await handler(
-            {"action": "list", "cursor": first["next_cursor"]}
-        )
+        second = await handler({"action": "list", "cursor": first["next_cursor"]})
         detail = await handler(
             {"action": "get", "automation_id": str(automations[0].id)}
         )
@@ -557,9 +557,7 @@ async def test_query_memory_pages_preserve_the_complete_document() -> None:
         result = await handler(arguments)
         pages.append(result["content"])
         while result["next_cursor"] is not None:
-            result = await handler(
-                {**arguments, "cursor": result["next_cursor"]}
-            )
+            result = await handler({**arguments, "cursor": result["next_cursor"]})
             pages.append(result["content"])
 
     assert "".join(reversed(pages)) == content

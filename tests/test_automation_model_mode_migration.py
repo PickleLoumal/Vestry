@@ -6,7 +6,7 @@ import re
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -41,7 +41,7 @@ CHAT_FAILURE_CLOSURE_MIGRATION = (
     / "20260816040000_deepseek_reasoning_effort_cutover_v2.sql"
 )
 MARKER = "20260816-automation-model-mode-hardcut-v2"
-HISTORICAL_TIMESTAMP = datetime(2020, 1, 1, tzinfo=timezone.utc)
+HISTORICAL_TIMESTAMP = datetime(2020, 1, 1, tzinfo=UTC)
 
 
 def _chat_failure_closure_procedure_sql() -> str:
@@ -522,9 +522,9 @@ async def _insert_live_chat_frontier(
         "($2::text, $1::text, 'user', 1, 'emitted_event', jsonb_build_object("
         "'event', 'tool_permission_request', 'run_id', $2::text, "
         "'sequence', 1, 'call_id', $3::text, "
-        "'tool_name', 'quant_eval_formula', 'item_id', $3::text, "
+        "'tool_name', 'analysis_exec', 'item_id', $3::text, "
         "'output_index', 0, 'provider_turn', 1, "
-        "'display', jsonb_build_object('title', 'Calculate')"
+        "'display', jsonb_build_object('title', 'Analyze')"
         "))",
         session_id,
         chat_run_id,

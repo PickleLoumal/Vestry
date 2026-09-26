@@ -110,6 +110,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null)
   const mountedRef = useRef(true)
   const authEpochRef = useRef(0)
+  const authEpochStartedAtRef = useRef(performance.now())
   // De-duplicates concurrent /auth/me calls so React StrictMode double-mounts,
   // multiple effects, and Supabase auth events all share a single in-flight
   // request. Across a high-RTT link (us-west-2) this collapses ~10 redundant
@@ -125,6 +126,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
 
   const bumpAuthEpoch = useCallback(() => {
     authEpochRef.current += 1
+    authEpochStartedAtRef.current = performance.now()
     inflightRef.current = null
   }, [])
 
@@ -249,8 +251,10 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
   }, [refresh, bumpAuthEpoch])
 
   useEffect(() => {
-    return onUserUnauthorized(() => {
+    return onUserUnauthorized(({ requestStartedAt }) => {
       if (!mountedRef.current) return
+      // A response from before login/account switching cannot expire the new session.
+      if (requestStartedAt < authEpochStartedAtRef.current) return
       bumpAuthEpoch()
       setTelemetryUser(null)
       setMe(null)

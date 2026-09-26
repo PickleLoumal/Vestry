@@ -11,6 +11,7 @@ import {
   isCuratedNativeAppIconUrl,
   resolveSubscriptionIconPresentation,
 } from './brandIcons'
+import { measureNativeArtwork } from './nativeArtwork'
 import { getBrandTone, getMonogram } from './utils'
 import '@/components/ui/button-surface.css'
 import './subscription-brand.css'
@@ -39,7 +40,7 @@ function resolveEffectivePresentation(iconUrl: string | null): SubscriptionIconP
   // tile (like an iOS home-screen icon); transparent glyph logos stay
   // contained with padding.
   if (!iconUrl) return 'logo'
-  // App Store artwork is always a full square.
+  // App Store artwork is an app tile; Mac assets may include transparent margins.
   if (/mzstatic\.com/i.test(iconUrl)) return 'native-app-icon'
   // Square raster favicons behave like miniature app icons.
   if (iconUrl.includes('google.com/s2/favicons')) return 'native-app-icon'
@@ -88,9 +89,11 @@ export function SubscriptionBrandMark({
     cachedAppStoreIconUrl
 
   const [failedIconUrl, setFailedIconUrl] = useState<string | null>(null)
+  const [artworkFit, setArtworkFit] = useState<{ url: string; transform?: string } | null>(null)
   const shouldShowIcon = iconUrl !== null && failedIconUrl !== iconUrl
   const presentation = shouldShowIcon ? resolveEffectivePresentation(iconUrl) : 'logo'
   const isNative = presentation === 'native-app-icon'
+  const isAppStoreArtwork = Boolean(iconUrl && /mzstatic\.com/i.test(iconUrl))
 
   useEffect(() => {
     setCachedAppStoreIconUrl(getCachedSubscriptionAppStoreArtwork(appStoreUrl))
@@ -137,6 +140,17 @@ export function SubscriptionBrandMark({
           alt=""
           loading="lazy"
           decoding="async"
+          crossOrigin={isAppStoreArtwork ? 'anonymous' : undefined}
+          style={{ transform: artworkFit?.url === iconUrl ? artworkFit.transform : undefined }}
+          onLoad={
+            isAppStoreArtwork
+              ? (event) =>
+                  setArtworkFit({
+                    url: iconUrl,
+                    transform: measureNativeArtwork(event.currentTarget),
+                  })
+              : undefined
+          }
           className={cn(
             'size-full',
             isNative ? 'object-cover' : cn('object-contain', dims.iconPad)

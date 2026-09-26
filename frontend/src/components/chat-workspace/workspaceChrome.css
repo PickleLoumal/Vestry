@@ -1,0 +1,536 @@
+/* Source: Codex 26.915.31945 app-shared tokens + app-initial SidePanel/Shell.
+   Scoped semantic tokens prevent changing the rest of Vestry. */
+.cw-chrome {
+  --cw-surface: #fff;
+  --cw-text: #1a1c1f;
+  --cw-secondary: color-mix(in srgb, var(--cw-text) 65%, transparent);
+  --cw-tertiary: color-mix(in oklab, var(--cw-text) 50%, transparent);
+  --cw-hover: color-mix(in oklab, var(--cw-text) 5%, transparent);
+  --cw-button-hover: var(--cw-hover);
+  --cw-button-selected-hover: color-mix(in oklab, var(--cw-text) 10%, transparent);
+  --cw-border: color-mix(in oklab, var(--cw-text) 10%, transparent);
+  --cw-strong: color-mix(in oklab, var(--cw-text) 15%, transparent);
+  color: var(--cw-text);
+  font-family: var(--font-family-sans);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+}
+.dark .cw-chrome {
+  --cw-surface: #212121;
+  --cw-text: #f3f3f3;
+  --cw-secondary: #aaa;
+  --cw-tertiary: #777;
+  --cw-hover: #ffffff0d;
+  --cw-button-hover: #ffffff14;
+  --cw-border: #ffffff0d;
+  --cw-strong: #ffffff26;
+}
+.cw-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.cw-button {
+  -webkit-app-region: no-drag;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cw-tertiary);
+  font: inherit;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+.cw-button-uniform {
+  width: 28px;
+  padding: 0;
+}
+.cw-button[data-color="ghost"]:not(:disabled):hover,
+.cw-button[data-color="ghost"][data-state="open"] {
+  background: var(--cw-button-hover);
+}
+.cw-button[data-color="secondary"] {
+  background: var(--cw-hover);
+  color: var(--cw-text);
+}
+.cw-button[data-color="secondary"]:not(:disabled):hover,
+.cw-button[data-color="secondary"][data-state="open"] {
+  background: var(--cw-button-selected-hover);
+}
+.cw-button:focus-visible,
+.cw-tab-button:focus-visible {
+  outline: 2px solid var(--cw-secondary);
+  outline-offset: -2px;
+}
+.cw-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.cw-header-actions {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px 0 8px;
+  flex-shrink: 0;
+  height: var(--cw-toolbar-height);
+}
+.cw-popover {
+  z-index: 500;
+  width: 300px;
+  max-width: calc(100vw - 16px);
+  max-height: min(var(--radix-popover-content-available-height), calc(100vh - 16px));
+  outline: none;
+}
+.cw-island {
+  display: flex;
+  position: relative;
+  max-height: inherit;
+  min-height: 0;
+  flex-direction: column;
+  overflow-y: auto;
+}
+.cw-summary-position {
+  position: absolute;
+  top: calc(var(--cw-toolbar-height) + 12px);
+  bottom: 12px;
+  right: 0;
+  z-index: 40;
+  max-width: 100%;
+  pointer-events: none;
+}
+.cw-summary-inset {
+  position: relative;
+  display: flex;
+  max-height: 100%;
+  max-width: 100%;
+  padding-inline-end: 16px;
+}
+.cw-summary-motion {
+  max-height: 100%;
+  min-height: 0;
+  min-width: 0;
+  max-width: 100%;
+  transform-origin: top right;
+  pointer-events: none;
+}
+.cw-summary-content {
+  display: flex;
+  flex-direction: column;
+  width: 300px;
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+  gap: 12px;
+  pointer-events: none;
+}
+.cw-summary-content[data-open="true"] {
+  pointer-events: auto;
+}
+.cw-island-content {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cw-section + .cw-section::before {
+  content: "";
+  display: block;
+  height: .5px;
+  margin: 4px 12px 8px;
+  background: var(--cw-border);
+}
+.cw-section-header {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 12px;
+}
+/* The shared Selection shell owns all outside padding. No nested inset. */
+.cw-island .cw-section-header,
+.cw-island .cw-section-items {
+  padding-inline: 0;
+}
+.cw-island .cw-section + .cw-section::before {
+  margin-inline: 0;
+}
+.cw-section-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex: 1;
+  min-width: 0;
+}
+.cw-section-content {
+  position: relative;
+  margin-top: 2px;
+}
+.cw-section-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-inline: 12px;
+}
+.cw-row-meta {
+  font-size: 12px;
+  color: var(--cw-tertiary);
+  white-space: nowrap;
+}
+.cw-source-details {
+  display: flex;
+  flex-direction: column;
+  list-style: none;
+  padding: 0 16px;
+  margin: 0;
+}
+.cw-source-details > li {
+  padding-block: 16px;
+  border-bottom: 1px solid var(--cw-border);
+}
+.cw-source-details > li:last-child { border-bottom: 0; }
+.cw-source-heading {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  border-radius: 6px;
+  text-align: start;
+  cursor: pointer;
+}
+.cw-source-heading:focus-visible {
+  outline: 2px solid var(--cw-secondary);
+  outline-offset: 0;
+}
+.cw-source-icon {
+  display: flex;
+  flex-shrink: 0;
+  width: 18px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+}
+.cw-source-thumbnail { width: 18px; height: 18px; object-fit: contain; border-radius: 2px; }
+.cw-source-file-icon { width: 28px; height: 28px; align-self: flex-start; margin-top: 2px; }
+.cw-source-file-icon .cw-icon { width: 28px; height: 28px; }
+.cw-attachment-icon .cw-icon { width: 24px; height: 24px; }
+.cw-source-initial { color: var(--cw-secondary); font-size: 12px; }
+.cw-source-text { display: flex; flex-direction: column; flex: 1; min-width: 0; gap: 2px; }
+.cw-source-title { font-size: 14px; line-height: 20px; font-weight: 500; overflow-wrap: anywhere; color: var(--cw-text); }
+.cw-source-address { font-size: 12px; line-height: 20px; word-break: break-all; color: var(--cw-tertiary); }
+.cw-source-description { font-size: 12px; line-height: 20px; color: var(--cw-secondary); }
+.cw-sources-empty { padding: 16px; color: var(--cw-secondary); font-size: 13px; }
+/* ZMa: transparent outer slot, absolute clipping viewport, retained content frame. */
+.cw-panel {
+  position: relative;
+  z-index: 41;
+  min-width: 0;
+  min-height: 0;
+  flex-shrink: 0;
+  height: 100%;
+  overflow: visible;
+}
+.cw-pane-resize {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 0;
+  z-index: 30;
+}
+.cw-pane-clip {
+  position: absolute;
+  inset: 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.cw-pane-frame {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  min-width: 0;
+  border-inline-start: 1px solid var(--cw-border);
+}
+.cw-panel[data-full="true"] .cw-pane-frame { border-inline-start: 0; }
+.cw-pane-content {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  contain: layout paint;
+}
+/* Default right tabs: rEa / $wa / Uwa. The host's header stays transparent. */
+.cw-tab-strip {
+  isolation: isolate;
+  contain: layout paint;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: var(--cw-toolbar-height);
+  flex-shrink: 0;
+  padding-inline-start: 8px;
+  width: 100%;
+  user-select: none;
+}
+.cw-tab-content, .cw-tabs {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+.cw-tabs {
+  position: relative;
+  isolation: isolate;
+  overflow-x: auto;
+  overflow-y: hidden;
+  contain: layout paint;
+  scrollbar-width: none;
+  scroll-padding-inline: 4px;
+}
+.cw-tabs::-webkit-scrollbar { display: none; }
+.cw-tab-items { position: relative; display: flex; flex-shrink: 0; gap: 3px; }
+.cw-tab-list { display: contents; }
+.cw-tab-sticky { position: sticky; width: 0; flex-shrink: 0; }
+.cw-tab-sticky-content { width: max-content; background: var(--cw-surface); }
+.cw-tab-edge { position: sticky; z-index: 10; height: 100%; width: 0; transition: opacity .15s; }
+.cw-tab-edge::after { content: ''; position: absolute; inset-block: 0; width: 40px; pointer-events: none; }
+.cw-tab-edge-start { inset-inline-start: 0; }
+.cw-tab-edge-start::after { inset-inline-start: 0; background: linear-gradient(to left, transparent, var(--cw-surface)); }
+.cw-tab-edge-end::after { inset-inline-end: 0; background: linear-gradient(to right, transparent, var(--cw-surface)); }
+.cw-tab {
+  position: relative; display: flex; flex-shrink: 0; align-items: center;
+  margin-block: auto; overflow: hidden; contain: content; container: app-shell-tab / inline-size;
+}
+.cw-tab[data-dragging] { z-index: 10; opacity: 0; cursor: grab; }
+.cw-tab-inner { display: flex; flex: 1; min-width: 0; align-items: center; padding-inline-end: 4px; }
+.cw-tab-face {
+  --cw-tab-background: color-mix(in srgb, var(--cw-text) 5%, var(--cw-surface));
+  position: relative; display: flex; height: 28px; width: 100%; max-width: 156px;
+  flex-shrink: 0; align-items: center; overflow: hidden; border-radius: 8px;
+  background: var(--cw-surface); padding: 4px 8px; touch-action: none;
+}
+.cw-tab-chrome { position: absolute; inset: 0; z-index: 0; border-radius: 6px; pointer-events: none; }
+.cw-tab-face:is([data-active="true"], [data-dragging], :hover) .cw-tab-chrome { background: var(--cw-tab-background); }
+.cw-tab-button {
+  -webkit-app-region: no-drag; position: relative; z-index: 10;
+  display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px;
+  color: var(--cw-secondary); font-size: 14px; text-align: start; cursor: pointer;
+}
+.cw-tab-face[data-active="true"] .cw-tab-button { color: var(--cw-text); }
+.cw-tab-face[data-closable="true"][data-active="true"] .cw-tab-button { padding-inline-end: 20px; }
+.cw-tab-face[data-closable="true"]:not([data-active="true"]):is(:hover, :focus-within) .cw-tab-button { padding-inline-end: 14px; }
+.cw-tab-label-clip { position: relative; min-width: 0; flex: 1; overflow: hidden; }
+.cw-tab-label { display: block; width: 100%; min-width: 0; white-space: nowrap; text-align: start; }
+.cw-tab-label-fade {
+  pointer-events: none; position: absolute; inset-block: 0; inset-inline-end: 0; z-index: 20; width: 28px;
+  background: linear-gradient(to right, transparent, var(--cw-surface) 85%);
+}
+.cw-tab-face:is([data-active="true"], :hover) .cw-tab-label-fade { background: linear-gradient(to right, transparent, var(--cw-tab-background) 85%); }
+.cw-tab-close {
+  position: absolute; inset-inline-end: 4px; top: 50%; z-index: 30; transform: translateY(-50%);
+  width: 20px; height: 20px; padding: 2px; border-radius: 6px; opacity: 0; pointer-events: none;
+}
+.cw-tab-close .cw-icon { width: 14px; height: 14px; }
+.cw-tab-face:is(:hover, :focus-within, [data-active="true"]) .cw-tab-close,
+.cw-tab-close:focus-visible { opacity: 1; pointer-events: auto; }
+@container app-shell-tab (max-width: 4rem) { .cw-tab-close { visibility: hidden; } }
+.cw-tab-separator { position: absolute; inset-inline-end: 0; height: 12px; width: 1px; flex-shrink: 0; background: var(--cw-border); transition: opacity .15s; }
+.cw-tab-drag-preview { position: relative; display: flex; min-width: 0; max-width: 160px; flex-shrink: 0; padding-inline-end: 4px; user-select: none; }
+.cw-tab-drag-cursor { position: fixed; inset: 0; cursor: grabbing; z-index: 2147483647; }
+.cw-file-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  height: 40px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--cw-border);
+}
+.cw-breadcrumb {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--cw-secondary);
+  white-space: nowrap;
+}
+.cw-breadcrumb > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cw-breadcrumb > span:last-child {
+  color: var(--cw-text);
+}
+.cw-file-content {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+.cw-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 100%;
+  color: var(--cw-secondary);
+  font-size: 13px;
+}
+.cw-raw {
+  height: 100%;
+  overflow: auto;
+  padding: 20px;
+  white-space: pre;
+  font: 12px / 1.6 ui-monospace, monospace;
+}
+.cw-detail {
+  max-height: 30%;
+  flex-shrink: 0;
+  overflow: auto;
+  border-top: 1px solid var(--cw-border);
+}
+.cw-detail dl {
+  display: grid;
+  grid-template-columns: 100px 1fr;
+  gap: 6px;
+  padding: 12px 20px;
+  font-size: 12px;
+}
+.cw-detail dd {
+  overflow-wrap: anywhere;
+}
+.cw-split {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  width: 100%;
+  height: 0;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+}
+.cw-chat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+.cw-chat-frame {
+  container: app-shell-main-content / inline-size;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-self: flex-end;
+  width: 100%;
+  min-width: 100%;
+  min-height: 0;
+  position: relative;
+}
+.cw-workspace {
+  /* Desktop --height-toolbar; --height-toolbar-pane (40px) is a different row. */
+  --cw-toolbar-height: 46px;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.cw-chat-header {
+  /* qka owns one pointer-inert header. iAa's intrinsic slot keeps controls
+     apart before ResizeObserver delivers; no independent absolute buttons. */
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: 50;
+  pointer-events: none;
+  display: flex;
+  height: var(--cw-toolbar-height);
+  min-width: 0;
+}
+.cw-header-context {
+  position: relative;
+  isolation: isolate;
+  contain: layout paint;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  align-items: center;
+  justify-content: flex-end;
+  overflow: hidden;
+}
+.cw-header-slot {
+  position: relative;
+  display: grid;
+  min-width: max-content;
+  height: 100%;
+  flex-shrink: 0;
+}
+.cw-header-spacer {
+  flex-shrink: 0;
+  height: 100%;
+  pointer-events: none;
+}
+.cw-chat-content {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.cw-chat-top-fade {
+  /* ASAR MainContentTopFade_a5et5_2, CSS 2067–2092. This is a transcript
+     overlay, independent of the transparent shell controls and pane clip. */
+  pointer-events: none;
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  z-index: 20;
+  height: 16px;
+  background-image: linear-gradient(to bottom, #fff, transparent);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.cw-chat-top-fade[data-app-shell-main-content-top-fade="visible"],
+.cw-chat-top-fade[data-app-shell-main-content-top-fade="full-bleed"] {
+  opacity: 1;
+}
+.cw-panel-actions {
+  position: relative;
+  grid-area: 1 / 1;
+  justify-self: end;
+  width: max-content;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--cw-toolbar-height);
+  padding-inline: 0 8px;
+}
+.cw-panel-actions > button { pointer-events: auto; }
+@media (prefers-reduced-motion: reduce) {
+  .cw-chrome * {
+    transition-duration: 0s !important;
+  }
+}

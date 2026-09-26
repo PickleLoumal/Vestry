@@ -23,6 +23,13 @@ from urllib.parse import urlsplit, urlunsplit
 import asyncpg
 import pytest
 
+from tests.support.analysis_runtime import (
+    CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+    CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+    construction_only_proposal_service,
+)
+from tests.support.responses import assistant_message_events
 from vestry.agents.guardian import GuardianAgent
 from vestry.attribution.source_snapshot import (
     ToolResultProofRef,
@@ -30,16 +37,17 @@ from vestry.attribution.source_snapshot import (
 )
 from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
-    ResponseTextDelta,
     ResponseToolCall,
 )
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.infrastructure.rag.models import Interaction
 from vestry.ledger.repositories.ledger import LedgerReportingContext
 from vestry.orchestrator.prompts.system import build_unified_system_prompt
-from vestry.orchestrator.tool_pool import ToolPoolRequest
-from vestry.orchestrator.tools import create_all_tools
-from vestry.runtime.chat_protocol import protocol_record_notification
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    compile_tool_execution_snapshot,
+)
+from vestry.orchestrator.tools.registry import create_tool_registry
 from vestry.runtime.chat_run_events import (
     ITEM_KIND_ATTRIBUTION_FRONTIER,
     ITEM_KIND_EMITTED_EVENT,
@@ -93,11 +101,18 @@ FINAL_TEXT = (
     f"For ledger:{LEDGER_ID} on {FIXTURE_AS_OF}, Total Liabilities are HKD 7,654.33. "
     f"For ledger:{LEDGER_ID} on {FIXTURE_AS_OF}, Liquid Assets are HKD 5,000.00."
 )
+FINAL_DRAFT = (
+    f"For ledger:{LEDGER_ID} on {FIXTURE_AS_OF}, Net Worth is [value:v1]. "
+    f"For ledger:{LEDGER_ID} on {FIXTURE_AS_OF}, Total Assets are [value:v2]. "
+    f"For ledger:{LEDGER_ID} on {FIXTURE_AS_OF}, Total Liabilities are [value:v3]. "
+    f"For ledger:{LEDGER_ID} on {FIXTURE_AS_OF}, Liquid Assets are [value:v4]."
+)
 DISPLAY_VALUES = {
     "HKD 12,345.67",
     "HKD 20,000.00",
     "HKD 7,654.33",
     "HKD 5,000.00",
+    "HKD 0.00",
 }
 
 
@@ -125,7 +140,6 @@ class _BalanceRepository:
             "net_worth": Decimal("12345.67"),
             "reporting_currency": "HKD",
             "financial_structure": {
-                "operational_net_worth": Decimal("12345.67"),
                 "liquidity_coverage": {
                     "state": "unavailable",
                     "months": None,
@@ -133,11 +147,10 @@ class _BalanceRepository:
                     "average_monthly_expense": None,
                     "reason": "Not required for the balance fixture.",
                 },
-                "debt_quality_score": 50.0,
                 "mortgage_debt": Decimal("0.00"),
                 "other_debt": Decimal("7654.33"),
+                "installment_commitments": Decimal("0.00"),
                 "liquid_assets": Decimal("5000.00"),
-                "diagnosis_tags": [],
             },
         }
 
@@ -166,7 +179,7 @@ class _ScriptedResponsesClient:
                 ),
             ],
             [
-                ResponseTextDelta(text=FINAL_TEXT),
+                *assistant_message_events(FINAL_DRAFT),
                 ResponseCompleted(
                     response_id="stage5-final-response",
                     usage={"input_tokens": 5, "output_tokens": 32},
@@ -202,7 +215,7 @@ class _ScriptedResponsesClient:
                 ]
                 assert matching, f"Tool projection did not expose {value}"
                 draft = draft.replace(value, matching[0]["value_marker"])
-            events[0] = ResponseTextDelta(text=draft)
+            events = [*assistant_message_events(draft), events[-1]]
 
         async def _stream() -> AsyncGenerator[Any, None]:
             for event in events:
@@ -247,9 +260,6 @@ class _StaticProviderRegistry:
 class _SnapshotMemorySpy:
     def __init__(self) -> None:
         self.snapshots: list[ToolResultSnapshot] = []
-
-    async def get_user_skill_preferences(self, _actor: str) -> None:
-        return None
 
     async def fetch_user_instructions(self, *, user_id: str) -> list[Any]:
         assert user_id == USER_ID
@@ -333,20 +343,22 @@ def _build_loop(
     client: _ScriptedResponsesClient,
     memory_service: Any,
 ) -> VestryLoop:
-    quant_agent = SimpleNamespace(
-        sql_repo=repository,
-        scoring_engine=None,
-    )
-    tool_registry = create_all_tools(
-        quant_agent,  # type: ignore[arg-type]
-        request_ctx=ToolPoolRequest(
+    quant_agent = SimpleNamespace(sql_repo=repository)
+    tool_registry = compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=quant_agent,  # type: ignore[arg-type]
+            proposal_service=construction_only_proposal_service(),
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        ),
+        ToolPoolRequest(
             provider="glm",
             model="glm-test",
             route="agentic",
             mode="chat",
             enabled_tool_names=frozenset({"quant_get_balance"}),
         ),
-        include_runtime_skill_tool=False,
     )
     return VestryLoop(
         services=build_loop_services(
@@ -414,10 +426,10 @@ def _assert_pipeline_outcome(
         if isinstance(event, EvidenceFrontierUpdatedEvent)
     ]
     assert frontiers
-    assert sum(len(event.added) for event in frontiers) == 4
+    assert sum(len(event.added) for event in frontiers) == 5
     assert frontiers[-1].proof_status == expected_proof_status
     assert all(event.frontier_version == event.sequence for event in frontiers)
-    assert all(event.frontier_size == 4 for event in frontiers)
+    assert all(event.frontier_size == 5 for event in frontiers)
     assert all(len(event.snapshot_hash) == 64 for event in frontiers)
     event_output = thaw_json_value(tool_result.output)
     assert isinstance(event_output, dict)
@@ -469,7 +481,7 @@ def _assert_pipeline_outcome(
     assert terminal.output.document == answer.document
     assert terminal.output.attribution == answer.attribution
     assert terminal.attribution_frontier is not None
-    assert len(terminal.attribution_frontier.evidence) == 4
+    assert len(terminal.attribution_frontier.evidence) == 5
     assert [event.sequence for event in outcome.events] == list(
         range(len(outcome.events))
     )

@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from enum import Enum
+from enum import StrEnum
 from typing import Any
 
 from vestry.application.services.installment_policy import (
@@ -26,9 +26,10 @@ from vestry.application.services.installment_policy import (
 )
 from vestry.ledger.currencies import normalize_currency_code, quantize_currency_amount
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
+from vestry.market.tools import MarketDataProvider
 
 
-class InstallmentOrigin(str, Enum):
+class InstallmentOrigin(StrEnum):
     MANUAL = "manual"
     CONVERSATION = "conversation"
     STATEMENT_CONVERSION = "statement_conversion"
@@ -232,9 +233,7 @@ class InstallmentCommand:
             first_payment_date=first_payment_date,
             account_id=account_id,
             category_id=_optional_text(payload.get("category_id")),
-            source_transaction_id=_optional_text(
-                payload.get("source_transaction_id")
-            ),
+            source_transaction_id=_optional_text(payload.get("source_transaction_id")),
             tags=tuple(
                 str(item).strip()
                 for item in payload.get("tags") or []
@@ -282,9 +281,7 @@ def build_installment_preview(command: InstallmentCommand) -> dict[str, Any]:
             "amount": float(command.amount),
             "fee_basis": command.fee_basis.value,
             "fee_amount": (
-                float(command.fee_amount)
-                if command.fee_amount is not None
-                else None
+                float(command.fee_amount) if command.fee_amount is not None else None
             ),
             "repayment_total": float(command.contract.total_amount),
             "principal_total": float(command.contract.original_amount),
@@ -344,9 +341,13 @@ class InstallmentLifecycle:
 
     def __init__(
         self,
+        *,
+        market_data_provider: MarketDataProvider,
         repository: LedgerInstallmentRepository | None = None,
     ) -> None:
-        self._repository = repository or LedgerInstallmentRepository()
+        self._repository = repository or LedgerInstallmentRepository(
+            market_data_provider=market_data_provider
+        )
 
     async def preview(self, command: InstallmentCommand) -> dict[str, Any]:
         return build_installment_preview(command)
@@ -398,6 +399,22 @@ class InstallmentLifecycle:
                 else None
             ),
             create_adjustment_transaction=command.create_adjustment_transaction,
+        )
+
+    async def preview_delete(self, installment_id: str) -> dict[str, Any] | None:
+        return await self._repository.preview_delete(installment_id)
+
+    async def delete(
+        self,
+        installment_id: str,
+        *,
+        expected_snapshot: str,
+        delete_generated_transactions: bool = False,
+    ) -> dict[str, Any] | None:
+        return await self._repository.delete(
+            installment_id,
+            expected_snapshot=expected_snapshot,
+            delete_generated_transactions=delete_generated_transactions,
         )
 
     async def update(

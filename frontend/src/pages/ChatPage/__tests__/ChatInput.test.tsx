@@ -8,6 +8,20 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ChatInput } from '../ChatInput'
 import { CHAT_MENTION_KEY_COMMAND_PRIORITY } from '../mentions/AccountMentionPlugin'
 
+const uploadChatAttachmentMock = vi.hoisted(() => vi.fn(async (_session: string, file: File) => ({
+  id: `attachment-${file.name}`, name: file.name, mediaType: file.type, byteLength: file.size,
+  sourceId: `source-${file.name}`, relativePath: file.name, sha256: 'a'.repeat(64),
+  contentHref: `/attachments/${file.name}`,
+})))
+const discardChatAttachmentMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
+const discardChatAttachmentsMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
+
+vi.mock('@/shared/api/chatAttachments', () => ({
+  uploadChatAttachment: uploadChatAttachmentMock,
+  discardChatAttachment: discardChatAttachmentMock,
+  discardChatAttachments: discardChatAttachmentsMock,
+}))
+
 vi.mock('@/shared/api', () => ({
   useListAccountsAccountsGet: () => ({ data: { data: [] } }),
 }))
@@ -34,6 +48,7 @@ afterAll(() => {
 
 function renderChatInput(overrides: Partial<React.ComponentProps<typeof ChatInput>> = {}) {
   const props: React.ComponentProps<typeof ChatInput> = {
+    sessionId: 'session-chat-input',
     input: 'hello',
     setInput: vi.fn(),
     mentions: [],
@@ -94,7 +109,7 @@ describe('ChatInput', () => {
         images: [
           expect.objectContaining({
             name: 'receipt.png',
-            url: expect.stringContaining('data:image/png;base64,'),
+            previewUrl: expect.stringContaining('data:image/png;base64,'),
           }),
         ],
       })
@@ -471,28 +486,198 @@ describe('ChatInput', () => {
     expect(onMissionArmedChange).toHaveBeenLastCalledWith(false)
   })
 
-  it('adds a desktop image from the mention menu and sends an image-only turn', async () => {
+  it('uploads an image from the file picker and sends an image-only turn', async () => {
     const handleSend = vi.fn()
     const onModelChange = vi.fn()
-    const image = {
-      id: 'image-1',
-      name: 'statement.png',
-      url: 'data:image/png;base64,iVBORw0KGgo=',
-      detail: 'high' as const,
-    }
-    Object.defineProperty(window, 'vestryDesktop', {
-      configurable: true,
-      value: { pickChatImages: vi.fn().mockResolvedValue([image]) },
+    const image = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'statement.png', {
+      type: 'image/png',
     })
-    renderChatInput({ input: '', handleSend, onModelChange })
+    const uploaded = {
+      id: 'server-image',
+      name: image.name,
+      mediaType: 'image/png',
+      sourceId: 'attachment:server-image',
+      relativePath: 'attachments/server-image-statement.png',
+      sha256: 'a'.repeat(64),
+      byteLength: 8,
+      contentHref: '/agents/sessions/thread-1/attachments/server-image/content',
+    }
+    uploadChatAttachmentMock.mockResolvedValueOnce(uploaded)
+    let picker: HTMLInputElement | null = null
+    const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function () {
+      picker = this
+    })
+    renderChatInput({ sessionId: 'thread-1', input: '', handleSend, onModelChange })
 
     fireEvent.click(screen.getByRole('button', { name: 'Add files or mentions' }))
     fireEvent.click(await screen.findByRole('option', { name: /Files and folders/ }))
+    expect(picker).not.toBeNull()
+    fireEvent.change(picker as HTMLInputElement, { target: { files: [image] } })
 
     expect(await screen.findByRole('img', { name: 'statement.png' })).toBeInTheDocument()
+    expect(uploadChatAttachmentMock).toHaveBeenCalledWith('thread-1', expect.any(File))
     expect(onModelChange).toHaveBeenCalledWith('deepseek-v4-flash-vision-exp-effort-low')
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
-    expect(handleSend).toHaveBeenCalledWith({ query: '', mentions: [], images: [image] })
-    Reflect.deleteProperty(window, 'vestryDesktop')
+    expect(handleSend).toHaveBeenCalledWith({
+      query: '',
+      mentions: [],
+      images: [
+        {
+          ...uploaded,
+          previewUrl: expect.stringMatching(/^data:image\/png;base64,/),
+          detail: 'high',
+        },
+      ],
+    })
+    clickSpy.mockRestore()
+  })
+
+  it('uploads an ordinary file into the Chat workspace before sending its reference', async () => {
+    const handleSend = vi.fn()
+    const file = new File(['date,amount'], 'statement.csv', { type: 'text/csv' })
+    const uploaded = {
+      id: 'server-file',
+      name: file.name,
+      mediaType: file.type,
+      sourceId: 'attachment:server-file',
+      relativePath: 'attachments/server-file-statement.csv',
+      sha256: 'a'.repeat(64),
+      byteLength: file.size,
+      contentHref: '/agents/sessions/thread-1/attachments/server-file/content',
+    }
+    uploadChatAttachmentMock.mockResolvedValueOnce(uploaded)
+    let picker: HTMLInputElement | null = null
+    const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function () {
+      picker = this
+    })
+    renderChatInput({ sessionId: 'thread-1', input: '', handleSend })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add files or mentions' }))
+    fireEvent.click(await screen.findByRole('option', { name: /Files and folders/ }))
+    expect(picker).not.toBeNull()
+    fireEvent.change(picker as HTMLInputElement, { target: { files: [file] } })
+
+    expect(await screen.findByText('statement.csv')).toBeInTheDocument()
+    expect(uploadChatAttachmentMock).toHaveBeenCalledWith('thread-1', expect.any(File))
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    expect(handleSend).toHaveBeenCalledWith({
+      query: '',
+      mentions: [],
+      images: [],
+      files: [uploaded],
+    })
+    clickSpy.mockRestore()
+  })
+
+  it('rolls back a partially uploaded attachment batch', async () => {
+    const first = new File(['a'], 'first.csv', { type: 'text/csv' })
+    const second = new File(['b'], 'second.csv', { type: 'text/csv' })
+    const uploaded = {
+      id: 'first',
+      name: first.name,
+      mediaType: first.type,
+      sourceId: 'attachment:first',
+      relativePath: 'attachments/first.csv',
+      sha256: 'a'.repeat(64),
+      byteLength: first.size,
+      contentHref: '/agents/sessions/thread-1/attachments/first/content',
+    }
+    uploadChatAttachmentMock.mockResolvedValueOnce(uploaded).mockRejectedValueOnce(new Error('bad'))
+    let picker: HTMLInputElement | null = null
+    const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function () {
+      picker = this
+    })
+    renderChatInput({ sessionId: 'thread-1', input: '', handleSend: vi.fn() })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add files or mentions' }))
+    fireEvent.click(await screen.findByRole('option', { name: /Files and folders/ }))
+    fireEvent.change(picker as HTMLInputElement, { target: { files: [first, second] } })
+
+    await waitFor(() =>
+      expect(discardChatAttachmentsMock).toHaveBeenCalledWith('thread-1', [uploaded])
+    )
+    expect(screen.queryByText('first.csv')).not.toBeInTheDocument()
+    clickSpy.mockRestore()
+  })
+
+  it('discards an uploaded image when local preview decoding fails', async () => {
+    const image = new File(['not-an-image'], 'broken.png', { type: 'image/png' })
+    const uploaded = {
+      id: 'broken-image',
+      name: image.name,
+      mediaType: image.type,
+      sourceId: 'attachment:broken-image',
+      relativePath: 'attachments/broken-image.png',
+      sha256: 'a'.repeat(64),
+      byteLength: image.size,
+      contentHref: '/agents/sessions/thread-1/attachments/broken-image/content',
+    }
+    uploadChatAttachmentMock.mockResolvedValueOnce(uploaded)
+    const readSpy = vi.spyOn(FileReader.prototype, 'readAsDataURL').mockImplementation(function () {
+      this.onerror?.(new ProgressEvent('error'))
+    })
+    let picker: HTMLInputElement | null = null
+    const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function () {
+      picker = this
+    })
+    renderChatInput({ sessionId: 'thread-1', input: '', handleSend: vi.fn() })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add files or mentions' }))
+    fireEvent.click(await screen.findByRole('option', { name: /Files and folders/ }))
+    fireEvent.change(picker as HTMLInputElement, { target: { files: [image] } })
+
+    await waitFor(() =>
+      expect(discardChatAttachmentMock).toHaveBeenCalledWith('thread-1', uploaded.id)
+    )
+    expect(screen.queryByRole('img', { name: image.name })).not.toBeInTheDocument()
+    readSpy.mockRestore()
+    clickSpy.mockRestore()
+  })
+
+  it('discards staged draft attachments when the composer is abandoned', async () => {
+    const file = new File(['date,amount'], 'draft.csv', { type: 'text/csv' })
+    const uploaded = {
+      id: 'draft-file',
+      name: file.name,
+      mediaType: file.type,
+      sourceId: 'attachment:draft-file',
+      relativePath: 'attachments/draft-file.csv',
+      sha256: 'a'.repeat(64),
+      byteLength: file.size,
+      contentHref: '/agents/sessions/thread-1/attachments/draft-file/content',
+    }
+    uploadChatAttachmentMock.mockResolvedValueOnce(uploaded)
+    let picker: HTMLInputElement | null = null
+    const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function () {
+      picker = this
+    })
+    const queryClient = new QueryClient()
+    const view = render(
+      <MemoryRouter>
+        <QueryClientProvider client={queryClient}>
+          <ChatInput
+            sessionId="thread-1"
+            input=""
+            setInput={vi.fn()}
+            mentions={[]}
+            isProcessing={false}
+            handleSend={vi.fn()}
+            model="reasoning"
+            onModelChange={vi.fn()}
+          />
+        </QueryClientProvider>
+      </MemoryRouter>
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add files or mentions' }))
+    fireEvent.click(await screen.findByRole('option', { name: /Files and folders/ }))
+    fireEvent.change(picker as HTMLInputElement, { target: { files: [file] } })
+    expect(await screen.findByText(file.name)).toBeInTheDocument()
+    view.unmount()
+
+    await waitFor(() =>
+      expect(discardChatAttachmentsMock).toHaveBeenCalledWith('thread-1', [uploaded])
+    )
+    clickSpy.mockRestore()
   })
 })

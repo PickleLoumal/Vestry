@@ -4,6 +4,7 @@ import type { TransactionResponse } from '@/components/transactions/types'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatCurrency } from '@/lib/utils'
+import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { ArrowRight } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import type { SelectedMatrixCell } from './CategoryMatrixTable'
@@ -53,6 +54,7 @@ function DrilldownBody({
   const navigate = useNavigate()
   const { data, isLoading, isError } = useTransactionsList({
     categoryId: selected.categoryId,
+    rootCategoryId: selected.rootCategoryId,
     includeDescendants: true,
     startDate: range.start,
     endDate: range.end,
@@ -79,10 +81,7 @@ function DrilldownBody({
               {transactions.length} {transactions.length === 1 ? 'transaction' : 'transactions'}
             </span>
             <span className="text-sm font-light tabular-nums tracking-tight text-zinc-900">
-              {formatCurrency(total, totalCurrency, {
-                minimumFractionDigits: 0,
-                maximumFractionDigits: 0,
-              })}
+              {formatCurrency(total, totalCurrency, currencyMoneyOptions(totalCurrency))}
             </span>
           </div>
         ) : null}

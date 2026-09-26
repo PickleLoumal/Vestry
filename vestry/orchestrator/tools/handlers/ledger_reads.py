@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal
 from typing import Any
 
+from vestry.application.services.category_tools import read_categories
 from vestry.application.services.ledger_read_contract import (
     LedgerAccountsReadResponse,
     LedgerCardStatementReadResponse,
@@ -19,6 +19,7 @@ from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.application.services.ledger_transaction_query_contract import (
     validate_ledger_transaction_query_result,
 )
+from vestry.market.tools import MarketDataProvider
 
 
 def _parse_optional_string_list(value: Any) -> list[str] | None:
@@ -38,7 +39,12 @@ def _parse_optional_date(value: Any) -> date | None:
     return date.fromisoformat(str(value))
 
 
-def build_ledger_read_handlers() -> dict[str, Any]:
+def build_ledger_read_handlers(
+    market_data_provider: MarketDataProvider,
+) -> dict[str, Any]:
+    def read_service() -> LedgerReadService:
+        return LedgerReadService(market_data_provider=market_data_provider)
+
     async def ledger_transactions_query(arguments: dict[str, Any]) -> dict[str, Any]:
         requested_sort_by = str(arguments.get("sort_by") or "transaction_date")
         requested_currencies = _parse_optional_string_list(
@@ -55,7 +61,7 @@ def build_ledger_read_handlers() -> dict[str, Any]:
             if cross_currency_amount_sort_fallback
             else requested_sort_by
         )
-        result = await LedgerReadService().query_transactions(
+        result = await read_service().query_transactions(
             as_of=date.fromisoformat(str(arguments["as_of"])),
             start_date=_parse_optional_date(arguments.get("start_date")),
             end_date=_parse_optional_date(arguments.get("end_date")),
@@ -107,7 +113,7 @@ def build_ledger_read_handlers() -> dict[str, Any]:
         return result
 
     async def ledger_accounts_read(_arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await LedgerReadService().accounts_summary()
+        result = await read_service().accounts_summary()
         result = LedgerAccountsReadResponse.model_validate(result).model_dump(
             mode="json"
         )
@@ -116,25 +122,13 @@ def build_ledger_read_handlers() -> dict[str, Any]:
     async def ledger_merchant_spending_summary(
         arguments: dict[str, Any],
     ) -> dict[str, Any]:
-        raw_thresholds = arguments.get("small_charge_max_by_currency")
-        thresholds = (
-            {
-                str(currency): Decimal(str(amount))
-                for currency, amount in raw_thresholds.items()
-            }
-            if isinstance(raw_thresholds, Mapping)
-            else None
-        )
-        result = await LedgerReadService().merchant_spending_summary(
+        result = await read_service().merchant_spending_summary(
             as_of=date.fromisoformat(str(arguments["as_of"])),
             start_date=date.fromisoformat(str(arguments["start_date"])),
             end_date=_parse_optional_date(arguments.get("end_date")),
             account_ids=_parse_optional_string_list(arguments.get("account_ids")),
-            category_ids=_parse_optional_string_list(
-                arguments.get("category_ids")
-            ),
+            category_ids=_parse_optional_string_list(arguments.get("category_ids")),
             currencies=_parse_optional_string_list(arguments.get("currencies")),
-            small_charge_max_by_currency=thresholds,
             cursor=arguments.get("cursor"),
             limit=int(arguments.get("limit") or 20),
         )
@@ -144,7 +138,7 @@ def build_ledger_read_handlers() -> dict[str, Any]:
         return result
 
     async def ledger_subscriptions_read(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await LedgerReadService().subscriptions_summary(
+        result = await read_service().subscriptions_summary(
             active_only=bool(arguments.get("active_only", True)),
             as_of=date.fromisoformat(str(arguments["as_of"])),
         )
@@ -154,7 +148,7 @@ def build_ledger_read_handlers() -> dict[str, Any]:
         return result
 
     async def ledger_card_statement_read(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await LedgerReadService().card_statement_preview(
+        result = await read_service().card_statement_preview(
             account_id=arguments.get("account_id")
         )
         result = LedgerCardStatementReadResponse.model_validate(result).model_dump(
@@ -168,7 +162,7 @@ def build_ledger_read_handlers() -> dict[str, Any]:
         raw_as_of = str(arguments.get("as_of") or "").strip()
         if not raw_as_of:
             raise ValueError("as_of is required")
-        result = await LedgerReadService().credit_card_payment_options(
+        result = await read_service().credit_card_payment_options(
             account_id=arguments.get("account_id"),
             as_of=date.fromisoformat(raw_as_of),
         )
@@ -183,7 +177,7 @@ def build_ledger_read_handlers() -> dict[str, Any]:
         raw_as_of = str(arguments.get("as_of") or "").strip()
         if not raw_as_of:
             raise ValueError("as_of is required")
-        result = await LedgerReadService().upcoming_payments(
+        result = await read_service().upcoming_payments(
             as_of=date.fromisoformat(raw_as_of),
             horizon_days=int(arguments.get("horizon_days") or 7),
             include_overdue=bool(arguments.get("include_overdue", True)),
@@ -197,6 +191,7 @@ def build_ledger_read_handlers() -> dict[str, Any]:
     return {
         "ledger_transactions_query": ledger_transactions_query,
         "ledger_accounts_read": ledger_accounts_read,
+        "ledger_categories_read": read_categories,
         "ledger_merchant_spending_summary": ledger_merchant_spending_summary,
         "ledger_subscriptions_read": ledger_subscriptions_read,
         "ledger_card_statement_read": ledger_card_statement_read,

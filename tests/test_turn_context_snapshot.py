@@ -61,7 +61,7 @@ def test_business_date_is_pinned_at_admission_and_survives_resume(
     assert resumed.business_date == "2026-08-05"
     assert resumed.timezone == "Asia/Shanghai"
     assert resumed.intent_resume is not None
-    with resumed.install_runtime_scopes(memory_service=None):
+    with resumed.install_runtime_scopes():
         assert ledger_business_date() == date(2026, 8, 5)
 
 
@@ -137,7 +137,7 @@ def test_chat_stream_context_round_trips_turn_request_metadata() -> None:
     tool_runtime_state = {
         "discovered_capabilities": [
             {
-                "tool_ref": "risk_optimize_allocation@1",
+                "tool_ref": "synthetic_read@1",
                 "schema_digest": "sha256:schema",
                 "catalog_revision": "sha256:catalog",
                 "discovered_at_turn": 1,
@@ -398,7 +398,7 @@ def test_permission_resume_restores_complete_original_turn_context() -> None:
     assert resumed.tool_runtime_state == {"discovered_capabilities": []}
 
 
-def test_turn_context_helpers_build_tool_pool_and_skill_activation_scope() -> None:
+def test_turn_context_helpers_build_tool_pool_and_skill_assignment() -> None:
     context = TurnContextSnapshot.from_chat_stream(
         run_id="run-3",
         query="Budget help",
@@ -416,11 +416,7 @@ def test_turn_context_helpers_build_tool_pool_and_skill_activation_scope() -> No
         route="vestry_loop",
         mode="chat",
     )
-    assert context.skill_activation_context() == {
-        "current_route": "/budgets/2026-04",
-        "active_ledger_id": "demo",
-        "actor_role": None,
-    }
+    assert context.allowed_skill_ids_for_turn() is None
 
 
 def test_automation_context_scopes_tools_skills_and_grants() -> None:
@@ -466,6 +462,7 @@ def test_automation_context_scopes_tools_skills_and_grants() -> None:
     restored = TurnContextSnapshot.from_turn_request(context.to_turn_request())
 
     assert restored.automation_skill_ids() == ("dream-profile",)
+    assert restored.allowed_skill_ids_for_turn() == ("dream-profile",)
     observation = restored.automation_trigger_evidence()[0]
     assert observation.numeric_value == Decimal("400.00")
     assert observation.scope == "user_financial"
@@ -508,6 +505,7 @@ def test_automation_web_search_adds_only_the_native_search_tools() -> None:
     assert restored.tool_pool_request().enabled_tool_names == frozenset(
         {"automation_finalize", "web_search"}
     )
+    assert restored.allowed_skill_ids_for_turn() == ()
 
 
 def test_automation_context_preserves_canonical_capability_snapshot() -> None:
@@ -556,7 +554,7 @@ def test_runtime_scope_exposes_provider_model_for_domain_tools() -> None:
         extra_metadata={"model_profile_id": "glm-5.2-effort-max"},
     )
 
-    with context.install_runtime_scopes(memory_service=None):
+    with context.install_runtime_scopes():
         assert get_runtime_provider() == "glm"
         assert get_runtime_provider_model() == "glm-5.2"
         assert get_runtime_model_profile_id() == "glm-5.2-effort-max"
@@ -581,7 +579,7 @@ def test_runtime_scope_resets_ledger_owner_after_exception() -> None:
     try:
         with (
             pytest.raises(RuntimeError, match="boom"),
-            context.install_runtime_scopes(memory_service=None),
+            context.install_runtime_scopes(),
         ):
             assert get_ledger_owner_user_id() == "tenant-4"
             raise RuntimeError("boom")

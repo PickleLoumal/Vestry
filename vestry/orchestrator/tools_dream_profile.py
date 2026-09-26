@@ -22,12 +22,14 @@ from vestry.orchestrator.runtime_context import (
     get_runtime_run_id,
 )
 from vestry.orchestrator.tool_contract import (
+    ExecutionMode,
     ResourceClaim,
     ToolCatalogSpec,
     ToolDef,
     ToolDisplaySpec,
     ToolEvidenceSpec,
     ToolResultSpec,
+    ToolRuntimeSpec,
     ToolSemanticsSpec,
 )
 from vestry.orchestrator.tool_result_store import project_model_output
@@ -174,9 +176,7 @@ class _DreamQueryScopeResult(_DreamToolResult):
             or not self.reporting_currency.isupper()
         ):
             raise ValueError("Dream query scope currency is not canonical")
-        expected = scope_fingerprint(
-            self.model_dump(exclude={"scope_fingerprint"})
-        )
+        expected = scope_fingerprint(self.model_dump(exclude={"scope_fingerprint"}))
         if self.scope_fingerprint != expected:
             raise ValueError("Dream query scope fingerprint mismatch")
         return self
@@ -306,9 +306,7 @@ def _project_dream_snapshot_for_model(output: Any) -> Any:
         if not isinstance(raw_block, dict):
             continue
         candidate = {
-            key: raw_block[key]
-            for key in ("block_id", "markdown")
-            if key in raw_block
+            key: raw_block[key] for key in ("block_id", "markdown") if key in raw_block
         }
         trial = {
             **projected,
@@ -341,10 +339,7 @@ def _project_dream_snapshot_for_model(output: Any) -> Any:
     # anyway from crowding out an otherwise-small editable block.
     projected["evidence"] = model_evidence
     evidence = projected["evidence"]
-    while (
-        _json_chars(projected) > _DREAM_SNAPSHOT_MODEL_MAX_CHARS
-        and evidence
-    ):
+    while _json_chars(projected) > _DREAM_SNAPSHOT_MODEL_MAX_CHARS and evidence:
         evidence.pop()
         projection["state"] = "partial"
         projection["omitted_evidence_count"] += 1
@@ -446,9 +441,7 @@ def _dream_automation_memory_bullets(
     result: _DreamCommitResult,
 ) -> tuple[str, ...]:
     if result.decision == "update":
-        return (
-            "Dream profile consolidation committed an updated profile revision.",
-        )
+        return ("Dream profile consolidation committed an updated profile revision.",)
     return (
         "Dream profile consolidation recorded a no-change evaluation and retained "
         "the current profile revision.",
@@ -561,6 +554,7 @@ def make_dream_profile_tool_defs(
             "replacement document."
         ),
         semantics=ToolSemanticsSpec(),
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
         results=ToolResultSpec(
             output_schema=_DreamCommitResult.model_json_schema(),
             validate_output=_DreamCommitResult.model_validate,

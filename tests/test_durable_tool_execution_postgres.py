@@ -19,8 +19,11 @@ import pytest
 from vestry.attribution.run import AttributionRun
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.orchestrator.tool_contract import (
+    ExecutionMode,
+    ResourceClaim,
     ToolCatalogSpec,
     ToolDef,
+    ToolRuntimeSpec,
     ToolSemanticsSpec,
 )
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
@@ -31,6 +34,7 @@ from vestry.runtime.durable_intent import (
     IntentFrontierCheckpoint,
     stable_payload_sha256,
 )
+from vestry.runtime.loop_state import ResponsesLoopState
 
 
 def _database_dsn(dsn: str, database: str) -> str:
@@ -146,10 +150,14 @@ async def test_postgres_audit_distinguishes_logical_dedupe_replay_and_physical()
             handler({"account_id": "cash"}, call_id="provider-call-a"),
             handler({"account_id": "cash"}, call_id="provider-call-b"),
         )
-        assert first == second == {
-            "balance": "125.00",
-            "source_revision": "ledger-revision-7",
-        }
+        assert (
+            first.canonical_payload()
+            == second.canonical_payload()
+            == {
+                "balance": "125.00",
+                "source_revision": "ledger-revision-7",
+            }
+        )
         assert physical_calls == 1
 
         # A fresh runtime wrapper simulates recovery/a new worker: the provider
@@ -219,7 +227,7 @@ async def test_postgres_audit_distinguishes_logical_dedupe_replay_and_physical()
             provider_turn=0,
             tool_name="ledger_write",
             arguments=write_arguments,
-            read_only=False,
+            execution_mode=ExecutionMode.EXTERNAL_WRITE,
         )
         assert await store.admit_tool_execution_attempt(
             user_id=user_id,
@@ -259,7 +267,7 @@ async def test_postgres_audit_distinguishes_logical_dedupe_replay_and_physical()
                     lease_id, lease_expires_at
                 )
                 VALUES (
-                    $1, $2, $3, $4, 'claimed', '{}'::jsonb,
+                    $1, $2, $3, $4, 'claimed', $6::jsonb,
                     $5::uuid, NOW() + INTERVAL '5 minutes'
                 )
                 """,
@@ -268,6 +276,9 @@ async def test_postgres_audit_distinguishes_logical_dedupe_replay_and_physical()
                 continuation_call_id,
                 run_id,
                 continuation_lease_id,
+                json.dumps({
+                    "loop_state": ResponsesLoopState.create().model_dump(mode="json")
+                }),
             )
 
         takeover = await store.claim_for_tool_continuation(
@@ -325,10 +336,14 @@ async def test_postgres_audit_distinguishes_logical_dedupe_replay_and_physical()
             input_schema={"type": "object", "properties": {}},
             handler=ledger_write,
             description_builder="Write one ledger transaction",
+            runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
             semantics=ToolSemanticsSpec(
                 requires_user_interaction=True,
             ),
-            catalog=ToolCatalogSpec(permission_class="write"),
+            catalog=ToolCatalogSpec(
+                permission_class="write",
+                resource_claims=(ResourceClaim("ledger", "*", "write"),),
+            ),
         )
         recovered_write = build_runtime_tool_handlers(
             custom_tool_handlers={"ledger_write": ledger_write},

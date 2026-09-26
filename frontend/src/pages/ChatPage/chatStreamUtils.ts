@@ -1,9 +1,4 @@
 import {
-  type AnswerDocument,
-  type AttributionGraphSnapshot,
-  parseAttributedAnswer,
-} from '@/shared/api/attribution'
-import {
   type PostHocVerificationRecord,
   parsePostHocVerificationRecord,
 } from '@/shared/api/posthocVerification'
@@ -16,17 +11,23 @@ import {
   type ToolPermissionResolvedEvent,
   type UsageSummary,
   normalizeToolDisplay,
+  parseArtifactPayloadsForAnswer,
   parseProposalGroupFromToolOutput,
   parseProposalGroupPayload,
 } from '@/shared/api/streaming'
 import { getActiveProfileTimezone } from '@/shared/profileTimezone'
-import { SESSION_STORAGE_KEY } from '@/shared/userStorage'
+import {
+  type AnswerDocument,
+  type AttributionGraphSnapshot,
+  parseAttributedAnswer,
+} from '@vestry/runtime-contracts'
 import type { ChatMention } from './mentions/types'
 import type { ProposalGroupView } from './proposals/types'
 import type {
   ChatMessage,
   RunTimelineItem,
   ThinkingTimelineEvent,
+  ToolActivityDetails,
   ToolPermissionState,
 } from './types'
 import { getTimeCode } from './utils'
@@ -38,7 +39,7 @@ export const MAX_THINKING_STEPS = 200
 export const THROTTLE_INTERVAL_MS = 50
 
 /** Persist last active session between refreshes */
-export { SESSION_STORAGE_KEY }
+export { SESSION_STORAGE_KEY } from '@/shared/userStorage'
 export const MODEL_STORAGE_KEY = 'vestry_model'
 
 export const scopedChatStorageKey = (baseKey: string, userId: string | null | undefined): string =>
@@ -177,7 +178,7 @@ const buildSidecarLog = (
   agent: LogChunk['agent'],
   context: SidecarActivityContext,
   metadata?: Record<string, unknown>
-): ThinkingTimelineEvent => ({
+): LogChunk => ({
   type: 'log',
   agent,
   action,
@@ -213,19 +214,12 @@ export const retrievalSidecarToActivitySteps = (
 export const verificationSidecarToActivityStep = (
   event: VerificationSidecarEvent,
   context: SidecarActivityContext = {}
-): ThinkingTimelineEvent => {
+): LogChunk => {
   const evidenceCount = event.checked_mention_count
-  const citationCount = event.checked_citation_group_count ?? 0
   const checkedSummary =
     evidenceCount > 0
-      ? `${evidenceCount} evidence ${evidenceCount === 1 ? 'reference' : 'references'}${
-          citationCount > 0
-            ? ` across ${citationCount} citation ${citationCount === 1 ? 'group' : 'groups'}`
-            : ''
-        }`
-      : citationCount > 0
-        ? `${citationCount} citation ${citationCount === 1 ? 'group' : 'groups'}`
-        : null
+      ? `${evidenceCount} evidence ${evidenceCount === 1 ? 'reference' : 'references'}`
+      : null
   return buildSidecarLog(
     event.status === 'passed'
       ? checkedSummary
@@ -249,9 +243,122 @@ export const verificationSidecarToActivityStep = (
       checked_claim_count: event.checked_claim_count,
       checked_mention_count: event.checked_mention_count,
       checked_formula_count: event.checked_formula_count,
-      checked_citation_group_count: citationCount,
     }
   )
+}
+
+/**
+ * Canonical projection from one live/replayed runtime sidecar event into the ordered
+ * Work timeline. Events that belong to another surface intentionally project
+ * to no timeline items.
+ */
+export const runtimeEventToRunTimelineItems = (
+  event: RuntimeStreamEvent,
+  context: SidecarActivityContext = {}
+): RunTimelineItem[] => {
+  switch (event.event) {
+    case 'work_update':
+      return [
+        {
+          kind: 'work_update',
+          itemId: event.item_id,
+          providerTurn: event.provider_turn,
+          state: event.state,
+          labelKey: event.label_key,
+          relatedCallIds: [...event.related_call_ids],
+        },
+      ]
+    case 'work_activity':
+      return [
+        {
+          kind: 'work_activity',
+          itemId: event.item_id,
+          activityKey: event.activity_key,
+          status: event.status,
+          durationMs: event.duration_ms,
+          metadata: { ...event.metadata },
+          details: event.details,
+        },
+      ]
+    case 'retrieval':
+      return retrievalSidecarToActivitySteps(event, context).flatMap((step, index) =>
+        step.type === 'log'
+          ? [
+              {
+                kind: 'activity' as const,
+                itemId: `${event.run_id}:${event.sequence}:${index}`,
+                step,
+              },
+            ]
+          : []
+      )
+    case 'tool_permission_request':
+    case 'tool_permission_resolved': {
+      const permission =
+        event.event === 'tool_permission_request'
+          ? toolPermissionFromRuntimeRequest(event)
+          : toolPermissionFromRuntimeResolved(event)
+      const kind =
+        normalizeToolDisplay(event.display)?.interaction_kind === 'question'
+          ? 'ask_question'
+          : 'permission'
+      return [{ kind, callId: event.call_id, permission }]
+    }
+    case 'tool_result': {
+      const display = normalizeToolDisplay(event.display)
+      return [
+        {
+          kind: 'tool',
+          callId: event.call_id,
+          toolName: event.tool_name,
+          itemId: event.item_id,
+          outputIndex: event.output_index,
+          providerTurn: event.provider_turn,
+          step: {
+            type: 'log',
+            agent: 'orchestrator',
+            action: `${event.status === 'success' ? 'Completed' : 'Failed'} ${event.tool_name}`,
+            timestamp: context.timestamp,
+            elapsed_ms: context.elapsedMs,
+            metadata: {
+              tool: event.tool_name,
+              call_id: event.call_id,
+              status: event.status,
+              summary: event.summary,
+              duration_ms: event.duration_ms,
+              outcome: event.outcome,
+              ...(display ? { display } : {}),
+            },
+          },
+          display,
+          ...(event.execution_group ? { executionGroup: event.execution_group } : {}),
+          details: {
+            status: event.status,
+            summary: event.summary,
+            output: event.output,
+            artifacts: event.artifacts,
+            durationMs: event.duration_ms,
+            outcome: event.outcome,
+          },
+        },
+      ]
+    }
+    case 'verification': {
+      const step = verificationSidecarToActivityStep(event, context)
+      return [
+        {
+          kind: 'verification',
+          itemId: `${event.run_id}:${event.sequence}`,
+          verifier: event.verifier ?? 'verification',
+          status: event.status,
+          summary: event.summary,
+          step,
+        },
+      ]
+    }
+    default:
+      return []
+  }
 }
 
 export const normalizeThinkingTimeline = (value: unknown): ThinkingTimelineEvent[] => {
@@ -727,6 +834,15 @@ export const runTimelineItemKey = (item: RunTimelineItem): string => {
   }
 }
 
+const mergeToolActivityDetails = (
+  base: ToolActivityDetails | undefined,
+  overlay: ToolActivityDetails | undefined
+): ToolActivityDetails | undefined => {
+  if (!base) return overlay
+  if (!overlay) return base
+  return { ...base, ...overlay, status: overlay.status }
+}
+
 const mergeToolRunTimelineItem = (
   previous: Extract<RunTimelineItem, { kind: 'tool' }>,
   next: Extract<RunTimelineItem, { kind: 'tool' }>
@@ -756,8 +872,7 @@ const mergeToolRunTimelineItem = (
       ...next,
       ...previous,
       display: previousDisplay,
-      details:
-        previous.details || next.details ? { ...next.details, ...previous.details } : undefined,
+      details: mergeToolActivityDetails(next.details, previous.details),
       step: {
         ...next.step,
         ...previous.step,
@@ -791,8 +906,7 @@ const mergeToolRunTimelineItem = (
     ...previous,
     ...next,
     display: mergedDisplay,
-    details:
-      previous.details || next.details ? { ...previous.details, ...next.details } : undefined,
+    details: mergeToolActivityDetails(previous.details, next.details),
     step: {
       ...previous.step,
       ...next.step,
@@ -1023,8 +1137,16 @@ export type LlmPricingTier = {
 
 /** Published on-demand rates (USD / MTok). Update when provider price cards change. */
 export const LLM_PRICING_BY_MODEL: Record<string, LlmPricingTier> = {
-  'gemini-3.5-flash': { inputPerMTok: 1.5, outputPerMTok: 9.0, billReasoningAsOutput: true },
-  'gemini-3-flash-preview': { inputPerMTok: 0.5, outputPerMTok: 3.0, billReasoningAsOutput: true },
+  'gemini-3.5-flash': {
+    inputPerMTok: 1.5,
+    outputPerMTok: 9.0,
+    billReasoningAsOutput: true,
+  },
+  'gemini-3-flash-preview': {
+    inputPerMTok: 0.5,
+    outputPerMTok: 3.0,
+    billReasoningAsOutput: true,
+  },
   'grok-4.5': { inputPerMTok: 2.0, outputPerMTok: 6.0 },
   'grok-4.5-latest': { inputPerMTok: 2.0, outputPerMTok: 6.0 },
   'grok-4.3-latest': { inputPerMTok: 1.25, outputPerMTok: 2.5 },
@@ -1105,7 +1227,8 @@ export const buildUserMessage = (
   query: string,
   mentions?: ChatMention[],
   clientUserMessageId?: string,
-  images?: import('@/components/chat/chatTurnQueue').ChatImageAttachment[]
+  images?: import('@/components/chat/chatTurnQueue').ChatImageAttachment[],
+  files?: import('@/components/chat/chatTurnQueue').ChatFileAttachment[]
 ): ChatMessage => ({
   id: messageId,
   role: 'user',
@@ -1113,6 +1236,7 @@ export const buildUserMessage = (
   ...(clientUserMessageId ? { clientUserMessageId } : {}),
   mentions: mentions && mentions.length > 0 ? mentions : undefined,
   images: images && images.length > 0 ? images : undefined,
+  files: files && files.length > 0 ? files : undefined,
   timestamp: getTimeCode(),
 })
 
@@ -1162,7 +1286,16 @@ export const buildChatHistoryFromHistory = (
         ? item.duration_ms
         : durationMsFromRunCompletedHistory(item.thinking_steps)
 
-    const artifacts = succeeded && Array.isArray(item.artifacts) ? item.artifacts : []
+    const attributedAnswer = succeeded
+      ? parseAttributedAnswer({
+          document: item.document,
+          attribution: item.attribution,
+        })
+      : null
+    const artifacts =
+      succeeded && attributedAnswer
+        ? parseArtifactPayloadsForAnswer(item.artifacts ?? [], attributedAnswer)
+        : []
     const proposalGroups = succeeded ? normalizeStoredProposalGroups(item.proposal_groups) : []
     const toolPermissions = succeeded ? normalizeStoredToolPermissions(item.tool_permissions) : []
     const questionTimeline: RunTimelineItem[] = toolPermissions.flatMap((permission) =>
@@ -1170,9 +1303,6 @@ export const buildChatHistoryFromHistory = (
         ? [{ kind: 'ask_question', callId: permission.callId, permission }]
         : []
     )
-    const attributedAnswer = succeeded
-      ? parseAttributedAnswer({ document: item.document, attribution: item.attribution })
-      : null
     const postHocVerification: PostHocVerificationRecord | null =
       succeeded && item.posthoc_verification != null
         ? parsePostHocVerificationRecord(item.posthoc_verification)

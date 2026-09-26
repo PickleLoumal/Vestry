@@ -10,6 +10,7 @@ from vestry.ledger.db import session_scope
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
+from vestry.market.tools import MarketDataProvider
 
 _LEDGER_GLOBAL_SEARCH_SQL = text(
     r"""
@@ -200,6 +201,16 @@ _LEDGER_GLOBAL_SEARCH_SQL = text(
 class LedgerGlobalSearchRepository(LedgerRepositoryBase):
     """Search the five ledger-backed global-search entity types in one query."""
 
+    def __init__(
+        self,
+        ledger_id: str | None = None,
+        *,
+        market_data_provider: MarketDataProvider,
+        owner_user_id: str | None = None,
+    ) -> None:
+        super().__init__(ledger_id=ledger_id, owner_user_id=owner_user_id)
+        self._market_data_provider = market_data_provider
+
     async def search(
         self,
         query: str,
@@ -224,7 +235,9 @@ class LedgerGlobalSearchRepository(LedgerRepositoryBase):
         account_balances: dict[str, tuple[float | None, str | None]] = {}
         if account_ids:
             accounts = await LedgerAccountRepository(
-                ledger_id=str(ledger_id)
+                ledger_id=str(ledger_id),
+                market_data_provider=self._market_data_provider,
+                owner_user_id=self._owner_user_id,
             ).list_accounts()
             account_balances = {
                 str(account["id"]): (
@@ -241,7 +254,9 @@ class LedgerGlobalSearchRepository(LedgerRepositoryBase):
         installment_progress: dict[str, dict[str, Any]] = {}
         if installment_ids:
             installments = await LedgerInstallmentRepository(
-                ledger_id=str(ledger_id)
+                ledger_id=str(ledger_id),
+                market_data_provider=self._market_data_provider,
+                owner_user_id=self._owner_user_id,
             ).list()
             installment_progress = {
                 str(installment["id"]): {

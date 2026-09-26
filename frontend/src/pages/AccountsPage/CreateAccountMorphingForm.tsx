@@ -1,9 +1,16 @@
+import { AccountCardArtPicker, AccountCardDesignControl } from '@/components/accounts/AccountCardArtPicker'
 import { AccountCardColorPicker } from '@/components/accounts/AccountCardColorPicker'
 import { AccountCardInteractive } from '@/components/accounts/AccountCardInteractive'
-import { AccountLiquidityField } from '@/components/accounts/AccountLiquidityField'
+import { AccountLabelWithLast4 } from '@/components/accounts/AccountLabelWithLast4'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestrySelectionOption'
-import type { AccountCardColor } from '@/components/accounts/accountCardColor'
+import { type AccountCardColor, useAccountCardColor } from '@/components/accounts/accountCardColor'
+import {
+  ACCOUNT_DEBT_CLASS_OPTIONS,
+  ACCOUNT_LIQUIDITY_CLASS_OPTIONS,
+  type AccountDebtClass,
+  type AccountLiquidityClass,
+} from '@/components/accounts/accountClassification'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { ArrowDown01Icon, ArrowLeft01Icon } from '@/components/common/sharpArrowIcons'
 import { Button } from '@/components/ui/Button'
@@ -106,17 +113,20 @@ export interface CreateAccountMorphingSubmitData {
   openingBalance?: number
   openingBalanceAsOf?: string
   includeNetWorth?: boolean
-  isLiquid?: boolean
+  liquidityClass?: AccountLiquidityClass | null
+  debtClass?: AccountDebtClass | null
   notes?: string
   cardNetwork: CreateAccountCardNetwork
   cardLast4?: string | null
   cardColor?: AccountCardColor
+  cardArtId?: string | null
   creditCard?: CreditCardProfilePayload
   seedStatement?: SeedStatementPayload
 }
 
 interface CreateAccountMorphingFormProps {
   accounts: AccountResponse[]
+  existingAccountId?: string
   onSubmit: (data: CreateAccountMorphingSubmitData) => void | Promise<void>
   initialData?: Partial<CreateAccountMorphingSubmitData>
   onCancel?: () => void
@@ -158,6 +168,10 @@ function formatGroupedAmountInput(rawValue: string): string {
   const sign = negative ? '-' : ''
   if (!unsigned.includes('.')) return `${sign}${groupedInteger}`
   return `${sign}${groupedInteger}.${fractionParts.join('')}`
+}
+
+function formatInitialCurrencyAmount(amount: number | string, currency: string): string {
+  return typeof amount === 'number' ? formatCurrencyAmountForWire(amount, currency) : amount
 }
 
 function moneyPrecisionMessage(field: string, currency: string): string {
@@ -261,6 +275,7 @@ export function CreateAccountMorphingForm(props: CreateAccountMorphingFormProps)
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: This is the existing three-step Add account form state machine, exposed without its dialog shell for onboarding reuse.
 export function CreateAccountMorphingFormSurface({
   accounts,
+  existingAccountId,
   reservedAccountNames = [],
   onSubmit,
   reportingCurrency,
@@ -283,14 +298,22 @@ export function CreateAccountMorphingFormSurface({
   const [shake, setShake] = useState(false)
 
   const [cardColor, setCardColor] = useState<AccountCardColor>(initialData?.cardColor ?? 'blue')
+  const [cardArtId, setCardArtId] = useState<string | null>(initialData?.cardArtId ?? null)
   const [cardExpanded, setCardExpanded] = useState(false)
   const previewId = useId()
+  const [savedCardColor, setSavedCardColor] = useAccountCardColor(existingAccountId ?? previewId)
   const [name, setName] = useState(initialData?.name ?? '')
   const [accountKind, setAccountKind] = useState<CreateAccountKind>(
     initialData?.accountType ?? 'asset'
   )
   const [currencyCode, setCurrencyCode] = useState(
     initialData?.currencyCode ?? reportingCurrency ?? ''
+  )
+  const [liquidityClass, setLiquidityClass] = useState<AccountLiquidityClass>(
+    initialData?.liquidityClass ?? 'unclassified'
+  )
+  const [debtClass, setDebtClass] = useState<AccountDebtClass>(
+    initialData?.debtClass ?? 'unclassified'
   )
   const [cardNetwork, setCardNetwork] = useState<CreateAccountCardNetwork>(
     initialData?.cardNetwork ?? 'generic'
@@ -304,11 +327,10 @@ export function CreateAccountMorphingFormSurface({
         : formatGroupedAmountInput(String(initialData.openingBalance))
   )
   const [notes, setNotes] = useState(initialData?.notes ?? '')
-  const [isLiquid, setIsLiquid] = useState<boolean>(initialData?.isLiquid ?? true)
   const [creditLimit, setCreditLimit] = useState(
     initialData?.creditCard?.credit_limit == null
       ? ''
-      : formatCurrencyAmountForWire(initialData.creditCard.credit_limit, currencyCode)
+      : formatInitialCurrencyAmount(initialData.creditCard.credit_limit, currencyCode)
   )
   const [statementDay, setStatementDay] = useState(
     initialData?.creditCard?.statement_day == null
@@ -329,7 +351,7 @@ export function CreateAccountMorphingFormSurface({
   const [minimumPaymentFixedAmount, setMinimumPaymentFixedAmount] = useState(
     initialData?.creditCard?.minimum_payment_fixed_amount == null
       ? ''
-      : formatCurrencyAmountForWire(
+      : formatInitialCurrencyAmount(
           initialData.creditCard.minimum_payment_fixed_amount,
           currencyCode
         )
@@ -538,11 +560,13 @@ export function CreateAccountMorphingFormSurface({
         openingBalance: normalizeOpeningBalanceForAccountType(accountKind, parsedOpeningBalance),
         openingBalanceAsOf: getLocalDateKey(new Date(), timezone),
         includeNetWorth: initialData?.includeNetWorth ?? true,
-        isLiquid,
+        liquidityClass: accountKind === 'asset' ? liquidityClass : null,
+        debtClass: accountKind === 'liability' ? debtClass : null,
         notes: notes.trim() || undefined,
         cardNetwork,
         cardLast4: cardLast4 || null,
-        cardColor,
+        // Existing account appearance is saved by the shared controls immediately.
+        ...(!existingAccountId ? { cardColor, cardArtId } : {}),
         creditCard: isCreditCard
           ? {
               credit_limit: parsedCreditLimit,
@@ -732,6 +756,36 @@ export function CreateAccountMorphingFormSurface({
                 triggerClassName={cn(MORPH_SELECT_TRIGGER, 'min-w-0')}
               />
             </StepField>
+            {accountKind === 'asset' ? (
+              <StepField label="Liquidity" className="col-span-2">
+                <VestrySearchableSelection
+                  id={id('liquidity-class-select')}
+                  ariaLabel="Liquidity classification"
+                  value={liquidityClass}
+                  onValueChange={(value) => setLiquidityClass(value as AccountLiquidityClass)}
+                  options={[...ACCOUNT_LIQUIDITY_CLASS_OPTIONS]}
+                  placeholder="Classify liquidity"
+                  searchPlaceholder="Search liquidity class"
+                  emptyText="No liquidity class found"
+                  triggerClassName={MORPH_SELECT_TRIGGER}
+                />
+              </StepField>
+            ) : null}
+            {accountKind === 'liability' ? (
+              <StepField label="Debt type" className="col-span-2">
+                <VestrySearchableSelection
+                  id={id('debt-class-select')}
+                  ariaLabel="Debt classification"
+                  value={debtClass}
+                  onValueChange={(value) => setDebtClass(value as AccountDebtClass)}
+                  options={[...ACCOUNT_DEBT_CLASS_OPTIONS]}
+                  placeholder="Classify debt"
+                  searchPlaceholder="Search debt class"
+                  emptyText="No debt class found"
+                  triggerClassName={MORPH_SELECT_TRIGGER}
+                />
+              </StepField>
+            ) : null}
           </StepChild>
         </>
       )
@@ -982,7 +1036,6 @@ export function CreateAccountMorphingFormSurface({
           ) : null}
 
           <StepChild i={2} cascade={cascade} className="flex flex-col gap-3.5">
-            <AccountLiquidityField value={isLiquid} onChange={setIsLiquid} />
             <StepField label="Notes" htmlFor={id(notesId)}>
               <textarea
                 id={id(notesId)}
@@ -1006,14 +1059,27 @@ export function CreateAccountMorphingFormSurface({
             <SummaryRow label="Type">
               {ACCOUNT_KIND_OPTIONS.find((option) => option.value === accountKind)?.label}
             </SummaryRow>
+            {accountKind === 'asset' ? (
+              <SummaryRow label="Liquidity">
+                {
+                  ACCOUNT_LIQUIDITY_CLASS_OPTIONS.find((option) => option.value === liquidityClass)
+                    ?.label
+                }
+              </SummaryRow>
+            ) : null}
+            {accountKind === 'liability' ? (
+              <SummaryRow label="Debt type">
+                {ACCOUNT_DEBT_CLASS_OPTIONS.find((option) => option.value === debtClass)?.label}
+              </SummaryRow>
+            ) : null}
             <SummaryRow label="Card">
-              {CARD_NETWORK_OPTIONS.find((option) => option.value === cardNetwork)?.label} ••••{' '}
-              {cardLast4}
+              <AccountLabelWithLast4 last4={cardLast4}>
+                <span>
+                  {CARD_NETWORK_OPTIONS.find((option) => option.value === cardNetwork)?.label}
+                </span>
+              </AccountLabelWithLast4>
             </SummaryRow>
             <SummaryRow label="Currency">{currencyCode}</SummaryRow>
-            <SummaryRow label="Liquidity">
-              {isLiquid ? 'Liquid' : 'Non-liquid'}
-            </SummaryRow>
             <SummaryRow label={isCreditCard ? 'Current owed' : 'Balance'} emphasized>
               <span className="tabular-nums">
                 {openingBalance || '0'} {currencyCode}
@@ -1048,7 +1114,7 @@ export function CreateAccountMorphingFormSurface({
             <div className="mb-4">
               <AccountCardInteractive
                 account={{
-                  id: previewId,
+                  id: existingAccountId ?? previewId,
                   name: name.trim() || 'Your account',
                   type: accountKind,
                   currency_code: currencyCode || 'XXX',
@@ -1057,16 +1123,27 @@ export function CreateAccountMorphingFormSurface({
                     parseMoney(openingBalance, currencyCode || 'XXX') ?? 0
                   ),
                   include_net_worth: initialData?.includeNetWorth ?? true,
-                  is_liquid: isLiquid,
                   card_network: cardNetwork,
                   card_last4: cardLast4.padEnd(4, '•'),
                 }}
                 expanded={cardExpanded}
                 onExpandedChange={setCardExpanded}
-                color={cardColor}
+                color={existingAccountId ? undefined : cardColor}
+                artId={existingAccountId ? undefined : cardArtId}
+                artworkOnly={Boolean(existingAccountId)}
                 animateBalance
               />
-              <AccountCardColorPicker value={cardColor} onChange={setCardColor} />
+              <AccountCardColorPicker
+                value={existingAccountId ? savedCardColor : cardColor}
+                onChange={existingAccountId ? setSavedCardColor : setCardColor}
+              />
+              <div className="flex justify-center">
+                {existingAccountId ? (
+                  <AccountCardDesignControl accountId={existingAccountId} />
+                ) : (
+                  <AccountCardArtPicker value={cardArtId} onChange={setCardArtId} />
+                )}
+              </div>
             </div>
 
             <nav

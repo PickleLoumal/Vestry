@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import './ToolPermissionCard.testSupport'
 import type { ProposalGroupView } from '@/components/tool-permission/proposals/types'
-import { ToolPermissionCard } from '../ToolPermissionCard'
+import { ToolPermissionCard } from './ProposalCardHarness'
 import { setupToolPermissionCardMocks } from './ToolPermissionCard.testSupport'
 
 function paymentGroup(status = 'pending'): ProposalGroupView {

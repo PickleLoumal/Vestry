@@ -1,8 +1,9 @@
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.services.dream_consolidation import (
     DreamConsolidationService,
     DreamContextSection,
@@ -55,7 +56,7 @@ def test_profile_maintenance_basis_needs_no_financial_evidence() -> None:
         ledger_id="ledger-1",
         as_of="2026-08-22",
         timezone="Asia/Hong_Kong",
-        observed_at=datetime(2026, 8, 22, tzinfo=timezone.utc),
+        observed_at=datetime(2026, 8, 22, tzinfo=UTC),
         sections=(),
     )
 
@@ -70,7 +71,7 @@ def test_profile_maintenance_basis_needs_no_financial_evidence() -> None:
 def test_snapshot_evidence_basis_rejects_positional_and_container_refs() -> None:
     context = _goal_context(
         user_id="user-1",
-        observed_at=datetime(2026, 8, 22, tzinfo=timezone.utc),
+        observed_at=datetime(2026, 8, 22, tzinfo=UTC),
         captured_at="2026-08-22T00:00:00+00:00",
     )
     operations = _normalize_consolidation_operations(
@@ -139,7 +140,7 @@ async def test_commit_uses_issued_snapshot_when_authoritative_context_changes(
         base_revision_id=None,
         content_markdown="## Position\nOld.",
     )
-    observed_at = datetime(2026, 8, 13, tzinfo=timezone.utc)
+    observed_at = datetime(2026, 8, 13, tzinfo=UTC)
     context_reader = _SequenceContextReader(
         _goal_context(
             user_id=user_id,
@@ -157,6 +158,7 @@ async def test_commit_uses_issued_snapshot_when_authoritative_context_changes(
         memory_service=memory,
         profile_service=profiles,
         context_reader=context_reader,
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     snapshot = await service.snapshot(user_id=user_id)
@@ -181,8 +183,9 @@ async def test_commit_uses_issued_snapshot_when_authoritative_context_changes(
     assert result.created_revision is True
     assert result.evaluation is not None
     assert (
-        result.evaluation.context_snapshot["sections"]["goals"]["value"]["items"]
-        [0]["funding"]["current_amount"]
+        result.evaluation.context_snapshot["sections"]["goals"]["value"]["items"][0][
+            "funding"
+        ]["current_amount"]
         == "25000.00"
     )
     assert context_reader.call_count == 1
@@ -200,7 +203,7 @@ async def test_commit_blocks_only_when_profile_revision_changed(
         base_revision_id=None,
         content_markdown="## Position\nOld.",
     )
-    observed_at = datetime(2026, 8, 13, tzinfo=timezone.utc)
+    observed_at = datetime(2026, 8, 13, tzinfo=UTC)
     service = DreamConsolidationService(
         memory_service=memory,
         profile_service=profiles,
@@ -211,6 +214,7 @@ async def test_commit_blocks_only_when_profile_revision_changed(
                 captured_at="2026-08-13T02:11:30+00:00",
             )
         ),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     snapshot = await service.snapshot(user_id=user_id)
@@ -257,13 +261,14 @@ async def test_commit_returns_typed_conflict_for_transaction_race(
     )
     context = _goal_context(
         user_id=user_id,
-        observed_at=datetime(2026, 8, 13, tzinfo=timezone.utc),
+        observed_at=datetime(2026, 8, 13, tzinfo=UTC),
         captured_at="2026-08-13T02:11:30+00:00",
     )
     service = DreamConsolidationService(
         memory_service=memory,
         profile_service=profiles,
         context_reader=_FixedContextReader(context),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
     snapshot = await service.snapshot(user_id=user_id)
     block = snapshot.document.blocks[0]
@@ -299,13 +304,14 @@ async def test_snapshot_issuance_is_immutable_and_idempotent(automation_db) -> N
     profiles = DreamProfileService(memory_service=memory)
     context = _goal_context(
         user_id=user_id,
-        observed_at=datetime(2026, 8, 13, tzinfo=timezone.utc),
+        observed_at=datetime(2026, 8, 13, tzinfo=UTC),
         captured_at="2026-08-13T02:11:30+00:00",
     )
     service = DreamConsolidationService(
         memory_service=memory,
         profile_service=profiles,
         context_reader=_FixedContextReader(context),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     first = await service.snapshot(user_id=user_id)
@@ -348,13 +354,14 @@ async def test_snapshot_issuance_reclaims_expired_unreferenced_inputs(
         )
     context = _goal_context(
         user_id=user_id,
-        observed_at=datetime(2026, 8, 13, tzinfo=timezone.utc),
+        observed_at=datetime(2026, 8, 13, tzinfo=UTC),
         captured_at="2026-08-13T02:11:30+00:00",
     )
     service = DreamConsolidationService(
         memory_service=memory,
         profile_service=DreamProfileService(memory_service=memory),
         context_reader=_FixedContextReader(context),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     await service.snapshot(user_id=user_id)
@@ -380,7 +387,7 @@ async def test_snapshot_identity_covers_exact_generation_time_context(
 ) -> None:
     memory, _store, user_id = automation_db
     profiles = DreamProfileService(memory_service=memory)
-    observed_at = datetime(2026, 8, 13, tzinfo=timezone.utc)
+    observed_at = datetime(2026, 8, 13, tzinfo=UTC)
     service = DreamConsolidationService(
         memory_service=memory,
         profile_service=profiles,
@@ -396,6 +403,7 @@ async def test_snapshot_identity_covers_exact_generation_time_context(
                 captured_at="2026-08-13T02:11:45+00:00",
             ),
         ),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     first = await service.snapshot(user_id=user_id)
@@ -410,13 +418,14 @@ async def test_commit_rejects_snapshot_not_issued_for_owner(automation_db) -> No
     profiles = DreamProfileService(memory_service=memory)
     context = _goal_context(
         user_id=user_id,
-        observed_at=datetime(2026, 8, 13, tzinfo=timezone.utc),
+        observed_at=datetime(2026, 8, 13, tzinfo=UTC),
         captured_at="2026-08-13T02:11:30+00:00",
     )
     service = DreamConsolidationService(
         memory_service=memory,
         profile_service=profiles,
         context_reader=_FixedContextReader(context),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     result = await service.commit(
@@ -439,7 +448,7 @@ async def test_structured_commit_is_atomic_and_idempotent(automation_db) -> None
         base_revision_id=None,
         content_markdown="## Position\nOld.",
     )
-    observed_at = datetime(2026, 7, 22, tzinfo=timezone.utc)
+    observed_at = datetime(2026, 7, 22, tzinfo=UTC)
     context = DreamContextSnapshot(
         user_id=user_id,
         ledger_id="ledger-dream-test",
@@ -461,6 +470,7 @@ async def test_structured_commit_is_atomic_and_idempotent(automation_db) -> None
         memory_service=memory,
         profile_service=profiles,
         context_reader=_FixedContextReader(context),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
     snapshot = await service.snapshot(user_id=user_id)
     snapshot_payload = snapshot.to_dict()

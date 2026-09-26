@@ -135,9 +135,7 @@ async def test_local_cutover_is_marker_guarded_and_idempotent() -> None:
     )
     assert MIGRATION_EXECUTION_TIMEOUT_SECONDS in first.timeouts
 
-    repeated = _Connection(
-        applied_markers={"20260816-deepseek-reasoning-effort-v2"}
-    )
+    repeated = _Connection(applied_markers={"20260816-deepseek-reasoning-effort-v2"})
     assert await migrate_deepseek_reasoning_effort(_Memory(repeated)) is False  # type: ignore[arg-type]
     assert not any(
         "canonical_deepseek_mode" in query for query, _args in repeated.commands
@@ -529,7 +527,7 @@ async def test_cutover_executes_on_disposable_local_and_cloud_layouts(
                             "provider": "deepseek",
                             "model": "deepseek-v4-pro",
                             "mode": "deepseek-v4-pro-effort-minimal",
-                        }
+                        },
                     }
                 }
             ),
@@ -579,7 +577,7 @@ async def test_cutover_executes_on_disposable_local_and_cloud_layouts(
                     'emitted_event',
                     '{"event":"tool_permission_request",'
                     '"run_id":"schema-v2","sequence":1,'
-                    '"call_id":"call-v2","tool_name":"quant_eval_formula",'
+                    '"call_id":"call-v2","tool_name":"analysis_exec",'
                     '"item_id":"call-v2","output_index":0,'
                     '"provider_turn":1}'::jsonb
                 ),
@@ -767,9 +765,7 @@ async def test_cutover_executes_on_disposable_local_and_cloud_layouts(
             json.dumps(
                 {
                     "provider": "deepseek",
-                    "runtime_metadata": {
-                        "provider_options": {"thinking": False}
-                    },
+                    "runtime_metadata": {"provider_options": {"thinking": False}},
                     "continuation_state": {
                         "provider": "deepseek",
                         "schema_version": 3,
@@ -791,9 +787,7 @@ async def test_cutover_executes_on_disposable_local_and_cloud_layouts(
             json.dumps(
                 {
                     "provider": "deepseek",
-                    "runtime_metadata": {
-                        "provider_options": {"thinking": False}
-                    },
+                    "runtime_metadata": {"provider_options": {"thinking": False}},
                     "continuation_state": {
                         "provider": "deepseek",
                         "schema_version": 2,
@@ -911,22 +905,19 @@ async def test_cutover_executes_on_disposable_local_and_cloud_layouts(
         )
         assert (
             await conn.fetchval(
-                "SELECT status FROM rag_intent_tool_executions "
-                "WHERE run_id = 'legacy'"
+                "SELECT status FROM rag_intent_tool_executions WHERE run_id = 'legacy'"
             )
             == "uncertain"
         )
         assert (
             await conn.fetchval(
-                "SELECT status FROM rag_intent_checkpoints "
-                "WHERE run_id = 'legacy'"
+                "SELECT status FROM rag_intent_checkpoints WHERE run_id = 'legacy'"
             )
             == "abandoned"
         )
         assert (
             await conn.fetchval(
-                "SELECT status FROM rag_intent_checkpoints "
-                "WHERE run_id = 'schema-v2'"
+                "SELECT status FROM rag_intent_checkpoints WHERE run_id = 'schema-v2'"
             )
             == "abandoned"
         )
@@ -953,8 +944,7 @@ async def test_cutover_executes_on_disposable_local_and_cloud_layouts(
         )
         assert (
             await conn.fetchval(
-                "SELECT status FROM rag_intent_checkpoints "
-                "WHERE run_id = 'schema-v3'"
+                "SELECT status FROM rag_intent_checkpoints WHERE run_id = 'schema-v3'"
             )
             == "active"
         )
@@ -967,8 +957,7 @@ async def test_cutover_executes_on_disposable_local_and_cloud_layouts(
         )
         assert (
             await conn.fetchval(
-                "SELECT status FROM rag_intent_checkpoints "
-                "WHERE run_id = 'completed'"
+                "SELECT status FROM rag_intent_checkpoints WHERE run_id = 'completed'"
             )
             == "completed"
         )
@@ -994,8 +983,7 @@ async def test_cutover_executes_on_disposable_local_and_cloud_layouts(
         assert continuation_states["call-ambiguous"] == ("completed", 2)
         assert (
             await conn.fetchval(
-                "SELECT run_id FROM rag_tool_continuations "
-                "WHERE call_id = 'call-v2'"
+                "SELECT run_id FROM rag_tool_continuations WHERE call_id = 'call-v2'"
             )
             == "schema-v2"
         )
@@ -1484,8 +1472,7 @@ async def test_cutover_executes_on_disposable_local_and_cloud_layouts(
         ):
             assert (
                 await conn.fetchval(
-                    "SELECT status FROM rag_intent_checkpoints "
-                    "WHERE run_id = $1",
+                    "SELECT status FROM rag_intent_checkpoints WHERE run_id = $1",
                     retired_run,
                 )
                 == "abandoned"
@@ -1530,8 +1517,7 @@ async def test_cutover_executes_on_disposable_local_and_cloud_layouts(
         )
         assert (
             await conn.fetchval(
-                "SELECT status FROM chat_turns "
-                "WHERE turn_id = 'loop-v9-permission'"
+                "SELECT status FROM chat_turns WHERE turn_id = 'loop-v9-permission'"
             )
             == "failed"
         )
@@ -1589,8 +1575,7 @@ async def test_cutover_executes_on_disposable_local_and_cloud_layouts(
 
         assert (
             await conn.fetchval(
-                "SELECT status FROM rag_intent_checkpoints "
-                "WHERE run_id = 'loop-v10'"
+                "SELECT status FROM rag_intent_checkpoints WHERE run_id = 'loop-v10'"
             )
             == "abandoned"
         )

@@ -50,6 +50,13 @@ points or substitute health snapshots for this series. Each point preserves the
 canonical factor-observation scope, source revision, derivation, availability,
 and evaluator identity. The healthy boundary is the chart baseline.
 
+Goal cash-flow windows use the shared `CashFlowWindow` calendar contract.
+Observations contain actual posted amounts through the observation date;
+monthly averages divide these amounts by the selected calendar-bucket count.
+An unfinished current month remains explicitly partial and is not extrapolated
+to a full-month forecast. Pre-v4 run-rate snapshots keep their original value
+kind and evaluator identity when replayed; new observations use v4 actuals.
+
 ## Global search
 
 Global search is one authenticated, actor-scoped read boundary across Ledger and

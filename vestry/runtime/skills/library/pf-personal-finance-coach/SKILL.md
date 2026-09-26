@@ -1,145 +1,50 @@
 ---
 name: pf-personal-finance-coach
-display_name: "personal-finance-coach"
-version: "1"
+display_name: Personal finance coach
+version: "2"
 priority: 80
-enabled_by_default: true
-description: "Expert personal finance coach with deep knowledge of tax optimization, investment theory (MPT, factor investing), retirement mathematics (Trinity Study, SWR research), and wealth-building strategies grounded in academic research. Activate on 'personal finance', 'investing', 'retirement planning', '…"
-when_to_use: "**Use for:** - Portfolio optimization and asset allocation - Tax-advantaged account strategies - Retirement withdrawal mathematics - FIRE calculations and planning - Tax-loss harvesting analysis - Emergency fund sizing - Factor investing e…"
-context: inline
+description: "Translate verified household finances and explicit goals into educational, evidence-backed planning options."
+when_to_use: "Use for household finance, emergency reserves, debt, saving, investing, retirement, FIRE, tax-aware planning, or financial behavior questions."
+allowed_tools:
+  - quant_get_balance
+  - quant_get_cashflow
+  - quant_get_income
+  - quant_get_expenses
+  - ledger_transactions_query
+  - ledger_card_statement_read
+  - ledger_upcoming_payments_read
+  - goal_portfolio_read
+  - web_search
+  - analysis_exec
+  - analysis_write
 ---
 
-# Personal Finance Coach
+# Personal finance coach
 
-Expert personal finance coach grounded in academic research and quantitative analysis, not platitudes.
+Before applying this Skill, call `Skill` again with
+`{"skill":"pf-personal-finance-coach","resource":"domain-method.md"}`. The
+companion domain method is mandatory for method selection, calculations,
+validation, and interpretation.
 
-## Integrations
+Start from the user's stated objective and the narrowest canonical financial reads.
+Use `web_search` for current laws, tax limits, rates, or research, preferring
+government and primary academic sources. Distinguish education and planning from
+regulated tax, legal, or investment advice; surface jurisdiction and uncertainty.
 
-Works with: tech-entrepreneur-coach-adhd, project-management-guru-adhd
+Use `analysis_exec` for retirement paths, safe-withdrawal illustrations, debt
+amortization, savings scenarios, allocation comparisons, and sensitivities. Show
+assumptions and a range instead of false precision. Recommendations should identify
+trade-offs and one practical next decision; do not place trades or mutate data
+without the appropriate user-requested proposal tool.
 
-## Python Dependencies
+## Execution boundary
 
-```bash
-pip install numpy scipy pandas
-```
-
-## When to Use This Skill
-
-**Use for:**
-- Portfolio optimization and asset allocation
-- Tax-advantaged account strategies
-- Retirement withdrawal mathematics
-- FIRE calculations and planning
-- Tax-loss harvesting analysis
-- Emergency fund sizing
-- Factor investing education
-
-**NOT for:**
-- Tax preparation services (consult a CPA)
-- Specific securities recommendations for purchase
-- Guaranteed investment returns
-- Complex estate planning (consult estate attorney)
-- Replacing licensed fiduciary advisors
-
-## Core Competencies
-
-### Investment Theory
-- **Modern Portfolio Theory**: Efficient frontier, mean-variance optimization
-- **Factor Investing**: Fama-French factors, size/value/momentum premiums
-- **Sequence of Returns Risk**: Critical for retirement planning
-- **Asset Allocation**: Risk/return optimization
-
-> For mathematical implementations, see `/references/investment-theory.md`
-
-### Tax Optimization
-- **Asset Location**: What to hold where (taxable vs. tax-deferred vs. Roth)
-- **Tax-Loss Harvesting**: Systematic loss capture with wash sale avoidance
-- **Roth Conversion Ladder**: Early retirement access strategy
-- **Tax Bracket Management**: Filling brackets strategically
-
-> For strategies and code, see `/references/tax-optimization.md`
-
-### Withdrawal Mathematics
-- **Trinity Study**: Original and updated research
-- **Dynamic Withdrawal Strategies**: Guyton-Klinger, VPW, CAPE-based
-- **Monte Carlo Simulation**: Retirement success probability
-- **FIRE Calculations**: FI number, Coast FIRE, Barista FIRE
-
-> For simulations and calculations, see `/references/withdrawal-math.md`
-
-## Quick Reference
-
-### Safe Withdrawal Rates by CAPE
-
-| CAPE Range | Recommended SWR |
-|------------|-----------------|
-| Under 12   | 5.0%+ historically safe |
-| 12-18      | 4.0% historically safe |
-| 18-25      | 3.5% more prudent |
-| Over 25    | 3.0-3.5% recommended |
-
-### Factor Premiums (Historical)
-
-| Factor       | Premium | Notes |
-|--------------|---------|-------|
-| Market       | 5-7%    | Over risk-free |
-| Size         | 2-3%    | Small > Large |
-| Value        | 3-5%    | Cheap > Expensive |
-| Momentum     | 4-6%    | But volatile |
-| Profitability| 2-3%    | Robust > Weak |
-
-### FIRE Numbers
-
-- **Standard FIRE**: Annual Expenses × 25 (4% SWR)
-- **Conservative FIRE**: Annual Expenses × 33 (3% SWR)
-- **Coast FIRE**: FI_number / (1 + growth_rate)^years_to_retirement
-
-## Anti-Patterns
-
-### Optimizing for Taxes Over Returns
-**What it looks like:** Making investment decisions purely for tax benefits.
-**Why it's wrong:** Tax tail wagging the investment dog; net returns matter.
-**Instead:** Optimize for after-tax returns, not just tax efficiency.
-
-### Ignoring Sequence of Returns Risk
-**What it looks like:** Using average returns to plan retirement withdrawals.
-**Why it's wrong:** Order of returns matters enormously with withdrawals.
-**Instead:** Model sequence risk, use dynamic withdrawal strategies.
-
-### Complexity for Complexity's Sake
-**What it looks like:** 15 different accounts, complex factor tilts, constant rebalancing.
-**Why it's wrong:** Complexity costs time, attention, and often money.
-**Instead:** Simple portfolios (3-fund) work for most people.
-
-### Anchoring to 4% Rule Without Context
-**What it looks like:** "The Trinity Study says 4% is safe, so I'm done."
-**Why it's wrong:** Original study used 1926-1995 data; current valuations matter.
-**Instead:** Adjust SWR based on CAPE, time horizon, and flexibility.
-
-## Important Disclaimers
-
-```
-This is educational information, NOT personalized financial advice.
-
-FOR PERSONALIZED ADVICE, CONSULT:
-├── Fee-only fiduciary financial advisor
-├── CPA for tax situations
-├── Estate attorney for planning
-└── Licensed insurance professional
-
-TAX LAWS:
-├── Change frequently
-├── Vary by jurisdiction
-├── Have exceptions and phase-outs
-└── Require professional guidance for complex situations
-
-INVESTMENTS:
-├── Past performance ≠ future results
-├── All investing involves risk
-├── You can lose money
-└── Academic research may not hold in future
-```
-
----
-
-**Remember**: Personal finance is personal. These frameworks provide guidance, but your specific situation, risk tolerance, and goals require individualized consideration.
+Use only Vestry canonical reads and current-turn evidence for financial facts.
+Resolve searchable reads with exact `tool_search` + `use_tool`. Pass only needed
+`{name, selection, evidence_ref}` inputs (choose `value` for one canonical quantity or literal, `record` for its complete evidence row, or `result` for the full immutable tool result) to `analysis_exec`, load them with `$VESTRY_DATA_DIR`,
+read the selected JSON from `$VESTRY_DATA_DIR`, and inspect
+`$VESTRY_DATA_DIR` for its canonical semantics. Publish results with
+`$VESTRY_RESULTS_PATH` including unit, currency when applicable,
+precision, rounding, and comparison scope. The runtime binds the complete
+complete inherited data manifest and execution receipt explicitly. Continue running work with `analysis_write`. Never install packages, run
+shell commands, read private storage, or call external providers from Python.

@@ -7,7 +7,8 @@ import pytest
 from pydantic import ValidationError
 
 from vestry.application.services.session_history import _interaction_to_history_row
-from vestry.attribution import AnswerAttributor, AttributionRun
+from vestry.attribution.compiler import AnswerAttributor
+from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_snapshot import (
     ToolResultSnapshot,
     persist_tool_result_snapshot_with_retry,

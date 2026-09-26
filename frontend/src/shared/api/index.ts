@@ -7,7 +7,7 @@
  * - Types: Auto-generated from OpenAPI via Orval
  * - Hooks: Auto-generated React Query hooks via Orval
  * - Fetcher: Custom fetch wrapper with auth (fetcher.ts)
- * - Runtime events: Hand-written Zod schemas used by the WebSocket client
+ * - Runtime contracts: Shared Zod schemas consumed by the frontend and CLI
  *
  * Usage:
  *   // Orval-generated hooks (preferred)
@@ -43,61 +43,16 @@ export type * from './generated/model'
 // Custom Fetcher
 // ============================================================================
 
-export { customFetch, ApiError, ValidationError } from './fetcher'
+export {
+  customFetch,
+  customFetchBlob,
+  ApiError,
+  ArtifactIntegrityError,
+  ValidationError,
+} from './fetcher'
 
 // ============================================================================
-// Legacy (deprecated - use Orval hooks instead)
-// ============================================================================
-
-/** @deprecated Use Orval-generated hooks instead */
-export { apiClient } from './client'
-
-/** @deprecated Use Orval-generated hooks instead */
-export { useHealthCheck } from './hooks'
-
-// ============================================================================
-// Frontend-only Types (not from OpenAPI)
-// ============================================================================
-
-// These are UI-specific types not generated from backend
-export type {
-  // Log/Console types
-  LogType,
-  LogEntry,
-  ExecutionLogEntry,
-  // Scout types
-  ScoutSignal,
-  ScoutData,
-  ScoutIntel,
-  // Quant types
-  QuantSimulation,
-  NetWorthData,
-  SurvivalRunwayData,
-  BurnRateData,
-  QuantMetricsSummary,
-  QuantData,
-  // Chat types
-  ChatResult,
-  ChatResponse,
-  ChatAnalysisRequest,
-  TacticalActionProtocol,
-  StrategicSimulationMatrix,
-  DeepContextFramework,
-  GeneralAdviceResponse,
-  MonetaryAmount,
-  ComplianceAudit,
-  SummaryCard,
-  ExecutionStep,
-  Scenario,
-  EligibilityItem,
-  // Legacy types
-  PositionItem,
-  Projection,
-  Assessment,
-} from './types'
-
-// ============================================================================
-// Runtime event schemas (Hand-written with Zod validation)
+// Shared runtime event schemas (frontend and CLI consume the same package)
 // ============================================================================
 
 export {
@@ -133,6 +88,7 @@ export type {
   RunFailedEvent,
   RunOutput,
   RunStartedEvent,
+  StreamErrorEvent,
   RuntimeStreamEvent,
   TokenUsage,
   NormalizedToolDisplay,
@@ -158,7 +114,7 @@ export {
   ProtocolViolation,
   collectDocumentReferences,
   parseAttributedAnswer,
-} from './attribution'
+} from '@vestry/runtime-contracts'
 
 export type {
   AnswerBlock,
@@ -173,14 +129,14 @@ export type {
   EvidenceSpan,
   InlineNode,
   SourceRecord as AttributionSourceRecord,
-} from './attribution'
+} from '@vestry/runtime-contracts'
 
 // ============================================================================
 // Orval Zod Schemas (for REST endpoints)
 // ============================================================================
 
-// NOTE: Zod schemas use same names as endpoint responses (e.g., healthHealthGetResponse)
+// NOTE: Zod schemas use same names as endpoint responses (e.g., HealthHealthGetResponse)
 // Import directly from the zod module to avoid conflicts:
-//   import { healthHealthGetResponse } from '@/shared/api/generated/zod'
+//   import { HealthHealthGetResponse } from '@/shared/api/generated/zod'
 // Exporting as namespace to avoid barrel export conflicts:
 export * as zodSchemas from './generated/zod'

@@ -42,6 +42,7 @@ from vestry.runtime.contracts import (
     RuntimeStreamEvent,
     VerificationEvent,
     WorkActivityEvent,
+    merge_artifact_payloads,
 )
 from vestry.runtime.json_types import thaw_json_object, thaw_json_value
 from vestry.runtime.loop.context import TurnContextSnapshot
@@ -112,11 +113,11 @@ class VestryLoop:
         self,
         *,
         services: VestryLoopServices,
-        provider_registry: ProviderRegistry | None = None,
+        provider_registry: ProviderRegistry,
         shadow_evaluation_runner: ShadowEvaluationRunner | None = None,
     ) -> None:
         self._services = services
-        self._provider_registry = provider_registry or ProviderRegistry()
+        self._provider_registry = provider_registry
         self._shadow_evaluation_runner = shadow_evaluation_runner
         self._shadow_tasks: set[asyncio.Task[Any]] = set()
         self._lifecycle_lock = asyncio.Lock()
@@ -233,7 +234,7 @@ class VestryLoop:
             prefetch = TurnPrefetch.start(
                 request=request,
                 provider_registry=self._provider_registry,
-                activation_context=turn_snapshot.skill_activation_context(),
+                allowed_skill_ids=turn_snapshot.allowed_skill_ids_for_turn(),
             )
             plan = await prefetch.collect()
             admitted_metadata = thaw_json_object(request.metadata)
@@ -337,10 +338,7 @@ class VestryLoop:
             )
 
             stage = "finalize"
-            artifacts = self._unique_by(
-                agent.artifacts,
-                key=lambda artifact: artifact.artifact_id,
-            )
+            artifacts = merge_artifact_payloads(agent.artifacts)
             usage_snapshot = run_usage_registry.get(request.run_id)
             output = RunOutput(
                 document=verification.answer.document,

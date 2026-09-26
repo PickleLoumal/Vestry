@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.services.goal_prompt import GoalPromptService
 from vestry.ledger.tenancy import ledger_owner_scope
 
@@ -69,7 +70,12 @@ async def test_goal_prompt_summary_contains_state_names_but_no_numeric_boundarie
             assert lifecycle_states == ("active", "paused")
             return [_funding_goal("Emergency resilience")]
 
-    summary = (await GoalPromptService(repository=Repo()).active_goal_summaries())[0]
+    summary = (
+        await GoalPromptService(
+            repository=Repo(),
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        ).active_goal_summaries()
+    )[0]
 
     assert summary.title == "Emergency resilience"
     assert summary.priority == "high"
@@ -102,7 +108,9 @@ async def test_goal_prompt_service_resolves_owner_per_call(monkeypatch) -> None:
         "vestry.application.services.goal_prompt.LedgerGoalRepository",
         Repo,
     )
-    service = GoalPromptService()
+    service = GoalPromptService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     with ledger_owner_scope("user-a"):
         summaries_a = await service.active_goal_summaries()

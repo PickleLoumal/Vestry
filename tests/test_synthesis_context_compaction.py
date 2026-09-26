@@ -6,15 +6,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from vestry.attribution import AttributionRun
+from tests.support.responses import assistant_message_events
 from vestry.attribution.contracts import (
     AttributionRunSnapshot,
     CanonicalQuantity,
     EvidenceDraft,
 )
+from vestry.attribution.run import AttributionRun
 from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
-    ResponseTextDelta,
 )
 from vestry.orchestrator.tool_pool import (
     ToolPoolRequest,
@@ -77,9 +77,10 @@ class _FakeProviderClient:
             raise AssertionError("Codex-style compaction must stream")
 
         async def _stream():
-            yield ResponseTextDelta(
-                text="The user has financial anxiety and wants a June budget."
-            )
+            for event in assistant_message_events(
+                "The user has financial anxiety and wants a June budget."
+            ):
+                yield event
             yield ResponseCompleted(
                 response_id="resp-summary",
                 usage={"input_tokens": 10, "output_tokens": 10},
@@ -90,9 +91,6 @@ class _FakeProviderClient:
 
 
 class _FakeMemory:
-    async def get_user_skill_preferences(self, _actor):
-        return None
-
     async def fetch_user_instructions(self, *, user_id):
         del user_id
         return []
@@ -222,6 +220,9 @@ async def test_agent_executor_compacts_rollout_history_before_provider_input(
 
         def latest_context_checkpoint(self):
             return previous_checkpoint
+
+        def attribution_snapshots_for_replay(self):
+            return ()
 
     async def _fake_build_transcript_store(**kwargs):
         del kwargs

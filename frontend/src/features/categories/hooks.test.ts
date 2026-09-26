@@ -14,6 +14,8 @@ describe('invalidateCategoryDerivedQueries', () => {
       ['/budgets/plan', '2026-07'],
       ['/budgets/comparison', { period: '2026-07' }],
       ['/quant/category-matrix'],
+      ['quant', 'category-matrix'],
+      ['transactions', 'list'],
     ] as const
     for (const key of keys) queryClient.setQueryData(key, {})
 

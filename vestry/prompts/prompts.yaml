@@ -69,6 +69,13 @@ prompts:
     source: agents/strategist/unified-system-v1.md
     runtime_entrypoint: vestry.orchestrator.prompts.system.UNIFIED_AGENT_SYSTEM_PROMPT
     status: active
+  - id: strategist/genui-v1
+    purpose: Interactive chart instructions when Generative UI is enabled.
+    owner: strategist
+    agent: strategist
+    source: agents/strategist/genui-v1.md
+    runtime_entrypoint: vestry.orchestrator.prompts.fragments.sections.genui_fragment
+    status: active
   - id: orchestrator/system-v1
     purpose: Legacy orchestrator data-collection prompt.
     owner: orchestrator

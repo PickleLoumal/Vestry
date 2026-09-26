@@ -28,11 +28,11 @@ def attach_tool_evidence(
     enriched = dict(payload)
     # Evidence is owned by ToolDef. Producer-authored drafts are never trusted
     # across live execution or durable replay.
-    enriched.pop("evidence", None)
+    enriched["evidence"] = []
     if enriched.get("error") is True:
         if spec.default_summary and not enriched.get("summary"):
             enriched["summary"] = spec.default_summary
-        enriched.setdefault("tool_name", tool_name)
+        enriched["tool_name"] = tool_name
         return enriched
     if spec.extractors:
         observations: list[EvidenceObservation] = []
@@ -54,18 +54,23 @@ def attach_tool_evidence(
                     locator="health.status",
                     scope="user_financial",
                     confidence=1.0,
-                    metadata={"health_status": health_status},
+                    captured_at=enriched.get("retrieved_at"),
+                    metadata={
+                        "health_status": health_status,
+                        "retrieved_at": enriched.get("retrieved_at"),
+                        "source_issues": enriched.get("source_issues") or [],
+                    },
                 )
             )
         raw_query_scope = enriched.get("query_scope")
-        if isinstance(raw_query_scope, dict) and tool_name != "quant_eval_formula":
+        if isinstance(raw_query_scope, dict):
             query_scope_payload = canonical_scope_payload(raw_query_scope)
             query_fingerprint = str(
                 raw_query_scope.get("scope_fingerprint") or ""
             ).strip()
             expected_query_fingerprint = scope_fingerprint(
                 query_scope_payload,
-                digest_length=len(query_fingerprint) if query_fingerprint else 64,
+
             )
             if query_fingerprint and query_fingerprint != expected_query_fingerprint:
                 raise ValueError(
@@ -79,9 +84,6 @@ def attach_tool_evidence(
                 result_scope_payload = canonical_scope_payload(raw_result_scope)
                 expected_result_fingerprint = scope_fingerprint(
                     result_scope_payload,
-                    digest_length=(
-                        len(result_fingerprint) if result_fingerprint else 64
-                    ),
                 )
                 if (
                     result_fingerprint
@@ -92,9 +94,7 @@ def attach_tool_evidence(
                         "match its canonical scope"
                     )
                 fallback_scope = result_scope_payload
-                fallback_fingerprint = (
-                    result_fingerprint or expected_result_fingerprint
-                )
+                fallback_fingerprint = result_fingerprint or expected_result_fingerprint
             else:
                 if (
                     result_fingerprint
@@ -121,16 +121,10 @@ def attach_tool_evidence(
                     ).strip()
                     expected_observation_fingerprint = scope_fingerprint(
                         observation_scope,
-                        digest_length=(
-                            len(observation_fingerprint)
-                            if observation_fingerprint
-                            else 64
-                        ),
                     )
                     if (
                         observation_fingerprint
-                        and observation_fingerprint
-                        != expected_observation_fingerprint
+                        and observation_fingerprint != expected_observation_fingerprint
                     ):
                         raise ValueError(
                             f"Tool '{tool_name}' observation scope fingerprint "
@@ -147,8 +141,7 @@ def attach_tool_evidence(
                         )
                     evidence_scope = observation_scope
                     evidence_fingerprint = (
-                        observation_fingerprint
-                        or expected_observation_fingerprint
+                        observation_fingerprint or expected_observation_fingerprint
                     )
                 else:
                     evidence_scope = fallback_scope
@@ -172,15 +165,15 @@ def attach_tool_evidence(
             observations = scoped_observations
         verifiable_observations: list[EvidenceObservation] = []
         for observation in observations:
-            locators = (
-                tuple(
+            derivation = observation.derivation
+            if derivation is not None:
+                locators = tuple(
                     item.locator
-                    for item in observation.derivation.inputs
+                    for item in derivation.inputs
                     if item.locator is not None
                 )
-                if observation.derivation is not None
-                else (observation.locator,)
-            )
+            else:
+                locators = (observation.locator,)
             try:
                 for locator in locators:
                     resolve_source_locator(enriched, locator)
@@ -237,7 +230,7 @@ def attach_tool_evidence(
             enriched["evidence"] = [draft.model_dump(mode="json") for draft in drafts]
     if spec.default_summary and not enriched.get("summary"):
         enriched["summary"] = spec.default_summary
-    enriched.setdefault("tool_name", tool_name)
+    enriched["tool_name"] = tool_name
     return enriched
 
 

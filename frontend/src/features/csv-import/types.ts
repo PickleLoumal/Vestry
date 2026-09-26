@@ -9,11 +9,11 @@ import type {
   CsvImportRowReadinessItemResponse,
   CsvImportRowReadinessResponse,
   CsvImportVersionRequest,
+  CsvReviewCapabilityValue,
   CsvReviewResolutionItemResponse,
-  CsvReviewResolutionItemResponseAction,
-  CsvReviewResolutionItemResponseCapabilityId,
   CsvReviewResolutionResultResponse,
   CsvReviewResolutionRunResponse,
+  CsvImportRecurringReviewRequest as GeneratedCsvImportRecurringReviewRequest,
   CsvReviewResolutionBatchAcceptRequest as GeneratedCsvReviewResolutionBatchAcceptRequest,
   CsvReviewResolutionBatchAcceptResponse as GeneratedCsvReviewResolutionBatchAcceptResponse,
   CsvReviewResolutionBatchReceiptResponse as GeneratedCsvReviewResolutionBatchReceiptResponse,
@@ -22,7 +22,6 @@ import type {
   InstallmentRecurringReviewDetails,
   PendingAccountReference,
   PendingCategoryReference,
-  ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBody,
   ReviewScope,
   SubscriptionRecurringReviewDetails,
 } from '@/shared/api/generated/model'
@@ -250,10 +249,10 @@ export type CsvReviewResolutionRowStatus =
   | 'stale'
 export type CsvReviewAccountRef = AccountReference | PendingAccountReference
 export type CsvReviewCategoryRef = CategoryReference | PendingCategoryReference
-export type CsvReviewResolutionAction = Exclude<CsvReviewResolutionItemResponseAction, null>
+export type CsvReviewResolutionAction = NonNullable<CsvReviewResolutionItemResponse['action']>
 export type CsvReviewResolutionScope = ReviewScope
 
-export type CsvReviewCapabilityId = CsvReviewResolutionItemResponseCapabilityId
+export type CsvReviewCapabilityId = CsvReviewCapabilityValue
 
 export type CsvReviewResolutionItem = Omit<CsvReviewResolutionItemResponse, 'capability_id'> & {
   capability_id: CsvReviewCapabilityId
@@ -447,8 +446,7 @@ export interface CsvImportApproveRequest {
   idempotency_key: string
 }
 
-export type CsvImportRecurringReviewRequest =
-  ReviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBody
+export type CsvImportRecurringReviewRequest = GeneratedCsvImportRecurringReviewRequest
 
 export type CsvImportCardNetwork = 'generic' | 'visa' | 'mastercard' | 'amex' | 'unionpay' | 'jcb'
 

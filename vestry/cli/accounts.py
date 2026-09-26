@@ -16,12 +16,21 @@ from vestry.cli._runner import (
     run,
 )
 from vestry.ledger.repositories.account import LedgerAccountRepository
+from vestry.market.engine import MarketDataEngine
+from vestry.market.tools import MarketDataProvider
 
 app = typer.Typer(help="Manage ledger accounts.")
 
 
-def _repo(ledger_id: str | None) -> LedgerAccountRepository:
-    return LedgerAccountRepository(ledger_id=ledger_id)
+def _repo(
+    ledger_id: str | None,
+    *,
+    market_data_provider: MarketDataProvider,
+) -> LedgerAccountRepository:
+    return LedgerAccountRepository(
+        ledger_id=ledger_id,
+        market_data_provider=market_data_provider,
+    )
 
 
 @app.command("list")
@@ -35,7 +44,14 @@ def list_accounts(
 ) -> None:
     """List accounts."""
     try:
-        echo_json(run(_repo(ledger_id).list_accounts(account_type=account_type)))
+        echo_json(
+            run(
+                _repo(
+                    ledger_id,
+                    market_data_provider=MarketDataEngine(),
+                ).list_accounts(account_type=account_type)
+            )
+        )
     except Exception as exc:
         fail("Failed to list accounts.", details=str(exc))
 
@@ -68,7 +84,10 @@ def create_account(
 
     try:
         created = run(
-            _repo(ledger_id).create_account(
+            _repo(
+                ledger_id,
+                market_data_provider=MarketDataEngine(),
+            ).create_account(
                 name=name,
                 account_type=account_type,
                 currency_code=currency_code,
@@ -92,7 +111,12 @@ def get_account(
 ) -> None:
     """Get one account by ID."""
     try:
-        account = run(_repo(ledger_id).get_account_by_id(account_id))
+        account = run(
+            _repo(
+                ledger_id,
+                market_data_provider=MarketDataEngine(),
+            ).get_account_by_id(account_id)
+        )
         if account is None:
             fail("Account not found.")
         echo_json(account)
@@ -134,7 +158,10 @@ def update_account(
 
     try:
         updated = run(
-            _repo(ledger_id).update_account(
+            _repo(
+                ledger_id,
+                market_data_provider=MarketDataEngine(),
+            ).update_account(
                 account_id=account_id,
                 name=name,
                 currency_code=currency_code,
@@ -166,7 +193,12 @@ def delete_account(
     require_confirmation(yes=yes, action=f"Delete account {account_id}")
 
     try:
-        deleted = run(_repo(ledger_id).delete_account(account_id))
+        deleted = run(
+            _repo(
+                ledger_id,
+                market_data_provider=MarketDataEngine(),
+            ).delete_account(account_id)
+        )
         if not deleted:
             fail("Account not found.")
         echo_json({"success": True, "message": "Account deleted."})

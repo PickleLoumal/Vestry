@@ -54,6 +54,14 @@ describe('DeepSeek V4 chat model selection', () => {
   })
 })
 
+describe('canonical chat model ids', () => {
+  it('rejects retired GLM aliases instead of translating them at read time', () => {
+    expect(isAllowedChatModelId('glm')).toBe(false)
+    expect(isAllowedChatModelId('glm-thinking')).toBe(false)
+    expect(isAllowedChatModelId('glm-thinking-max')).toBe(false)
+  })
+})
+
 describe('Qwen 3.6 chat model selection', () => {
   it('exposes the provider-native direct and thinking profiles', () => {
     const provider = CHAT_MODEL_PROVIDERS.find((item) => item.key === 'qwen3.6-27b')

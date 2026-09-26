@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
@@ -300,9 +299,7 @@ def normalize_dream_operations(
                 )
         elif op in {"replace_block", "remove_block"}:
             if not block_id:
-                raise DreamDocumentOperationError(
-                    f"{op} requires block_id"
-                )
+                raise DreamDocumentOperationError(f"{op} requires block_id")
             if block_id in mutated_blocks:
                 raise DreamDocumentOperationError(
                     f"block may be mutated only once: {block_id}"
@@ -327,17 +324,6 @@ def normalize_dream_operations(
 
 def canonical_text_hash(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
-
-
-def canonical_json_hash(value: Any) -> str:
-    encoded = json.dumps(
-        value,
-        allow_nan=False,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-    return hashlib.sha256(encoded).hexdigest()
 
 
 def _split_markdown(content: str) -> list[tuple[str, str]]:
@@ -386,7 +372,6 @@ __all__ = [
     "DreamProfileDocumentBlock",
     "DreamProfileDocumentChange",
     "DreamProfileOperation",
-    "canonical_json_hash",
     "canonical_text_hash",
     "normalize_dream_operations",
 ]

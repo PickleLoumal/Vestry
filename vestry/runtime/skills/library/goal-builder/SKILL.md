@@ -3,7 +3,6 @@ name: goal-builder
 display_name: Goal builder
 version: "7"
 priority: 96
-enabled_by_default: true
 description: "Builds and changes factor-only, funding-only, or combined factor-and-funding Vestry Goals from plain language using the canonical Goal contract, real ledger observations, and approval-gated proposals."
 when_to_use: "Use for creating or revising a Goal definition, changing Goal lifecycle, binding or funding a Goal account, contributing/releasing Goal funds, or archiving a Goal."
 allowed_tools:
@@ -23,7 +22,6 @@ allowed_tools:
   - propose_goal_funding_binding_change
   - propose_goal_funds_transfer
   - propose_goal_archive
-context: inline
 ---
 
 # Goal builder

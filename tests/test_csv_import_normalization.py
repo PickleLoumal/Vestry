@@ -258,3 +258,41 @@ def test_external_id_preserves_source_when_metadata_is_too_deep() -> None:
     assert result.draft is not None
     assert result.draft.external_id == metadata
     assert result.draft.amount == Decimal("10")
+
+
+def test_source_transaction_identity_preserves_explicit_mapping_and_ambiguity():
+    from vestry.imports.normalization import source_external_id
+
+    row = {"交易订单号": "  payment-A  ", "商家订单号": "purchase-B"}
+    assert source_external_id(row, {}) == "payment-A"
+    assert (
+        source_external_id(row, {"external_id": {"column": "商家订单号"}})
+        == "purchase-B"
+    )
+    assert source_external_id(row, {"external_id": {"column": "Absent"}}) is None
+    assert source_external_id({"交易订单号": "-"}, {}) is None
+    assert source_external_id({"交易订单号": "A", "Transaction ID": "B"}, {}) is None
+
+
+def test_alipay_transaction_id_is_inferred_and_normalized_without_merchant_id():
+    from vestry.imports.analysis import infer_column_mapping
+    from vestry.imports.parser import parse_csv
+
+    profile = parse_csv(
+        "Date,Amount,交易订单号,商家订单号\n2026-09-01,12.50,0012,0099\n".encode(),
+        filename="payments.csv",
+    )
+    mapping = infer_column_mapping(profile)
+    assert mapping["external_id"]["column"] == "交易订单号"
+    result = normalize_csv_row(
+        {**mapping, "currency": {"column": "Currency"}},
+        {
+            "Date": "2026-09-01",
+            "Amount": "12.50",
+            "Currency": "HKD",
+            "交易订单号": "0012",
+            "商家订单号": "0099",
+        },
+        CsvNormalizationDefaults(),
+    )
+    assert result.draft.external_id == "0012"

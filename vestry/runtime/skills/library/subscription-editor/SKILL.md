@@ -3,7 +3,6 @@ name: subscription-editor
 display_name: Subscription editor
 version: "3"
 priority: 94
-enabled_by_default: true
 description: "Contract for creating, updating, pausing, resuming, and deleting recurring subscription plans: subscription_search matching before edits, unique-candidate proposal preparation, ask_user_question for ambiguity and missing fields, explicit no-defaulting create fields, and propose_subscription_change as the only write path."
 when_to_use: "Use when the user wants to add, edit, change, cancel, pause, resume, or delete a subscription or recurring plan — wording like subscription, 订阅, 会员, 自动扣款, monthly plan, cancel Netflix, change billing date, or pause a recurring charge."
 allowed_tools:
@@ -15,7 +14,6 @@ allowed_tools:
 aliases:
   - subscriptions
   - subscription
-context: inline
 ---
 
 # Subscription editor
@@ -38,6 +36,7 @@ Operational protocol for subscription create/update/pause/resume/delete intents.
 - Create requires explicit `name`, `amount`, `currency`, typed `schedule`, `account_id`, `category_id`, `tags`, and `auto_post`; no agent-side defaulting. A schedule contains `frequency`, `subscription_date`, `timezone`, with no independent day or month fields.
 - Every frequency uses only `subscription_date` and `timezone`. Weekly means every 7 days; monthly, quarterly and yearly mean every 1, 3 and 12 months from that date. Month-end clamping preserves the original day for later months. Never provide independent weekday or month fields.
 - Update uses `subscription_id` plus metadata `patch`, typed `schedule_change`, `active`, or any combination. `active=true` resumes and `active=false` pauses. Schedule and status fields never belong inside `patch`. The tool snapshots the current version into the approval payload and rejects execution if that version becomes stale.
+- A schedule change replaces all unposted dates from the old rule immediately. Its first charge is on the new `subscription_date`, even when that date is in the future; old rules remain only to identify posted history.
 - Put every requested change to the SAME subscription in ONE `update` item. For “resume and start today”, pass `active=true` and `schedule_change.subscription_date=as_of` together, retaining the confirmed frequency/timezone. Never split that intent into separate cards or calls. Duplicate subscription IDs in one call are rejected before proposal creation.
 - The action variants are `create`, `update`, and `delete`; separate `pause`/`resume` tool actions do not exist. Delete accepts only `subscription_id` and the proposal-level `as_of`.
 - Creation and resume start on the user's chosen date, including yesterday or tomorrow; use `as_of` only when no start date was specified. The first charge is due on that start date. A resume without `schedule_change` re-anchors to `as_of`. Resume skips all earlier unposted dates, including those before the pause. Posted charges retain their original amounts, currencies, dates and identities. Future resumes remain paused until that date.

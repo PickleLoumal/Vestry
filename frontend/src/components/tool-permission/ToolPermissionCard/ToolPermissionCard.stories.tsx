@@ -17,7 +17,7 @@ import type {
   AttributionGraphSnapshot,
   EvidenceItem,
   InlineNode,
-} from '@/shared/api/attribution'
+} from '@vestry/runtime-contracts'
 import type { ProposalGroupView } from '../proposals/types'
 import type { ToolPermissionState } from '../types'
 import { BUDGET_ALLOCATION_COLOR_PALETTES } from './budgetPlan/BudgetAllocationSankey'
@@ -662,7 +662,7 @@ const budgetPlanAnalysisDocument: AnswerDocument = {
 }
 
 const budgetPlanAnalysisAttribution: AttributionGraphSnapshot = {
-  schema_version: 2,
+  schema_version: 3,
   graph_id: 'budget-analysis-attribution-graph',
   run_id: BUDGET_ANALYSIS_RUN_ID,
   session_id: BUDGET_ANALYSIS_SESSION_ID,
@@ -807,7 +807,7 @@ function PermissionComposerPreview({
   isProcessing: boolean
 }) {
   const [input, setInput] = useState('')
-  const [model, setModel] = useState('glm-5.2')
+  const [model, setModel] = useState('glm-5.2-effort-high')
   const [permissionStage, setPermissionStage] = useState<
     'pending' | VestryDecisionOutcome | 'dismissed'
   >('pending')
@@ -905,8 +905,9 @@ function ProposalAuthorizationComposerPreview({
   buildGroup: () => ProposalGroupView
 }) {
   const [proposalGroup, setProposalGroup] = useState(buildGroup)
+  const [decisionContainer, setDecisionContainer] = useState<HTMLDivElement | null>(null)
   const [input, setInput] = useState('')
-  const [model, setModel] = useState('glm-5.2')
+  const [model, setModel] = useState('glm-5.2-effort-high')
 
   const decide = async (approved: boolean) => {
     setProposalGroup((current) => ({
@@ -928,23 +929,13 @@ function ProposalAuthorizationComposerPreview({
             proposalGroup={proposalGroup}
             messageId={42}
             canAct
-            hideActions
+            decisionContainer={decisionContainer}
             onApproveProposalGroup={async () => decide(true)}
             onRejectProposalGroup={async () => decide(false)}
             onEditProposalGroupItem={noop}
           />
         </div>
-        <div className="mx-auto mb-2 w-full max-w-[700px]">
-          <ToolPermissionCard
-            proposalGroup={proposalGroup}
-            messageId={42}
-            canAct
-            decisionOnly
-            onApproveProposalGroup={async () => decide(true)}
-            onRejectProposalGroup={async () => decide(false)}
-            onEditProposalGroupItem={noop}
-          />
-        </div>
+        <div ref={setDecisionContainer} className="mx-auto mb-2 w-full max-w-[700px]" />
         <ChatInput
           input={input}
           setInput={setInput}
@@ -1009,6 +1000,7 @@ export const AllProposalCards: Story = {
 }
 
 function ApprovalMorphPreview() {
+  const [decisionContainer, setDecisionContainer] = useState<HTMLDivElement | null>(null)
   const [proposalGroup, setProposalGroup] = useState(() => buildProposalGroup(['固定支出']))
 
   const approve = async () => {
@@ -1038,12 +1030,14 @@ function ApprovalMorphPreview() {
     <div className="flex flex-col gap-5">
       <ToolPermissionCard
         proposalGroup={proposalGroup}
+        decisionContainer={decisionContainer}
         messageId={42}
         canAct={proposalGroup.status === 'pending'}
         onApproveProposalGroup={approve}
         onRejectProposalGroup={reject}
         onEditProposalGroupItem={noop}
       />
+      <div ref={setDecisionContainer} />
       <button
         type="button"
         className="self-center rounded-full px-3 py-1.5 text-[12px] font-normal text-zinc-500 transition-colors hover:bg-white hover:text-zinc-900"
@@ -1119,7 +1113,6 @@ export const AccountReconciliation: Story = {
     proposalGroup: buildAccountReconciliationProposalGroup(),
     messageId: 42,
     canAct: true,
-    hideActions: true,
     onApproveProposalGroup: noop,
     onRejectProposalGroup: noop,
     onEditProposalGroupItem: noop,

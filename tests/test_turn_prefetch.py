@@ -70,14 +70,12 @@ def _manifest(
     skill_id: str,
     *,
     when_to_use: str | None = None,
-    paths: tuple[str, ...] = (),
 ) -> SkillManifest:
     return SkillManifest(
         id=skill_id,
         display_name=skill_id,
         description=f"Description for {skill_id}.",
         when_to_use=when_to_use or f"Use for {skill_id} requests.",
-        paths=paths,
     )
 
 
@@ -137,7 +135,7 @@ async def test_combined_prefetch_returns_route_and_skills_from_one_request(
     manifests = [
         _manifest("inv-stock-eval"),
         _manifest("fs-dcf-model"),
-        _manifest("travel-budget"),
+        _manifest("budget-reallocation"),
     ]
     client = _FakeClassifierClient(
         {
@@ -225,7 +223,11 @@ async def test_invalid_or_failed_classifier_fails_closed_to_agentic(
     error: BaseException | None,
 ) -> None:
     client = _FakeClassifierClient(payload, error=error)
-    _wire_classifier(monkeypatch, client, manifests=[_manifest("travel-budget")])
+    _wire_classifier(
+        monkeypatch,
+        client,
+        manifests=[_manifest("budget-reallocation")],
+    )
 
     prefetch = TurnPrefetch.start(
         request=_request("Help me think about something ambiguous"),
@@ -249,7 +251,11 @@ async def test_disabled_classifier_fails_closed_without_provider_request(
         {"route": "direct", "skills": []},
         enabled=False,
     )
-    _wire_classifier(monkeypatch, client, manifests=[_manifest("travel-budget")])
+    _wire_classifier(
+        monkeypatch,
+        client,
+        manifests=[_manifest("budget-reallocation")],
+    )
 
     prefetch = TurnPrefetch.start(
         request=_request("Could you help with an ambiguous request?"),
@@ -268,8 +274,14 @@ async def test_disabled_classifier_fails_closed_without_provider_request(
 async def test_direct_route_discards_classifier_skills(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    client = _FakeClassifierClient({"route": "direct", "skills": ["travel-budget"]})
-    _wire_classifier(monkeypatch, client, manifests=[_manifest("travel-budget")])
+    client = _FakeClassifierClient(
+        {"route": "direct", "skills": ["budget-reallocation"]}
+    )
+    _wire_classifier(
+        monkeypatch,
+        client,
+        manifests=[_manifest("budget-reallocation")],
+    )
 
     prefetch = TurnPrefetch.start(
         request=_request("Just checking in with you"),
@@ -294,7 +306,7 @@ async def test_narrow_greeting_is_direct_without_model_request(
 ) -> None:
     client = _FakeClassifierClient({"route": "agentic", "skills": []})
     slots = _wire_classifier(
-        monkeypatch, client, manifests=[_manifest("travel-budget")]
+        monkeypatch, client, manifests=[_manifest("budget-reallocation")]
     )
 
     prefetch = TurnPrefetch.start(
@@ -313,6 +325,28 @@ async def test_narrow_greeting_is_direct_without_model_request(
 
 
 @pytest.mark.asyncio
+async def test_onboarding_always_stays_agentic_without_model_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _FakeClassifierClient({"route": "direct", "skills": []})
+    slots = _wire_classifier(
+        monkeypatch, client, manifests=[_manifest("budget-reallocation")]
+    )
+
+    prefetch = TurnPrefetch.start(
+        request=_request("hello", metadata={"onboarding_active": True}),
+        provider_registry=object(),
+    )
+    plan = await prefetch.collect()
+    await prefetch.close()
+
+    assert plan.route is TurnRoute.AGENTIC
+    assert plan.recommended_skill_ids == ()
+    assert slots == []
+    assert client.calls == []
+
+
+@pytest.mark.asyncio
 async def test_discovery_disabled_still_uses_one_opening_request(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -322,7 +356,7 @@ async def test_discovery_disabled_still_uses_one_opening_request(
     slots = _wire_classifier(
         monkeypatch,
         client,
-        manifests=[_manifest("travel-budget")],
+        manifests=[_manifest("budget-reallocation")],
         discovery_enabled=False,
     )
 
@@ -346,7 +380,7 @@ async def test_prefetch_filters_hidden_and_always_loaded_catalog_entries(
 ) -> None:
     manifests = [
         _manifest("always-visible"),
-        _manifest("budget-only", paths=("/budgets/**",)),
+        _manifest("budget-only"),
         _manifest("fact-citation"),
     ]
     client = _FakeClassifierClient(
@@ -360,7 +394,7 @@ async def test_prefetch_filters_hidden_and_always_loaded_catalog_entries(
     prefetch = TurnPrefetch.start(
         request=_request("Review my finances"),
         provider_registry=object(),
-        activation_context={"current_route": "/quant"},
+        allowed_skill_ids=("always-visible", "fact-citation"),
     )
     plan = await prefetch.collect()
     await prefetch.close()
@@ -377,10 +411,14 @@ async def test_collect_timeout_cancels_owned_classifier_task(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = _BlockingClassifierClient()
-    _wire_classifier(monkeypatch, client, manifests=[_manifest("travel-budget")])
+    _wire_classifier(
+        monkeypatch,
+        client,
+        manifests=[_manifest("budget-reallocation")],
+    )
 
     prefetch = TurnPrefetch.start(
-        request=_request("Build a detailed travel plan"),
+        request=_request("Build a detailed budget reallocation plan"),
         provider_registry=object(),
     )
     plan = await prefetch.collect(timeout=0.01)
@@ -425,7 +463,11 @@ async def test_close_cancels_owned_task_and_rejects_future_collect(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = _BlockingClassifierClient()
-    _wire_classifier(monkeypatch, client, manifests=[_manifest("travel-budget")])
+    _wire_classifier(
+        monkeypatch,
+        client,
+        manifests=[_manifest("budget-reallocation")],
+    )
 
     prefetch = TurnPrefetch.start(
         request=_request("Build a detailed investment plan"),

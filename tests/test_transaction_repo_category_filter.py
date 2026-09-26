@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.ledger.models import (
     CurrentTransactionModel,
     LedgerModel,
@@ -110,7 +111,8 @@ async def test_query_transactions_reads_nonmatching_canonical_projection_rows(
         _session_scope,
     )
     page = await LedgerTransactionRepository(
-        owner_user_id=owner_user_id
+        owner_user_id=owner_user_id,
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     ).query_transactions(
         LedgerTransactionQueryRequest(
             start_date=None,
@@ -136,87 +138,10 @@ async def test_query_transactions_reads_nonmatching_canonical_projection_rows(
     assert page.record_keys == ()
 
 
-@pytest.mark.asyncio
-async def test_resolve_category_filter_ids_includes_descendants():
-    repo = LedgerTransactionRepository()
-    root = uuid4()
-    child = uuid4()
-    grandchild = uuid4()
-    other = uuid4()
-    session = _DummySession(
-        [(root, None), (child, root), (grandchild, child), (other, None)]
-    )
-
-    ids = await repo._resolve_category_filter_ids(
-        session=session,
-        ledger_id="ledger-1",
-        category_id=str(root),
-        include_descendants=True,
-    )
-
-    assert ids == {root, child, grandchild}
-
-
-@pytest.mark.asyncio
-async def test_resolve_category_filter_ids_single_when_not_recursive():
-    repo = LedgerTransactionRepository()
-    root = uuid4()
-    child = uuid4()
-    session = _DummySession([(root, None), (child, root)])
-
-    ids = await repo._resolve_category_filter_ids(
-        session=session,
-        ledger_id="ledger-1",
-        category_id=str(root),
-        include_descendants=False,
-    )
-
-    assert ids == {root}
-
-
-@pytest.mark.asyncio
-async def test_resolve_category_filter_ids_none_when_no_category():
-    repo = LedgerTransactionRepository()
-    session = _DummySession([])
-
-    ids = await repo._resolve_category_filter_ids(
-        session=session,
-        ledger_id="ledger-1",
-        category_id=None,
-        include_descendants=True,
-    )
-
-    assert ids is None
-
-
-@pytest.mark.asyncio
-async def test_resolve_multiple_category_roots_unions_descendant_subtrees():
-    repo = LedgerTransactionRepository()
-    first_root = uuid4()
-    first_child = uuid4()
-    second_root = uuid4()
-    second_child = uuid4()
-    session = _DummySession(
-        [
-            (first_root, None),
-            (first_child, first_root),
-            (second_root, None),
-            (second_child, second_root),
-        ]
-    )
-
-    ids = await repo._resolve_category_filters_ids(
-        session=session,
-        ledger_id="ledger-1",
-        category_id=[str(first_root), str(second_root)],
-        include_descendants=True,
-    )
-
-    assert ids == {first_root, first_child, second_root, second_child}
-
-
 def test_build_conditions_adds_category_in_clause():
-    repo = LedgerTransactionRepository()
+    repo = LedgerTransactionRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     cat_id = uuid4()
     conditions = repo._build_conditions(ledger_id="ledger-1", category_ids={cat_id})
     # ledger filter + category IN filter (no date/tag filters requested).
@@ -225,7 +150,9 @@ def test_build_conditions_adds_category_in_clause():
 
 
 def test_build_conditions_ors_multiple_tags_with_date_and_category_filters():
-    repo = LedgerTransactionRepository()
+    repo = LedgerTransactionRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     conditions = repo._build_conditions(
         ledger_id="ledger-1",
         start_date=date(2026, 6, 1),
@@ -247,7 +174,9 @@ def test_build_conditions_ors_multiple_tags_with_date_and_category_filters():
 
 
 def test_build_conditions_negates_selected_tags_and_category_subtrees():
-    repo = LedgerTransactionRepository()
+    repo = LedgerTransactionRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     conditions = repo._build_conditions(
         ledger_id="ledger-1",
         tag=["Fixed Expenses", "Daily Expenses"],
@@ -262,14 +191,17 @@ def test_build_conditions_negates_selected_tags_and_category_subtrees():
     )
     tag_condition = rendered[-1]
     assert "category_id IS NULL" in category_condition
-    assert "NOT IN" in category_condition
+    assert "NOT (" in category_condition
+    assert "category_snapshot" in category_condition
     assert "NOT" in tag_condition
     assert "current_transactions.tags" in tag_condition
 
 
 @pytest.mark.asyncio
 async def test_map_one_exposes_subscription_source_icon_metadata():
-    repo = LedgerTransactionRepository()
+    repo = LedgerTransactionRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     ledger_id = uuid4()
     transaction_id = uuid4()
     account_id = uuid4()

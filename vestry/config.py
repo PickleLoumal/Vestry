@@ -15,7 +15,8 @@ from typing import Literal
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# Repo root (parent of `vestry/`). Keeps env_file loading valid even if cwd is not project root.
+# Repo root (parent of `vestry/`). Keeps env_file loading valid even when the
+# current working directory is outside the project root.
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 QWEN_CONTEXT_WINDOW_MIN = 8_192
 QWEN_CONTEXT_WINDOW_MAX = 2_000_000
@@ -97,8 +98,7 @@ class Settings(BaseSettings):
         default="glm",
         validation_alias=AliasChoices("llm_provider", "LLM_PROVIDER"),
         description=(
-            "LLM provider: xAI/Grok, Google Gemini, GLM/ZhipuAI, DeepSeek, "
-            "or Qwen."
+            "LLM provider: xAI/Grok, Google Gemini, GLM/ZhipuAI, DeepSeek, or Qwen."
         ),
     )
 
@@ -142,7 +142,10 @@ class Settings(BaseSettings):
     gemini_model: str = Field(
         default="gemini-3.5-flash",
         validation_alias=AliasChoices("gemini_model", "GEMINI_MODEL"),
-        description="Gemini model name (e.g., gemini-3.5-flash, gemini-3-flash-preview, gemini-2.0-flash)",
+        description=(
+            "Gemini model name (e.g., gemini-3.5-flash, "
+            "gemini-3-flash-preview, gemini-2.0-flash)"
+        ),
     )
     gemini_base_url: str | None = Field(
         default=None,
@@ -182,25 +185,6 @@ class Settings(BaseSettings):
         ),
         description="IANA billing timezone used by the DeepSeek provider account.",
     )
-    deepseek_max_tools: int = Field(
-        default=128,
-        ge=1,
-        le=128,
-        validation_alias=AliasChoices(
-            "deepseek_max_tools",
-            "DEEPSEEK_MAX_TOOLS",
-        ),
-        description="Maximum function declarations sent to DeepSeek.",
-    )
-    deepseek_tool_schema_max_bytes: int = Field(
-        default=196_608,
-        ge=1_024,
-        validation_alias=AliasChoices(
-            "deepseek_tool_schema_max_bytes",
-            "DEEPSEEK_TOOL_SCHEMA_MAX_BYTES",
-        ),
-        description="UTF-8 byte budget for DeepSeek function declarations.",
-    )
     deepseek_model: str = Field(
         default="deepseek-v4-flash-vision-exp",
         validation_alias=AliasChoices("deepseek_model", "DEEPSEEK_MODEL"),
@@ -227,6 +211,12 @@ class Settings(BaseSettings):
     # =====================================================
     # Qwen (private OpenAI-compatible Chat Completions deployment)
     # =====================================================
+
+    typesafe_api_key: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("typesafe_api_key", "TYPESAFE_API_KEY"),
+        description="TypeSafe System One API key for unbound local tooling",
+    )
 
     qwen_api_key: str | None = Field(
         default=None,
@@ -366,18 +356,12 @@ class Settings(BaseSettings):
     csv_import_provider: Literal["glm", "deepseek", "qwen"] | None = Field(
         default=None,
         validation_alias=AliasChoices("csv_import_provider", "CSV_IMPORT_PROVIDER"),
-        description=(
-            "Dedicated provider override for CSV import AI. When unset, an "
-            "explicit legacy GLM_MODEL remains authoritative."
-        ),
+        description="Dedicated provider override for CSV import AI.",
     )
     csv_import_model: str | None = Field(
         default=None,
         validation_alias=AliasChoices("csv_import_model", "CSV_IMPORT_MODEL"),
-        description=(
-            "Dedicated model override for CSV import AI. When unset, an "
-            "explicit legacy GLM_MODEL remains authoritative."
-        ),
+        description="Dedicated model override for CSV import AI.",
     )
     xai_reasoning_model: str = Field(
         default="grok-4.3-latest",
@@ -666,19 +650,6 @@ class Settings(BaseSettings):
             "be marked resolved. Lower-confidence rows remain needs_user."
         ),
     )
-    csv_review_resolution_max_provider_turns: int = Field(
-        default=3,
-        ge=1,
-        le=5,
-        validation_alias=AliasChoices(
-            "csv_review_resolution_max_provider_turns",
-            "CSV_REVIEW_RESOLUTION_MAX_PROVIDER_TURNS",
-        ),
-        description=(
-            "Maximum provider turns for one CSV Review stream when a proposal is "
-            "rejected by the typed validator."
-        ),
-    )
     # =====================================================
     # Ledger PostgreSQL Configuration
     # =====================================================
@@ -828,7 +799,7 @@ class Settings(BaseSettings):
         description="Legacy/custom SQLAlchemy pool_pre_ping override.",
     )
     ledger_db_local_pool_pre_ping: bool = Field(
-        default=False,
+        default=True,
         validation_alias=AliasChoices(
             "ledger_db_local_pool_pre_ping",
             "LEDGER_DB_LOCAL_POOL_PRE_PING",
@@ -902,6 +873,31 @@ class Settings(BaseSettings):
         ),
     )
 
+    analysis_workspace_root: str = Field(
+        default="~/.vestry/analysis-workspaces",
+        validation_alias=AliasChoices(
+            "analysis_workspace_root",
+            "VESTRY_ANALYSIS_WORKSPACE_ROOT",
+        ),
+        description=(
+            "Private root for persistent code analysis workspaces. Electron "
+            "points this at the app data home; the default is for API/dev runs."
+        ),
+    )
+    analysis_terminate_grace_seconds: float = Field(
+        default=0.5,
+        gt=0.0,
+        le=10.0,
+        validation_alias=AliasChoices(
+            "analysis_terminate_grace_seconds",
+            "VESTRY_ANALYSIS_TERMINATE_GRACE_SECONDS",
+        ),
+        description=(
+            "Grace interval between terminating and killing one generated analysis "
+            "process domain."
+        ),
+    )
+
     proposal_store_backend: Literal["postgres", "memory"] = Field(
         default="postgres",
         validation_alias=AliasChoices(
@@ -934,7 +930,9 @@ class Settings(BaseSettings):
     supabase_secret_key: str | None = Field(
         default=None,
         validation_alias=AliasChoices("supabase_secret_key", "SUPABASE_SECRET_KEY"),
-        description="Server-only Supabase secret key for Storage writes and maintenance tasks.",
+        description=(
+            "Server-only Supabase secret key for Storage writes and maintenance tasks."
+        ),
     )
     supabase_storage_avatar_bucket: str = Field(
         default="avatars",
@@ -972,7 +970,8 @@ class Settings(BaseSettings):
         ),
         description=(
             "Legacy/custom override for MemoryService startup table bootstrap. "
-            "When None, resolves from rag_db_mode (local=True, cloud=False, custom=True)."
+            "When None, resolves from rag_db_mode "
+            "(local=True, cloud=False, custom=True)."
         ),
     )
 
@@ -1179,7 +1178,10 @@ class Settings(BaseSettings):
         default=12,
         ge=1,
         le=30,
-        description="Top-K tool documents to retrieve for RAG. Balance between coverage and relevance.",
+        description=(
+            "Top-K tool documents to retrieve for RAG. "
+            "Balance between coverage and relevance."
+        ),
     )
     rag_embedding_dim: int = Field(
         default=1024,
@@ -1258,7 +1260,11 @@ class Settings(BaseSettings):
 
     otel_exporter_otlp_endpoint: str | None = Field(
         default=None,
-        description="OpenTelemetry OTLP exporter endpoint (e.g., http://localhost:4317 for gRPC, http://localhost:4318 for HTTP)",
+        description=(
+            "OpenTelemetry OTLP exporter endpoint "
+            "(e.g., http://localhost:4317 for gRPC, "
+            "http://localhost:4318 for HTTP)"
+        ),
     )
     otel_service_name: str = Field(
         default="vestry-brain",
@@ -1333,7 +1339,10 @@ class Settings(BaseSettings):
     )
     log_format: Literal["pretty", "json", "console"] = Field(
         default="json",
-        description="Log format: 'pretty' for human-readable (development), 'json' for machine-readable (production)",
+        description=(
+            "Log format: 'pretty' for human-readable (development), "
+            "'json' for machine-readable (production)"
+        ),
     )
 
     # =====================================================
@@ -1569,7 +1578,7 @@ class Settings(BaseSettings):
         return 0
 
     def gemini_openai_compatible_base(self) -> str:
-        """OpenAI SDK base for `llm_provider=gemini` (Google AI Studio vs Vertex openapi)."""
+        """Return the Gemini OpenAI SDK base for Google AI Studio or Vertex."""
         native = self.gemini_base_url
         if native and "aiplatform.googleapis.com" in native:
             root = native.rstrip("/")

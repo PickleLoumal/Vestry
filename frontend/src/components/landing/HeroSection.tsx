@@ -1,6 +1,6 @@
 import heroBackgroundUrl from '@/assets/landing/hero-background.jpg'
 import heroBackgroundVideoUrl from '@/assets/landing/hero-background.mp4'
-import type { AttributedAnswer } from '@/shared/api/attribution'
+import type { AttributedAnswer } from '@vestry/runtime-contracts'
 import { gsap } from 'gsap'
 import Lenis from 'lenis'
 import { ArrowUp } from 'lucide-react'

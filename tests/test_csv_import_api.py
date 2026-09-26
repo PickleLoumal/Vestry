@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+from tests.support.model_preferences import EMPTY_MODEL_PREFERENCES_REPOSITORY
 from vestry.imports.analysis import CsvImportAnalysisContext, CsvImportAnalysisService
 from vestry.imports.contracts import (
     CsvImportRow,
@@ -111,6 +113,8 @@ def _app() -> tuple[
         store=store,
         task_dispatcher=dispatcher,
         ledger_id_resolver=_resolve_ledger_id,
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
     )
     app = FastAPI()
     app.include_router(router)
@@ -397,7 +401,7 @@ def test_user_can_filter_staged_rows_by_transaction_type() -> None:
     assert incomes.json()["items"][0]["description"] == "Salary"
 
 
-def test_user_can_filter_detected_recurring_rows() -> None:
+def test_user_can_filter_and_confirm_detected_recurring_rows() -> None:
     app, _dispatcher, _service, store = _app()
     client = TestClient(app)
     created = client.post(
@@ -455,7 +459,7 @@ def test_user_can_filter_detected_recurring_rows() -> None:
         "amount": "88.0",
         "schedule": {
             "frequency": "monthly",
-            "effective_from": "2026-01-12",
+            "subscription_date": "2026-01-12",
             "timezone": "Asia/Hong_Kong",
         },
     }
@@ -497,6 +501,24 @@ def test_user_can_filter_detected_recurring_rows() -> None:
     )
     assert recurring_to_review.status_code == 200, recurring_to_review.text
     assert recurring_to_review.json()["total"] == 1
+
+    for confirmed_fields in (["recurring_type"], ["recurring_type", "schedule"]):
+        response = client.patch(
+            f"/imports/{created['id']}/recurring/{candidate['id']}",
+            json={
+                "version": session["version"],
+                "classification": "subscription",
+                "details": candidate["details"],
+                "confirmed_fields": confirmed_fields,
+            },
+        )
+        assert response.status_code == 200, response.text
+        session = response.json()
+        reviewed = session["recurring_candidates"][0]
+        assert reviewed["confirmed_fields"] == confirmed_fields
+        assert reviewed["details"]["schedule"] == candidate["details"]["schedule"]
+    assert reviewed["review_status"] == "confirmed"
+    assert session["counts"]["to_review"] == 0
 
 
 def test_user_confirms_recurring_candidate_as_installment_before_import() -> None:
@@ -688,6 +710,10 @@ def test_recurring_review_api_requires_the_exact_canonical_contract() -> None:
     request_schema = app.openapi()["paths"][
         "/imports/{session_id}/recurring/{candidate_id}"
     ]["patch"]["requestBody"]["content"]["application/json"]["schema"]
+    if "$ref" in request_schema:
+        request_schema = app.openapi()["components"]["schemas"][
+            request_schema["$ref"].rsplit("/", 1)[-1]
+        ]
     assert request_schema["discriminator"]["propertyName"] == "classification"
     assert len(request_schema["oneOf"]) == 3
     components = app.openapi()["components"]["schemas"]
@@ -1622,8 +1648,9 @@ def test_selected_review_rows_enqueue_one_ai_resolution_run() -> None:
     assert run["status"] == "queued"
     assert run["selected_row_ids"] == [row["id"]]
     assert len(run["selection_hash"]) == 64
-    assert run["provider"]
-    assert run["model"]
+    assert run["provider"] == "typesafe"
+    assert run["model"] == "jev-1.13.0"
+    assert run["provider_mode"] == "jev_choice"
     repeated = client.post(
         f"/imports/{created['id']}/review-resolution-runs",
         json={"version": confirmed["version"], "row_ids": [row["id"]]},
@@ -1679,7 +1706,7 @@ def test_invalidated_resolution_409_keeps_incomplete_rows_readable() -> None:
     )
     assert started.status_code == 202, started.text
     run_id = UUID(started.json()["id"])
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     item = CsvReviewResolutionItem(
         id=UUID("00000000-0000-0000-0000-000000000919"),
         run_id=run_id,

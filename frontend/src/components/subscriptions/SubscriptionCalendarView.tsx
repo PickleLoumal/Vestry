@@ -1,3 +1,4 @@
+import type { AccountOption } from '@/components/transactions/types'
 import { SubscriptionCalendar } from '@/components/subscriptions/SubscriptionCalendar'
 import { OverviewSectionTitle } from '@/components/ui/OverviewSectionTitle'
 import { VestryCard } from '@/components/ui/VestryCard'
@@ -5,7 +6,6 @@ import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from '@/components/ui/overviewCardSu
 import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import type {
-  AccountOption,
   MarketQuote,
   SubscriptionOccurrenceResponse,
   SubscriptionResponse,

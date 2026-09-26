@@ -21,13 +21,15 @@ import wechatLogo from '@/assets/cards/issuers/wechat.svg'
 import wellsFargoLogo from '@/assets/cards/issuers/wellsfargo.svg'
 import { cn } from '@/lib/utils'
 import type { AccountResponse } from '@/shared/api'
-import type { CSSProperties, ReactNode, Ref } from 'react'
+import { type CSSProperties, type ReactNode, type Ref, useState } from 'react'
 import { Link } from 'react-router'
 import { AccountBalancePrivacy } from './AccountBalancePrivacy'
 import { AccountCardFrost } from './AccountCardFrost'
 import { AccountCardNumberCharacters } from './AccountCardNumberCharacters'
 import { CardNetworkLogo } from './CardNetworkLogo'
+import { useAccountCardArt } from './accountCardArt'
 import { ACCOUNT_CARD_COLORS, type AccountCardColor, useAccountCardColor } from './accountCardColor'
+import { cardArtworkUrl, findCardArtwork } from './card-art/catalogue'
 import { type CardNetwork, resolveCardNetwork } from './cardNetwork'
 import './account-card-face.css'
 
@@ -37,7 +39,7 @@ import './account-card-face.css'
  * Apple Wallet renders provisioned cards.
  *
  * Three-tier resolution, highest available wins:
- *   1. Curated art   — a real card-face image registered for this exact account
+ *   1. Selected art — the user's saved design from the packaged card catalogue
  *   2. Issuer brand  — brand gradient + issuer logo as a white silhouette
  *   3. Deterministic — dark tone hashed from the account name + quiet monogram
  *
@@ -46,19 +48,6 @@ import './account-card-face.css'
  */
 
 type CardKind = 'payment' | 'transit'
-
-interface CuratedArt {
-  /** Case-insensitive substring matched against the account name. */
-  match: RegExp
-  src: string
-}
-
-/**
- * Tier 1 — real card faces. Drop official art into `src/assets/cards/art/`
- * and register it here, e.g.:
- *   { match: /hsbc red/i, src: hsbcRedArtUrl }
- */
-const CURATED_ART: CuratedArt[] = []
 
 interface IssuerBrand {
   /** Matched (case-insensitive) against account name + credit_card.issuer. */
@@ -238,13 +227,12 @@ const ISSUER_BRANDS: IssuerBrand[] = [
 const TRANSIT_NAME_HINTS = /suica|pasmo|icoca|octopus|transit|metro|mtr|八達通|八达通|交通/i
 
 interface ResolvedCardBrand {
-  tier: 'art' | 'issuer' | 'fallback'
+  tier: 'issuer' | 'fallback'
   kind: CardKind
   from: string
   to: string
   logo?: string
   logoSize?: string
-  artSrc?: string
   /** Fallback tier only: quiet monogram so an unknown card is never blank. */
   monogram?: string
 }
@@ -278,22 +266,11 @@ export function resolveCardBrand(account: {
   const issuer = account.credit_card?.issuer ?? ''
   const haystack = `${name} ${issuer}`.toLowerCase()
 
-  const art = CURATED_ART.find((entry) => entry.match.test(name))
   const transitByName = TRANSIT_NAME_HINTS.test(haystack)
 
   const brand = ISSUER_BRANDS.find((entry) =>
     entry.aliases.some((alias) => haystack.includes(alias))
   )
-
-  if (art) {
-    return {
-      tier: 'art',
-      kind: brand?.kind ?? (transitByName ? 'transit' : 'payment'),
-      from: brand?.from ?? '#1c1c1f',
-      to: brand?.to ?? '#0a0a0c',
-      artSrc: art.src,
-    }
-  }
 
   if (brand) {
     return {
@@ -403,7 +380,10 @@ interface AccountCardFaceProps {
   overlay?: ReactNode
   frozen?: boolean
   color?: AccountCardColor
+  artId?: string | null
   animateBalance?: boolean
+  /** Show only the card design, without account data or readability overlays. */
+  artworkOnly?: boolean
 }
 
 function AccountCardSummary({
@@ -417,17 +397,24 @@ function AccountCardSummary({
   overlay,
   frozen,
   color,
+  artId,
   animateBalance,
+  artworkOnly = false,
 }: AccountCardFaceProps) {
   const [savedColor] = useAccountCardColor(account.id)
+  const artwork = findCardArtwork(artId)
+  const [failedArtId, setFailedArtId] = useState<string | null>(null)
+  const showArtwork = side === 'front' && artwork && failedArtId !== artwork.id
   const cardColor = color ?? savedColor
   const network = resolveCardNetwork(account.card_network, account.name)
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: Keyboard activation is owned by the native title button, not a second focusable card container.
     <div
       data-card-surface="vestry"
+      data-card-artwork-only={artworkOnly || undefined}
       data-card-side={side}
       data-card-color={cardColor}
+      data-card-art={showArtwork ? artwork.id : undefined}
       style={
         {
           '--card-face-color': ACCOUNT_CARD_COLORS.find((color) => color.id === cardColor)?.value,
@@ -448,6 +435,19 @@ function AccountCardSummary({
         className
       )}
     >
+      {showArtwork && (
+        <>
+          <img
+            src={cardArtworkUrl(artwork)}
+            alt=""
+            draggable={false}
+            className="account-card-art-image"
+            onError={() => setFailedArtId(artwork.id)}
+          />
+          {!artworkOnly && <div className="account-card-art-shade" aria-hidden />}
+        </>
+      )}
+      {!artworkOnly && <>
       {side === 'front' ? (
         <div className="flex min-w-0 items-center justify-between gap-3">
           {detailsAction ??
@@ -464,7 +464,7 @@ function AccountCardSummary({
                 {account.name}
               </span>
             ))}
-          <NetworkMark network={network} mono />
+          {!showArtwork && <NetworkMark network={network} mono />}
         </div>
       ) : (
         <>
@@ -506,6 +506,14 @@ function AccountCardSummary({
       )}
       <AccountCardFrost archived={frozen ?? !!account.archived_at} />
       {overlay}
+      </>}
+      {artworkOnly && !showArtwork && (
+        side === 'front' ? (
+          <div className="flex justify-end"><NetworkMark network={network} mono /></div>
+        ) : (
+          <div className="account-card-back-stripe" aria-hidden />
+        )
+      )}
     </div>
   )
 }
@@ -522,8 +530,14 @@ export function AccountCardFace({
   overlay,
   frozen,
   color,
+  artId,
   animateBalance,
+  artworkOnly,
 }: AccountCardFaceProps) {
+  const savedArtId = useAccountCardArt(account.id)
+  const artwork = findCardArtwork(artId === undefined ? savedArtId : artId)
+  const [failedArtId, setFailedArtId] = useState<string | null>(null)
+  const artSrc = artwork && failedArtId !== artwork.id ? cardArtworkUrl(artwork) : undefined
   const brand = resolveCardBrand(account)
   const network = resolveCardNetwork(account.card_network, account.name)
   if (surface === 'vestry')
@@ -539,7 +553,9 @@ export function AccountCardFace({
         overlay={overlay}
         frozen={frozen}
         color={color}
+        artId={artId === undefined ? savedArtId : artId}
         animateBalance={animateBalance}
+        artworkOnly={artworkOnly}
       />
     )
 
@@ -554,12 +570,13 @@ export function AccountCardFace({
         style={{ backgroundImage: `linear-gradient(135deg, ${brand.from}, ${brand.to})` }}
       >
         {/* Tier 1: full-bleed curated card art */}
-        {brand.artSrc ? (
+        {artSrc ? (
           <img
-            src={brand.artSrc}
+            src={artSrc}
             alt=""
             draggable={false}
-            className="absolute inset-0 h-full w-full object-cover"
+            className="absolute inset-0 h-full w-full object-contain"
+            onError={() => setFailedArtId(artwork?.id ?? null)}
           />
         ) : (
           <>

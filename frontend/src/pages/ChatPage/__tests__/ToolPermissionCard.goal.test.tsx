@@ -62,7 +62,6 @@ describe('Goal proposal card model', () => {
           proposalGroup={buildGoalDefinitionProposalGroup()}
           messageId={1}
           canAct={false}
-          hideActions
         />
       </QueryClientProvider>
     )

@@ -4,19 +4,29 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic_core import to_jsonable_python
 
-from vestry.application.services.quant_tool_contract import (
-    make_quant_query_scope,
-    validate_quant_tool_result,
+from vestry.application.services.budget_history import (
+    validate_budget_history_result,
 )
+from vestry.application.services.financial_tool_contract import (
+    make_financial_query_scope,
+)
+from vestry.application.services.quant_tool_contract import validate_quant_tool_result
 from vestry.ledger.business_date import (
     get_actor_timezone,
     ledger_business_date,
     normalize_timezone_name,
 )
+from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
+from vestry.ledger.tenancy import get_ledger_owner_user_id
+from vestry.market.tools import MarketDataProvider
+from vestry.orchestrator.runtime_context import get_runtime_user_id
+
+if TYPE_CHECKING:
+    from vestry.agents.quant import QuantAgent
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,18 +45,8 @@ _SUMMARY_TEXT: dict[str, str] = {
     "quant_get_expenses": "Expense breakdown retrieved from the ledger.",
     "quant_get_income": "Income breakdown retrieved from the ledger.",
     "quant_get_cashflow": "Cash flow history retrieved from the ledger.",
-    "quant_get_budget_diagnostics": (
-        "Budget-fit diagnostics completed from ledger history."
-    ),
-    "quant_simulate_spending": "Spending affordability simulation completed.",
-    "quant_analyze_drawdown": "Historical drawdown analysis completed.",
+    "budget_history_read": "Complete-month budget history retrieved from the ledger.",
     "quant_account_snapshot": "The selected account snapshot was retrieved.",
-    "quant_eval_formula": "Requested financial formulas were evaluated.",
-    "cashflow_project_runway": "Cash-flow runway projection completed.",
-    "risk_analyze_drawdown": "Portfolio drawdown analysis completed.",
-    "valuation_prepay_vs_invest": "Prepayment and investment outcomes compared.",
-    "market_macro_indicators": "Macroeconomic indicators retrieved.",
-    "scoring_burn_stats": "Monthly burn statistics calculated.",
 }
 
 _CLAIM_CONSTRAINTS: dict[str, list[str]] = {
@@ -77,34 +77,6 @@ _CLAIM_CONSTRAINTS: dict[str, list[str]] = {
             "breakdown directly identifies that cause."
         ),
     ],
-    "cashflow_project_runway": [
-        (
-            "This is an income-stable scenario projection, not a guarantee or a "
-            "zero-income emergency-coverage measure."
-        ),
-    ],
-    "risk_analyze_drawdown": [
-        (
-            "Historical drawdown analysis is a stress scenario, not a forecast of "
-            "future portfolio performance."
-        ),
-        (
-            "Loss amounts apply the supplied holding weights to the current net-worth "
-            "base; they are scenario estimates, not security-lot valuations."
-        ),
-    ],
-    "valuation_prepay_vs_invest": [
-        (
-            "The comparison depends on the supplied mortgage-rate, return, and "
-            "horizon assumptions; it does not guarantee either outcome."
-        ),
-    ],
-    "market_macro_indicators": [
-        "Macroeconomic observations do not by themselves establish portfolio impact.",
-    ],
-    "scoring_burn_stats": [
-        "Descriptive burn statistics do not establish a future burn rate.",
-    ],
 }
 
 _LEDGER_RECORD_TOOL_NAMES = frozenset(
@@ -114,7 +86,7 @@ _LEDGER_RECORD_TOOL_NAMES = frozenset(
         "quant_get_expenses",
         "quant_get_income",
         "quant_get_cashflow",
-        "quant_get_budget_diagnostics",
+        "budget_history_read",
         "quant_account_snapshot",
     }
 )
@@ -172,24 +144,18 @@ def _category_range(
     )
 
 
-async def resolve_financial_tool_context(
-    quant_agent: Any,
+async def resolve_repository_financial_tool_context(
+    repository: LedgerAnalyticsRepository,
     *,
     as_of: object | None,
     require_as_of: bool = False,
 ) -> FinancialToolContext:
-    """Resolve immutable ledger identity before executing a financial tool."""
+    """Resolve immutable ledger identity from one actor-scoped repository."""
 
-    repository = getattr(quant_agent, "sql_repo", None)
-    ledger_resolver = getattr(repository, "resolved_ledger_id", None)
-    currency_resolver = getattr(repository, "get_reporting_currency", None)
-    if not callable(ledger_resolver) or not callable(currency_resolver):
-        raise RuntimeError("normalized financial tools require a scoped repository")
-
-    ledger_id = str(await ledger_resolver()).strip()
+    ledger_id = str(await repository.resolved_ledger_id()).strip()
     if not ledger_id:
         raise RuntimeError("normalized financial tools require a ledger identity")
-    reporting_currency = str(await currency_resolver()).strip().upper()
+    reporting_currency = str(await repository.get_reporting_currency()).strip().upper()
     if len(reporting_currency) != 3 or not reporting_currency.isalpha():
         raise RuntimeError(
             "normalized financial tools require a three-letter reporting currency"
@@ -203,6 +169,51 @@ async def resolve_financial_tool_context(
         as_of=resolved_as_of,
         timezone=normalize_timezone_name(get_actor_timezone()),
         reporting_currency=reporting_currency,
+    )
+
+
+async def resolve_financial_tool_context(
+    quant_agent: QuantAgent,
+    *,
+    as_of: object | None,
+    require_as_of: bool = False,
+) -> FinancialToolContext:
+    """Resolve immutable ledger identity for a canonical Quant producer."""
+
+    return await resolve_repository_financial_tool_context(
+        quant_agent.sql_repo,
+        as_of=as_of,
+        require_as_of=require_as_of,
+    )
+
+
+def make_actor_financial_repository(
+    *,
+    market_data_provider: MarketDataProvider,
+) -> LedgerAnalyticsRepository:
+    """Construct the actor-scoped canonical financial read repository."""
+
+    return LedgerAnalyticsRepository(
+        market_data_provider=market_data_provider,
+        owner_user_id=get_runtime_user_id() or get_ledger_owner_user_id(),
+    )
+
+
+async def resolve_actor_financial_tool_context(
+    *,
+    market_data_provider: MarketDataProvider,
+    as_of: object | None,
+    require_as_of: bool = False,
+) -> FinancialToolContext:
+    """Resolve immutable ledger identity without routing through Quant ownership."""
+
+    repository = make_actor_financial_repository(
+        market_data_provider=market_data_provider,
+    )
+    return await resolve_repository_financial_tool_context(
+        repository,
+        as_of=as_of,
+        require_as_of=require_as_of,
     )
 
 
@@ -225,9 +236,12 @@ def contractualize_financial_tool_result(
 
     cash_flow_window = result.get("cash_flow_window")
     if not isinstance(cash_flow_window, dict):
-        cash_flow_window = _nested_mapping(result, "budget_diagnostics").get(
-            "cash_flow_window"
-        )
+        budget_history = _nested_mapping(result, "budget_history")
+        if budget_history:
+            cash_flow_window = {
+                "start_date": budget_history.get("start_date"),
+                "end_date": budget_history.get("end_date"),
+            }
     if not isinstance(cash_flow_window, dict):
         analysis_scope = _nested_mapping(result, "report", "meta", "analysis_scope")
         cash_flow_window = analysis_scope.get("window")
@@ -260,7 +274,7 @@ def contractualize_financial_tool_result(
         arguments=canonical_arguments,
         breakdown=breakdown,
     )
-    query_scope = make_quant_query_scope(
+    query_scope = make_financial_query_scope(
         ledger_id=context.ledger_id,
         tool_name=tool_name,
         as_of=context.as_of,
@@ -310,14 +324,19 @@ def contractualize_financial_tool_result(
         "quant_get_expenses",
         "quant_get_income",
         "quant_get_cashflow",
-        "quant_get_budget_diagnostics",
+        "budget_history_read",
     }:
         enriched.pop("report", None)
+    if tool_name == "budget_history_read":
+        return validate_budget_history_result(enriched)
     return validate_quant_tool_result(tool_name, enriched)
 
 
 __all__ = [
     "FinancialToolContext",
     "contractualize_financial_tool_result",
+    "make_actor_financial_repository",
+    "resolve_actor_financial_tool_context",
     "resolve_financial_tool_context",
+    "resolve_repository_financial_tool_context",
 ]

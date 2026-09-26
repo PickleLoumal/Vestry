@@ -3,10 +3,8 @@ name: dream-profile
 display_name: Dream profile consolidation
 version: "9"
 priority: 90
-enabled_by_default: false
 description: Maintain the authenticated user's Dream financial profile from current authoritative context without replacing the whole document.
 when_to_use: Use only for the Dream consolidation automation or an explicit request to consolidate the Dream profile.
-context: inline
 allowed_tools:
   - dream_profile_snapshot_read
   - dream_profile_commit

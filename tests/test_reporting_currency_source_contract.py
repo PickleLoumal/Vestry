@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -46,7 +45,6 @@ def test_financial_agents_have_no_hardcoded_hkd_default() -> None:
     roots = (
         ROOT / "vestry" / "agents" / "ledger",
         ROOT / "vestry" / "agents" / "quant",
-        ROOT / "vestry" / "agents" / "travel",
     )
     forbidden = re.compile(r"\bor\s+['\"]HKD['\"]|(?<![=!<>])=\s*['\"]HKD['\"]")
     violations = []

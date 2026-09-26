@@ -13,7 +13,6 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
-import { migrateStoredDeepSeekModelPreference } from './chatModelPreferenceMigration'
 import {
   DEFAULT_CHAT_MODEL_ID,
   chatModelReasoningEffort,
@@ -30,6 +29,7 @@ import {
   setStorageItem,
 } from './chatStreamUtils'
 import { type ChatMention, chatMentionsEqual, mentionFromPlugin } from './mentions/types'
+import { showApprovedProposalToast } from './proposalOutcomeToast'
 import type { MessageFeedback } from './types'
 import { useAgentAnalyzeStream } from './useAgentAnalyzeStream'
 import { useChatScroll } from './useChatScroll'
@@ -195,12 +195,8 @@ export function useChatPageController({
   }, [])
 
   const [modelPreference, setModelPreference] = useState<string>(() => {
-    const migrated = migrateStoredDeepSeekModelPreference({
-      modelKey: MODEL_STORAGE_KEY,
-      read: getStorageItem,
-      write: setStorageItem,
-    })
-    return migrated && isAllowedChatModelId(migrated) ? getModelById(migrated).id : DEFAULT_MODEL
+    const stored = getStorageItem(MODEL_STORAGE_KEY)
+    return stored && isAllowedChatModelId(stored) ? stored : DEFAULT_MODEL
   })
   const initialSessionId = useMemo(() => {
     return (
@@ -432,7 +428,6 @@ export function useChatPageController({
     scrollTranscriptToBottom,
   } = useChatScroll({
     chatHistory,
-    contextWindowUsage,
     isProcessing,
   })
 
@@ -840,6 +835,7 @@ export function useChatPageController({
       if (next) {
         dispatchChatHistory(chatPageActions.upsertProposalGroup(messageId, next))
       }
+      return next ?? null
     },
     [dispatchChatHistory]
   )
@@ -852,10 +848,9 @@ export function useChatPageController({
           `/agents/proposal-groups/${encodeURIComponent(groupId)}`,
           { method: 'GET' }
         )
-        applyProposalGroupFromApi(messageId, response.proposal_group)
-        return true
+        return applyProposalGroupFromApi(messageId, response.proposal_group)
       } catch {
-        return false
+        return null
       }
     },
     [applyProposalGroupFromApi]
@@ -873,10 +868,13 @@ export function useChatPageController({
               body: { expected_version: attemptVersion },
             }
           )
-          applyProposalGroupFromApi(messageId, response.proposal_group)
+          const approved =
+            applyProposalGroupFromApi(messageId, response.proposal_group) ??
+            (await tryRefreshProposalGroupFromServer(messageId, groupId))
           setSessionRefreshTrigger((prev) => prev + 1)
           void invalidateLedgerDerivedQueries(queryClient)
-          toast.success('Approved', { description: 'The proposal has been posted to the ledger.' })
+          if (approved) showApprovedProposalToast(approved, navigate, queryClient)
+          else toast.warning('Approved, but the result could not be loaded. Refresh to view it.')
           return
         } catch (error) {
           if (
@@ -921,7 +919,7 @@ export function useChatPageController({
         }
       }
     },
-    [applyProposalGroupFromApi, queryClient, tryRefreshProposalGroupFromServer]
+    [applyProposalGroupFromApi, navigate, queryClient, tryRefreshProposalGroupFromServer]
   )
 
   const handleApproveProposalGroupItem = useCallback(
@@ -947,10 +945,13 @@ export function useChatPageController({
               },
             }
           )
-          applyProposalGroupFromApi(messageId, response.proposal_group)
+          const approved =
+            applyProposalGroupFromApi(messageId, response.proposal_group) ??
+            (await tryRefreshProposalGroupFromServer(messageId, groupId))
           setSessionRefreshTrigger((prev) => prev + 1)
           void invalidateLedgerDerivedQueries(queryClient)
-          toast.success('Approved', { description: 'The budget plan has been posted.' })
+          if (approved) showApprovedProposalToast(approved, navigate, queryClient)
+          else toast.warning('Approved, but the result could not be loaded. Refresh to view it.')
           return
         } catch (error) {
           if (
@@ -995,7 +996,7 @@ export function useChatPageController({
         }
       }
     },
-    [applyProposalGroupFromApi, queryClient, tryRefreshProposalGroupFromServer]
+    [applyProposalGroupFromApi, navigate, queryClient, tryRefreshProposalGroupFromServer]
   )
 
   const handleRejectProposalGroup = useCallback(
@@ -1012,7 +1013,6 @@ export function useChatPageController({
           )
           applyProposalGroupFromApi(messageId, response.proposal_group)
           setSessionRefreshTrigger((prev) => prev + 1)
-          toast.info('Rejected', { description: 'Nothing was posted to the ledger.' })
           return
         } catch (error) {
           if (
@@ -1069,7 +1069,6 @@ export function useChatPageController({
           )
           applyProposalGroupFromApi(messageId, response.proposal_group)
           setSessionRefreshTrigger((prev) => prev + 1)
-          toast.info('Rejected', { description: 'That scenario was not posted to the ledger.' })
           return
         } catch (error) {
           if (
@@ -1120,56 +1119,23 @@ export function useChatPageController({
       version: number,
       patch: Record<string, unknown>
     ) => {
-      let attemptVersion = version
-      for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-          const response = await customFetch<{ proposal_group: Record<string, unknown> }>(
-            `/agents/proposal-groups/${encodeURIComponent(groupId)}/items/${encodeURIComponent(itemId)}`,
-            {
-              method: 'PATCH',
-              body: { expected_version: attemptVersion, patch },
-            }
-          )
-          applyProposalGroupFromApi(messageId, response.proposal_group)
-          return
-        } catch (error) {
-          if (
-            error instanceof ApiError &&
-            error.status === 409 &&
-            error.body &&
-            typeof error.body === 'object'
-          ) {
-            const body = error.body as {
-              proposal_group?: Record<string, unknown>
-              detail?: unknown
-            }
-            const pg = body.proposal_group
-            if (pg) {
-              applyProposalGroupFromApi(messageId, pg)
-              const nextV = coerceProposalGroupVersion(pg)
-              if (attempt === 0 && nextV !== null && nextV !== attemptVersion) {
-                attemptVersion = nextV
-                continue
-              }
-              toast.info('Proposal synced', {
-                description: 'Your view was updated to match the latest version on the server.',
-              })
-              return
-            }
-            const refreshed = await tryRefreshProposalGroupFromServer(messageId, groupId)
-            if (refreshed) {
-              toast.info('Proposal status updated', {
-                description: String(
-                  (body as { detail?: unknown }).detail ??
-                    'This proposal may no longer be editable on the server.'
-                ),
-              })
-              return
-            }
-          }
-          console.error('Failed to edit proposal group item:', error)
-          return
+      try {
+        const response = await customFetch<{ proposal_group: Record<string, unknown> }>(
+          `/agents/proposal-groups/${encodeURIComponent(groupId)}/items/${encodeURIComponent(itemId)}`,
+          { method: 'PATCH', body: { expected_version: version, patch } }
+        )
+        applyProposalGroupFromApi(messageId, response.proposal_group)
+        const saved = normalizeStoredProposalGroups([response.proposal_group])[0]
+        if (!saved) throw new Error('The server returned an invalid proposal.')
+        return saved
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 409) {
+          const body = error.body as { proposal_group?: Record<string, unknown> } | undefined
+          if (body?.proposal_group) applyProposalGroupFromApi(messageId, body.proposal_group)
+          else await tryRefreshProposalGroupFromServer(messageId, groupId)
+          throw new Error('This proposal changed while you were editing. Review the latest values before retrying.')
         }
+        throw error
       }
     },
     [applyProposalGroupFromApi, tryRefreshProposalGroupFromServer]
@@ -1194,6 +1160,7 @@ export function useChatPageController({
     sessionId,
     sessionRefreshTrigger,
     chatHistory,
+    contextWindowUsage,
     isProcessing,
     activeRunId,
     turnQueueSnapshot,

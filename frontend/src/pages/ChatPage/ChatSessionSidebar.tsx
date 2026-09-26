@@ -12,7 +12,10 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
-import { CHAT_SESSION_LIST_INVALIDATED_EVENT } from '@/features/chat/sessionListLifecycle'
+import {
+  CHAT_SESSION_LIST_INVALIDATED_EVENT,
+  invalidateChatSessionList,
+} from '@/features/chat/sessionListLifecycle'
 import { cn } from '@/lib/utils'
 import { customFetch } from '@/shared/api'
 import type {
@@ -34,6 +37,7 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { ReactNode } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
 
 const formatRelativeTime = (dateString: string | undefined): string => {
   if (!dateString) return ''
@@ -134,7 +138,7 @@ const SESSION_DATE_GROUP_LABELS: Record<string, string> = {
 
 export const CHAT_SESSION_TAG_FILTERS = [
   { value: 'automation', label: 'Automation', kinds: [] as string[] },
-  { value: 'transaction', label: 'Transaction', kinds: ['transaction_batch'] },
+  { value: 'transaction', label: 'Transaction', kinds: ['transaction_batch', 'transaction_change'] },
   { value: 'budget', label: 'Budget', kinds: ['budget_plan'] },
   { value: 'goal', label: 'Goal', kinds: ['goal', 'goal_funds'] },
   {
@@ -848,6 +852,50 @@ export function ChatSessionSidebar({
         if (state.is_archived) {
           setSessions((current) => current.filter((candidate) => candidate.id !== session.id))
           onSessionArchived?.(session.id)
+          let undoing = false
+          const toastId = toast.success('Chat archived', {
+            duration: 5_000,
+            action: (
+              <Button
+                size="xs"
+                onClick={() => {
+                  toast.dismiss(toastId)
+                  void onSessionSelect(session.id)
+                }}
+              >
+                View
+              </Button>
+            ),
+            cancel: (
+              <Button
+                size="xs"
+                variant="outline"
+                className="ml-auto rounded-full"
+                onClick={() => {
+                  if (undoing) return
+                  undoing = true
+                  void customFetch<SessionOrganizationResponse>(
+                    `/agents/sessions/${session.id}/organization`,
+                    { method: 'PUT', body: { is_archived: false } }
+                  )
+                    .then((restored) => {
+                      if (restored.is_archived) throw new Error('The chat is still archived.')
+                      toast.dismiss(toastId)
+                      invalidateChatSessionList()
+                      toast.success('Chat restored')
+                    })
+                    .catch((error) => {
+                      toast.dismiss(toastId)
+                      toast.error('Could not restore chat', {
+                        description: error instanceof Error ? error.message : 'Please try again.',
+                      })
+                    })
+                }}
+              >
+                Undo
+              </Button>
+            ),
+          })
           return
         }
         setSessions((current) =>
@@ -863,9 +911,14 @@ export function ChatSessionSidebar({
         )
       } catch (error) {
         console.error('Failed to update session organization:', error)
+        if ('is_archived' in change && change.is_archived) {
+          toast.error('Could not archive chat', {
+            description: error instanceof Error ? error.message : 'Please try again.',
+          })
+        }
       }
     },
-    [onSessionArchived]
+    [onSessionArchived, onSessionSelect]
   )
 
   const openSessionContextMenu = useCallback(

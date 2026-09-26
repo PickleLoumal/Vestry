@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import hashlib
-import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 
 from vestry.attribution.contracts import (
     AttributionRunSnapshot,
+    DecimalExpressionFormulaRecord,
     EvidenceAuthorityClass,
     EvidenceDraft,
     EvidenceHandle,
@@ -20,10 +20,13 @@ from vestry.attribution.contracts import (
     StructuredEvidenceSpan,
     TextEvidenceSpan,
 )
-from vestry.attribution.scope import (
-    canonical_scope_payload,
-    formula_evidence_scope_payload,
+from vestry.attribution.identity import (
+    derived_source_content_hash,
+    evidence_content_fingerprint,
+    formula_record_id,
+    source_record_id,
 )
+from vestry.canonical_json import canonical_json_hash
 
 
 class EvidenceIdentityConflict(ValueError):
@@ -96,19 +99,23 @@ class AttributionRun:
 
         is_outermost = self._transaction_depth == 0
         previous_state = (
-            dict(self._by_id),
-            dict(self._handle_by_id),
-            dict(self._evidence_id_by_alias),
-            {
-                key: list(evidence_ids)
-                for key, evidence_ids in self._evidence_ids_by_call_locator.items()
-            },
-            list(self._ordered_ids),
-            dict(self._sources_by_id),
-            dict(self._spans_by_id),
-            dict(self._formulas_by_id),
-            dict(self._formula_id_by_output),
-        ) if is_outermost else None
+            (
+                dict(self._by_id),
+                dict(self._handle_by_id),
+                dict(self._evidence_id_by_alias),
+                {
+                    key: list(evidence_ids)
+                    for key, evidence_ids in self._evidence_ids_by_call_locator.items()
+                },
+                list(self._ordered_ids),
+                dict(self._sources_by_id),
+                dict(self._spans_by_id),
+                dict(self._formulas_by_id),
+                dict(self._formula_id_by_output),
+            )
+            if is_outermost
+            else None
+        )
         self._transaction_depth += 1
         try:
             yield
@@ -158,44 +165,39 @@ class AttributionRun:
                 call_id=call_id,
                 ordinal=ordinal,
             )
-            content_fingerprint = _evidence_content_fingerprint(
+            source_authority = draft.source_authority or _default_source_authority(
                 tool_name=tool_name,
                 draft=draft,
             )
-            source_authority = (
-                draft.source_authority
-                or _default_source_authority(
-                    tool_name=tool_name,
-                    draft=draft,
-                )
-            )
+            evidence_fields = {
+                "evidence_id": identity.evidence_id,
+                "origin_run_id": self._run_id,
+                "origin_call_id": call_id,
+                "tool_name": tool_name,
+                "source": draft.source,
+                "kind": draft.kind,
+                "label": draft.label,
+                "display_value": draft.display_value,
+                "quantity": draft.quantity,
+                "literal": draft.literal,
+                "source_revision": draft.source_revision,
+                "locator": draft.locator,
+                "captured_at": draft.captured_at,
+                "confidence": draft.confidence,
+                "source_authority": source_authority,
+                "presentations": draft.presentations,
+                "source_span_ids": (f"{identity.evidence_id}:source-span:1",),
+                "metadata": draft.metadata,
+            }
             candidate = EvidenceItem(
-                evidence_id=identity.evidence_id,
-                origin_run_id=self._run_id,
-                origin_call_id=call_id,
-                tool_name=tool_name,
-                source=draft.source,
-                kind=draft.kind,
-                label=draft.label,
-                display_value=draft.display_value,
-                quantity=draft.quantity,
-                literal=draft.literal,
-                source_revision=draft.source_revision,
-                locator=draft.locator,
-                captured_at=draft.captured_at,
-                confidence=draft.confidence,
-                source_authority=source_authority,
-                presentations=draft.presentations,
-                fingerprint=content_fingerprint,
-                source_span_ids=(f"{identity.evidence_id}:source-span:1",),
-                metadata=draft.metadata,
+                **evidence_fields,
+                fingerprint=evidence_content_fingerprint(evidence_fields),
             )
             output_ids.append(candidate.evidence_id)
             existing = self._by_id.get(candidate.evidence_id)
             if existing is not None and existing != candidate:
                 raise EvidenceIdentityConflict(
-                    f"Evidence identity {candidate.evidence_id} changed "
-                    "across retries"
+                    f"Evidence identity {candidate.evidence_id} changed across retries"
                 )
             if existing is None:
                 self._materialize_candidate(
@@ -218,57 +220,52 @@ class AttributionRun:
         draft: EvidenceDraft,
         tool_name: str,
     ) -> None:
-        source_payload = {
-            "run_id": self._run_id,
-            "origin_call_id": candidate.origin_call_id,
-            "source": draft.source,
-            "source_revision": draft.source_revision,
-            "tool_name": tool_name,
-            "content_hash": draft.metadata.get("source_content_hash"),
-        }
-        source_hash = hashlib.sha256(
-            json.dumps(
-                source_payload,
-                ensure_ascii=False,
-                separators=(",", ":"),
-                sort_keys=True,
-            ).encode("utf-8")
-        ).hexdigest()
-        source_id = f"src_{self._run_id}_{source_hash[:20]}"
         supplied_content_hash = draft.metadata.get("source_content_hash")
         content_hash = (
             supplied_content_hash
             if isinstance(supplied_content_hash, str)
             and len(supplied_content_hash) == 64
             and all(
-                character in "0123456789abcdef"
-                for character in supplied_content_hash
+                character in "0123456789abcdef" for character in supplied_content_hash
             )
-            else source_hash
+            else derived_source_content_hash(
+                run_id=self._run_id,
+                origin_call_id=candidate.origin_call_id,
+                source_kind=draft.source,
+                source_revision=draft.source_revision,
+                tool_name=tool_name,
+            )
         )
+        source_fields = {
+            "source_kind": draft.source,
+            "title": (
+                str(draft.metadata.get("source_title"))
+                if draft.metadata.get("source_title")
+                else ("User query" if draft.source == "user" else tool_name)
+            ),
+            "source_revision": draft.source_revision,
+            "captured_at": draft.captured_at,
+            "uri": (
+                draft.metadata.get("url")
+                if isinstance(draft.metadata.get("url"), str)
+                else None
+            ),
+            "content_hash": content_hash,
+            "metadata": {
+                "tool_name": tool_name,
+                "origin_run_id": self._run_id,
+                "origin_call_id": candidate.origin_call_id,
+                "canonicalization_version": draft.metadata.get(
+                    "source_canonicalization_version"
+                ),
+            },
+        }
+        source_id = source_record_id(source=source_fields)
         self._sources_by_id.setdefault(
             source_id,
             SourceRecord(
                 source_id=source_id,
-                source_kind=draft.source,
-                title=(
-                    str(draft.metadata.get("source_title") or "User query")
-                    if draft.source == "user"
-                    else tool_name
-                ),
-                source_revision=draft.source_revision,
-                captured_at=draft.captured_at,
-                uri=draft.metadata.get("url")
-                if isinstance(draft.metadata.get("url"), str)
-                else None,
-                content_hash=content_hash,
-                metadata={
-                    "tool_name": tool_name,
-                    "origin_call_id": candidate.origin_call_id,
-                    "canonicalization_version": draft.metadata.get(
-                        "source_canonicalization_version"
-                    ),
-                },
+                **source_fields,
             ),
         )
         value_payload = (
@@ -280,14 +277,7 @@ class AttributionRun:
                 else draft.display_value
             )
         )
-        value_hash = hashlib.sha256(
-            json.dumps(
-                value_payload,
-                ensure_ascii=False,
-                separators=(",", ":"),
-                sort_keys=True,
-            ).encode("utf-8")
-        ).hexdigest()
+        value_hash = canonical_json_hash(value_payload)
         span_id = candidate.source_span_ids[0]
         source_quote = draft.metadata.get("source_quote")
         source_start = draft.metadata.get("source_start_byte")
@@ -374,72 +364,15 @@ class AttributionRun:
                     "evidence items; exactly one is required"
                 )
             input_ids.append(matches[0])
-        output = self._by_id[output_id]
-        if output.tool_name == "quant_eval_formula":
-            try:
-                expected_output_scope = formula_evidence_scope_payload(
-                    [
-                        {
-                            "semantic_role": (
-                                item.quantity.semantic_role
-                                if item.quantity is not None
-                                else "observation"
-                            ),
-                            "source_authority": item.source_authority,
-                            "scope_payload": item.metadata.get("scope_payload"),
-                            "scope_fingerprint": item.metadata.get(
-                                "scope_fingerprint"
-                            ),
-                        }
-                        for item in (
-                            self._by_id[evidence_id] for evidence_id in input_ids
-                        )
-                    ],
-                )
-            except ValueError as exc:
-                raise DerivationResolutionError(str(exc)) from exc
-            output_scope = output.metadata.get("scope_payload")
-            output_fingerprint = str(
-                output.metadata.get("scope_fingerprint") or ""
-            ).strip()
-            if expected_output_scope is not None:
-                if (
-                    not isinstance(output_scope, dict)
-                    or canonical_scope_payload(output_scope)
-                    != canonical_scope_payload(expected_output_scope)
-                    or output_fingerprint
-                    != expected_output_scope["scope_fingerprint"]
-                ):
-                    raise DerivationResolutionError(
-                        "Formula output scope does not inherit its input "
-                        "evidence scopes"
-                    )
-            elif isinstance(output_scope, dict) or output_fingerprint:
-                raise DerivationResolutionError(
-                    "Formula output scope does not inherit its input evidence scopes"
-                )
-        formula_payload = {
-            "output_evidence_id": output_id,
-            "input_evidence_ids": input_ids,
-            "derivation": derivation.model_dump(mode="json"),
-        }
-        digest = hashlib.sha256(
-            json.dumps(
-                formula_payload,
-                ensure_ascii=False,
-                separators=(",", ":"),
-                sort_keys=True,
-            ).encode("utf-8")
-        ).hexdigest()
-        formula = FormulaRecord(
-            formula_id=f"{output_id}:formula:{digest[:20]}",
+        formula: FormulaRecord = DecimalExpressionFormulaRecord(
+            formula_id="pending",
             output_evidence_id=output_id,
             input_evidence_ids=tuple(input_ids),
             expression=derivation.expression,
-            evaluator_version=derivation.evaluator_version,
             precision=derivation.precision,
             rounding_mode=derivation.rounding_mode,
         )
+        formula = formula.model_copy(update={"formula_id": formula_record_id(formula)})
         existing_id = self._formula_id_by_output.get(output_id)
         if existing_id is not None and existing_id != formula.formula_id:
             raise EvidenceIdentityConflict(
@@ -594,25 +527,6 @@ class AttributionRun:
             ),
             formulas=tuple(self._formulas_by_id.values()),
         )
-
-
-def _evidence_content_fingerprint(
-    *,
-    tool_name: str,
-    draft: EvidenceDraft,
-) -> str:
-    payload = {
-        "tool_name": tool_name,
-        "draft": draft.model_dump(mode="json"),
-    }
-    return hashlib.sha256(
-        json.dumps(
-            payload,
-            ensure_ascii=False,
-            separators=(",", ":"),
-            sort_keys=True,
-        ).encode("utf-8")
-    ).hexdigest()
 
 
 def _default_source_authority(

@@ -1,9 +1,15 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
+
+from tests.support.analysis_runtime import (
+    CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+    CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+)
 
 
 def _final_identity(response_id: str) -> dict[str, object]:
@@ -84,9 +90,7 @@ async def test_agent_turn_executor_injects_bookkeeping_schema_into_prompt(
             yield RuntimeCompleted(
                 response_id="resp_bookkeeping_schema_1",
                 usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
-                final_response_identity=_final_identity(
-                    "resp_bookkeeping_schema_1"
-                ),
+                final_response_identity=_final_identity("resp_bookkeeping_schema_1"),
             )
 
     async def _bookkeeping_schema_provider() -> list[str]:
@@ -219,10 +223,12 @@ def test_unified_prompt_instructs_bookkeeping_suggest_before_propose() -> None:
         "never use Fixed Expenses / Daily Expenses / Unexpected Expenses as "
         "category options" in UNIFIED_AGENT_SYSTEM_PROMPT
     )
-    assert "never set untargeted categories to 0" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert (
-        "Do not classify housing or any other category as fixed from its name"
-        in UNIFIED_AGENT_SYSTEM_PROMPT
+        "preserve every current category allocation except the explicitly named "
+        "source and target categories" in UNIFIED_AGENT_SYSTEM_PROMPT
+    )
+    assert "Never classify a category as fixed from its name" in (
+        UNIFIED_AGENT_SYSTEM_PROMPT
     )
 
 
@@ -236,10 +242,7 @@ def test_unified_prompt_requires_summarized_transaction_descriptions() -> None:
     assert "short summarized line-item title" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "who/occasion context" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "never bare `午餐`" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert (
-        "never put dates, times, amounts, currencies"
-        in UNIFIED_AGENT_SYSTEM_PROMPT
-    )
+    assert "never put dates, times, amounts, currencies" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "三月三十一号工资" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "今天买牙膏78" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "和朋友吃 Feather & Bone 午餐 438.9" in UNIFIED_AGENT_SYSTEM_PROMPT
@@ -310,10 +313,9 @@ def test_unified_prompt_triggers_goal_builder_skill_for_goals() -> None:
 
     assert "goal-builder" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "funding binding holds real ledger money" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "goal_portfolio_read" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "propose_goal_definition_change" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "propose_goal_lifecycle_transition" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "propose_goal_funds_transfer" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "Goal reads" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "matching dedicated Goal proposal tool" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "generic transaction tools" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "propose_goal_change" not in UNIFIED_AGENT_SYSTEM_PROMPT
     # Verbose Goal FX / archive contract must not stay resident.
     assert "health_score" not in UNIFIED_AGENT_SYSTEM_PROMPT
@@ -325,7 +327,8 @@ async def test_propose_transaction_resolves_labels_to_canonical_ids_before_store
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.agents.ledger import tools as ledger_tools
-    from vestry.orchestrator.tools import create_all_tools
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tools.registry import create_tool_registry
 
     class _ProposalService:
         def __init__(self) -> None:
@@ -347,7 +350,7 @@ async def test_propose_transaction_resolves_labels_to_canonical_ids_before_store
 
             for entry in entries:
                 self.calls.append({"payload": dict(entry["payload"])})  # type: ignore[arg-type]
-            created = now or datetime.now(timezone.utc)
+            created = now or datetime.now(UTC)
             return build_transaction_batch_document(
                 session_id=session_id,
                 actor=actor,
@@ -388,9 +391,14 @@ async def test_propose_transaction_resolves_labels_to_canonical_ids_before_store
         raising=False,
     )
 
-    registry = create_all_tools(
-        quant_agent=SimpleNamespace(),
-        proposal_service=proposal_service,
+    registry = compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=SimpleNamespace(),
+            proposal_service=proposal_service,
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        )
     )
 
     await registry.handlers["propose_transaction"](

@@ -1,6 +1,6 @@
+import type { ChatTurnSendPayload } from '@/components/chat/chatTurnQueue'
 import { cn } from '@/lib/utils'
 import { ChatInput } from '@/pages/ChatPage/ChatInput'
-import type { ChatMention } from '@/pages/ChatPage/mentions/types'
 import { useChatPageController } from '@/pages/ChatPage/useChatPageController'
 import { useCallback } from 'react'
 import { useNavigate } from 'react-router'
@@ -17,6 +17,7 @@ export function FloatingChatInputDock({ className }: { className?: string }) {
     isEditingMessage,
     composerFocusKey,
     modelPreference,
+    sessionId,
     setModelPreference,
     abortActiveStream,
     handleSteerQueuedTurn,
@@ -32,9 +33,9 @@ export function FloatingChatInputDock({ className }: { className?: string }) {
   } = useChatPageController()
 
   const handleDockSend = useCallback(
-    async (payload?: { query: string; mentions: ChatMention[] }) => {
+    async (payload?: ChatTurnSendPayload) => {
       const query = payload?.query ?? input
-      if (!query.trim()) {
+      if (!query.trim() && !payload?.images?.length && !payload?.files?.length) {
         return
       }
       await handleSend(payload)
@@ -56,6 +57,7 @@ export function FloatingChatInputDock({ className }: { className?: string }) {
       />
       <div className="relative z-[1] w-full">
         <ChatInput
+          sessionId={sessionId}
           input={input}
           setInput={setInput}
           mentions={mentions}

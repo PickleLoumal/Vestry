@@ -17,7 +17,7 @@ import { toast } from 'sonner'
 
 type ModelSlotApi = {
   slot: string
-  provider: 'xai' | 'gemini' | 'glm' | 'deepseek' | 'qwen'
+  provider: 'xai' | 'gemini' | 'glm' | 'deepseek' | 'qwen' | 'typesafe'
   model: string
   enabled: boolean
   has_enable_flag: boolean
@@ -36,9 +36,9 @@ type ModelPreferencesResponse = {
 
 type DraftSlot = {
   slot: string
-  provider: 'xai' | 'gemini' | 'glm' | 'deepseek' | 'qwen'
+  provider: 'xai' | 'gemini' | 'glm' | 'deepseek' | 'qwen' | 'typesafe'
   model: string
-  modeId: string
+  modeId: string | null
   enabled: boolean
   hasEnableFlag: boolean
   title: string
@@ -100,6 +100,18 @@ function toDraft(slots: ModelSlotApi[]): DraftSlot[] {
   return slots
     .filter((slot) => slot.slot !== 'chat_default')
     .map((slot) => {
+      if (slot.provider === 'typesafe')
+        return {
+          slot: slot.slot,
+          provider: slot.provider,
+          model: slot.model,
+          modeId: null,
+          enabled: slot.enabled,
+          hasEnableFlag: slot.has_enable_flag,
+          title: slot.title,
+          description: slot.description,
+          group: slot.group,
+        }
       const modeId = modeIdForSlot(slot)
       const selection = getModelById(modeId)
       return {
@@ -254,28 +266,32 @@ export function AiModelsPage() {
                           />
                         ) : null}
                         <div className={cn(disabled && 'pointer-events-none opacity-40')}>
-                          <ChatModelEffortPicker
-                            model={slot.modeId}
-                            providers={SETTINGS_MODEL_PROVIDERS}
-                            ariaLabel={`Model for ${slot.title}`}
-                            disabled={disabled}
-                            className="max-w-[280px]"
-                            onModelChange={(modeId) => {
-                              const selection = getModelById(modeId)
-                              setDraft((current) =>
-                                current.map((row) =>
-                                  row.slot === slot.slot
-                                    ? {
-                                        ...row,
-                                        modeId: selection.id,
-                                        provider: selection.provider,
-                                        model: selection.providerModel,
-                                      }
-                                    : row
+                          {slot.provider === 'typesafe' ? (
+                            <span className="text-sm text-zinc-600">TypeSafe Jev 1.13</span>
+                          ) : (
+                            <ChatModelEffortPicker
+                              model={slot.modeId!}
+                              providers={SETTINGS_MODEL_PROVIDERS}
+                              ariaLabel={`Model for ${slot.title}`}
+                              disabled={disabled}
+                              className="max-w-[280px]"
+                              onModelChange={(modeId) => {
+                                const selection = getModelById(modeId)
+                                setDraft((current) =>
+                                  current.map((row) =>
+                                    row.slot === slot.slot
+                                      ? {
+                                          ...row,
+                                          modeId: selection.id,
+                                          provider: selection.provider,
+                                          model: selection.providerModel,
+                                        }
+                                      : row
+                                  )
                                 )
-                              )
-                            }}
-                          />
+                              }}
+                            />
+                          )}
                         </div>
                       </div>
                     </div>

@@ -13,7 +13,8 @@ import {
   recordWebSocketProtocolError,
 } from '@/lib/performanceMetrics'
 import { getSupabaseAccessToken } from '@/lib/supabaseClient'
-import { ProtocolViolation } from './attribution'
+import { ProtocolViolation } from '@vestry/runtime-contracts'
+import type { ChatAttachmentReferenceModel } from './generated/model'
 import { isLocalAppMode } from './runtime'
 import {
   type RuntimeEnvelope,
@@ -89,14 +90,18 @@ export type ChatClientRequest =
       }
     }
 
+type ChatImageInput = ChatAttachmentReferenceModel & {
+  type: 'image'
+  detail?: 'auto' | 'low' | 'high' | 'original'
+}
+
+type ChatFileInput = ChatAttachmentReferenceModel & { type: 'file' }
+
 export type ChatUserInput =
   | { type: 'text'; text: string; textElements?: Record<string, unknown>[] }
   | { type: 'mention'; name: string; path: string }
-  | {
-      type: 'image'
-      url: string
-      detail?: 'auto' | 'low' | 'high' | 'original'
-    }
+  | ChatImageInput
+  | ChatFileInput
 
 export interface ChatTurnWire {
   id: string

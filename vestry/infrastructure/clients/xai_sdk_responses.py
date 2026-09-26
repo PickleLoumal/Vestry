@@ -24,7 +24,6 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
     ResponseReasoningUpdate,
     ResponseStreamEvent,
-    ResponseTextDelta,
     ResponseToolCall,
     ResponseWebSearchAction,
     ResponseWebSearchActivity,
@@ -103,7 +102,7 @@ def _typed_assistant_turn_events(
         (
             phase
             for event, phase in buffered_events
-            if isinstance(event, ResponseTextDelta) and phase is not None
+            if isinstance(event, ResponseAssistantMessageDelta) and phase is not None
         ),
         None,
     )
@@ -115,7 +114,7 @@ def _typed_assistant_turn_events(
     results: list[ResponseStreamEvent] = []
 
     for event, _ in buffered_events:
-        if isinstance(event, ResponseTextDelta):
+        if isinstance(event, ResponseAssistantMessageDelta):
             if assistant_output_index is None:
                 assistant_output_index = next_output_index
                 next_output_index += 1
@@ -411,9 +410,7 @@ class XAISDKResponsesClient:
             if not isinstance(item, dict) or item.get("type") != "function_call_output":
                 continue
             output = item.get("output")
-            chat.append(
-                tool_result(output if isinstance(output, str) else str(output))
-            )
+            chat.append(tool_result(output if isinstance(output, str) else str(output)))
 
     @staticmethod
     def _sdk_tools(tools: Iterable[dict[str, Any]] | None) -> list[Any]:
@@ -766,6 +763,10 @@ class XAISDKResponsesClient:
                     chunk,
                     source_map,
                     web_search_queries,
+                    response_id=str(
+                        getattr(response, "id", "") or fallback_response_id
+                    ),
+                    phase=native_phase,
                 )
                 web_search_observed = web_search_observed or chunk_observed
                 if chunk_observed and not web_search_started:
@@ -787,7 +788,10 @@ class XAISDKResponsesClient:
                     )
                     web_search_started = True
                 for event in chunk_events:
-                    if isinstance(event, ResponseTextDelta | ResponseToolCall):
+                    if isinstance(
+                        event,
+                        ResponseAssistantMessageDelta | ResponseToolCall,
+                    ):
                         buffered_output_events.append((event, native_phase))
                     else:
                         self._put_stream_item(loop, queue, event)
@@ -877,13 +881,23 @@ class XAISDKResponsesClient:
         chunk: Any,
         source_map: dict[str, ResponseWebSearchSource],
         web_search_queries: dict[str, None],
+        *,
+        response_id: str,
+        phase: AssistantMessagePhase | None,
     ) -> tuple[list[ResponseStreamEvent], bool]:
         events: list[ResponseStreamEvent] = []
         web_search_observed = False
 
         content = getattr(chunk, "content", None)
         if isinstance(content, str) and content:
-            events.append(ResponseTextDelta(text=content))
+            events.append(
+                ResponseAssistantMessageDelta(
+                    item_id=f"xai_sdk_message_{response_id}_0",
+                    phase=phase,
+                    text=content,
+                    output_index=0,
+                )
+            )
 
         web_search_observed = _collect_sources(
             source_map,

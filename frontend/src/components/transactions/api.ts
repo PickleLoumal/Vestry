@@ -1,16 +1,23 @@
 /**
- * Transaction API hooks.
+ * Canonical application-query adapters for ledger-derived screens.
  *
- * These are temporary hooks until Orval generates them.
- * After running `npm run codegen`, these can be replaced with generated hooks.
+ * Orval owns transport and response types. This module owns stable cache keys,
+ * normalized screen parameters, cross-surface invalidation, and read-style
+ * caching for POST endpoints such as Quant deepscan.
  */
 
 import { customFetch } from '@/shared/api/fetcher'
-import type { QuantOverviewPeriodResponse } from '@/shared/api/generated/model/quantOverviewPeriodResponse'
-import type { TransactionDefaultsSuggestionResponse } from '@/shared/api/generated/model/transactionDefaultsSuggestionResponse'
+import {
+  getReadPaymentOccurrencesLedgersPaymentOccurrencesGetQueryKey,
+  getReadUpcomingPaymentsLedgersUpcomingPaymentsGetQueryKey,
+} from '@/shared/api/generated/endpoints/ledgers/ledgers'
+import {
+  quantDeepscanQuantDeepscanPost,
+  quantOverviewPeriodQuantOverviewPeriodGet,
+} from '@/shared/api/generated/endpoints/quant/quant'
+import type { QuantDeepScanRequest } from '@/shared/api/generated/model'
+import { suggestTransactionDefaultsTransactionsSuggestDefaultsPost } from '@/shared/api/generated/endpoints/transactions/transactions'
 import type { TransactionSummaryResponse } from '@/shared/api/generated/model/transactionSummaryResponse'
-import { paymentOccurrenceKeys } from '@/shared/api/paymentOccurrences'
-import type { QuantDeepScanRequest, QuantReport } from '@/shared/api/types'
 import {
   type QueryClient,
   keepPreviousData,
@@ -64,6 +71,7 @@ export const transactionKeys = {
     startDate?: string
     endDate?: string
     tag?: TransactionFilterParam
+    rootCategoryId?: string
     categoryId?: TransactionFilterParam
     tagOperator?: TransactionFilterOperator
     categoryOperator?: TransactionFilterOperator
@@ -95,9 +103,15 @@ export const transactionKeys = {
 export async function invalidateLedgerDerivedQueries(queryClient: QueryClient) {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: transactionKeys.all }),
+    queryClient.invalidateQueries({ queryKey: ['/categories'] }),
     queryClient.invalidateQueries({ queryKey: ['quant'] }),
     queryClient.invalidateQueries({ queryKey: ['goals'] }),
-    queryClient.invalidateQueries({ queryKey: paymentOccurrenceKeys.all }),
+    queryClient.invalidateQueries({
+      queryKey: getReadPaymentOccurrencesLedgersPaymentOccurrencesGetQueryKey(),
+    }),
+    queryClient.invalidateQueries({
+      queryKey: getReadUpcomingPaymentsLedgersUpcomingPaymentsGetQueryKey(),
+    }),
     queryClient.invalidateQueries({ queryKey: ['/budgets/plan'] }),
     queryClient.invalidateQueries({ queryKey: ['/budgets/comparison'] }),
     queryClient.invalidateQueries({
@@ -116,7 +130,7 @@ export async function invalidateLedgerDerivedQueries(queryClient: QueryClient) {
 
 export const quantKeys = {
   deepscan: (params: {
-    cashFlowMonths: number
+    cashFlowMonths: QuantCashFlowMonths
     accountId?: string | null
     accountActivityDays?: number
     tag?: string | null
@@ -139,21 +153,16 @@ export const quantKeys = {
     ['quant', 'overview-period', startDate, endDate] as const,
 }
 
-/** Shared Overview horizon so shell and page consumers reuse one deepscan request. */
-export const QUANT_OVERVIEW_CASH_FLOW_MONTHS = 60
+export type QuantCashFlowMonths = NonNullable<QuantDeepScanRequest['cash_flow_months']>
+
+/** Longest canonical metrics window supported by Quant deepscan. */
+export const QUANT_OVERVIEW_CASH_FLOW_MONTHS: QuantCashFlowMonths = 12
 
 function overviewPeriodQueryOptions(startDate: string, endDate: string) {
   return {
     queryKey: quantKeys.overviewPeriod(startDate, endDate),
-    queryFn: () => {
-      const params = new URLSearchParams({
-        start_date: startDate,
-        end_date: endDate,
-      })
-      return customFetch<QuantOverviewPeriodResponse>(`/quant/overview-period?${params}`, {
-        method: 'GET',
-      })
-    },
+    queryFn: () =>
+      quantOverviewPeriodQuantOverviewPeriodGet({ start_date: startDate, end_date: endDate }),
     staleTime: 5 * 60_000,
   }
 }
@@ -186,6 +195,7 @@ type TransactionsListQueryParams = {
   startDate?: string
   endDate?: string
   tag?: TransactionFilterParam
+  rootCategoryId?: string
   categoryId?: TransactionFilterParam
   tagOperator?: TransactionFilterOperator
   categoryOperator?: TransactionFilterOperator
@@ -203,6 +213,7 @@ function transactionsListQueryOptions(params: TransactionsListQueryParams = {}) 
     endDate,
     tag,
     categoryId,
+    rootCategoryId,
     tagOperator = 'any',
     categoryOperator = 'any',
     includeDescendants = true,
@@ -217,6 +228,7 @@ function transactionsListQueryOptions(params: TransactionsListQueryParams = {}) 
       })
       if (startDate) searchParams.set('start_date', startDate)
       if (accountId) searchParams.set('account_id', accountId)
+      if (rootCategoryId) searchParams.set('root_category_id', rootCategoryId)
       if (endDate) searchParams.set('end_date', endDate)
       appendRepeatedFilter(searchParams, 'tag', tag, { dropAll: true })
       if (tagOperator === 'not') searchParams.set('tag_operator', tagOperator)
@@ -393,7 +405,7 @@ export async function prefetchOverviewRangeData(
 }
 
 export type UseQuantDeepscanOptions = {
-  cashFlowMonths?: number
+  cashFlowMonths?: QuantCashFlowMonths
   accountId?: string | null
   accountActivityDays?: number
   /** Business tag filter forwarded to `/quant/deepscan` (ledger SQL). */
@@ -406,7 +418,7 @@ export type UseQuantDeepscanOptions = {
 }
 
 function normalizeQuantDeepscanArgs(
-  cashFlowMonthsOrOptions: number | UseQuantDeepscanOptions | undefined
+  cashFlowMonthsOrOptions: QuantCashFlowMonths | UseQuantDeepscanOptions | undefined
 ): Required<Pick<UseQuantDeepscanOptions, 'cashFlowMonths' | 'accountActivityDays' | 'enabled'>> &
   Pick<UseQuantDeepscanOptions, 'accountId' | 'tag' | 'overviewAnchorDate' | 'overviewRangeStart'> {
   if (typeof cashFlowMonthsOrOptions === 'number') {
@@ -436,7 +448,9 @@ function normalizeQuantDeepscanArgs(
  * Fetch Quant deepscan data (SSOT for summary stats).
  * Pass `accountId` (+ optional `accountActivityDays`) to include `metrics.account_activity`.
  */
-export function useQuantDeepscan(cashFlowMonthsOrOptions: number | UseQuantDeepscanOptions = 3) {
+export function useQuantDeepscan(
+  cashFlowMonthsOrOptions: QuantCashFlowMonths | UseQuantDeepscanOptions = 3
+) {
   const {
     cashFlowMonths,
     accountId,
@@ -467,11 +481,7 @@ export function useQuantDeepscan(cashFlowMonthsOrOptions: number | UseQuantDeeps
     }),
     queryFn: async () => {
       const body: QuantDeepScanRequest = {
-        limit: 500,
-        max_pages: 10,
         cash_flow_months: cashFlowMonths,
-        shock_income_drop_pct: 0.2,
-        shock_expense_increase_pct: 0.15,
         account_activity_days: accountActivityDays,
       }
       if (accountId) {
@@ -487,10 +497,7 @@ export function useQuantDeepscan(cashFlowMonthsOrOptions: number | UseQuantDeeps
       if (overviewRangeStartNorm) {
         body.overview_range_start = overviewRangeStartNorm
       }
-      return customFetch<QuantReport>('/quant/deepscan', {
-        method: 'POST',
-        body,
-      })
+      return quantDeepscanQuantDeepscanPost(body)
     },
     enabled,
     staleTime: 5 * 60_000,
@@ -526,58 +533,15 @@ export function useBookkeepingSuggestions({
   type: TransactionType
   enabled?: boolean
 }) {
-  const queryClient = useQueryClient()
   const queryKey = [...transactionKeys.all, 'suggest-defaults', query, amount, type] as const
   return useQuery({
     queryKey,
     enabled: enabled && type !== 'transfer' && query.trim().length > 0,
-    queryFn: async ({ signal }) => {
-      const response = await customFetch<Response>(
-        '/transactions/suggest-defaults?stream=true',
-        {
-          method: 'POST',
-          responseType: 'response',
-          body: { query: query.trim(), amount, transaction_type: type },
-        },
-        signal
-      )
-      if (!response.body) throw new Error('Suggestion stream unavailable')
-      const reader = response.body.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ''
-      let result: TransactionDefaultsSuggestionResponse | undefined
-      let complete = false
-      const consume = (line: string) => {
-        if (!line.trim()) return
-        const event = JSON.parse(line)
-        if (event.type === 'error') throw new Error(event.message)
-        if (event.type === 'suggestion' || event.type === 'complete') {
-          signal.throwIfAborted()
-          result = event.data
-          queryClient.setQueryData(queryKey, result)
-          complete ||= event.type === 'complete'
-        }
-      }
-      try {
-        while (true) {
-          const { value, done } = await reader.read()
-          buffer += decoder.decode(value, { stream: !done })
-          let boundary = buffer.indexOf('\n')
-          while (boundary !== -1) {
-            consume(buffer.slice(0, boundary))
-            buffer = buffer.slice(boundary + 1)
-            boundary = buffer.indexOf('\n')
-          }
-          if (done) break
-        }
-        consume(buffer)
-        if (!complete || !result) throw new Error('Suggestion stream interrupted')
-        return result
-      } finally {
-        await reader.cancel()
-        reader.releaseLock()
-      }
-    },
+    queryFn: ({ signal }) =>
+      suggestTransactionDefaultsTransactionsSuggestDefaultsPost(
+        { query: query.trim(), amount, transaction_type: type },
+        { signal }
+      ),
     retry: false,
     staleTime: 60_000,
   })
@@ -646,4 +610,31 @@ export function useDeleteTransaction() {
       void invalidateLedgerDerivedQueries(queryClient)
     },
   })
+}
+
+/** Void only the journal revision produced by the creation being undone. */
+export async function undoCreatedTransaction(
+  transactionId: string,
+  journalEntryId: string
+): Promise<void> {
+  const response = await customFetch<TransactionDeleteResponse>(
+    `/transactions/${encodeURIComponent(transactionId)}?expected_journal_entry_id=${encodeURIComponent(journalEntryId)}`,
+    { method: 'DELETE' }
+  )
+  if (!response.success) throw new Error(response.message || 'Could not undo transaction')
+}
+
+/** Restore a reviewed transaction snapshot only if its approved revision is still current. */
+export async function undoUpdatedTransaction(
+  transactionId: string,
+  journalEntryId: string,
+  before: Record<string, unknown>,
+  changedFields: string[]
+): Promise<void> {
+  const patch = Object.fromEntries(changedFields.map((field) => [field, before[field]]))
+  const response = await customFetch<TransactionCreateResponse>(
+    `/transactions/${encodeURIComponent(transactionId)}`,
+    { method: 'PUT', body: { ...patch, expected_journal_entry_id: journalEntryId } }
+  )
+  if (!response.success) throw new Error(response.message || 'Could not undo transaction update')
 }

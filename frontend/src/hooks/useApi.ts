@@ -1,11 +1,16 @@
 import { getSupabaseAccessToken } from '@/lib/supabaseClient'
+import type { QuantReport } from '@/shared/api/generated/model'
 import { getApiBaseUrl, isLocalApiBaseUrl, isLocalAppMode } from '@/shared/api/runtime'
-import type { HealthResponse, QuantReport } from '@/shared/api/types'
 import { useCallback, useState } from 'react'
 
 export interface ApiConfig {
   url: string
 }
+
+export type HealthResponse = {
+  status: string
+  timestamp: string
+} & Record<'ledger_db_ok', boolean>
 
 // Safe localStorage access (handles incognito/private browsing mode)
 function getStorageItem(key: string, fallback: string): string {
@@ -76,11 +81,7 @@ export function useApi() {
       }),
       credentials: isLocalAppMode() ? 'include' : 'omit',
       body: JSON.stringify({
-        limit: 500,
-        max_pages: 10,
         cash_flow_months: 3,
-        shock_income_drop_pct: 0.2,
-        shock_expense_increase_pct: 0.15,
       }),
     })
     if (!res.ok) throw new Error(`API Error ${res.status}`)

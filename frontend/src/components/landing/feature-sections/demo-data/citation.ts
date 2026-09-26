@@ -187,7 +187,7 @@ const CHECKUP_EVIDENCE = {
     decimalValue: '3.45',
     dimension: 'percentage',
     canonicalUnit: 'percent',
-    source: 'scout',
+    source: 'web',
     toolName: 'market_rate_search',
     locator: 'market_rates.hkd_time_deposit_12m',
     sourceTitle: 'Hong Kong Monetary Authority',

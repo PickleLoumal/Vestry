@@ -5,12 +5,16 @@ import { forwardRef, type ButtonHTMLAttributes, type ComponentProps } from 'reac
 export type AttributeChipProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'value'> & {
   icon?: ComponentProps<typeof HugeiconsIcon>['icon']
   label: string
+  previousValue?: string
   value?: string | null
   open: boolean
 }
 
 export const AttributeChip = forwardRef<HTMLButtonElement, AttributeChipProps>(
-  ({ icon, label, value, open, disabled, className, children, ...buttonProps }, ref) => (
+  (
+    { icon, label, value, previousValue, open, disabled, className, children, ...buttonProps },
+    ref
+  ) => (
     <button
       ref={ref}
       type="button"
@@ -40,6 +44,14 @@ export const AttributeChip = forwardRef<HTMLButtonElement, AttributeChipProps>(
               className="shrink-0"
               aria-hidden
             />
+          ) : null}
+          {previousValue ? (
+            <del
+              title={previousValue}
+              className="min-w-0 truncate text-zinc-400 decoration-zinc-300"
+            >
+              {previousValue}
+            </del>
           ) : null}
           <span
             className={cn(

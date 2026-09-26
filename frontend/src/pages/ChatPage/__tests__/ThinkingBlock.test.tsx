@@ -212,53 +212,41 @@ describe('ThinkingBlock', () => {
     expect(finishLayoutChange).toHaveBeenCalledTimes(1)
   })
 
-  it('renders formula outputs as named user-facing results', async () => {
+  it('renders canonical analysis_exec results through the recovered Codex shell surface', async () => {
     const user = userEvent.setup()
-    render(
+    const command = 'node -e "console.log(\'idle cash: 42000\')"'
+    const { container } = render(
       <ToolActivityRow
         step={{
           type: 'log',
           agent: 'orchestrator',
-          action: 'Completed quant_eval_formula',
-          metadata: { tool: 'quant_eval_formula', status: 'success' },
+          action: 'Completed analysis_exec',
+          metadata: { tool: 'analysis_exec', status: 'success' },
         }}
         details={{
           status: 'success',
-          summary: 'Formula evaluation',
+          arguments: { cmd: command },
+          summary: 'Analysis command completed.',
           output: {
-            results: [
-              {
-                label: 'Amount over budget',
-                formula: 'actual_spending - user_budget',
-                ok: true,
-                computed: '7282.12',
-                unit: 'currency',
-                currency: 'HKD',
-              },
-              {
-                label: 'Budget used',
-                formula: 'actual_spending / user_budget',
-                ok: true,
-                computed: '145.51325',
-                unit: 'percentage',
-              },
-            ],
-            context_snapshot: { actual_spending: '23282.12', user_budget: '16000' },
+            status: 'succeeded',
+            command,
+            stdout: { text: '\u001b[32midle cash: 42000\u001b[0m\n' },
+            stderr: { text: '' },
+            exit_code: 0,
+            summary: 'Analysis command completed.',
           },
         }}
       />
     )
 
-    await user.click(screen.getByRole('button', { name: /Executed quant_eval_formula/ }))
+    await user.click(screen.getByRole('button', { name: /Executed analysis_exec/ }))
 
-    const formulaTable = screen.getByRole('table', { name: 'Formula results' })
-    expect(formulaTable.parentElement).toHaveClass('vestry-data-table-shell')
-    expect(screen.getByText('Amount over budget')).toBeVisible()
-    expect(screen.getByText('HKD 7,282.12')).toBeVisible()
-    expect(screen.getByText('Budget used')).toBeVisible()
-    expect(screen.getByText('145.51%')).toBeVisible()
-    expect(screen.queryByText('actual_spending - user_budget')).not.toBeInTheDocument()
-    expect(screen.queryByText(/context_snapshot/)).not.toBeInTheDocument()
+    expect(container.querySelector('[data-analysis-command-surface]')).not.toBeNull()
+    expect(screen.getByLabelText(`$ ${command}`)).toBeVisible()
+    expect(screen.getByText('idle cash: 42000')).toHaveClass('ansi-green-fg')
+    expect(screen.getByText('Success')).toBeVisible()
+    expect(container.querySelector('.cw-terminal-success-icon')).not.toBeNull()
+    expect(screen.queryByText('Analysis command completed.')).not.toBeInTheDocument()
   })
 
   it('renders grouped financial indicators through the standard table and MoneyParts', async () => {
@@ -268,8 +256,8 @@ describe('ThinkingBlock', () => {
         step={{
           type: 'log',
           agent: 'orchestrator',
-          action: 'Completed risk_analyze_drawdown',
-          metadata: { tool: 'risk_analyze_drawdown', status: 'success' },
+          action: 'Completed analysis_exec',
+          metadata: { tool: 'analysis_exec', status: 'success' },
         }}
         details={{
           status: 'success',
@@ -279,12 +267,12 @@ describe('ThinkingBlock', () => {
                 indicator: 'Portfolio Value',
                 value: 98450.75,
                 currency: 'HKD',
-                group: 'risk',
+                group: 'scenario',
               },
               {
                 indicator: 'Maximum Drawdown',
                 value: '-12.4%',
-                group: 'risk',
+                group: 'scenario',
               },
             ],
           },
@@ -292,12 +280,39 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    await user.click(screen.getByRole('button', { name: /Executed risk_analyze_drawdown/ }))
+    await user.click(screen.getByRole('button', { name: /Executed analysis_exec/ }))
 
     const table = within(screen.getByRole('table', { name: 'Financial metrics' }))
     expect(table.getByRole('columnheader', { name: 'Group' })).toBeVisible()
-    expect(table.getByText('Structure')).toBeVisible()
+    expect(table.getByText('Scenario')).toBeVisible()
     expect(table.getByLabelText('98,450.75 HKD')).toBeVisible()
+  })
+
+  it('renders the requested FX pair with explicit conversion direction', async () => {
+    const user = userEvent.setup()
+    render(
+      <ToolActivityRow
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Completed market_fx_rates',
+          metadata: { tool: 'market_fx_rates', status: 'success' },
+        }}
+        details={{
+          status: 'success',
+          output: {
+            base_currency: 'CNY',
+            quote_currency: 'HKD',
+            rate: 1.100123456789,
+            rate_as_of: '2026-09-18',
+            availability: 'available',
+          },
+        }}
+      />
+    )
+    await user.click(screen.getByRole('button', { name: /Executed market_fx_rates/ }))
+    expect(screen.getByText('CNY → HKD')).toBeVisible()
+    expect(screen.getByText('1.100123 HKD/CNY')).toBeVisible()
   })
 
   it('renders ticker results through the standard quote table and MoneyParts', async () => {
@@ -307,8 +322,8 @@ describe('ThinkingBlock', () => {
         step={{
           type: 'log',
           agent: 'orchestrator',
-          action: 'Completed market_snapshot',
-          metadata: { tool: 'market_snapshot', status: 'success' },
+          action: 'Completed market_quote_history',
+          metadata: { tool: 'market_quote_history', status: 'success' },
         }}
         details={{
           status: 'success',
@@ -327,7 +342,7 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    await user.click(screen.getByRole('button', { name: /Executed market_snapshot/ }))
+    await user.click(screen.getByRole('button', { name: /Executed market_quote_history/ }))
 
     const table = within(screen.getByRole('table', { name: 'Market quotes' }))
     expect(table.getByRole('rowheader', { name: 'AAPL' })).toBeVisible()
@@ -377,7 +392,7 @@ describe('ThinkingBlock', () => {
     expect(screen.queryByText(/returned 1 matching row/)).not.toBeInTheDocument()
   })
 
-  it('preserves canonical deep-scan details when activity metadata has its own summary', async () => {
+  it('preserves canonical deep-scan metrics beside the runtime summary', async () => {
     const user = userEvent.setup()
     render(
       <ToolActivityRow
@@ -396,10 +411,12 @@ describe('ThinkingBlock', () => {
           summary: 'Completed quant_deep_scan',
           output: {
             reporting_currency: 'HKD',
-            summary: {
+            summary: 'Analyzing financials',
+            metric_summary: {
               net_worth: 125000,
               liquid_assets: 42000,
               avg_burn: 6800,
+              monthly_net_burn: 5100,
               net_burn_runway_months: 6.2,
               net_burn_runway_state: 'finite',
               savings_rate_percent: 18.4,
@@ -418,57 +435,10 @@ describe('ThinkingBlock', () => {
     )
     expect(table.getByRole('rowheader', { name: 'Net-Burn Runway' })).toBeVisible()
     expect(table.getByText('6 months')).toBeVisible()
+    expect(table.getByRole('rowheader', { name: 'Monthly Net Burn' })).toBeVisible()
     expect(table.getByText('18.4%')).toBeVisible()
     expect(screen.queryByText('Completed quant_deep_scan')).not.toBeInTheDocument()
     expect(screen.queryByText('Health: healthy')).not.toBeInTheDocument()
-  })
-
-  it('renders the complete runway result instead of only the base summary', async () => {
-    const user = userEvent.setup()
-    render(
-      <ToolActivityRow
-        step={{
-          type: 'log',
-          agent: 'orchestrator',
-          action: 'Completed cashflow_project_runway',
-          metadata: { tool: 'cashflow_project_runway', status: 'success' },
-        }}
-        details={{
-          status: 'success',
-          summary: 'Income-Stable Runway not depleting',
-          output: {
-            reporting_currency: 'HKD',
-            status: 'SAFE',
-            base_scenario_months: null,
-            base_scenario_state: 'not_depleting',
-            optimistic_scenario_months: null,
-            optimistic_scenario_state: 'not_depleting',
-            pessimistic_scenario_months: 18.5,
-            pessimistic_scenario_state: 'finite',
-            input_snapshot: {
-              liquid_assets: { value: 120000, source: 'ledger' },
-              monthly_income: { value: 30000, source: 'ledger' },
-              monthly_expense: { value: 22000, source: 'ledger' },
-              monthly_net_burn: { value: 0, source: 'derived' },
-            },
-          },
-        }}
-      />
-    )
-
-    await user.click(screen.getByRole('button', { name: /Executed cashflow_project_runway/ }))
-
-    const table = within(screen.getByRole('table', { name: 'Financial metrics' }))
-    expect(table.getByRole('rowheader', { name: 'Status' })).toBeVisible()
-    expect(table.getByText('Safe')).toBeVisible()
-    expect(table.getByRole('rowheader', { name: 'Optimistic Runway' })).toBeVisible()
-    expect(table.getAllByText('not depleting')).toHaveLength(2)
-    expect(table.getByRole('rowheader', { name: 'Pessimistic Runway' })).toBeVisible()
-    expect(table.getByText('18.5 months')).toBeVisible()
-    expect(table.getByRole('rowheader', { name: 'Liquid Assets' }).closest('tr')).toHaveTextContent(
-      /120,000\s*HKD/
-    )
-    expect(screen.queryByText('Income-Stable Runway not depleting')).not.toBeInTheDocument()
   })
 
   it('renders ledger account rows instead of the returned-row summary', async () => {

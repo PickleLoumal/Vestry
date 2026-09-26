@@ -7,7 +7,7 @@ from collections.abc import Mapping
 from copy import deepcopy
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
-from typing import Annotated, Any, Literal, TypeAlias, cast
+from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
 from pydantic import (
@@ -1247,7 +1247,7 @@ class CsvImportNotRecurringReviewRequest(_CsvImportRecurringReviewRequest):
     )
 
 
-CsvImportRecurringReviewRequest: TypeAlias = Annotated[
+type CsvImportRecurringReviewRequest = Annotated[
     CsvImportSubscriptionRecurringReviewRequest
     | CsvImportInstallmentRecurringReviewRequest
     | CsvImportNotRecurringReviewRequest,

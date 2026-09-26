@@ -8,6 +8,7 @@ import typer
 
 from vestry.application.admin.import_cookie import import_cookie_csv
 from vestry.cli._runner import echo_json, fail, run
+from vestry.market.engine import MarketDataEngine
 
 app = typer.Typer(help="Import data into Vestry ledger.")
 
@@ -24,6 +25,13 @@ def import_cookie_cmd(
     if not path.exists():
         fail(f"File not found: {path}")
     try:
-        echo_json(run(import_cookie_csv(path)))
+        echo_json(
+            run(
+                import_cookie_csv(
+                    path,
+                    market_data_provider=MarketDataEngine(),
+                )
+            )
+        )
     except Exception as exc:
         fail("Import failed.", details=str(exc))

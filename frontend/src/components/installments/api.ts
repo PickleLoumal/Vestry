@@ -4,6 +4,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { customFetch } from '@/shared/api/fetcher'
 import type {
   InstallmentCreateRequest,
+  InstallmentDeletePreviewResponse,
+  InstallmentDeleteRequest,
+  InstallmentDeleteResponse,
   InstallmentListResponse,
   InstallmentPreviewRequest,
   InstallmentPreviewResponse,
@@ -93,5 +96,43 @@ export function previewInstallmentUpdate(installmentId: string, data: Installmen
   return customFetch<InstallmentResponse>(`/installments/${installmentId}/preview`, {
     method: 'POST',
     body: data,
+  })
+}
+
+export function previewInstallmentDelete(installmentId: string) {
+  return customFetch<InstallmentDeletePreviewResponse>(
+    `/installments/${installmentId}/delete-preview`,
+    { method: 'GET' }
+  )
+}
+
+export function useDeleteInstallment() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      installmentId,
+      data,
+    }: { installmentId: string; data: InstallmentDeleteRequest }) =>
+      customFetch<InstallmentDeleteResponse>(`/installments/${installmentId}`, {
+        method: 'DELETE',
+        body: data,
+      }),
+    onSuccess: (_result, { installmentId }) => {
+      queryClient.setQueriesData<InstallmentListResponse>(
+        { queryKey: [...installmentKeys.all, 'list'] },
+        (current) =>
+          current
+            ? {
+                ...current,
+                items: current.items.filter((plan) => plan.id !== installmentId),
+                total: current.items.some((plan) => plan.id === installmentId)
+                  ? current.total - 1
+                  : current.total,
+              }
+            : current
+      )
+      void queryClient.invalidateQueries({ queryKey: installmentKeys.all })
+      void invalidateLedgerDerivedQueries(queryClient)
+    },
   })
 }

@@ -7,6 +7,7 @@ import binascii
 import json
 import re
 import unicodedata
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
@@ -21,6 +22,41 @@ CURRENCY_PROVENANCE_FALLBACK = "fallback"
 CURRENCY_PROVENANCE_ACCOUNT = "account"
 CURRENCY_PROVENANCE_USER = "user"
 CURRENCY_PROVENANCE_REVIEW = "review_resolution"
+
+# Shared by header inference and source-identity comparisons. Merchant order IDs
+# are deliberately excluded: one purchase can have several payment events.
+EXTERNAL_ID_HEADERS = frozenset(
+    {
+        "id",
+        "transactionid",
+        "referenceid",
+        "流水号",
+        "流水號",
+        "交易编号",
+        "交易单号",
+        "交易單號",
+        "交易订单号",
+        "交易訂單號",
+    }
+)
+
+
+def source_external_id(
+    row: Mapping[str, Any], mapping: Mapping[str, Any]
+) -> str | None:
+    """Read exact source identity, respecting an explicit mapping when present."""
+    if "external_id" in mapping:
+        return _mapped_value(mapping, row, "external_id")
+    columns = [
+        name
+        for name in row
+        if re.sub(r"[^\w]+", "", unicodedata.normalize("NFKC", name).casefold())
+        in EXTERNAL_ID_HEADERS
+    ]
+    if len(columns) != 1:
+        return None
+    return _mapped_value({"external_id": {"column": columns[0]}}, row, "external_id")
+
 
 _SUPPORTED_CURRENCY_CODES = frozenset(supported_currency_codes())
 _AMOUNT_CURRENCY_SYMBOLS = {
@@ -278,9 +314,10 @@ def explicit_currency_from_csv(
     amount_currency = currency_from_amount_fields(mapping, row)
     if amount_currency is not None:
         return amount_currency
-    if (
-        mapping.get("currency_inference") == "unambiguous_amount_symbol"
-        and amount_fields_have_currency_marker(mapping, row)
+    if mapping.get(
+        "currency_inference"
+    ) == "unambiguous_amount_symbol" and amount_fields_have_currency_marker(
+        mapping, row
     ):
         inferred = str(mapping.get("default_currency") or "").strip().upper()
         # Only bare yen needs file-level disambiguation. Other symbols/codes
@@ -560,9 +597,7 @@ def normalize_csv_row(
     }
     raw_settled_currency = _mapped_value(mapping, raw_row, "settled_currency")
     settled_currency = (
-        aliases.get(raw_settled_currency.casefold())
-        if raw_settled_currency
-        else None
+        aliases.get(raw_settled_currency.casefold()) if raw_settled_currency else None
     ) or raw_settled_currency
     if settled_currency:
         settled_currency = settled_currency.upper()
@@ -578,9 +613,7 @@ def normalize_csv_row(
 
     raw_executed_fx_rate = _mapped_value(mapping, raw_row, "executed_fx_rate")
     executed_fx_rate = _parse_decimal(raw_executed_fx_rate)
-    if raw_executed_fx_rate and (
-        executed_fx_rate is None or executed_fx_rate <= 0
-    ):
+    if raw_executed_fx_rate and (executed_fx_rate is None or executed_fx_rate <= 0):
         issues.append(
             CsvNormalizationIssue(
                 "invalid_executed_fx_rate",
@@ -604,7 +637,7 @@ def normalize_csv_row(
             currency_provenance=currency_provenance,
             description=_mapped_value(mapping, raw_row, "description") or "",
             counterparty=_mapped_value(mapping, raw_row, "counterparty"),
-            external_id=_mapped_value(mapping, raw_row, "external_id"),
+            external_id=source_external_id(raw_row, mapping),
             account_source_value=_mapped_value(mapping, raw_row, "account"),
             category_source_value=_mapped_value(mapping, raw_row, "category"),
             account_id=defaults.account_id or mapping.get("default_account_id"),

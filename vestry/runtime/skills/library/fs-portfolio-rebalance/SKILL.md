@@ -1,87 +1,63 @@
 ---
 name: fs-portfolio-rebalance
-display_name: "portfolio-rebalance"
-version: "1"
+display_name: Portfolio rebalance
+version: "2"
 priority: 80
-enabled_by_default: true
-description: "Analyze portfolio allocation drift and generate rebalancing trade recommendations across accounts. Considers tax implications, transaction costs, and wash sale rules. Triggers on \"rebalance\", \"portfolio drift\", \"allocation check\", \"rebalancing trades\", or \"my portfolio is out of balance\"."
-when_to_use: "Analyze portfolio allocation drift and generate rebalancing trade recommendations across accounts. Considers tax implications, transaction costs, and wash sale rules. Triggers on \"rebalance\", \"portfolio drift\", \"allocation check\", \"rebalan…"
-context: inline
+description: "Analyze evidenced portfolio drift and produce a tax- and constraint-aware illustrative rebalance without executing trades."
+when_to_use: "Use for allocation drift, rebalance sizing, cash-flow-aware trade illustrations, asset-location review, or before-and-after exposure analysis."
+allowed_tools:
+  - ledger_accounts_read
+  - ledger_transactions_query
+  - quant_account_snapshot
+  - quant_get_balance
+  - market_quote_history
+  - market_fx_rates
+  - web_search
+  - analysis_exec
+  - analysis_write
 ---
 
-# Portfolio Rebalance
+# Portfolio rebalance
 
-## Workflow
+Confirm household or portfolio scope, as-of time, reporting currency, complete
+holdings and cash, account types, target allocation and rebalance bands, tax
+lots and cost basis when relevant, expected cash flows, restrictions, minimum
+trade sizes, transaction costs, and tax jurisdiction. Use canonical account and
+ledger reads only for facts Vestry actually owns. If holdings, lots, targets,
+or restrictions are absent, request them as user evidence rather than infer
+them from account balances.
 
-### Step 1: Current State
+Use market_quote_history for dated security prices, market_fx_rates for explicit
+currency conversion, and web_search for current official fund, security, and
+tax-rule facts when needed. Never treat a fund name as proof of exposure or a
+generic tax rule as household-specific advice.
 
-For each account, capture:
-- Account type (taxable, IRA, Roth, 401k)
-- Holdings with current market value
-- Cost basis (for taxable accounts)
-- Unrealized gains/losses per position
+Use analysis_exec to reconcile total portfolio value, map holdings to evidenced
+asset classes, calculate current weights and drift, identify breached bands,
+allocate contributions or withdrawals, and solve an illustrative trade set
+under the stated account, tax, lot, restriction, and cost constraints. Compare
+pre/post allocation, concentration, realized gain/loss, fees, and residual
+drift. Preserve whole-share, fractional-share, and currency rules. Do not
+fabricate lots, prices, correlations, or wash-sale clearance.
 
-### Step 2: Drift Analysis
+Return data completeness, drift table, constraint summary, proposed trade
+illustration, tax and wash-sale review items, before/after allocation, costs,
+residual exceptions, and assumptions. Vestry has no securities-trading write
+tool: do not place trades or describe the illustration as executed. If
+requested, create a new CSV or workbook artifact for review.
 
-Compare current allocation to IPS targets:
+## Analysis contract
 
-| Asset Class | Target % | Current % | Drift | $ Over/Under |
-|------------|----------|-----------|-------|-------------|
-| US Large Cap Equity | | | | |
-| US Small/Mid Cap | | | | |
-| International Developed | | | | |
-| Emerging Markets | | | | |
-| Investment Grade Bonds | | | | |
-| High Yield / Credit | | | | |
-| TIPS / Inflation Protected | | | | |
-| Alternatives | | | | |
-| Cash | | | | |
+Resolve searchable reads by exact name with tool_search and use_tool. Pass only
+needed current-turn {name, selection, evidence_ref} inputs to analysis_exec:
+value for one canonical quantity or literal, record for its complete evidence
+row, or result for the full immutable tool result. In Python read
+$VESTRY_DATA_DIR and inspect anchor. Publish derived values through
+publish a value in `$VESTRY_RESULTS_PATH` with unit, currency where applicable, precision, rounding, and
+scope_relation="comparison" for genuine cross-observation comparisons. The
+runtime binds the complete inherited data manifest and execution receipt explicitly.
 
-Flag positions exceeding the rebalancing band (typically ±3-5%).
-
-### Step 3: Trade Recommendations
-
-Generate trades to bring allocation back to target:
-
-**Tax-Aware Rebalancing Rules:**
-- Prefer rebalancing in tax-advantaged accounts (IRA, Roth) first — no tax consequences
-- In taxable accounts, avoid selling positions with large short-term gains
-- Harvest losses where possible while rebalancing
-- Watch for wash sale rules (30-day window) across all accounts
-- Consider directing new contributions to underweight asset classes instead of trading
-
-**Trade List:**
-
-| Account | Action | Security | Shares/$ | Reason | Tax Impact |
-|---------|--------|----------|----------|--------|-----------|
-| | Buy/Sell | | | Rebalance / TLH | ST gain / LT gain / Loss |
-
-### Step 4: Asset Location Review
-
-Optimize which assets are held in which account types:
-- **Tax-deferred (IRA/401k)**: Bonds, REITs, high-turnover funds (highest tax drag)
-- **Roth**: Highest expected growth assets (tax-free growth)
-- **Taxable**: Tax-efficient equity (index funds, ETFs, munis), tax-loss harvesting candidates
-
-### Step 5: Implementation
-
-- Total trades by account
-- Estimated transaction costs
-- Estimated tax impact (realized gains/losses)
-- Net effect on allocation drift
-
-### Step 6: Output
-
-- Drift analysis table
-- Recommended trade list (Excel)
-- Tax impact summary
-- Before/after allocation comparison
-
-## Important Notes
-
-- Don't rebalance for rebalancing's sake — small drift within bands is fine
-- Tax costs can outweigh rebalancing benefits in taxable accounts — calculate the breakeven
-- Consider pending cash flows (contributions, withdrawals, RMDs) before trading
-- Check for any client-specific restrictions (ESG, concentrated stock, lockups)
-- Document rationale for every trade for compliance records
-- Wash sale rules apply across accounts — coordinate trades across the household
+Continue with analysis_write. Set terminate: true on analysis_write only to abandon an execution
+that is still running. Create files only through $VESTRY_OUTPUTS_DIR and expose them with `$VESTRY_RESULTS_PATH`.
+Do not depend on runtime package installation or access a brokerage or private storage,
+or call an external provider from Python.

@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import './ToolPermissionCard.testSupport'
-import { ToolPermissionCard } from '../ToolPermissionCard'
+import { ToolPermissionCard } from './ProposalCardHarness'
 import { budgetAllocationColorByKey } from '../ToolPermissionCard/budgetPlan/BudgetAllocationSankey'
 import { useProposalGroupController } from '../ToolPermissionCard/controller'
 import type { ProposalGroupView } from '../proposals/types'
@@ -89,7 +89,7 @@ describe('ToolPermissionCard.budgetPlan', () => {
     expect(screen.getAllByText('-500').length).toBeGreaterThanOrEqual(1)
 
     fireEvent.click(screen.getByRole('tab', { name: 'Raise global budget' }))
-    const approveRaise = screen.getByRole('button', { name: 'Approve Raise global budget' })
+    const approveRaise = screen.getByRole('button', { name: 'Approve' })
     expect(approveRaise).toBeEnabled()
     expect(screen.queryByRole('radio', { name: 'Only this month' })).not.toBeInTheDocument()
 
@@ -157,7 +157,7 @@ describe('ToolPermissionCard.budgetPlan', () => {
       />
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Reject Raise global budget' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reject' }))
     expect(onRejectProposalGroupItem).toHaveBeenCalledWith(42, 'grp_budget', 'itm_raise', 4)
     expect(onRejectProposalGroup).not.toHaveBeenCalled()
   })
@@ -217,33 +217,23 @@ describe('ToolPermissionCard.budgetPlan', () => {
     expect(new Set(colors).size).toBe(colors.length)
   })
 
-  it('keeps rejected budget plan cards full opacity with their footer controls visible', () => {
+  it('removes resolved scenario decisions and keeps remaining scenarios actionable', () => {
     const proposalGroup = buildBudgetPlanProposalGroup()
     proposalGroup.items[0].status = 'rejected'
     proposalGroup.items[0].current_revision.status = 'rejected'
-
     render(
       <ToolPermissionCard
         proposalGroup={proposalGroup}
         messageId={42}
         canAct
-        onApproveProposalGroup={vi.fn()}
         onApproveProposalGroupItem={vi.fn()}
-        onRejectProposalGroup={vi.fn()}
         onRejectProposalGroupItem={vi.fn()}
-        onEditProposalGroupItem={vi.fn()}
       />
     )
-
-    const rejectButton = screen.getByRole('button', { name: 'Reject Raise global budget' })
-    const approveButton = screen.getByRole('button', { name: 'Approve Raise global budget' })
-
-    expect(screen.queryByRole('radio', { name: 'Only this month' })).not.toBeInTheDocument()
-    expect(rejectButton).toBeInTheDocument()
-    expect(approveButton).toBeInTheDocument()
-    expect(rejectButton).toBeDisabled()
-    expect(approveButton).toBeDisabled()
-    expect(rejectButton.closest('.rounded-2xl')?.className).not.toContain('opacity-70')
+    expect(screen.getByTestId('proposal-composer-actions')).toBeEmptyDOMElement()
+    fireEvent.click(screen.getByRole('tab', { name: 'Reallocate inside current cap' }))
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Reject' })).toBeEnabled()
   })
 
   it('does not submit stale item-level budget decisions for resolved scenarios', () => {

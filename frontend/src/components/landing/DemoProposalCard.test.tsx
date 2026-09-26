@@ -27,7 +27,7 @@ describe('public proposal demos', () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
     const view = render(
       <QueryClientProvider client={client}>
-        <DemoProposalCard proposalGroup={proposalGroup} messageId={1} canAct hideActions />
+        <DemoProposalCard proposalGroup={proposalGroup} messageId={1} canAct />
       </QueryClientProvider>
     )
     expect(view.container.textContent?.trim().length).toBeGreaterThan(0)

@@ -27,6 +27,7 @@ from vestry.ledger.transaction_text_search import (
 from vestry.ledger.transaction_text_search import (
     score_transaction_text,
 )
+from vestry.market.tools import MarketDataProvider
 
 
 def _coerce_amount(value: object) -> Decimal | None:
@@ -454,6 +455,9 @@ def _build_reasoning_summary(
 class BookkeepingDefaultsService:
     """Ranked account/category suggestions from recent transaction history."""
 
+    def __init__(self, *, market_data_provider: MarketDataProvider) -> None:
+        self._market_data_provider = market_data_provider
+
     async def suggest(
         self,
         *,
@@ -465,7 +469,10 @@ class BookkeepingDefaultsService:
         as_of: date,
     ) -> dict[str, Any]:
         description = _strip_bookkeeping_prefix(query)
-        repo = LedgerTransactionRepository(ledger_id=ledger_id)
+        repo = LedgerTransactionRepository(
+            ledger_id=ledger_id,
+            market_data_provider=self._market_data_provider,
+        )
         resolved_ledger_id = await repo.resolved_ledger_id()
         all_rows = await repo.get_all(limit=1000, max_pages=1, as_of=as_of)
         source_revision = transaction_source_revision(all_rows)

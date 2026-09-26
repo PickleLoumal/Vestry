@@ -10,14 +10,23 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+from vestry.application.services.budget_history import BudgetCategoryHistoryService
 from vestry.application.services.budget_plan import (
     BudgetPlanService,
     budget_plan_definition_from_read,
 )
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
+from vestry.market.tools import MarketDataProvider
+from vestry.orchestrator.tools.handlers.financial import (
+    contractualize_financial_tool_result,
+    make_actor_financial_repository,
+    resolve_repository_financial_tool_context,
+)
 
 
-def build_budget_handlers() -> dict[str, Any]:
+def build_budget_handlers(
+    market_data_provider: MarketDataProvider,
+) -> dict[str, Any]:
     def parse_scope(arguments: dict[str, Any]) -> tuple[str, date]:
         month = str(arguments.get("month") or "").strip()
         try:
@@ -36,7 +45,9 @@ def build_budget_handlers() -> dict[str, Any]:
 
     async def read_plan(arguments: dict[str, Any]):
         month, as_of = parse_scope(arguments)
-        return await BudgetPlanService(LedgerBudgetRepository()).get_plan(
+        return await BudgetPlanService(
+            LedgerBudgetRepository(market_data_provider=market_data_provider)
+        ).get_plan(
             month=month,
             as_of_date=as_of,
         )
@@ -93,7 +104,34 @@ def build_budget_handlers() -> dict[str, Any]:
         )
         return result
 
+    async def budget_history_read(arguments: dict[str, Any]) -> dict[str, Any]:
+        tool_arguments = dict(arguments)
+        raw_as_of = str(tool_arguments.get("as_of") or "").strip()
+        if not raw_as_of:
+            raise ValueError("as_of is required and must use YYYY-MM-DD")
+        months = int(tool_arguments.get("months", 12))
+        tool_arguments["months"] = months
+        repository = make_actor_financial_repository(
+            market_data_provider=market_data_provider,
+        )
+        context = await resolve_repository_financial_tool_context(
+            repository,
+            as_of=raw_as_of,
+            require_as_of=True,
+        )
+        result = await BudgetCategoryHistoryService(repository).read(
+            months=months,
+            as_of=date.fromisoformat(raw_as_of),
+        )
+        return contractualize_financial_tool_result(
+            tool_name="budget_history_read",
+            arguments=tool_arguments,
+            result=result,
+            context=context,
+        )
+
     return {
         "budget_get_plan": budget_get_plan,
         "budget_analyze_execution": budget_analyze_execution,
+        "budget_history_read": budget_history_read,
     }

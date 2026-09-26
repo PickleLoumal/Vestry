@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import pytest
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.services.installment_policy import (
     InstallmentAmountBasis,
     InstallmentFeeBasis,
@@ -193,7 +194,7 @@ def _installment_row(*, ledger_id, installment_id, account_id) -> SimpleNamespac
         exclude_from_budget=True,
         exclude_from_ei=True,
         notes=None,
-        created_at=datetime(2026, 6, 18, tzinfo=timezone.utc),
+        created_at=datetime(2026, 6, 18, tzinfo=UTC),
     )
 
 
@@ -222,7 +223,9 @@ async def test_installment_pay_does_not_post_contract_fee_as_fx_fee(
     async def _fake_session_scope():
         yield session
 
-    repo = LedgerInstallmentRepository()
+    repo = LedgerInstallmentRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.installment.session_scope",
         _fake_session_scope,
@@ -273,7 +276,9 @@ async def test_installment_pay_replays_idempotent_request_without_posting_twice(
     async def _fake_session_scope():
         yield session
 
-    repo = LedgerInstallmentRepository()
+    repo = LedgerInstallmentRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.installment.session_scope",
         _fake_session_scope,
@@ -325,7 +330,9 @@ async def test_installment_create_posts_balance_transfer_adjustment_excluded_fro
     async def _fake_session_scope():
         yield session
 
-    repo = LedgerInstallmentRepository()
+    repo = LedgerInstallmentRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.installment.session_scope",
         _fake_session_scope,
@@ -416,7 +423,9 @@ async def test_installment_create_rejects_a_non_liability_account(
     async def _fake_session_scope():
         yield session
 
-    repo = LedgerInstallmentRepository()
+    repo = LedgerInstallmentRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.installment.session_scope",
         _fake_session_scope,
@@ -484,7 +493,9 @@ async def test_installment_create_preserves_iso_currency_minor_units(
     async def _fake_session_scope():
         yield session
 
-    repo = LedgerInstallmentRepository()
+    repo = LedgerInstallmentRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.installment.session_scope",
         _fake_session_scope,
@@ -546,7 +557,9 @@ async def test_installment_auto_post_does_not_post_contract_fee_as_fx_fee(
     async def _fake_session_scope():
         yield session
 
-    repo = LedgerInstallmentRepository()
+    repo = LedgerInstallmentRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.installment.session_scope",
         _fake_session_scope,
@@ -603,7 +616,9 @@ async def test_installment_create_rejects_source_from_another_account(
     async def _fake_session_scope():
         yield _Session()
 
-    repo = LedgerInstallmentRepository()
+    repo = LedgerInstallmentRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.installment.session_scope",
         _fake_session_scope,
@@ -659,7 +674,9 @@ async def test_auto_post_catches_up_every_due_period_in_schedule_order(
     async def _fake_session_scope():
         yield session
 
-    repo = LedgerInstallmentRepository()
+    repo = LedgerInstallmentRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.installment.session_scope",
         _fake_session_scope,
@@ -714,7 +731,9 @@ async def test_auto_post_isolates_an_invalid_contract_from_other_due_plans(
     async def _fake_session_scope():
         yield session
 
-    repo = LedgerInstallmentRepository()
+    repo = LedgerInstallmentRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.installment.session_scope",
         _fake_session_scope,
@@ -753,7 +772,9 @@ async def test_posted_installment_financial_terms_are_immutable(
     async def _fake_session_scope():
         yield session
 
-    repo = LedgerInstallmentRepository()
+    repo = LedgerInstallmentRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.installment.session_scope",
         _fake_session_scope,
@@ -907,7 +928,9 @@ async def test_manual_pay_keeps_the_original_month_end_anchor(
     async def _fake_session_scope():
         yield session
 
-    repo = LedgerInstallmentRepository()
+    repo = LedgerInstallmentRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.installment.session_scope",
         _fake_session_scope,

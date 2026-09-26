@@ -1,9 +1,11 @@
+import type { ProposalCardProps } from '@/components/tool-permission/ToolPermissionCard/types'
 import { VestryLogo } from '@/components/brand/VestryLogo'
 import {
   ThumbDownFilledWithSlit,
   ThumbUpFilledWithSlit,
 } from '@/components/icons/feedback-thumbs-filled'
 import { IconSwapPair } from '@/components/ui/icon-swap'
+import { VestryCard } from '@/components/ui/VestryCard'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   AttributedAnswerRenderer,
@@ -27,6 +29,7 @@ import {
   ThumbsUpIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import type { AnswerBlock } from '@vestry/runtime-contracts'
 import {
   type ReactElement,
   type ReactNode,
@@ -44,6 +47,8 @@ import type { RunTimelineRenderContext } from './RunActivityTimeline'
 import { ThinkingBlock, ToolActivityRow, webSearchActivityAction } from './ThinkingBlock'
 import { ThinkingTimelineRow } from './ThinkingTimelineRow'
 import { ToolPermissionCard } from './ToolPermissionCard'
+import { ChatSourceAttachment } from './ChatCsvPreview'
+import { proposalSource } from './chatWorkspaceFiles'
 import { SteeringUserMessageBubble } from './TranscriptRow'
 import { resolveTimelineToolPermission } from './chatStreamUtils'
 import { copyTextToClipboard } from './clipboard'
@@ -67,7 +72,8 @@ const shouldShowToolPermissionCard = (permission: ToolPermissionState): boolean 
 export interface StructuredStrategistRowProps {
   msg: ChatMessage
   dockedToolPermissionCallId?: string
-  dockedProposalGroupId?: string
+  proposalDecisionContainer?: HTMLElement | null
+  proposalDecisionSources?: ReadonlyMap<string, { messageId: number }>
   onApproveProposalGroup?: (
     messageId: number,
     groupId: string,
@@ -92,13 +98,7 @@ export interface StructuredStrategistRowProps {
     itemId: string,
     version: number
   ) => Promise<void> | void
-  onEditProposalGroupItem?: (
-    messageId: number,
-    groupId: string,
-    itemId: string,
-    version: number,
-    patch: Record<string, unknown>
-  ) => Promise<void> | void
+  onEditProposalGroupItem?: ProposalCardProps['onEditProposalGroupItem']
   onToolPermissionDecision: (
     messageId: number,
     permission: NonNullable<ChatMessage['toolPermissions']>[number],
@@ -180,6 +180,8 @@ const proposalActivityNoun = (group: ProposalGroup): string => {
   const count = Math.max(1, group.items.length)
   const plural = count === 1 ? '' : 's'
   switch (group.kind) {
+    case 'transaction_change':
+      return `${count} transaction ${count === 1 ? 'change' : 'changes'}`
     case 'transaction_batch':
       return `${count} transaction proposal${plural}`
     case 'budget_plan':
@@ -225,6 +227,11 @@ const WORK_ACTIVITY_COPY: Record<
   Exclude<WorkActivityItem['activityKey'], 'web_search'>,
   Record<WorkActivityItem['status'], string>
 > = {
+  context_compaction: {
+    started: 'Compacting context',
+    completed: 'Compacted context',
+    failed: 'Could not compact context',
+  },
   preparing: {
     started: 'Preparing your request',
     completed: 'Prepared your request',
@@ -297,7 +304,7 @@ const ThinkingSection = memo(function ThinkingSection({
   thinkingSteps: NonNullable<ChatMessage['thinkingSteps']>
   renderRunItem: (
     item: Exclude<RunTimelineItem, { kind: 'commentary' }>,
-    context: { isActive: boolean }
+    context: RunTimelineRenderContext
   ) => ReactElement | null
   runTimelineOverride?: NonNullable<ChatMessage['runTimeline']>
   messageScopeId?: string
@@ -910,7 +917,8 @@ const MessageFooterToolbar = ({
 export const StructuredStrategistRow = memo(function StructuredStrategistRow({
   msg,
   dockedToolPermissionCallId,
-  dockedProposalGroupId,
+  proposalDecisionContainer,
+  proposalDecisionSources,
   onApproveProposalGroup,
   onApproveProposalGroupItem,
   onRejectProposalGroup,
@@ -923,7 +931,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
 }: StructuredStrategistRowProps) {
   const [postHocRecord, setPostHocRecord] = useState<PostHocVerificationRecord | null>(() =>
     msg.postHocVerification?.result.graphHash === msg.attribution?.graph_hash
-      ? msg.postHocVerification
+      ? (msg.postHocVerification ?? null)
       : null
   )
   const [verificationPending, setVerificationPending] = useState(false)
@@ -975,6 +983,23 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
     () => mergeProposalGroupsForDisplay(runTimeline, proposalGroups),
     [proposalGroups, runTimeline]
   )
+  const categoryProposalGroups = useMemo(() => {
+    const referencedGroups = new Map<string, ProposalGroup>()
+    const collect = (blocks: AnswerBlock[]) => {
+      for (const block of blocks) {
+        if (block.type === 'proposal_ref') {
+          const group = displayedProposalGroups.find((group) => group.group_id === block.group_id)
+          if (group?.kind === 'category_change') referencedGroups.set(group.group_id, group)
+        } else if (block.type === 'blockquote') {
+          collect(block.blocks)
+        } else if (block.type === 'list') {
+          for (const item of block.items) collect(item.blocks)
+        }
+      }
+    }
+    collect(msg.document?.blocks ?? [])
+    return [...referencedGroups.values()]
+  }, [displayedProposalGroups, msg.document?.blocks])
   const fallbackToolPermissions = useMemo(
     () =>
       visibleToolPermissions.filter((permission) => !timelinePermissionIds.has(permission.callId)),
@@ -984,7 +1009,9 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
   useEffect(() => {
     const graphHash = msg.attribution?.graph_hash
     setPostHocRecord(
-      msg.postHocVerification?.result.graphHash === graphHash ? msg.postHocVerification : null
+      msg.postHocVerification?.result.graphHash === graphHash
+        ? (msg.postHocVerification ?? null)
+        : null
     )
   }, [msg.attribution?.graph_hash, msg.postHocVerification])
 
@@ -1054,27 +1081,43 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
       if (!proposalGroup) {
         return null
       }
+      const isCategory = proposalGroup.kind === 'category_change'
+      if (isCategory && categoryProposalGroups[0]?.group_id !== groupId) return false
+      const groups = isCategory ? categoryProposalGroups : [proposalGroup]
 
-      return (
-        <div className="max-w-3xl">
-          <ToolPermissionCard
-            proposalGroup={proposalGroup}
-            messageId={msg.id}
-            canAct={canActOnProposalGroups}
-            hideActions={proposalGroup.group_id === dockedProposalGroupId}
-            onApproveProposalGroup={onApproveProposalGroup}
-            onApproveProposalGroupItem={onApproveProposalGroupItem}
-            onRejectProposalGroup={onRejectProposalGroup}
-            onRejectProposalGroupItem={onRejectProposalGroupItem}
-            onEditProposalGroupItem={onEditProposalGroupItem}
-          />
-        </div>
+      const cards = groups.map((group) => (
+        <ToolPermissionCard
+          key={group.group_id}
+          proposalGroup={group}
+          categoryRowsOnly={isCategory}
+          messageId={msg.id}
+          canAct={canActOnProposalGroups}
+          decisionContainer={
+            proposalDecisionSources?.get(group.group_id)?.messageId === msg.id
+              ? proposalDecisionContainer
+              : null
+          }
+          onApproveProposalGroup={onApproveProposalGroup}
+          onApproveProposalGroupItem={onApproveProposalGroupItem}
+          onRejectProposalGroup={onRejectProposalGroup}
+          onRejectProposalGroupItem={onRejectProposalGroupItem}
+          onEditProposalGroupItem={onEditProposalGroupItem}
+        />
+      ))
+      return isCategory ? (
+        <VestryCard padding="md" className="max-w-3xl space-y-3" data-category-proposal-card="">
+          {cards}
+        </VestryCard>
+      ) : (
+        <div className="max-w-3xl">{cards}</div>
       )
     },
     [
       canActOnProposalGroups,
+      categoryProposalGroups,
       displayedProposalGroups,
-      dockedProposalGroupId,
+      proposalDecisionContainer,
+      proposalDecisionSources,
       msg.id,
       onApproveProposalGroup,
       onApproveProposalGroupItem,
@@ -1332,6 +1375,13 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
     [runTimeline]
   )
 
+  const csvSource = proposalSource(msg.id, displayedProposalGroups.map((proposalGroup) => ({
+    proposalGroup,
+    messageId: msg.id,
+    canAct: canActOnProposalGroups,
+    onEditProposalGroupItem,
+  })))
+
   return (
     <div className="relative py-1">
       {showLogo ? (
@@ -1364,6 +1414,12 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
         messageId={msg.id}
         onToolPermissionDecision={onToolPermissionDecision}
       />
+
+      {csvSource && (
+        <div className="mt-4 max-w-3xl" data-reply-csv="">
+          <ChatSourceAttachment file={csvSource} />
+        </div>
+      )}
 
       <MessageFooterToolbar
         sourceUrls={sourceUrls}

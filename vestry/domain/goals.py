@@ -7,8 +7,8 @@ from decimal import Decimal
 from typing import Any, Literal
 
 GoalHealth = Literal["healthy", "at_risk", "critical", "unknown"]
-GOAL_FACTOR_CATALOG_VERSION = "factor-catalog@2"
-GOAL_ASSESSMENT_EVALUATOR_VERSION = "goal-assessment@3"
+GOAL_FACTOR_CATALOG_VERSION = "factor-catalog@4"
+GOAL_ASSESSMENT_EVALUATOR_VERSION = "goal-assessment@4"
 GOAL_HEALTH_SERIES_MAX_MONTHS = 60
 GOAL_HEALTH_SERIES_MAX_GOALS = 50
 
@@ -100,7 +100,7 @@ GOAL_FACTOR_CATALOG: dict[str, GoalFactorDefinition] = {
         supported_scopes=("ledger",),
         supported_windows=("calendar_month", "trailing_months"),
         historical_resolver="ledger_cashflow",
-        partial_period_policy="current_month_run_rate",
+        partial_period_policy="current_month_actual",
         evaluator_version=GOAL_ASSESSMENT_EVALUATOR_VERSION,
         description="Average monthly ledger income over the configured window.",
     ),
@@ -114,7 +114,7 @@ GOAL_FACTOR_CATALOG: dict[str, GoalFactorDefinition] = {
         supported_scopes=("ledger",),
         supported_windows=("calendar_month", "trailing_months"),
         historical_resolver="ledger_cashflow",
-        partial_period_policy="current_month_run_rate",
+        partial_period_policy="current_month_actual",
         evaluator_version=GOAL_ASSESSMENT_EVALUATOR_VERSION,
         description="Average monthly ledger expense over the configured window.",
     ),
@@ -128,7 +128,7 @@ GOAL_FACTOR_CATALOG: dict[str, GoalFactorDefinition] = {
         supported_scopes=("ledger",),
         supported_windows=("calendar_month", "trailing_months"),
         historical_resolver="ledger_cashflow",
-        partial_period_policy="current_month_run_rate",
+        partial_period_policy="current_month_actual",
         evaluator_version=GOAL_ASSESSMENT_EVALUATOR_VERSION,
         description="Average monthly income minus expense over the configured window.",
     ),
@@ -142,7 +142,7 @@ GOAL_FACTOR_CATALOG: dict[str, GoalFactorDefinition] = {
         supported_scopes=("ledger",),
         supported_windows=("calendar_month", "trailing_months"),
         historical_resolver="ledger_cashflow",
-        partial_period_policy="current_month_run_rate",
+        partial_period_policy="current_month_actual",
         evaluator_version=GOAL_ASSESSMENT_EVALUATOR_VERSION,
         description="Net cash flow divided by income, expressed as percentage points.",
     ),
@@ -156,7 +156,7 @@ GOAL_FACTOR_CATALOG: dict[str, GoalFactorDefinition] = {
         supported_scopes=("ledger",),
         supported_windows=("trailing_months",),
         historical_resolver="ledger_position_and_cashflow",
-        partial_period_policy="current_month_run_rate",
+        partial_period_policy="current_month_actual",
         evaluator_version=GOAL_ASSESSMENT_EVALUATOR_VERSION,
         description="Liquid assets divided by average monthly expense.",
     ),
@@ -170,7 +170,7 @@ GOAL_FACTOR_CATALOG: dict[str, GoalFactorDefinition] = {
         supported_scopes=("ledger",),
         supported_windows=("trailing_months",),
         historical_resolver="ledger_position_and_cashflow",
-        partial_period_policy="current_month_run_rate",
+        partial_period_policy="current_month_actual",
         evaluator_version=GOAL_ASSESSMENT_EVALUATOR_VERSION,
         description=(
             "Liquid assets divided by positive average monthly net burn; "

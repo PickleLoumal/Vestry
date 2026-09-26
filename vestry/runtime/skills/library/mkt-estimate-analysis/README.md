@@ -1,32 +1,24 @@
-# Estimate Analysis
+# Estimate analysis
 
-Deep-dive into analyst estimates and revision trends for any stock using Yahoo Finance data.
+Analyze management guidance or externally published forecasts without direct
+access to a private estimate provider.
 
-## What it does
+## Runtime path
 
-- Shows EPS and revenue estimate distributions across all periods (current/next quarter, current/next year)
-- Tracks estimate revision trends over 7, 30, 60, and 90-day windows
-- Counts upward vs downward revisions to measure revision breadth
-- Compares growth estimates against industry, sector, and S&P 500 benchmarks
-- Assesses historical estimate accuracy with beat/miss patterns
+- Use `web_search` for dated, identifiable estimate sources and issuer
+  guidance. Record forecast period, currency, accounting basis, source, and
+  retrieval date.
+- Use `market_quote_history` only when market-price context is requested.
+- Use structured `analysis_exec` for range midpoints, dispersion, revision
+  momentum, growth comparisons, and normalization across compatible series.
 
-## Triggers
+Resolve searchable reads by exact `tool_search` and `use_tool`. Pass only
+current-turn `{name, selection, evidence_ref}` inputs. Choose `value` for one
+canonical quantity or literal, `record` for its complete evidence row, or
+`result` for the full immutable tool result. Read values with
+`$VESTRY_DATA_DIR`, and publish results with `$VESTRY_RESULTS_PATH`. Every result declares
+unit, currency where applicable, precision, rounding, and comparison scope; the
+runtime binds the complete inherited data manifest and execution receipt.
 
-`estimate analysis for AAPL`, `analyst estimate trends for NVDA`, `EPS revisions for TSLA`, `how have estimates changed for MSFT`, `estimate revisions`, `EPS trend`, `revenue estimates`, `consensus changes`, `analyst estimates`, `growth estimates`, `are estimates going up or down`, `estimate momentum`, `revision trend`, `forward estimates`, `bull case vs bear case estimates`, `estimate spread`
-
-## Prerequisites
-
-- Python 3.8+
-- `yfinance` (auto-installed if missing)
-
-## Platform
-
-All platforms (Claude Code, Claude.ai, other agents)
-
-## Setup
-
-No setup required — yfinance pulls data from Yahoo Finance without authentication.
-
-## Reference Files
-
-- `references/api_reference.md` — yfinance API reference for all estimate-related methods
+See `references/api_reference.md` for the estimate-series contract. An
+incomplete series is reported as partial, not extrapolated into consensus.

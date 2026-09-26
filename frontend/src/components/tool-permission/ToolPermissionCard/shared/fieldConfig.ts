@@ -35,7 +35,17 @@ export const INSTALLMENT_DISPLAY_FIELDS: readonly ProposalFieldConfig[] = [
 ]
 
 export const EDITABLE_FIELDS_BY_ACTION: Record<string, readonly ProposalFieldConfig[]> = {
+  category_change: [
+    { key: 'name', label: 'Name', kind: 'text' },
+    { key: 'category_type', label: 'Type', kind: 'select', options: ['expense', 'income'] },
+    { key: 'parent_id', label: 'Parent category', kind: 'text' },
+  ],
   create_transaction: TRANSACTION_FIELDS,
+  revise_transaction: [
+    ...TRANSACTION_FIELDS,
+    { key: 'exclude_from_budget', label: 'Exclude from budget', kind: 'boolean' },
+    { key: 'exclude_from_ei', label: 'Exclude from income / expenses', kind: 'boolean' },
+  ],
   create_subscription: [
     { key: 'name', label: 'Name', kind: 'text' },
     { key: 'amount', label: 'Amount', kind: 'number' },
@@ -146,4 +156,7 @@ export const EDITABLE_FIELDS_BY_ACTION: Record<string, readonly ProposalFieldCon
 }
 
 export const editableFieldsForItem = (item: ProposalItemView): readonly ProposalFieldConfig[] =>
-  EDITABLE_FIELDS_BY_ACTION[item.action_type] ?? []
+  item.action_type === 'category_change' &&
+  (item.current_revision.payload.change as { action?: string })?.action === 'delete'
+    ? []
+    : (EDITABLE_FIELDS_BY_ACTION[item.action_type] ?? [])

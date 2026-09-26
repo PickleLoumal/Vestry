@@ -8,6 +8,7 @@ Uses non-full-screen Application so layout renders at cursor — natural flow.
 from __future__ import annotations
 
 import asyncio
+from contextlib import suppress
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -43,6 +44,11 @@ from vestry.application.services.transaction_parse import (
 )
 from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.ledger.business_date import ledger_business_date
+from vestry.ledger.db import initialize_ledger_engine
+from vestry.ledger.repositories.ledger import LedgerRepository
+from vestry.ledger.repositories.transaction import LedgerTransactionRepository
+from vestry.market.engine import MarketDataEngine
+from vestry.market.tools import MarketDataProvider
 
 
 class _InlineSuggest(AutoSuggest):
@@ -79,7 +85,7 @@ class _InlineSuggest(AutoSuggest):
         else:
             self.default = None
 
-    def get_suggestion(self, buffer, document):  # type: ignore[override]
+    def get_suggestion(self, _buffer, document):  # type: ignore[override]
         text = document.text.strip().lower()
         if not text:
             if self.default:
@@ -105,10 +111,6 @@ class _InlineSuggest(AutoSuggest):
 
         return None
 
-
-from vestry.ledger.db import initialize_ledger_engine
-from vestry.ledger.repositories.ledger import LedgerRepository
-from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 
 # ── Constants ──────────────────────────────────────────────────────────
 
@@ -190,7 +192,7 @@ def _select_keybindings(default_value: str | None = None) -> KeyBindings:
 async def _ask_select(
     prompt_text: str,
     options: list[str],
-    history: FileHistory,
+    _history: FileHistory,
     aliases: dict[str, str] | None = None,
     default: str | None = None,
 ) -> str | None:
@@ -247,11 +249,22 @@ async def _ask_input(prompt_text: str, history: FileHistory) -> str | None:
         return None
 
 
-async def _cmd_book(text: str, ledger_id: str | None, history: FileHistory) -> str:
+async def _cmd_book(
+    text: str,
+    ledger_id: str | None,
+    history: FileHistory,
+    *,
+    market_data_provider: MarketDataProvider,
+) -> str:
     await initialize_ledger_engine()
-    repo = LedgerTransactionRepository(ledger_id=ledger_id)
+    repo = LedgerTransactionRepository(
+        ledger_id=ledger_id,
+        market_data_provider=market_data_provider,
+    )
     clean_text = text.split("@", 1)[0].strip() if "@" in text else text.strip()
-    habit_defaults = await HabitService().get_defaults(clean_text, ledger_id=ledger_id)
+    habit_defaults = await HabitService(
+        market_data_provider=market_data_provider
+    ).get_defaults(clean_text, ledger_id=ledger_id)
 
     # ── Step 1: Ledger ──────────────────────────────────────────────────
     effective_ledger_id = ledger_id
@@ -264,10 +277,13 @@ async def _cmd_book(text: str, ledger_id: str | None, history: FileHistory) -> s
             return "  [red]Canonical ledger is unavailable[/]"
 
     # Scope repo to selected ledger
-    repo = LedgerTransactionRepository(ledger_id=effective_ledger_id)
+    repo = LedgerTransactionRepository(
+        ledger_id=effective_ledger_id,
+        market_data_provider=market_data_provider,
+    )
 
     # ── Step 2: AI Parse (with correct ledger context) ──────────────────
-    svc = TransactionParseService()
+    svc = TransactionParseService(market_data_provider=market_data_provider)
     p = await svc.parse(clean_text)
 
     tx_type = p.get("type", "expense")
@@ -279,7 +295,8 @@ async def _cmd_book(text: str, ledger_id: str | None, history: FileHistory) -> s
 
     # ── Step 3: Fill missing fields interactively ───────────────────────
     selected_ledger = next(
-        (l for l in ledgers if l.get("id") == effective_ledger_id), None
+        (ledger for ledger in ledgers if ledger.get("id") == effective_ledger_id),
+        None,
     )
     if not selected_ledger or not selected_ledger.get("reporting_currency"):
         raise RuntimeError("Selected ledger Settings currency is missing")
@@ -289,10 +306,8 @@ async def _cmd_book(text: str, ledger_id: str | None, history: FileHistory) -> s
         res = await _ask_input(f"Amount ({ledger_ccy}):", history)
         if not res:
             return "  [red]Cancelled[/]"
-        try:
+        with suppress(Exception):
             amount = Decimal(res)
-        except Exception:
-            pass
 
     # Description
     if not desc or not desc.strip():
@@ -397,7 +412,11 @@ async def _cmd_book(text: str, ledger_id: str | None, history: FileHistory) -> s
         raise RuntimeError("Selected account currency is missing")
     acc_ccy = str(selected_account["currency_code"])
     ledger_name = next(
-        (l.get("name") for l in ledgers if l.get("id") == effective_ledger_id),
+        (
+            ledger.get("name")
+            for ledger in ledgers
+            if ledger.get("id") == effective_ledger_id
+        ),
         "Default",
     )
 
@@ -442,7 +461,10 @@ async def _cmd_book(text: str, ledger_id: str | None, history: FileHistory) -> s
         payload["destination_account_id"] = src_id
     else:
         payload["source_account_id"] = src_id
-    result = await LedgerTransactionModule(effective_ledger_id).create(payload)
+    result = await LedgerTransactionModule(
+        effective_ledger_id,
+        market_data_provider=market_data_provider,
+    ).create(payload)
     if not result.get("success") or result.get("transaction") is None:
         return "  [red]Create failed[/]"
 
@@ -450,7 +472,12 @@ async def _cmd_book(text: str, ledger_id: str | None, history: FileHistory) -> s
     return f"\n\n  [green]✓[/] {desc.capitalize()} {acc_ccy} {amount:,.2f}{cat_disp}"
 
 
-async def _cmd_query(scope: str, ledger_id: str | None) -> str:
+async def _cmd_query(
+    scope: str,
+    ledger_id: str | None,
+    *,
+    market_data_provider: MarketDataProvider,
+) -> str:
     today = ledger_business_date()
     lo = scope.lower() if scope else ""
     if lo == "today":
@@ -466,7 +493,10 @@ async def _cmd_query(scope: str, ledger_id: str | None) -> str:
         title = "This month"
 
     await initialize_ledger_engine()
-    repo = LedgerTransactionRepository(ledger_id=ledger_id)
+    repo = LedgerTransactionRepository(
+        ledger_id=ledger_id,
+        market_data_provider=market_data_provider,
+    )
     items = await repo.get_by_date_range(start_date=s, end_date=e)
     if not items:
         return f"No transactions for {title}"
@@ -533,7 +563,11 @@ async def _cmd_query(scope: str, ledger_id: str | None) -> str:
 
 
 async def _dispatch(
-    line: str, ledger_id: str | None, history: FileHistory
+    line: str,
+    ledger_id: str | None,
+    history: FileHistory,
+    *,
+    market_data_provider: MarketDataProvider,
 ) -> str | None:
     """None → exit, str → response."""
     raw = line.strip()
@@ -546,15 +580,29 @@ async def _dispatch(
     if cmd in ("/exit", "/quit", "/q"):
         return None
     if cmd == "/query":
-        return await _cmd_query(rest or "month", ledger_id)
+        return await _cmd_query(
+            rest or "month",
+            ledger_id,
+            market_data_provider=market_data_provider,
+        )
     if cmd == "/book":
         if not rest:
             return "\n  [yellow]Usage: /book lunch 50[/]\n"
-        return await _cmd_book(rest, ledger_id, history)
+        return await _cmd_book(
+            rest,
+            ledger_id,
+            history,
+            market_data_provider=market_data_provider,
+        )
     if cmd in ("/memory", "/forget"):
         return await _cmd_memory_dispatch(cmd, rest)
     if not raw.startswith("/"):
-        return await _cmd_book(raw, ledger_id, history)
+        return await _cmd_book(
+            raw,
+            ledger_id,
+            history,
+            market_data_provider=market_data_provider,
+        )
     return f"\n  [red]Unknown command: {cmd}[/]\n"
 
 
@@ -605,7 +653,7 @@ async def _cmd_memory_dispatch(cmd: str, args: str) -> str:
 
 
 async def _run_input_app(history: FileHistory) -> str | None:
-    """Run mini app: bordered input + slash panel directly below. Returns text or None."""
+    """Run the bordered input and slash panel, returning submitted text if any."""
     buf = Buffer(
         multiline=False, history=history, auto_suggest=AutoSuggestFromHistory()
     )
@@ -672,7 +720,7 @@ async def _run_input_app(history: FileHistory) -> str | None:
             sel["i"] = (sel["i"] + 1) % len(items)
 
     @kb.add("escape")
-    def _esc(ev) -> None:
+    def _esc(_ev) -> None:
         buf.reset()
         sel["i"] = 0
 
@@ -764,6 +812,7 @@ async def _run_input_app(history: FileHistory) -> str | None:
 
 async def _repl(ledger_id: str | None) -> None:
     history = FileHistory(str(Path.home() / ".vestry_cli_history"))
+    market_data_provider = MarketDataEngine()
 
     # Header (printed once)
     cwd = Path.cwd()
@@ -773,7 +822,9 @@ async def _repl(ledger_id: str | None) -> None:
     from vestry._version import __version__
 
     console.print(
-        f"\n\n[bg:#ffb000] [#000000] Vestry Terminal v{__version__} [/] [/] [bg:#3f3f46] [#ffffff] {cwd} [/] [/] [bg:#52525b] [#ffffff] {git} [/] [/]\n"
+        f"\n\n[bg:#ffb000] [#000000] Vestry Terminal v{__version__} [/] [/] "
+        f"[bg:#3f3f46] [#ffffff] {cwd} [/] [/] "
+        f"[bg:#52525b] [#ffffff] {git} [/] [/]\n"
     )
 
     console.print(" [yellow]>[/] [bold]Ready for financial operations[/]\n\n")
@@ -806,7 +857,12 @@ async def _repl(ledger_id: str | None) -> None:
         print()  # Single blank line before response
 
         try:
-            result = await _dispatch(raw, ledger_id, history)
+            result = await _dispatch(
+                raw,
+                ledger_id,
+                history,
+                market_data_provider=market_data_provider,
+            )
         except Exception as exc:
             result = f"Error: {exc}"
 
@@ -831,7 +887,12 @@ def run_slash_command(line: str, ledger_id: str | None = None) -> None:
     history = FileHistory(str(Path.home() / ".vestry_cli_history"))
 
     async def _once() -> None:
-        r = await _dispatch(line, ledger_id, history)
+        r = await _dispatch(
+            line,
+            ledger_id,
+            history,
+            market_data_provider=MarketDataEngine(),
+        )
         if r:
             console.print(r)
 

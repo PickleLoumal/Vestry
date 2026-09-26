@@ -18,10 +18,12 @@ from typing import Any, Literal
 from pydantic import Field, field_validator, model_validator
 
 from vestry.runtime.contracts import (
+    ExecutionMode,
     FrozenJsonObject,
     FrozenJsonValue,
     PreservedText,
     RuntimeModel,
+    ToolLogicalIdentity,
 )
 from vestry.runtime.json_types import freeze_json_value
 from vestry.runtime.loop_state import ResponsesLoopState
@@ -299,9 +301,11 @@ class DurableToolExecutionAttempt:
 
     ``provider_call_id`` is deliberately not the execution identity: providers
     may allocate a fresh call ID when retrying the same semantic invocation.
-    ``semantic_key`` excludes ``provider_turn`` so acceptance accounting can
-    detect repeated reads across turns; the journal still includes
-    ``provider_turn`` when deciding whether an execution is replayable.
+    ``semantic_key`` is the durable logical identity. Tool-owned identities are
+    stable across provider retries. Without one, reads and external writes are
+    scoped to a provider turn plus exact arguments, while workspace writes are
+    call-scoped so identical code is never merged merely because its arguments
+    happen to match.
     """
 
     attempt_id: uuid.UUID
@@ -310,7 +314,7 @@ class DurableToolExecutionAttempt:
     tool_name: str
     arguments_hash: str
     semantic_key: str
-    read_only: bool
+    execution_mode: ExecutionMode
 
     @classmethod
     def create(
@@ -320,7 +324,8 @@ class DurableToolExecutionAttempt:
         provider_turn: int,
         tool_name: str,
         arguments: Mapping[str, Any],
-        read_only: bool,
+        execution_mode: ExecutionMode,
+        logical_identity: ToolLogicalIdentity | None = None,
     ) -> DurableToolExecutionAttempt:
         call_id = provider_call_id.strip()
         name = tool_name.strip()
@@ -331,14 +336,20 @@ class DurableToolExecutionAttempt:
         if not name:
             raise ValueError("tool execution attempt requires a tool name")
         arguments_hash = stable_payload_sha256(dict(arguments))
+        if logical_identity is not None:
+            semantic_key = f"{name}:logical:{stable_payload_sha256(logical_identity)}"
+        elif execution_mode is ExecutionMode.WORKSPACE_WRITE:
+            semantic_key = f"{name}:call:{call_id}"
+        else:
+            semantic_key = f"{name}:turn:{provider_turn}:arguments:{arguments_hash}"
         return cls(
             attempt_id=uuid.uuid4(),
             provider_call_id=call_id,
             provider_turn=provider_turn,
             tool_name=name,
             arguments_hash=arguments_hash,
-            semantic_key=f"{name}:{arguments_hash}",
-            read_only=read_only,
+            semantic_key=semantic_key,
+            execution_mode=execution_mode,
         )
 
 
@@ -596,7 +607,7 @@ class DurableIntentCheckpointStore:
                 user_id, session_id, run_id, attempt_id,
                 provider_call_id, journal_call_id, related_attempt_id,
                 lease_id, provider_turn, tool_name, arguments_hash,
-                semantic_key, read_only, stage, source_revision, outcome
+                semantic_key, execution_mode, stage, source_revision, outcome
             )
             VALUES (
                 $1, $2, $3, $4::uuid, $5, $6, $7::uuid,
@@ -617,7 +628,7 @@ class DurableIntentCheckpointStore:
             attempt.tool_name,
             attempt.arguments_hash,
             attempt.semantic_key,
-            attempt.read_only,
+            attempt.execution_mode.value,
             stage,
             source_revision,
             outcome,
@@ -736,9 +747,9 @@ class DurableIntentCheckpointStore:
         Provider call IDs are transport identities, so retries may allocate a
         fresh one.  The journal keeps the first call ID as the canonical row
         while matching every tool by its provider-turn semantic identity.
-        An interrupted read can be retried under a new lease.  An interrupted
-        write is deliberately marked uncertain: the runtime must reconcile it
-        rather than guessing whether an external side effect committed.
+        Only an interrupted read can be retried under a new lease. Interrupted
+        workspace and external writes are marked uncertain: the runtime must
+        reconcile their exact logical identity rather than silently rerun them.
         """
 
         call_id = attempt.provider_call_id
@@ -765,14 +776,14 @@ class DurableIntentCheckpointStore:
             row = await conn.fetchrow(
                 """
                 SELECT call_id, tool_name, provider_turn, status,
-                       arguments_hash, read_only, lease_id, output
+                       arguments_hash, semantic_key, execution_mode,
+                       lease_id, output
                 FROM rag_intent_tool_executions
                 WHERE user_id = $1 AND session_id = $2 AND run_id = $3
                   AND (
                       call_id = $4
                       OR (
-                          provider_turn = $5 AND tool_name = $6
-                          AND arguments_hash = $7
+                          tool_name = $5 AND semantic_key = $6
                       )
                   )
                 ORDER BY (call_id = $4) DESC,
@@ -786,19 +797,19 @@ class DurableIntentCheckpointStore:
                 session_id,
                 run_id,
                 call_id,
-                attempt.provider_turn,
                 attempt.tool_name,
-                attempt.arguments_hash,
+                attempt.semantic_key,
             )
             if row is None:
                 inserted = await conn.execute(
                     """
                     INSERT INTO rag_intent_tool_executions (
                         user_id, session_id, run_id, call_id, tool_name,
-                        provider_turn, arguments_hash, read_only, status, lease_id
+                        provider_turn, arguments_hash, semantic_key,
+                        execution_mode, status, lease_id
                     )
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
-                            'executing', $9::uuid)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
+                            'executing', $10::uuid)
                     ON CONFLICT DO NOTHING
                     """,
                     user_id,
@@ -808,7 +819,8 @@ class DurableIntentCheckpointStore:
                     attempt.tool_name,
                     attempt.provider_turn,
                     attempt.arguments_hash,
-                    attempt.read_only,
+                    attempt.semantic_key,
+                    attempt.execution_mode.value,
                     lease_id,
                 )
                 if inserted.endswith(" 1"):
@@ -832,14 +844,14 @@ class DurableIntentCheckpointStore:
                 row = await conn.fetchrow(
                     """
                     SELECT call_id, tool_name, provider_turn, status,
-                           arguments_hash, read_only, lease_id, output
+                           arguments_hash, semantic_key, execution_mode,
+                           lease_id, output
                     FROM rag_intent_tool_executions
                     WHERE user_id = $1 AND session_id = $2 AND run_id = $3
                       AND (
                           call_id = $4
                           OR (
-                              provider_turn = $5 AND tool_name = $6
-                              AND arguments_hash = $7
+                              tool_name = $5 AND semantic_key = $6
                           )
                       )
                     ORDER BY (call_id = $4) DESC,
@@ -853,9 +865,8 @@ class DurableIntentCheckpointStore:
                     session_id,
                     run_id,
                     call_id,
-                    attempt.provider_turn,
                     attempt.tool_name,
-                    attempt.arguments_hash,
+                    attempt.semantic_key,
                 )
                 if row is None:
                     raise RuntimeError(
@@ -865,6 +876,13 @@ class DurableIntentCheckpointStore:
             if str(row["arguments_hash"]) != attempt.arguments_hash:
                 raise RuntimeError(
                     "Provider reused a tool call id with different arguments"
+                )
+            if str(row["semantic_key"]) != attempt.semantic_key:
+                raise RuntimeError("Durable tool execution logical identity changed")
+            stored_execution_mode = ExecutionMode(str(row["execution_mode"]))
+            if stored_execution_mode is not attempt.execution_mode:
+                raise RuntimeError(
+                    "Durable tool execution mode differs from its admitted contract"
                 )
             if journal_call_id == call_id and (
                 str(row["tool_name"]) != attempt.tool_name
@@ -890,9 +908,11 @@ class DurableIntentCheckpointStore:
                     journal_call_id=journal_call_id,
                     output=self._memory._parse_jsonb(row.get("output")),
                 )
-            previous_lease = str(row["lease_id"])
-            can_retry_read = bool(row["read_only"]) and attempt.read_only
-            if can_retry_read and previous_lease != lease_id:
+            can_retry_read = (
+                stored_execution_mode is ExecutionMode.READ
+                and attempt.execution_mode is ExecutionMode.READ
+            )
+            if can_retry_read:
                 await conn.execute(
                     """
                     UPDATE rag_intent_tool_executions

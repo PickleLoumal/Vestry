@@ -2,6 +2,7 @@ from .base import BaseProviderAdapter, ProviderDefaults, ProviderRegistry
 from .contracts import (
     ProviderCapabilities,
     ProviderClientProtocol,
+    ProviderGenerationPolicy,
     ProviderModelInfo,
     ProviderName,
     ResolvedProvider,
@@ -22,6 +23,7 @@ __all__ = [
     "ProviderCapabilities",
     "ProviderClientProtocol",
     "ProviderDefaults",
+    "ProviderGenerationPolicy",
     "ProviderModelInfo",
     "ProviderName",
     "ProviderRegistry",

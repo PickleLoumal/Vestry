@@ -1,47 +1,28 @@
-# ETF Premium/Discount Analysis
+# ETF premium and discount
 
-Calculate the premium or discount of an ETF's market price relative to its Net Asset Value (NAV).
+Compare an ETF's market price with a timestamp-compatible NAV observation and
+explain only the portion supported by current evidence.
 
-## When it triggers
+## Runtime path
 
-- "Is SPY trading at a premium?"
-- "AGG premium to NAV"
-- "Compare bond ETF discounts"
-- "Which ETFs have the biggest discount right now?"
-- "Why is BITO at a premium?"
-- "ETF premium screener"
-- "Why did this ETF jump 13% when its holdings only moved 7%?"
-- "Is the rally driven by dealer gamma hedging?"
-- "How long until the premium converges?"
-- Any request involving ETF market price vs underlying NAV, or decomposing a sudden ETF surge
+- Use `market_quote_history` for the ETF market price.
+- Use `web_search` for dated NAV, indicative value, creation/redemption, and
+  market-structure facts from the fund sponsor, exchange, or another clearly
+  identified public source.
+- Use structured `analysis_exec` for premium or discount, period-change
+  decomposition, sensitivities, and optional comparison tables.
 
-## What it does
+Resolve searchable reads through exact `tool_search` and `use_tool`. Analysis
+receives only current-turn `{name, selection, evidence_ref}` inputs. Choose
+`value` for one canonical quantity or literal, `record` for its complete
+evidence row, or `result` for the full immutable tool result. Read them with
+`$VESTRY_DATA_DIR`, and publishes values with `$VESTRY_RESULTS_PATH`. Each output declares
+unit, currency, precision, rounding, timestamp, share class, and comparison
+scope; the runtime binds the complete inherited data manifest and execution receipt.
 
-1. Fetches the ETF's current market price and NAV from Yahoo Finance
-2. Calculates `(Price - NAV) / NAV × 100` to get the premium/discount percentage
-3. Provides context: is this deviation normal for this ETF category?
-4. Compares against bid-ask spread to filter out market microstructure noise
-5. Supports single ETF analysis, multi-ETF comparison, screener mode, and **gamma-squeeze decomposition** (split a surge into NAV-driven vs structural components, quantify dealer gamma exposure, and assess convergence timeline)
+- `references/etf_premium_reference.md` defines the core comparison contract.
+- `references/gamma_squeeze_reference.md` defines the evidence required before
+  discussing option-hedging pressure.
 
-## Platform
-
-**CLI agents only** (Claude Code, Codex, etc.) — requires Python and yfinance.
-
-## Setup
-
-No setup required. The skill auto-installs yfinance if needed.
-
-## Sub-skills
-
-| Sub-skill | Description |
-|---|---|
-| Single ETF Snapshot | Current premium/discount for one ETF with interpretation |
-| Multi-ETF Comparison | Side-by-side comparison ranked by premium/discount |
-| Premium Screener | Scan 60+ common ETFs to find extreme premiums/discounts |
-| Premium Deep Dive | Full analysis with volatility, liquidity, and causal explanation |
-| Premium Surge Decomposition | Decompose a single-day surge into NAV-driven vs excess premium, quantify dealer gamma exposure (GEX) from the options chain, and assess hours/days/weeks convergence timeline |
-
-## Reference files
-
-- `references/etf_premium_reference.md` — Detailed formulas, category benchmarks, ETF universe, creation/redemption mechanics
-- `references/gamma_squeeze_reference.md` — Premium decomposition framework, Black-Scholes gamma + GEX formulas with sign conventions, convergence-timeline mechanics, and gamma-squeeze diagnostic table
+A stale closing NAV is not a live indicative value. When timestamps, currency,
+or share class do not match, the current premium is unavailable.

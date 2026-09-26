@@ -6,7 +6,7 @@ import json
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -196,7 +196,7 @@ class FileToolResultStore:
     ) -> ToolResultRef:
         serialized_output = _serialize_json(output)
         content_hash = hashlib.sha256(serialized_output.encode("utf-8")).hexdigest()
-        created_at = datetime.now(timezone.utc).isoformat()
+        created_at = datetime.now(UTC).isoformat()
         resolved_reference_id = _validate_reference_id(
             reference_id or f"tr_{uuid.uuid4().hex[:12]}"
         )
@@ -360,46 +360,8 @@ def project_model_output(output: Any, model_view: str) -> Any:
             for key in ("summary", "answer_part", "answer_token", "render_contract")
             if key in output
         }
-    output = _project_model_evidence(output)
-    if model_view == "analysis":
-        report = output.get("report")
-        source = report if isinstance(report, dict) else output
-        metrics = source.get("metrics")
-        meta = source.get("meta")
-        if not isinstance(metrics, dict) and not isinstance(meta, dict):
-            return output
-        projected_metrics: dict[str, Any] = {}
-        if isinstance(metrics, dict):
-            for key in (
-                "cash_flow",
-                "top_expenses",
-                "income_summary",
-                "avg_monthly_income",
-                "avg_monthly_expense",
-                "avg_monthly_net_flow",
-                "savings_rate_ratio",
-                "savings_rate_percent",
-                "survival_runway",
-                "net_worth",
-                "anomalies",
-            ):
-                if key in metrics:
-                    projected_metrics[key] = metrics[key]
-        projected = {
-            key: output[key]
-            for key in ("tool_name", "summary", "summary_text")
-            if key in output
-        }
-        if projected_metrics:
-            projected["metrics"] = projected_metrics
-        if isinstance(meta, dict):
-            projected["meta"] = meta
-        evidence = output.get("evidence")
-        if isinstance(evidence, list):
-            projected["evidence"] = evidence
-        return projected
     if model_view != "evidence_only":
-        return output
+        return _project_model_evidence(output)
     if output.get("error") is True:
         summary = next(
             (
@@ -444,6 +406,10 @@ def project_model_output(output: Any, model_view: str) -> Any:
     availability = output.get("availability")
     if availability is not None:
         projected["availability"] = availability
+    # Observation metadata must survive both live projection and history replay.
+    for key in ("retrieved_at", "source_issues"):
+        if key in output:
+            projected[key] = output[key]
     claim_constraints = output.get("claim_constraints")
     if isinstance(claim_constraints, list) and all(
         isinstance(item, str) and item.strip() for item in claim_constraints
@@ -451,7 +417,7 @@ def project_model_output(output: Any, model_view: str) -> Any:
         projected["claim_constraints"] = claim_constraints
     if isinstance(output.get("evidence"), list):
         projected["evidence"] = output["evidence"]
-    return projected
+    return _project_model_evidence(projected)
 
 
 def project_tool_model_output(output: Any, tool_def: ToolDef | None) -> Any:

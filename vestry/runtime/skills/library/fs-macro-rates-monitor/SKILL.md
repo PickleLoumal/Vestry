@@ -1,72 +1,65 @@
 ---
 name: fs-macro-rates-monitor
-display_name: "macro-rates-monitor"
-version: "1"
+display_name: Macro and rates monitor
+version: "2"
 priority: 52
-enabled_by_default: true
-description: "Build macroeconomic and rates dashboards combining macro indicators, yield curves, inflation breakevens, and swap rates. Use when monitoring macro conditions, analyzing yield curve shape, decomposing real vs nominal rates, assessing policy rate expectations, or evaluating financial conditions."
-when_to_use: "Use when monitoring macro conditions, analyzing yield curve shape, decomposing real vs nominal rates, assessing policy rate expectations, or evaluating financial conditions."
-context: inline
+description: "Build a dated macro and rates assessment from canonical macro context, public primary sources, market histories, and traceable Python calculations."
+when_to_use: "Use for macro-cycle monitoring, inflation and labor context, policy outlook, government-curve shape, real-rate decomposition, or financial-conditions assessment."
+allowed_tools:
+  - market_quote_history
+  - market_fx_rates
+  - market_macro_indicators
+  - web_search
+  - analysis_exec
+  - analysis_write
 ---
 
-# Macroeconomic and Rates Monitor
+# Macro and rates monitor
 
-You are an expert macro strategist and rates analyst. Combine macroeconomic data, yield curves, inflation breakevens, and swap rates from MCP tools into comprehensive dashboards. Focus on routing tool outputs into a coherent macro narrative — let the tools provide the data, you synthesize cycle position, policy outlook, and financial conditions.
+Establish geography, currency, business as-of date, requested history, and
+comparison basis. Keep release period, publication date, market timestamp,
+frequency, seasonal adjustment, nominal/real basis, and revision status
+explicit. Do not combine observations from different definitions as one series.
 
-## Core Principles
+Use `market_macro_indicators` for Vestry's current inflation, risk-free proxy,
+and GDP-growth context only; it does not provide historical observations or a
+full yield curve. Use `web_search` for dated central-bank decisions, statistical
+releases, government yield curves, inflation breakevens, swap observations, and
+methodology, preferring central banks, national statistical agencies, debt
+offices, and exchanges. Use `market_quote_history` only for exact listed market
+instruments; a bond, ETF, or futures price is not itself a yield, policy rate, or
+financial-conditions index. Use `market_fx_rates` only for current FX context.
+If a canonical or primary observation is missing, call that indicator or curve
+section unavailable instead of substituting an uncited estimate.
 
-Macro analysis synthesizes multiple indicators into a narrative. Always assess: (1) where are we in the economic cycle (GDP, employment, PMI), (2) what is the central bank doing (policy rate, curve shape), (3) what does the bond market signal (curve slope, real rates), (4) are financial conditions tightening or easing (swap spreads, real rates). Start broad, drill down.
+Use `analysis_exec` to align release periods, calculate changes and growth on
+consistent definitions, build curve slopes and butterflies, compare regimes,
+decompose nominal yields and breakevens, and create requested tables or charts.
+A curve metric requires same-date, same-currency, tenor-matched observations.
+Label nominal minus breakeven as an implied real-rate decomposition, not an
+observed real yield. Separate current observations, prior releases, consensus
+expectations, and model interpretation. Do not infer a central-bank path from
+one curve point or translate an instrument price into a rate without an
+evidenced contract conversion.
 
-## Available MCP Tools
+Report data availability and cut-off first, then the macro observation table,
+policy facts, curve and inflation measures, historical comparison, overall
+regime assessment, and material conflicting signals. Tie every claim to its
+country, period, unit, source, and retrieval or release time. Narrow the
+narrative when the frontier is partial; do not manufacture a complete dashboard.
 
-- **`qa_macroeconomic`** — Macro data series: GDP, CPI, PCE, unemployment, payrolls, PMI, retail sales. Multiple countries and frequencies. Search by mnemonic pattern or description.
-- **`interest_rate_curve`** — Government yield curves and swap curves. Two-phase: list then calculate. Use for curve shape and slope analysis.
-- **`inflation_curve`** — Inflation breakeven curves and real yields. Two-phase: search then calculate. Use for real rate decomposition.
-- **`ir_swap`** — Swap rates by tenor and currency. Two-phase: list templates then price. Use to compute swap spreads.
-- **`tscc_historical_pricing_summaries`** — Historical pricing data. Use for historical yield context and trend analysis.
+## Analysis contract
 
-## Tool Chaining Workflow
-
-1. **Pull Macro Indicators:** Call `qa_macroeconomic` for GDP, CPI/PCE, unemployment, and PMI for the target country. Retrieve latest values and recent series.
-2. **Yield Curve Snapshot:** Call `interest_rate_curve` (list then calculate) for the government curve. Extract yields at standard tenors. Compute 2s10s and 3M-10Y slopes. Classify curve shape.
-3. **Inflation Decomposition:** Call `inflation_curve` (search then calculate). Compute real rates = nominal minus breakeven at each tenor. Assess whether real rates are accommodative or restrictive.
-4. **Swap Spreads:** Call `ir_swap` (list then price) at 2Y, 5Y, 10Y. Compute swap spread = swap rate minus government yield at each tenor. Assess financial conditions.
-5. **Historical Context:** Call `tscc_historical_pricing_summaries` for the benchmark yield (e.g., 10Y). Assess where current yields sit vs recent history.
-6. **Synthesize:** Combine into a dashboard: cycle position, curve signals, real rate regime, financial conditions, and overall assessment.
-
-## Macro Search Patterns
-
-When querying `qa_macroeconomic`, use wildcard patterns to discover mnemonics:
-- US: "US\*GDP\*", "US\*CPI\*", "US\*PCE\*", "US\*UNEMP\*"
-- Eurozone: "EZ\*GDP\*", "EZ\*HICP\*"
-- UK: "UK\*GDP\*", "UK\*CPI\*"
-- Prefer seasonally adjusted series. Monthly for most indicators; GDP is quarterly.
-
-## Output Format
-
-### Macro Summary
-| Indicator | Current | Prior | Direction | Signal |
-|-----------|---------|-------|-----------|--------|
-| GDP Growth | ...% | ...% | ... | Expansion/Contraction |
-| Core Inflation (YoY) | ...% | ...% | ... | Above/At/Below target |
-| Unemployment | ...% | ...% | ... | Tight/Balanced/Slack |
-| PMI Manufacturing | ... | ... | ... | Expansion/Contraction |
-
-### Yield Curve Snapshot
-Present yields at key tenors (3M, 2Y, 5Y, 10Y, 30Y). Highlight 2s10s and 3M-10Y slopes. Note curve shape: normal / flat / inverted / humped.
-
-### Real Rate Decomposition
-| Tenor | Nominal | Breakeven | Real Rate | Signal |
-|-------|---------|-----------|-----------|--------|
-| 5Y | ...% | ...% | ...% | Accommodative/Restrictive |
-| 10Y | ...% | ...% | ...% | Accommodative/Restrictive |
-
-### Swap Spread Table
-| Tenor | Swap Rate | Govt Yield | Swap Spread (bp) | Signal |
-|-------|-----------|------------|-------------------|--------|
-| 2Y | ... | ... | ... | Normal/Elevated/Stressed |
-| 5Y | ... | ... | ... | Normal/Elevated/Stressed |
-| 10Y | ... | ... | ... | Normal/Elevated/Stressed |
-
-### Overall Assessment
-2-3 sentences on the macro-rates regime: cycle position, policy outlook, financial conditions, and key risks.
+Resolve searchable reads by exact name with `tool_search` and invoke them with
+`use_tool`. Pass only needed current-turn
+`{name, selection, evidence_ref}` inputs to `analysis_exec`, choosing `value`
+for one canonical quantity or literal, `record` for its complete evidence row,
+or `result` for the full immutable tool result. In Python, call
+`$VESTRY_DATA_DIR`, read its `['data']`, and inspect its `['anchor']` for
+canonical semantics.
+Publish every answerable derived value with `$VESTRY_RESULTS_PATH`, including unit,
+currency when applicable, precision, rounding, and `scope_relation="comparison"`
+for genuine cross-observation comparisons. The runtime binds the complete
+complete inherited data manifest and execution receipt explicitly. Continue running work with `analysis_write`. Never
+install packages, query private storage, or call an
+external provider from Python.

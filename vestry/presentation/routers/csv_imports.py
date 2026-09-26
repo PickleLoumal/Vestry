@@ -11,6 +11,7 @@ from uuid import UUID
 
 from fastapi import (
     APIRouter,
+    Body,
     Depends,
     File,
     Form,
@@ -42,7 +43,12 @@ from vestry.imports.store import PostgresCsvImportStore
 from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.ledger.tenancy import ledger_owner_scope
-from vestry.presentation.dependencies import CurrentUser, get_current_user
+from vestry.presentation.dependencies import (
+    CurrentUser,
+    get_current_user,
+    get_market_data_engine,
+    get_model_preferences_repository,
+)
 from vestry.presentation.dependencies.ledger import (
     AccountRepositoryDep,
     CategoryRepositoryDep,
@@ -183,10 +189,17 @@ async def _resolve_ledger_id(owner_user_id: str) -> UUID:
 
 @lru_cache(maxsize=1)
 def get_csv_import_service() -> CsvImportService:
+    market_data_provider = get_market_data_engine()
+    model_preferences_repository = get_model_preferences_repository()
     return CsvImportService(
+        market_data_provider=market_data_provider,
         store=PostgresCsvImportStore(),
-        task_dispatcher=create_csv_import_task_dispatcher(),
+        task_dispatcher=create_csv_import_task_dispatcher(
+            market_data_provider=market_data_provider,
+            model_preferences_repository=model_preferences_repository,
+        ),
         ledger_id_resolver=_resolve_ledger_id,
+        model_preferences_repository=model_preferences_repository,
     )
 
 
@@ -1208,7 +1221,7 @@ async def update_csv_import_mapping(
 async def review_csv_import_recurring_candidate(
     session_id: UUID,
     candidate_id: str,
-    request: CsvImportRecurringReviewRequest,
+    request: Annotated[CsvImportRecurringReviewRequest, Body()],
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     service: Annotated[CsvImportService, Depends(get_csv_import_service)],
 ) -> CsvImportSessionResponse:

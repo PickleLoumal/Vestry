@@ -164,7 +164,7 @@ async def test_upsert_open_statement_leaves_unchanged_projection_clean() -> None
     assert row.updated_at == updated_at
 
 
-async def test_statement_flow_projection_uses_card_posting_amount_and_currency() -> None:
+async def test_statement_flows_use_card_posting_amount_and_currency() -> None:
     class Result:
         def all(self):
             return [
@@ -174,6 +174,7 @@ async def test_statement_flow_projection_uses_card_posting_amount_and_currency()
                     currency="HKD",
                     entry_kind="transfer",
                     source_type="installment",
+                    payment_closing_date=None,
                 )
             ]
 
@@ -196,6 +197,7 @@ async def test_statement_flow_projection_uses_card_posting_amount_and_currency()
             "card_currency": "HKD",
             "entry_kind": "transfer",
             "source_type": "installment",
+            "payment_closing_date": None,
         }
     ]
 
@@ -791,3 +793,60 @@ def test_latest_previous_schedule_row_is_selected_as_transition_anchor() -> None
     )
 
     assert anchor is last_previous
+
+
+@pytest.mark.parametrize(
+    "source,confirmed,is_open,expected_cash",
+    [
+        ("derived", False, True, "893.71"),
+        ("derived", False, False, "0"),
+        ("derived", True, True, "0"),
+        ("reconciled", False, True, "0"),
+    ],
+)
+async def test_reopened_projection_refreshes_but_authoritative_history_stays_frozen(
+    source,
+    confirmed,
+    is_open,
+    expected_cash,
+):
+    from unittest.mock import AsyncMock, MagicMock
+
+    account = SimpleNamespace(id=uuid.uuid4(), ledger_id=uuid.uuid4())
+    row = CreditCardStatementModel(
+        account_id=account.id,
+        ledger_id=account.ledger_id,
+        cycle_start_date=date(2026, 8, 19),
+        closing_date=date(2026, 9, 19),
+        due_date=date(2026, 10, 3),
+        status="closed",
+        source=source,
+        is_confirmed=confirmed,
+        cash_paid_amount=Decimal("0"),
+        paid_amount=Decimal("0"),
+        statement_balance=Decimal("1485.01"),
+        manual_close_date=None,
+    )
+    draft = DraftStatement(
+        cycle=CardCycle(row.cycle_start_date, row.closing_date, row.due_date),
+        previous_balance=Decimal("1485.01"),
+        new_charges=Decimal("0"),
+        payments_credits=Decimal("893.71"),
+        statement_balance=Decimal("1485.01"),
+        minimum_payment_due=Decimal("0"),
+        is_open=is_open,
+        cash_payments=Decimal("893.71"),
+        paid_amount=Decimal("893.71"),
+    )
+    result = MagicMock()
+    result.scalars.return_value.first.return_value = row
+    session = SimpleNamespace(execute=AsyncMock(return_value=result))
+    await CreditCardStatementRepository()._upsert_statement(
+        session,
+        account,
+        draft,
+        date(2026, 9, 17),
+    )
+    assert row.cash_paid_amount == Decimal(expected_cash)
+    if expected_cash != "0":
+        assert row.status == "open"

@@ -16,19 +16,29 @@ from vestry.ledger.repositories.credit_card_statement import (
 )
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
+from vestry.market.tools import MarketDataProvider
 from vestry.presentation.dependencies.auth import CurrentUser, get_current_user
+from vestry.presentation.dependencies.providers import get_market_data_engine
 
 
 def get_account_repository(
     current_user: CurrentUser = Depends(get_current_user),
+    market_data_provider: MarketDataProvider = Depends(get_market_data_engine),
 ) -> LedgerAccountRepository:
-    return LedgerAccountRepository(owner_user_id=current_user.actor)
+    return LedgerAccountRepository(
+        market_data_provider=market_data_provider,
+        owner_user_id=current_user.actor,
+    )
 
 
 def get_account_reconciliation_service(
     current_user: CurrentUser = Depends(get_current_user),
+    market_data_provider: MarketDataProvider = Depends(get_market_data_engine),
 ) -> AccountReconciliationService:
-    return AccountReconciliationService(owner_user_id=current_user.actor)
+    return AccountReconciliationService(
+        market_data_provider=market_data_provider,
+        owner_user_id=current_user.actor,
+    )
 
 
 def get_credit_card_statement_repository(
@@ -39,14 +49,22 @@ def get_credit_card_statement_repository(
 
 def get_credit_card_payment_service(
     current_user: CurrentUser = Depends(get_current_user),
+    market_data_provider: MarketDataProvider = Depends(get_market_data_engine),
 ) -> CreditCardPaymentService:
-    return CreditCardPaymentService(owner_user_id=current_user.actor)
+    return CreditCardPaymentService(
+        market_data_provider=market_data_provider,
+        owner_user_id=current_user.actor,
+    )
 
 
 def get_budget_repository(
     current_user: CurrentUser = Depends(get_current_user),
+    market_data_provider: MarketDataProvider = Depends(get_market_data_engine),
 ) -> LedgerBudgetRepository:
-    return LedgerBudgetRepository(owner_user_id=current_user.actor)
+    return LedgerBudgetRepository(
+        market_data_provider=market_data_provider,
+        owner_user_id=current_user.actor,
+    )
 
 
 def get_category_repository(
@@ -57,14 +75,22 @@ def get_category_repository(
 
 def get_subscription_repository(
     current_user: CurrentUser = Depends(get_current_user),
+    market_data_provider: MarketDataProvider = Depends(get_market_data_engine),
 ) -> LedgerSubscriptionRepository:
-    return LedgerSubscriptionRepository(owner_user_id=current_user.actor)
+    return LedgerSubscriptionRepository(
+        market_data_provider=market_data_provider,
+        owner_user_id=current_user.actor,
+    )
 
 
 def get_transaction_repository(
     current_user: CurrentUser = Depends(get_current_user),
+    market_data_provider: MarketDataProvider = Depends(get_market_data_engine),
 ) -> LedgerTransactionRepository:
-    return LedgerTransactionRepository(owner_user_id=current_user.actor)
+    return LedgerTransactionRepository(
+        market_data_provider=market_data_provider,
+        owner_user_id=current_user.actor,
+    )
 
 
 AccountRepositoryDep = Annotated[

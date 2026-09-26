@@ -6,7 +6,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
@@ -52,7 +52,6 @@ AI_USAGE_SCENARIOS = frozenset(
         "memory_extractor",
         "voyage_embedding",
         "csv_import",
-        "scout",
         "onboarding",
         "automations",
         "other",
@@ -567,9 +566,9 @@ async def record_ai_usage(
     ):
         raise ValueError("provider_occurred_at must be timezone-aware")
     occurred_at = (
-        provider_occurred_at.astimezone(timezone.utc)
+        provider_occurred_at.astimezone(UTC)
         if provider_occurred_at is not None
-        else datetime.now(timezone.utc)
+        else datetime.now(UTC)
     )
     pricing_version = provider_pricing_version(provider=provider_id, model=model_id)
     if strict_credit_receipt:

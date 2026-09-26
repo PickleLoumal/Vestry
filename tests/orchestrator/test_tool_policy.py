@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 from vestry.orchestrator.tool_contract import (
+    ExecutionMode,
     ToolCatalogSpec,
     ToolDef,
     ToolPermissionSpec,
+    ToolRuntimeSpec,
     ToolSemanticsSpec,
 )
 from vestry.orchestrator.tool_policy import (
@@ -49,6 +51,38 @@ def test_default_policy_allows_read_only_tools() -> None:
     assert decision == PermissionDecision.allow()
 
 
+def test_policy_uses_permission_class_not_execution_mode() -> None:
+    workspace = ToolDef(
+        name="analysis_exec",
+        input_schema={"type": "object", "properties": {}},
+        handler=_noop_handler,
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.WORKSPACE_WRITE),
+    )
+    external = ToolDef(
+        name="ledger_write",
+        input_schema={"type": "object", "properties": {}},
+        handler=_noop_handler,
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
+        catalog=ToolCatalogSpec(permission_class="write"),
+    )
+    engine = build_default_tool_policy_engine()
+
+    assert engine.evaluate(_context_for(workspace)) == PermissionDecision.allow()
+    decision = engine.evaluate(_context_for(external))
+    assert decision.decision == "ask"
+    assert decision.rule_id == "mutating-tool"
+
+    assert (
+        AutomationToolPolicyEngine().evaluate(_automation_context(workspace))
+        == PermissionDecision.allow()
+    )
+    automation_external = AutomationToolPolicyEngine().evaluate(
+        _automation_context(external)
+    )
+    assert automation_external.decision == "ask"
+    assert automation_external.rule_id == "automation-grant-required"
+
+
 def test_default_policy_asks_for_tools_requiring_user_interaction() -> None:
     engine = build_default_tool_policy_engine()
     tool = ToolDef(
@@ -69,26 +103,26 @@ def test_policy_rules_can_deny_specific_tools() -> None:
     engine = build_default_tool_policy_engine(
         rules=(
             ToolPermissionRule(
-                rule_id="deny-code-interpreter",
-                tool_names=("code_interpreter",),
+                rule_id="deny-external-export",
+                tool_names=("external_export",),
                 decision="deny",
-                reason="Code execution is disabled for this session.",
+                reason="External export is disabled for this session.",
             ),
         )
     )
     tool = ToolDef(
-        name="code_interpreter",
+        name="external_export",
         input_schema={},
         handler=_noop_handler,
-        description_builder="Execute code.",
+        description_builder="Export data.",
         catalog=ToolCatalogSpec(permission_class="write"),
     )
 
     decision = engine.evaluate(_context_for(tool))
 
     assert decision == PermissionDecision.deny(
-        reason="Code execution is disabled for this session.",
-        rule_id="deny-code-interpreter",
+        reason="External export is disabled for this session.",
+        rule_id="deny-external-export",
     )
 
 

@@ -1,20 +1,32 @@
-import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
-import { AccountLiquidityField } from '@/components/accounts/AccountLiquidityField'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestrySelectionOption'
 import { AccountsRoster } from '@/components/accounts/AccountsRoster'
 import { AccountsSummaryKpiRow } from '@/components/accounts/AccountsSummaryKpiRow'
-import { MostUsedCardsCarousel } from '@/components/accounts/MostUsedCardsCarousel'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { CategoryMatrixDrilldown } from '@/components/accounts/CategoryMatrixDrilldown'
-import { setAccountCardColor, type AccountCardColor } from '@/components/accounts/accountCardColor'
 import {
   CategoryMatrixTable,
   type SelectedMatrixCell,
 } from '@/components/accounts/CategoryMatrixTable'
+import { MostUsedCardsCarousel } from '@/components/accounts/MostUsedCardsCarousel'
+import { setAccountCardArt } from '@/components/accounts/accountCardArt'
+import { type AccountCardColor, setAccountCardColor } from '@/components/accounts/accountCardColor'
+import {
+  ACCOUNT_DEBT_CLASS_OPTIONS,
+  ACCOUNT_LIQUIDITY_CLASS_OPTIONS,
+  type AccountDebtClass,
+  type AccountLiquidityClass,
+} from '@/components/accounts/accountClassification'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
-import { useCategoryMatrix, useQuantDeepscan } from '@/components/transactions/api'
+import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
+import {
+  QUANT_OVERVIEW_CASH_FLOW_MONTHS,
+  useCategoryMatrix,
+  useQuantDeepscan,
+  useQuantOverviewPeriod,
+} from '@/components/transactions/api'
+import { addCalendarMonths, formatLocalDate } from '@/components/transactions/periodRange'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import {
@@ -88,6 +100,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { toast } from 'sonner'
 
 import {
   CreateAccountMorphingForm,
@@ -95,8 +108,6 @@ import {
 } from './CreateAccountMorphingForm'
 import { normalizeOpeningBalanceForAccountType } from './accountSemantics'
 
-/** Months of cash-flow history requested for the deepscan KPIs (API max 60). */
-const ACCOUNTS_TRAJECTORY_CASHFLOW_MONTHS = 60
 /** Months of history requested for the category x month matrix. */
 const ACCOUNTS_MATRIX_MONTHS = 12
 
@@ -119,6 +130,13 @@ function accountKindFromAccount(account: AccountResponse | null | undefined): Ac
 
 function accountTypeFromKind(kind: AccountKind): AccountKind {
   return kind
+}
+
+function rollingMonthDates(timezone: string): { start: string; end: string } {
+  const end = getLocalDateKey(new Date(), timezone)
+  const [year, month, day] = end.split('-').map(Number)
+  const endDate = new Date(year, month - 1, day)
+  return { start: formatLocalDate(addCalendarMonths(endDate, -1)), end }
 }
 
 const AUTOPAY_MODE_OPTIONS = [
@@ -147,14 +165,8 @@ type SeedStatementPayload = {
   minimum_due: number
 }
 
-// Backend already accepts these fields; generated types stay narrow until manual codegen runs.
-type AccountCreatePayload = AccountCreateRequest & {
-  credit_card?: CreditCardProfilePayload | null
-  seed_statement?: SeedStatementPayload | null
-}
-type AccountUpdatePayload = AccountUpdateRequest & {
-  credit_card?: CreditCardProfilePayload | null
-}
+type AccountCreatePayload = AccountCreateRequest
+type AccountUpdatePayload = AccountUpdateRequest
 
 function getErrorMessage(error: unknown): string {
   if (error instanceof Error && error.message.trim()) return error.message
@@ -192,6 +204,7 @@ function normalizeMinimumPaymentRule(value: string | null | undefined): MinimumP
 export function AccountsPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  const timezone = useProfileTimezone()
   const [accountModal, setAccountModal] = useState<'create' | AccountResponse | null>(null)
   const [selectedCell, setSelectedCell] = useState<SelectedMatrixCell | null>(null)
   const [archivedOpen, setArchivedOpen] = useState(false)
@@ -215,8 +228,10 @@ export function AccountsPage() {
   const archivedAccounts = archivedAccountsQuery.data?.data ?? []
 
   const { data: quantReport } = useQuantDeepscan({
-    cashFlowMonths: ACCOUNTS_TRAJECTORY_CASHFLOW_MONTHS,
+    cashFlowMonths: QUANT_OVERVIEW_CASH_FLOW_MONTHS,
   })
+  const rollingMonth = useMemo(() => rollingMonthDates(timezone), [timezone])
+  const { data: overviewPeriod } = useQuantOverviewPeriod(rollingMonth.start, rollingMonth.end)
 
   const {
     data: matrixReport,
@@ -270,24 +285,15 @@ export function AccountsPage() {
   /** Hero band model — derived from accounts + Quant deepscan totals. */
   const heroModel = useMemo(() => {
     if (!reportingCurrency) return null
-    const moneyAccounts = accounts.filter(
-      (a) => a.type === 'asset' || a.type === 'liability' || a.type === 'credit_card'
-    )
-    const mixedCurrency = moneyAccounts.some((a) => a.currency_code !== reportingCurrency)
-    const includedMoneyAccounts = moneyAccounts.filter((a) => a.include_net_worth).length
-    return {
-      reportingCurrency,
-      mixedCurrency,
-      includedMoneyAccounts,
-    }
-  }, [accounts, reportingCurrency])
+    return { reportingCurrency }
+  }, [reportingCurrency])
 
   const netWorth = quantReport?.metrics?.net_worth
   const liquidAssets = netWorth?.financial_structure?.liquid_assets ?? null
   const totalLiabilities =
     typeof netWorth?.total_liabilities === 'number' ? netWorth.total_liabilities : null
   const totalAssets = typeof netWorth?.total_assets === 'number' ? netWorth.total_assets : null
-  const momChange = typeof netWorth?.mom_change === 'number' ? netWorth.mom_change : null
+  const periodChange = overviewPeriod?.net_worth.percentage_change ?? null
   const assetAccountCount = accounts.filter((a) => a.type === 'asset').length
   const liabilityAccountCount = accounts.filter(
     (a) => a.type === 'liability' || a.type === 'credit_card'
@@ -389,7 +395,7 @@ export function AccountsPage() {
                 Create account
               </button>
             </div>
-          ) : (
+          ) : heroModel ? (
             <>
               <AccountsSummaryKpiRow
                 reportingCurrency={heroModel.reportingCurrency}
@@ -400,7 +406,7 @@ export function AccountsPage() {
                 accountCount={accounts.length}
                 assetAccountCount={assetAccountCount}
                 liabilityAccountCount={liabilityAccountCount}
-                momChange={momChange}
+                periodChange={periodChange}
               />
 
               <MostUsedCardsCarousel accounts={accounts} />
@@ -418,7 +424,7 @@ export function AccountsPage() {
               >
                 <CategoryMatrixTable
                   data={matrixReport}
-                  reportingCurrency={reportingCurrency}
+                  reportingCurrency={heroModel.reportingCurrency}
                   isLoading={matrixLoading}
                   isError={matrixError}
                   selectedCell={
@@ -433,11 +439,11 @@ export function AccountsPage() {
 
               <CategoryMatrixDrilldown
                 selected={selectedCell}
-                reportingCurrency={reportingCurrency}
+                reportingCurrency={heroModel.reportingCurrency}
                 onClose={() => setSelectedCell(null)}
               />
             </>
-          )}
+          ) : null}
         </main>
       </div>
 
@@ -647,7 +653,8 @@ export function AccountsPage() {
                       opening_balance: data.openingBalance,
                       opening_balance_as_of: data.openingBalanceAsOf,
                       include_net_worth: data.includeNetWorth,
-                      is_liquid: data.isLiquid,
+                      liquidity_class: data.liquidityClass,
+                      debt_class: data.debtClass,
                       notes: data.notes,
                       card_network: data.cardNetwork,
                       card_last4: data.cardLast4,
@@ -662,13 +669,23 @@ export function AccountsPage() {
                     if (data.cardColor && typeof created.account?.id === 'string') {
                       setAccountCardColor(created.account.id, data.cardColor)
                     }
+                    if (data.cardArtId && typeof created.account?.id === 'string') {
+                      try {
+                        setAccountCardArt(created.account.id, data.cardArtId)
+                      } catch {
+                        toast.error(
+                          'Account created, but the card design could not be saved on this device.'
+                        )
+                      }
+                    }
                   } else {
                     const updatePayload: AccountUpdatePayload = {
                       name: data.name,
                       account_type: data.accountType,
                       currency_code: data.currencyCode,
                       include_net_worth: data.includeNetWorth,
-                      is_liquid: data.isLiquid,
+                      liquidity_class: data.liquidityClass,
+                      debt_class: data.debtClass,
                       notes: data.notes,
                       card_network: data.cardNetwork,
                       card_last4: data.cardLast4,
@@ -752,11 +769,13 @@ export function AccountForm({
     openingBalance?: number
     openingBalanceAsOf?: string
     includeNetWorth?: boolean
-    isLiquid?: boolean
+    liquidityClass?: AccountLiquidityClass | null
+    debtClass?: AccountDebtClass | null
     notes?: string
     cardNetwork: CardNetworkOption
     cardLast4?: string | null
     cardColor?: AccountCardColor
+    cardArtId?: string | null
     creditCard?: CreditCardProfilePayload
     seedStatement?: SeedStatementPayload
   }) => void
@@ -781,8 +800,13 @@ export function AccountForm({
     account?.opening_balance_as_of ?? getLocalDateKey(new Date(), timezone)
   )
   const [includeNetWorth, setIncludeNetWorth] = useState(account?.include_net_worth ?? true)
+  const [liquidityClass, setLiquidityClass] = useState<AccountLiquidityClass>(
+    account?.liquidity_class ?? 'unclassified'
+  )
+  const [debtClass, setDebtClass] = useState<AccountDebtClass>(
+    account?.debt_class ?? 'unclassified'
+  )
   const [notes, setNotes] = useState(account?.notes ?? '')
-  const [isLiquid, setIsLiquid] = useState<boolean>(account?.is_liquid ?? true)
   const [creditLimit, setCreditLimit] = useState(
     account?.credit_card?.credit_limit != null
       ? formatCurrencyAmountForWire(account.credit_card.credit_limit, account.currency_code)
@@ -959,7 +983,8 @@ export function AccountForm({
           ),
           openingBalanceAsOf: !account ? openingBalanceAsOf : undefined,
           includeNetWorth,
-          isLiquid,
+          liquidityClass: accountType === 'asset' ? liquidityClass : null,
+          debtClass: accountType === 'liability' ? debtClass : null,
           notes: notes || undefined,
           cardNetwork,
           cardLast4: normalizedCardLast4,
@@ -1050,6 +1075,40 @@ export function AccountForm({
               )}
             />
           </div>
+
+          {accountKind === 'asset' ? (
+            <div className="flex flex-col gap-2">
+              <Label className={workspaceFormLabelClassName}>Liquidity</Label>
+              <VestrySearchableSelection
+                id="liquidity-class-select"
+                ariaLabel="Liquidity classification"
+                value={liquidityClass}
+                onValueChange={(value) => setLiquidityClass(value as AccountLiquidityClass)}
+                options={[...ACCOUNT_LIQUIDITY_CLASS_OPTIONS]}
+                placeholder="Classify liquidity"
+                searchPlaceholder="Search liquidity class"
+                emptyText="No liquidity class found"
+                triggerClassName={accountFormSelectTriggerClassName}
+              />
+            </div>
+          ) : null}
+
+          {accountKind === 'liability' ? (
+            <div className="flex flex-col gap-2">
+              <Label className={workspaceFormLabelClassName}>Debt type</Label>
+              <VestrySearchableSelection
+                id="debt-class-select"
+                ariaLabel="Debt classification"
+                value={debtClass}
+                onValueChange={(value) => setDebtClass(value as AccountDebtClass)}
+                options={[...ACCOUNT_DEBT_CLASS_OPTIONS]}
+                placeholder="Classify debt"
+                searchPlaceholder="Search debt class"
+                emptyText="No debt class found"
+                triggerClassName={accountFormSelectTriggerClassName}
+              />
+            </div>
+          ) : null}
 
           <div className="flex flex-col gap-2">
             <Label className={workspaceFormLabelClassName}>Card brand</Label>
@@ -1322,7 +1381,6 @@ export function AccountForm({
                             account={candidate}
                             className="mx-0 w-full"
                             selected={candidate.id === defaultFundingAccountId}
-                            value={candidate.currency_code}
                             onSelect={() => {
                               setDefaultFundingAccountId(candidate.id)
                               setFundingAccountMenuOpen(false)
@@ -1503,7 +1561,6 @@ export function AccountForm({
           </p>
         ) : null}
 
-        <AccountLiquidityField value={isLiquid} onChange={setIsLiquid} />
 
         <div className="flex items-center gap-2">
           <Checkbox

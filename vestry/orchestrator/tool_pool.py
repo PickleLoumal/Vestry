@@ -11,8 +11,10 @@ from jsonschema import Draft202012Validator
 from jsonschema.exceptions import SchemaError
 
 from vestry.orchestrator.tool_contract import (
+    ExecutionMode,
     ToolDef,
     ToolHandler,
+    ToolResultSnapshotPolicy,
     is_runtime_tool_handler_wrapper,
 )
 from vestry.orchestrator.tool_outcome import TOOL_INVOCATION_PIPELINE_REVISION
@@ -229,8 +231,7 @@ class ToolExecutionSnapshot:
 
     def provider_tools(self) -> list[dict[str, Any]]:
         return [
-            cast(dict[str, Any], thaw_json_value(tool))
-            for tool in self.rendered_tools
+            cast(dict[str, Any], thaw_json_value(tool)) for tool in self.rendered_tools
         ]
 
     def with_runtime_handlers(
@@ -324,8 +325,7 @@ def is_tool_admitted(
     explicitly_enabled = _matches_requested_name(tool_def, request.enabled_tool_names)
     is_automation = request.mode == "automation" or request.automation_id is not None
     is_explicit_allowlist_mode = (
-        is_automation
-        or request.mode == "financial_mission_planning"
+        is_automation or request.mode == "financial_mission_planning"
     )
     # Chat preserves the historical "empty means the default catalog" behavior.
     # Automation and the opening Mission planning phase execute from a frozen
@@ -371,6 +371,24 @@ def _contract_error(tool_def: ToolDef, message: str) -> ToolContractCompilationE
     return ToolContractCompilationError(f"{tool_def.tool_ref}: {message}")
 
 
+def _is_bounded_object_schema(schema: Mapping[str, object]) -> bool:
+    if schema.get("type") not in (None, "object"):
+        return False
+
+    additional = schema.get("additionalProperties", None)
+    if additional is False or isinstance(additional, Mapping):
+        return True
+
+    for union_key in ("anyOf", "oneOf"):
+        variants = schema.get(union_key)
+        if isinstance(variants, (list, tuple)) and variants:
+            return all(
+                isinstance(variant, Mapping) and _is_bounded_object_schema(variant)
+                for variant in variants
+            )
+    return False
+
+
 def _validate_bounded_input_schema(
     tool_def: ToolDef,
     schema: object,
@@ -384,14 +402,15 @@ def _validate_bounded_input_schema(
                 f"provider-specific nullable at {path} must use a JSON Schema "
                 "null union",
             )
-        if schema.get("type") == "object":
-            additional = schema.get("additionalProperties", None)
-            is_bounded = additional is False or isinstance(additional, Mapping)
-            if not is_bounded and path not in tool_def.catalog.open_input_schema_paths:
-                raise _contract_error(
-                    tool_def,
-                    f"unbounded input object at {path} must be explicitly declared",
-                )
+        if (
+            schema.get("type") == "object"
+            and not _is_bounded_object_schema(schema)
+            and path not in tool_def.catalog.open_input_schema_paths
+        ):
+            raise _contract_error(
+                tool_def,
+                f"unbounded input object at {path} must be explicitly declared",
+            )
         for key, value in schema.items():
             _validate_bounded_input_schema(
                 tool_def,
@@ -437,6 +456,44 @@ def _validate_execution_contract(tool_def: ToolDef) -> None:
         if tool_def.custom_handler is None:
             raise _contract_error(tool_def, "a local handler is required")
 
+    execution_mode = tool_def.execution_mode
+    permission_class = tool_def.catalog.permission_class
+    if execution_mode is ExecutionMode.WORKSPACE_WRITE and permission_class == "write":
+        raise _contract_error(
+            tool_def,
+            "workspace_write execution cannot request business write approval",
+        )
+    if (
+        permission_class == "write"
+        and execution_mode is not ExecutionMode.EXTERNAL_WRITE
+    ):
+        raise _contract_error(
+            tool_def,
+            "business write permission requires external_write execution mode",
+        )
+    if execution_mode is ExecutionMode.EXTERNAL_WRITE and permission_class != "write":
+        raise _contract_error(
+            tool_def,
+            "external_write execution requires business write permission",
+        )
+    if tool_def.is_native and (
+        tool_def.runtime.logical_identity_builder is not None
+        or tool_def.runtime.prepare_arguments is not None
+    ):
+        raise _contract_error(
+            tool_def,
+            "provider-native tools cannot own local runtime hooks",
+        )
+    if tool_def.display.transparent_wrapper and (
+        execution_mode is not ExecutionMode.READ
+        or tool_def.runtime.logical_identity_builder is not None
+        or tool_def.runtime.prepare_arguments is not None
+    ):
+        raise _contract_error(
+            tool_def,
+            "transparent protocol wrappers cannot own physical execution semantics",
+        )
+
     if not tool_def.is_native:
         schema = tool_def.input_schema
         if not isinstance(schema, Mapping):
@@ -451,10 +508,10 @@ def _validate_execution_contract(tool_def: ToolDef) -> None:
                 tool_def,
                 f"input_schema is not valid JSON Schema: {exc.message}",
             ) from exc
-        if not any(key in schema for key in ("type", "anyOf", "oneOf")):
+        if schema.get("type") != "object":
             raise _contract_error(
                 tool_def,
-                "input_schema must declare object, anyOf, or oneOf",
+                "input_schema root must declare type object",
             )
         _validate_bounded_input_schema(tool_def, mutable_schema)
 
@@ -476,9 +533,7 @@ def _validate_execution_contract(tool_def: ToolDef) -> None:
                 tool_def,
                 f"output_schema is not valid JSON Schema: {exc.message}",
             ) from exc
-    has_materialized_schema = (
-        tool_def.results.materialized_output_schema is not None
-    )
+    has_materialized_schema = tool_def.results.materialized_output_schema is not None
     has_materialized_validator = (
         tool_def.results.validate_materialized_output is not None
     )
@@ -502,13 +557,20 @@ def _validate_execution_contract(tool_def: ToolDef) -> None:
         except SchemaError as exc:
             raise _contract_error(
                 tool_def,
-                "materialized_output_schema is not valid JSON Schema: "
-                f"{exc.message}",
+                f"materialized_output_schema is not valid JSON Schema: {exc.message}",
             ) from exc
     if tool_def.results.model_projector is not None and not has_output_validator:
         raise _contract_error(
             tool_def,
             "model_projector requires a validated output contract",
+        )
+    if (
+        tool_def.results.snapshot_policy is ToolResultSnapshotPolicy.REQUIRED
+        and not has_output_validator
+    ):
+        raise _contract_error(
+            tool_def,
+            "required result snapshots need a validated output contract",
         )
     if tool_def.results.automation_completion_resolver is not None:
         if not has_output_validator:
@@ -516,10 +578,10 @@ def _validate_execution_contract(tool_def: ToolDef) -> None:
                 tool_def,
                 "automation completion requires a validated output contract",
             )
-        if tool_def.is_read_only:
+        if tool_def.execution_mode is not ExecutionMode.EXTERNAL_WRITE:
             raise _contract_error(
                 tool_def,
-                "automation completion is reserved for write capabilities",
+                "automation completion is reserved for external_write capabilities",
             )
     if tool_def.evidence.requires_evidence and not tool_def.evidence.extractors:
         raise _contract_error(
@@ -529,25 +591,39 @@ def _validate_execution_contract(tool_def: ToolDef) -> None:
 
     claims = tool_def.catalog.resource_claims
     if not callable(claims):
-        if tool_def.is_read_only and any(claim.access == "write" for claim in claims):
+        if execution_mode is ExecutionMode.READ and any(
+            claim.access == "write" for claim in claims
+        ):
             raise _contract_error(
                 tool_def,
-                "read capabilities cannot declare write resource claims",
+                "read executions cannot declare write resource claims",
             )
         if (
-            tool_def.catalog.permission_class == "write"
+            execution_mode is not ExecutionMode.READ
             and not tool_def.is_native
             and not claims
         ):
             raise _contract_error(
                 tool_def,
-                "local write capabilities require a resource claim",
+                "local write executions require a resource claim",
+            )
+        if execution_mode is not ExecutionMode.READ and not any(
+            claim.access == "write" for claim in claims
+        ):
+            raise _contract_error(
+                tool_def,
+                "local write executions require a write resource claim",
             )
 
     interaction = tool_def.display.interaction_kind
     if interaction == "proposal":
         if tool_def.catalog.permission_class != "write":
             raise _contract_error(tool_def, "proposal capabilities must be writes")
+        if execution_mode is not ExecutionMode.EXTERNAL_WRITE:
+            raise _contract_error(
+                tool_def,
+                "proposal capabilities require external_write execution",
+            )
         if tool_def.results.model_view != "interaction_ref":
             raise _contract_error(
                 tool_def,
@@ -758,8 +834,7 @@ def compile_tool_execution_snapshot(
         "rendered_tools": [thaw_json_value(tool) for tool in request_tools],
         "wire_format": projection.wire_format,
         "wire_tools": [
-            thaw_json_value(declaration)
-            for declaration in projection.declarations
+            thaw_json_value(declaration) for declaration in projection.declarations
         ],
     }
     encoded_snapshot = json.dumps(

@@ -103,19 +103,34 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 .scalars()
                 .all()
             )
-            payment_statement_ids = set(
-                (
-                    await session.execute(
-                        select(CreditCardStatementPaymentModel.statement_id).where(
-                            CreditCardStatementPaymentModel.statement_id.in_(
-                                [row.id for row in rows]
-                            )
+            payment_rows = (
+                await session.execute(
+                    select(
+                        CreditCardStatementPaymentModel.statement_id,
+                        CreditCardStatementPaymentModel.transaction_id,
+                        CurrentTransactionModel.date,
+                    )
+                    .join(
+                        CurrentTransactionModel,
+                        CurrentTransactionModel.id
+                        == CreditCardStatementPaymentModel.transaction_id,
+                    )
+                    .where(
+                        CreditCardStatementPaymentModel.statement_id.in_(
+                            [row.id for row in rows]
                         )
                     )
                 )
-                .scalars()
-                .all()
-            )
+            ).all()
+            payment_statement_ids = {payment.statement_id for payment in payment_rows}
+            cash_payment_ids: dict[Any, list[str]] = {}
+            statements_by_id = {row.id: row for row in rows}
+            for payment in payment_rows:
+                target = statements_by_id[payment.statement_id]
+                if target.cycle_start_date <= payment.date <= target.due_date:
+                    cash_payment_ids.setdefault(target.id, []).append(
+                        str(payment.transaction_id)
+                    )
             # Prune derived snapshots left behind by a changed statement day /
             # cycle window so the list never shows two parallel cycle sets.
             # Confirmed/reconciled rows are authoritative and kept as-is.
@@ -148,6 +163,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 self._statement_to_dict(
                     row,
                     is_open=self._row_is_open(row, today),
+                    cash_payment_transaction_ids=cash_payment_ids.get(row.id, []),
                     timeline_node_state=timeline_node_states[index],
                     timeline_segment_state=timeline_segment_states[index],
                     as_of=today,
@@ -578,6 +594,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 CurrentTransactionModel.source_type,
                 PostingModel.amount_signed,
                 PostingModel.currency,
+                CreditCardStatementModel.closing_date.label("payment_closing_date"),
             )
             .join(
                 PostingModel,
@@ -585,6 +602,23 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 & (
                     PostingModel.journal_entry_id
                     == CurrentTransactionModel.journal_entry_id
+                ),
+            )
+            .outerjoin(
+                CreditCardStatementPaymentModel,
+                CreditCardStatementPaymentModel.transaction_id
+                == CurrentTransactionModel.id,
+            )
+            .outerjoin(
+                CreditCardStatementModel,
+                (
+                    CreditCardStatementModel.id
+                    == CreditCardStatementPaymentModel.statement_id
+                )
+                & (CreditCardStatementModel.account_id == PostingModel.account_id)
+                & (
+                    CreditCardStatementModel.ledger_id
+                    == CurrentTransactionModel.ledger_id
                 ),
             )
             .where(
@@ -606,6 +640,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 "card_currency": row.currency,
                 "entry_kind": row.entry_kind,
                 "source_type": row.source_type,
+                "payment_closing_date": row.payment_closing_date,
             }
             for row in rows
         ]
@@ -652,10 +687,13 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             )
             session.add(row)
             return row
-        # A closed statement is an accounting snapshot. Recompute only the open
-        # projection; confirmed, reconciled, and already-closed rows stay frozen
-        # when schedule settings or later transactions change.
-        if row.is_confirmed or row.source == "reconciled" or row.status != "open":
+        # Confirmed/reconciled snapshots remain authoritative. A reopened derived
+        # cycle is a projection again, regardless of its previously stored status.
+        if (
+            row.is_confirmed
+            or row.source == "reconciled"
+            or (row.status != "open" and not draft.is_open)
+        ):
             return row
         projection = {
             "cycle_start_date": draft.cycle.cycle_start,
@@ -907,6 +945,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         row: CreditCardStatementModel,
         *,
         is_open: bool,
+        cash_payment_transaction_ids: list[str] | None = None,
         timeline_node_state: str | None = None,
         timeline_segment_state: str | None = None,
         as_of: date | None = None,
@@ -954,6 +993,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             "payments_credits": row.payments_credits,
             "statement_balance": row.statement_balance,
             "minimum_payment_due": row.minimum_payment_due,
+            "cash_payment_transaction_ids": cash_payment_transaction_ids or [],
             "paid_amount": cash_paid,
             "cash_paid_amount": cash_paid,
             "effective_paid_amount": effective_paid,

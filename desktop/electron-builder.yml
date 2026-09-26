@@ -25,6 +25,8 @@ extraResources:
     to: menubar
   - from: resources/backend
     to: backend
+  - from: resources/node
+    to: node
   - from: resources/python
     to: python
   - from: resources/frontend

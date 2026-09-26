@@ -28,6 +28,7 @@ import type { Automation, AutomationRun, AutomationRunPreview } from '@/features
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import { useBudgetPlan } from '@/shared/api/budgetPlan'
+import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { formatDistanceToNow } from 'date-fns'
@@ -62,8 +63,6 @@ const BUDGET_RING_EMPTY_FILL = 'rgba(228, 228, 231, 0.7)'
 const BUDGET_RING_MARKER_FILL = '#f2b705'
 const BUDGET_RING_PROJECTED_FILL = '#8b7cf0'
 const BUDGET_RING_CRITICAL_FILL = '#dc2626'
-const BUDGET_MONEY_FORMAT = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
-
 function budgetRingTickFill(filledIndex: number, filledCount: number): string {
   if (filledCount <= 0) return BUDGET_RING_EMPTY_FILL
   const position = filledIndex / Math.max(filledCount - 1, 1)
@@ -212,7 +211,7 @@ function BudgetRingAmountTooltip({
     <span className="inline-flex flex-wrap items-baseline gap-x-1.5">
       <span>{title}</span>
       <span className="tabular-nums text-zinc-900">
-        <MoneyParts amount={amount} currency={currency} options={BUDGET_MONEY_FORMAT} />
+        <MoneyParts amount={amount} currency={currency} options={currencyMoneyOptions(currency)} />
       </span>
       {suffix ? <span className="text-zinc-500">{suffix}</span> : null}
     </span>
@@ -370,12 +369,24 @@ function BudgetProgressHero({
     Number.isFinite(projectedMarkerAmount) &&
     Boolean(markerCurrency)
   const paceAriaLabel = showPaceTooltip
-    ? `Expected pace ${moneyDisplayString(paceMarkerAmount, markerCurrency, BUDGET_MONEY_FORMAT)}`
+    ? `Expected pace ${moneyDisplayString(
+        paceMarkerAmount,
+        markerCurrency,
+        currencyMoneyOptions(markerCurrency)
+      )}`
     : null
   const projectedAriaLabel = showProjectedTooltip
     ? projectedOverBudget
-      ? `Projected ${moneyDisplayString(projectedMarkerAmount, markerCurrency, BUDGET_MONEY_FORMAT)} over budget`
-      : `Projected ${moneyDisplayString(projectedMarkerAmount, markerCurrency, BUDGET_MONEY_FORMAT)}`
+      ? `Projected ${moneyDisplayString(
+          projectedMarkerAmount,
+          markerCurrency,
+          currencyMoneyOptions(markerCurrency)
+        )} over budget`
+      : `Projected ${moneyDisplayString(
+          projectedMarkerAmount,
+          markerCurrency,
+          currencyMoneyOptions(markerCurrency)
+        )}`
     : null
   const paceTooltipNode =
     showPaceTooltip && paceMarkerAmount != null ? (
@@ -399,15 +410,16 @@ function BudgetProgressHero({
       ? '—'
       : new Intl.NumberFormat('en-HK', { maximumFractionDigits: 1 }).format(normalizedProgress)
   const amountProgress =
+    currency != null &&
     spentAmount != null &&
     Number.isFinite(spentAmount) &&
     budgetAmount != null &&
     Number.isFinite(budgetAmount)
-      ? `${moneyDisplayString(spentAmount, currency, BUDGET_MONEY_FORMAT)} / ${moneyDisplayString(
-          budgetAmount,
+      ? `${moneyDisplayString(
+          spentAmount,
           currency,
-          BUDGET_MONEY_FORMAT
-        )}`
+          currencyMoneyOptions(currency)
+        )} / ${moneyDisplayString(budgetAmount, currency, currencyMoneyOptions(currency))}`
       : '— / —'
   const initial = avatarLabel.trim().slice(0, 1).toUpperCase() || '?'
 

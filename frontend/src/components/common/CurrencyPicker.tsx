@@ -32,6 +32,7 @@ type CurrencyPickerOption = {
 export interface CurrencyPickerProps {
   id: string
   value: string
+  previousValue?: string
   currencyCodes: string[]
   userCurrencyCodes?: string[]
   disabled?: boolean
@@ -102,6 +103,7 @@ function useCurrencyPopoverMotion(rootRef: { current: HTMLDivElement | null }, o
 export function CurrencyPicker({
   id,
   value,
+  previousValue,
   currencyCodes,
   userCurrencyCodes = [],
   disabled = false,
@@ -270,6 +272,14 @@ export function CurrencyPicker({
               variant="small"
               className="size-3.5 shrink-0"
             />
+            {previousValue ? (
+              <del
+                title={previousValue}
+                className="min-w-0 truncate text-zinc-400 decoration-zinc-300"
+              >
+                {previousValue}
+              </del>
+            ) : null}
             <span className={cn('whitespace-nowrap', selected && 'font-medium text-zinc-800')}>
               {selected ? selected.code : 'Add currency'}
             </span>

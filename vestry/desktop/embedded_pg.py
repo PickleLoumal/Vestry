@@ -3,8 +3,8 @@
 Runs a private PostgreSQL instance (with pgvector, pg_trgm, and pgcrypto)
 out of the user's application-support directory. Binaries are resolved from, in
 order: the ``VESTRY_PG_BIN`` env var (packaged app ships them in
-Resources/pgbin), the ``pgembed`` wheel (dev venv; Python 3.13+), legacy
-``pgserver`` on older interpreters, or a system/Homebrew install as fallback.
+Resources/pgbin), the ``pgembed`` wheel, or a system/Homebrew install as a
+development fallback.
 
 Only the Python standard library is used here so the module can run
 before any project dependency is importable.
@@ -52,21 +52,14 @@ class PostgresRuntime:
         )
 
 
-def _wheel_bin_dir(module_name: str) -> Path | None:
-    """Resolve PostgreSQL ``bin`` from a pip wheel (pgembed or legacy pgserver)."""
+def _pgembed_bin_dir() -> Path | None:
+    """Resolve PostgreSQL ``bin`` from the supported pgembed wheel."""
     try:
-        module = __import__(module_name)
+        import pgembed
     except ImportError:
         return None
 
-    bin_path = getattr(module, "POSTGRES_BIN_PATH", None)
-    if bin_path:
-        candidate = Path(bin_path)
-        if (candidate / "initdb").exists():
-            return candidate
-
-    # pgembed 0.2+ bundles binaries under pginstall/bin (no POSTGRES_BIN_PATH).
-    module_file = getattr(module, "__file__", None)
+    module_file = getattr(pgembed, "__file__", None)
     if module_file:
         candidate = Path(module_file).resolve().parent / "pginstall" / "bin"
         if (candidate / "initdb").exists():
@@ -86,10 +79,9 @@ def resolve_pg_bin_dir() -> Path:
             f"VESTRY_PG_BIN={override} does not contain an initdb binary"
         )
 
-    for module_name in ("pgembed", "pgserver"):
-        wheel_bin = _wheel_bin_dir(module_name)
-        if wheel_bin is not None:
-            return wheel_bin
+    wheel_bin = _pgembed_bin_dir()
+    if wheel_bin is not None:
+        return wheel_bin
 
     which_initdb = shutil.which("initdb")
     if which_initdb:
@@ -104,9 +96,8 @@ def resolve_pg_bin_dir() -> Path:
 
     raise EmbeddedPostgresError(
         "No PostgreSQL binaries found. Install the 'pgembed' package in the "
-        "backend venv (pip install pgembed — required on Python 3.13; pgserver "
-        "has no cp313 wheel), set VESTRY_PG_BIN, or install PostgreSQL via "
-        "Homebrew."
+        "locked desktop environment, set VESTRY_PG_BIN, or install PostgreSQL "
+        "via Homebrew."
     )
 
 
@@ -247,9 +238,7 @@ class EmbeddedPostgres:
 
         password = secrets.token_hex(24)
         self.pgdata.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.NamedTemporaryFile(
-            "w", encoding="utf-8", delete=False
-        ) as pwfile:
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False) as pwfile:
             pwfile.write(password + "\n")
             pwfile_path = Path(pwfile.name)
         try:

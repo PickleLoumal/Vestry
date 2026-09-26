@@ -4,9 +4,9 @@ import asyncio
 
 import pytest
 
+from tests.support.responses import assistant_message_events
 from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
-    ResponseTextDelta,
     ResponseToolCall,
 )
 from vestry.orchestrator.tool_contract import ToolDef, ToolDisplaySpec
@@ -97,7 +97,8 @@ async def test_loop_commits_complete_calls_then_runs_them_in_parallel() -> None:
                     )
                     return
 
-                yield ResponseTextDelta(text="Buffered turn executed.")
+                for event in assistant_message_events("Buffered turn executed."):
+                    yield event
                 yield ResponseCompleted(
                     response_id="resp_2",
                     usage={
@@ -180,7 +181,8 @@ async def test_tool_result_waits_for_provider_terminal_commit() -> None:
                         usage={},
                     )
                     return
-                yield ResponseTextDelta(text="done")
+                for event in assistant_message_events("done"):
+                    yield event
                 yield ResponseCompleted(
                     response_id="resp_final",
                     usage={},
@@ -225,11 +227,13 @@ async def test_tool_result_waits_for_provider_terminal_commit() -> None:
 @pytest.mark.asyncio
 async def test_idempotent_run_checkpoint_streams_without_claiming_read_only() -> None:
     from vestry.orchestrator.tool_contract import (
+        ExecutionMode,
         ResourceClaim,
         ToolCatalogSpec,
         ToolDef,
         ToolDisplaySpec,
         ToolPermissionSpec,
+        ToolRuntimeSpec,
         ToolSemanticsSpec,
     )
     from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
@@ -256,7 +260,8 @@ async def test_idempotent_run_checkpoint_streams_without_claiming_read_only() ->
                     await asyncio.wait_for(release_provider.wait(), timeout=1)
                     yield ResponseCompleted(response_id="resp-1", usage={})
                     return
-                yield ResponseTextDelta(text="done")
+                for event in assistant_message_events("done"):
+                    yield event
                 yield ResponseCompleted(response_id="resp-2", usage={})
 
             return _generator()
@@ -290,6 +295,7 @@ async def test_idempotent_run_checkpoint_streams_without_claiming_read_only() ->
                 ResourceClaim("run_checkpoint", str(arguments["row"]), "write"),
             ),
         ),
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
         display=ToolDisplaySpec(capability_kind="action"),
     )
     registry = _snapshot(
@@ -301,6 +307,7 @@ async def test_idempotent_run_checkpoint_streams_without_claiming_read_only() ->
     )
 
     client = _GatedClient()
+
     async def _consume() -> list[object]:
         return [
             event
@@ -327,11 +334,13 @@ async def test_idempotent_run_checkpoint_streams_without_claiming_read_only() ->
 @pytest.mark.asyncio
 async def test_ordinary_write_remains_sealed_until_provider_completion() -> None:
     from vestry.orchestrator.tool_contract import (
+        ExecutionMode,
         ResourceClaim,
         ToolCatalogSpec,
         ToolDef,
         ToolDisplaySpec,
         ToolPermissionSpec,
+        ToolRuntimeSpec,
         ToolSemanticsSpec,
     )
     from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
@@ -360,7 +369,8 @@ async def test_ordinary_write_remains_sealed_until_provider_completion() -> None
                     )
                     provider_completed = True
                     return
-                yield ResponseTextDelta(text="done")
+                for event in assistant_message_events("done"):
+                    yield event
                 yield ResponseCompleted(
                     response_id="resp-final",
                     usage={},
@@ -390,6 +400,7 @@ async def test_ordinary_write_remains_sealed_until_provider_completion() -> None
             permission_class="write",
             resource_claims=(ResourceClaim("external", "*", "write"),),
         ),
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
         display=ToolDisplaySpec(capability_kind="action"),
     )
     registry = _snapshot(
@@ -438,7 +449,7 @@ async def test_model_tool_loop_parallel_tools_emit_deterministic_events() -> Non
                 ),
             ],
             [
-                ResponseTextDelta(text="Parallel tools completed."),
+                *assistant_message_events("Parallel tools completed."),
                 ResponseCompleted(
                     response_id="resp_2",
                     usage={
@@ -581,10 +592,12 @@ async def test_model_tool_loop_projects_parallel_tool_policy_into_scheduler(
     expected_max_active: int,
 ) -> None:
     from vestry.orchestrator.tool_contract import (
+        ExecutionMode,
         ResourceClaim,
         ToolCatalogSpec,
         ToolDef,
         ToolPermissionSpec,
+        ToolRuntimeSpec,
         ToolSemanticsSpec,
     )
     from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
@@ -598,7 +611,7 @@ async def test_model_tool_loop_projects_parallel_tool_policy_into_scheduler(
                 ResponseCompleted(response_id="resp_1", usage={}),
             ],
             [
-                ResponseTextDelta(text="Tools completed."),
+                *assistant_message_events("Tools completed."),
                 ResponseCompleted(response_id="resp_2", usage={}),
             ],
         ]
@@ -640,6 +653,13 @@ async def test_model_tool_loop_projects_parallel_tool_policy_into_scheduler(
                         "read" if execute_online else "write",
                     ),
                 ),
+            ),
+            runtime=ToolRuntimeSpec(
+                execution_mode=(
+                    ExecutionMode.READ
+                    if execute_online
+                    else ExecutionMode.EXTERNAL_WRITE
+                )
             ),
             display=ToolDisplaySpec(
                 capability_kind="read" if execute_online else "action"

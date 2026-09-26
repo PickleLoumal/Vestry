@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Awaitable
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import structlog
 from celery import Celery
@@ -20,6 +20,8 @@ from vestry.imports.workflow import (
     run_csv_review_resolution,
 )
 from vestry.ledger.tenancy import ledger_owner_scope
+from vestry.market.tools import MarketDataProvider
+from vestry.runtime.model_routing import ModelPreferencesRepository
 
 ANALYZE_IMPORT_TASK = "vestry.imports.tasks.analyze_import_session"
 COMMIT_IMPORT_TASK = "vestry.imports.tasks.commit_import_session"
@@ -94,7 +96,15 @@ class CeleryCsvImportTaskDispatcher:
 class LocalCsvImportTaskDispatcher:
     """Schedule durable CSV workflows inside the desktop sidecar event loop."""
 
-    def __init__(self, recovery_store: PostgresCsvImportStore | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        market_data_provider: MarketDataProvider,
+        model_preferences_repository: ModelPreferencesRepository,
+        recovery_store: PostgresCsvImportStore | None = None,
+    ) -> None:
+        self._market_data_provider = market_data_provider
+        self._model_preferences_repository = model_preferences_repository
         self._tasks: set[asyncio.Task[None]] = set()
         self._recovery_store = recovery_store or PostgresCsvImportStore()
         self._recovery_lock = asyncio.Lock()
@@ -109,7 +119,7 @@ class LocalCsvImportTaskDispatcher:
             # A fresh desktop sidecar cannot have inherited any task from the
             # previous process. Recover every old in-process claim immediately.
             await self._recovery_store.fail_stale_in_progress(
-                stale_before=datetime.now(timezone.utc)
+                stale_before=datetime.now(UTC)
             )
             self._recovery_complete = True
 
@@ -235,6 +245,8 @@ class LocalCsvImportTaskDispatcher:
         await self.prepare()
         return self._schedule(
             run_csv_import_analysis(
+                market_data_provider=self._market_data_provider,
+                model_preferences_repository=self._model_preferences_repository,
                 session_id=session_id,
                 version=version,
                 owner_user_id=owner_user_id,
@@ -255,6 +267,7 @@ class LocalCsvImportTaskDispatcher:
         await self.prepare()
         return self._schedule(
             run_csv_import_commit(
+                market_data_provider=self._market_data_provider,
                 session_id=session_id,
                 version=version,
                 owner_user_id=owner_user_id,
@@ -276,6 +289,7 @@ class LocalCsvImportTaskDispatcher:
         await self.prepare()
         return self._schedule(
             run_csv_review_resolution(
+                model_preferences_repository=self._model_preferences_repository,
                 run_id=run_id,
                 session_id=session_id,
                 owner_user_id=owner_user_id,
@@ -290,13 +304,19 @@ class LocalCsvImportTaskDispatcher:
 
 
 def create_csv_import_task_dispatcher(
+    *,
+    market_data_provider: MarketDataProvider,
+    model_preferences_repository: ModelPreferencesRepository,
     resolved_settings: Settings | None = None,
 ) -> CsvImportTaskDispatcher:
     """Select infrastructure from the deployment mode, not broker availability."""
 
     active_settings = resolved_settings or settings
     if active_settings.is_local_app_runtime:
-        return LocalCsvImportTaskDispatcher()
+        return LocalCsvImportTaskDispatcher(
+            market_data_provider=market_data_provider,
+            model_preferences_repository=model_preferences_repository,
+        )
     return CeleryCsvImportTaskDispatcher()
 
 

@@ -5,8 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from vestry.attribution import AnswerAttributor, AttributionRun
-from vestry.attribution.anchors import value_anchor
+from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
 from vestry.attribution.evaluation import (
     ShadowEvaluationInput,
@@ -17,6 +16,7 @@ from vestry.attribution.observability import (
     AttributionEvaluationRecord,
     aggregate_evaluation_observability,
 )
+from vestry.attribution.run import AttributionRun
 from vestry.infrastructure.rag.attribution_evaluations import (
     RagAttributionEvaluationStore,
 )
@@ -71,7 +71,7 @@ async def test_rag_evaluation_store_persists_separate_shadow_result() -> None:
         ],
     )[0]
     answer = AnswerAttributor.compile(
-        raw_markdown=f"Balance is {value_anchor(handle.alias, handle.display_value)}.",
+        raw_markdown=f"Balance is [value:{handle.alias}].",
         evidence=run.freeze(),
     )
     result = aggregate_shadow_evaluation(

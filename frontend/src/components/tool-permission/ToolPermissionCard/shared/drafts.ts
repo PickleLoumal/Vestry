@@ -10,6 +10,17 @@ export const initialDraftValueForField = (
 ): DraftValue => {
   const payload = item.current_revision.payload
   const details = item.current_revision.details
+  if (item.action_type === 'category_change') {
+    const change = asRecord(payload.change)
+    const after = asRecord(details.after)
+    const value =
+      field.key === 'category_type'
+        ? (change.category_type ?? after.type)
+        : Object.prototype.hasOwnProperty.call(change, field.key)
+          ? change[field.key]
+          : after[field.key]
+    return value == null ? '' : String(value)
+  }
   if (item.action_type === 'update_subscription') {
     const patch = asRecord(payload.patch)
     const after = asRecord(details.after)
@@ -143,6 +154,10 @@ export const buildEditPatch = (
       continue
     }
     patch[field.key] = parseDraftValue(field, draftValues[field.key])
+  }
+  if (item.action_type === 'category_change') {
+    if (patch.parent_id === '') patch.parent_id = null
+    return Object.keys(patch).length > 0 ? { change: patch } : null
   }
   if (item.action_type === 'update_subscription') {
     return Object.keys(patch).length > 0 ? patch : null

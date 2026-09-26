@@ -90,6 +90,8 @@ _GROK_45 = AiPricingTier(
 )
 
 _PRICING_BY_MODEL: dict[tuple[str, str], AiPricingTier] = {
+    # https://docs.typesafe.ai/models, verified 2026-09-20; outputs are free.
+    ("typesafe", "jev-1.13.0"): AiPricingTier(_usd("0.042"), _usd("0.042"), _usd("0")),
     ("glm", "glm-5.2"): _GLM_52,
     ("glm", "glm-5.1"): _GLM_52,
     ("glm", "glm-4.7-flash"): _GLM_47_FLASH,

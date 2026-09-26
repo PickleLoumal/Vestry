@@ -998,7 +998,7 @@ function DesktopSidebarPeek({
   const popupOpenRef = useRef(false)
   const blockingDialogOpenRef = useRef(false)
   const resizingRef = useRef(false)
-  const intentTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const intentTimerRef = useRef<number | null>(null)
   const shouldReduceMotion = Boolean(useReducedMotion())
 
   const updateOpenState = useCallback(() => {
@@ -1662,6 +1662,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           MAIN CONTENT AREA (Outlet)
           ========================================== */}
         <motion.div
+          data-app-shell-workspace
           style={mainColumnStyle}
           className="relative z-0 flex min-h-0 min-w-0 flex-1 flex-col bg-[#FCFCFC] pr-2 pb-2 md:z-10"
         >

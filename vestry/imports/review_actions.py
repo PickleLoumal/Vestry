@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
-from enum import Enum
-from typing import Annotated, Any, Literal, TypeAlias
+from enum import StrEnum
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import (
@@ -29,7 +29,7 @@ from vestry.application.services.subscription_schedule_contract import (
 CSV_REVIEW_ACTION_CONTRACT_VERSION = "csv-review-action-v1"
 
 
-class CsvReviewActionKind(str, Enum):
+class CsvReviewActionKind(StrEnum):
     CLASSIFY_ROW = "classify_row"
     SET_DISPOSITION = "set_disposition"
     SET_CURRENCY = "set_currency"
@@ -48,7 +48,7 @@ def _is_none(value: object) -> bool:
     return value is None
 
 
-RecurringReviewField: TypeAlias = Literal[
+type RecurringReviewField = Literal[
     "recurring_type",
     "schedule",
     "frequency",
@@ -59,11 +59,11 @@ RecurringReviewField: TypeAlias = Literal[
     "installments_total",
     "installments_paid",
 ]
-SubscriptionRecurringReviewField: TypeAlias = Literal[
+type SubscriptionRecurringReviewField = Literal[
     "recurring_type",
     "schedule",
 ]
-InstallmentRecurringReviewField: TypeAlias = Literal[
+type InstallmentRecurringReviewField = Literal[
     "recurring_type",
     "frequency",
     "amount_basis",
@@ -73,7 +73,7 @@ InstallmentRecurringReviewField: TypeAlias = Literal[
     "installments_total",
     "installments_paid",
 ]
-NotRecurringReviewField: TypeAlias = Literal["recurring_type"]
+type NotRecurringReviewField = Literal["recurring_type"]
 CANONICAL_RECURRING_REVIEW_FIELDS: tuple[RecurringReviewField, ...] = (
     "recurring_type",
     "schedule",
@@ -85,20 +85,20 @@ CANONICAL_RECURRING_REVIEW_FIELDS: tuple[RecurringReviewField, ...] = (
     "installments_total",
     "installments_paid",
 )
-RecurringClassification: TypeAlias = Literal[
+type RecurringClassification = Literal[
     "subscription",
     "installment",
     "not_recurring",
 ]
-InstallmentFrequency: TypeAlias = Literal["weekly", "monthly", "yearly"]
-RecurringAmountBasis: TypeAlias = Literal[
+type InstallmentFrequency = Literal["weekly", "monthly", "yearly"]
+type RecurringAmountBasis = Literal[
     "repayment_total",
     "repayment_per_period",
     "principal_total",
     "principal_per_period",
 ]
-RecurringFeeBasis: TypeAlias = Literal["none", "total", "per_period"]
-PositiveDecimalString: TypeAlias = Annotated[
+type RecurringFeeBasis = Literal["none", "total", "per_period"]
+type PositiveDecimalString = Annotated[
     str,
     Field(pattern=r"^\d+(?:\.\d+)?$"),
 ]
@@ -157,6 +157,7 @@ class _RecurringReviewDetails(_StrictModel):
     def _canonical_optional_currency(cls, value: str | None) -> str | None:
         return value.strip().upper() if value is not None else None
 
+
 class SubscriptionRecurringReviewDetails(_RecurringReviewDetails):
     amount: PositiveDecimalString | None = Field(default=None, exclude_if=_is_none)
     schedule: SubscriptionScheduleInput | None = Field(
@@ -198,10 +199,13 @@ class InstallmentRecurringReviewDetails(_RecurringReviewDetails):
         default=None,
         exclude_if=_is_none,
     )
-    start_date: Annotated[
-        str,
-        Field(pattern=r"^\d{4}-\d{2}-\d{2}$"),
-    ] | None = Field(default=None, exclude_if=_is_none)
+    start_date: (
+        Annotated[
+            str,
+            Field(pattern=r"^\d{4}-\d{2}-\d{2}$"),
+        ]
+        | None
+    ) = Field(default=None, exclude_if=_is_none)
 
     @field_validator("amount", "fee_amount")
     @classmethod
@@ -224,9 +228,7 @@ class InstallmentRecurringReviewDetails(_RecurringReviewDetails):
             and self.installments_paid is not None
             and self.installments_paid >= self.installments_total
         ):
-            raise ValueError(
-                "installments_paid must be between 0 and total minus 1"
-            )
+            raise ValueError("installments_paid must be between 0 and total minus 1")
         if self.fee_basis == "none" and self.fee_amount is not None:
             raise ValueError("fee_amount must be omitted when fee_basis is none")
         return self
@@ -293,7 +295,7 @@ class PendingCategoryReference(_StrictModel):
         return self
 
 
-EntityReference: TypeAlias = Annotated[
+type EntityReference = Annotated[
     AccountReference
     | PendingAccountReference
     | CategoryReference
@@ -388,7 +390,7 @@ class ReviewNotRecurringAction(ReviewRecurringAction):
     confirmed_fields: tuple[NotRecurringReviewField, ...]
 
 
-ReviewRecurringActionValue: TypeAlias = Annotated[
+type ReviewRecurringActionValue = Annotated[
     ReviewSubscriptionRecurringAction
     | ReviewInstallmentRecurringAction
     | ReviewNotRecurringAction,
@@ -497,7 +499,7 @@ class ConfirmEntitiesAction(_StrictModel):
         return self
 
 
-CsvReviewAction: TypeAlias = (
+type CsvReviewAction = (
     ClassifyRowAction
     | SetDispositionAction
     | SetCurrencyAction
@@ -551,9 +553,7 @@ class ReviewScope(_StrictModel):
             "duplicate_match",
             "recurring_candidate",
         } and (not self.row_ids or not str(self.target_id or "").strip()):
-            raise ValueError(
-                f"{self.kind} review scope requires rows and a target id"
-            )
+            raise ValueError(f"{self.kind} review scope requires rows and a target id")
         return self
 
 

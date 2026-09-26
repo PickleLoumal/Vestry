@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import httpx
@@ -14,7 +14,6 @@ from vestry.infrastructure.clients.deepseek_web_search import (
     parse_deepseek_web_search_response,
 )
 from vestry.orchestrator.tool_contract import NativeToolAdapter
-from vestry.orchestrator.tools.spec import _native_tool_defs
 from vestry.orchestrator.tools_web import make_web_search_tool_def
 
 
@@ -86,7 +85,7 @@ async def test_client_uses_official_anthropic_web_search_contract(monkeypatch) -
     async def start_attempt(**_kwargs):
         return SimpleNamespace(
             fallback_provider_request_id="vestry-attempt:test",
-            request_started_at=datetime.now(timezone.utc),
+            request_started_at=datetime.now(UTC),
         )
 
     async def record_usage(**_kwargs):
@@ -119,7 +118,6 @@ def test_web_search_is_custom_and_native_registry_no_longer_owns_it() -> None:
 
     assert not isinstance(tool.handler, NativeToolAdapter)
     assert tool.catalog.namespace == "web"
-    assert all(native.name != "web_search" for native in _native_tool_defs())
 
     observations = tool.evidence.extractors[0](
         {
@@ -155,3 +153,17 @@ def test_source_retains_each_distinct_cited_excerpt():
     assert snippet.count("A second source excerpt.") == 1
     original = parse_deepseek_web_search_response(_provider_payload(), max_results=10)
     assert original["sources"][0]["snippet"] in snippet
+
+
+def test_web_source_title_survives_attribution_materialization() -> None:
+    from vestry.attribution.run import AttributionRun
+    from vestry.attribution.tool_evidence import observations_to_evidence
+    from vestry.orchestrator.tools_web import _web_search_evidence
+
+    observations = _web_search_evidence({"query": "Norway", "sources": [
+        {"title": "Norway fare guide", "url": "https://example.com/norway", "snippet": "Flight information"},
+        {"title": "Norway rail guide", "url": "https://example.com/rail", "snippet": "Train information"},
+    ]})
+    run = AttributionRun(run_id="source-title", session_id="source-title")
+    run.ingest_tool_result(call_id="search", tool_name="web_search", drafts=observations_to_evidence(observations, source_revision="search-result"))
+    assert [source.title for source in run.freeze().sources] == ["Norway fare guide", "Norway rail guide"]

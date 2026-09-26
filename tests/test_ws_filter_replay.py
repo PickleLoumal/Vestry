@@ -16,7 +16,6 @@ from typing import Any
 import asyncpg
 import pytest
 
-import vestry.presentation.dependencies.providers as providers_module
 import vestry.presentation.routers.agents as agents_module
 from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
 from vestry.config import get_settings
@@ -286,6 +285,7 @@ async def test_get_interaction_requires_matching_user(
             interaction_id=interaction_id,
             user_id=foreign,
         )
+
 
 # ===========================================================================
 # chat_run_events.list_events(run_ids=...)
@@ -602,37 +602,112 @@ async def test_fetch_replay_fails_closed_on_turn_chain_error() -> None:
 # ===========================================================================
 
 
-def _patch_session_state_deps(
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    rows: list[dict[str, Any]],
-) -> None:
+def _session_state_analysis(rows: list[dict[str, Any]]) -> Any:
     class _FakeAnalysis:
-        def __init__(self, *args: Any, **kwargs: Any) -> None:
-            del args, kwargs
-
         async def get_turn_history(
             self, turn_ids: list[str], *, user_id: str | None = None
         ) -> list[dict[str, Any]]:
             del turn_ids, user_id
             return rows
 
-    monkeypatch.setattr(agents_module, "AnalysisService", _FakeAnalysis)
-    monkeypatch.setattr(agents_module, "get_proposal_service", lambda: object())
-    monkeypatch.setattr(
-        providers_module, "get_session_history_service", lambda: object()
-    )
+    return _FakeAnalysis()
 
 
 @pytest.mark.asyncio
-async def test_session_state_has_no_transcript_source_switch(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_session_state_history_failure_is_not_reported_as_empty() -> None:
+    class _FailingAnalysis:
+        async def get_turn_history(
+            self, turn_ids: list[str], *, user_id: str | None = None
+        ) -> list[dict[str, Any]]:
+            del turn_ids, user_id
+            raise RuntimeError("session sidecar unavailable")
+
+    with pytest.raises(RuntimeError, match="session sidecar unavailable"):
+        await agents_module._build_ws_session_state(
+            "session-1",
+            analysis_service=_FailingAnalysis(),
+            actor="user-1",
+            active_tip_turn_id="tip-1",
+            active_turn_id=None,
+            visible_turn_ids=("i1",),
+        )
+
+
+@pytest.mark.asyncio
+async def test_session_state_bootstrap_failure_rejects_subscription() -> None:
+    class _WebSocket:
+        def __init__(self) -> None:
+            self.sent: list[dict[str, Any]] = []
+            self.closed: list[int] = []
+
+        async def send_json(self, message: dict[str, Any]) -> None:
+            self.sent.append(message)
+
+        async def close(self, *, code: int) -> None:
+            self.closed.append(code)
+
+    class _ActorHandle:
+        async def fetch_replay(self, *, after_seq: int, user_id: str) -> list[Any]:
+            del after_seq, user_id
+            return []
+
+        async def active_tip_turn_id(self, *, user_id: str) -> str | None:
+            del user_id
+            return "tip-1"
+
+        async def active_turn_id(self, *, user_id: str) -> str | None:
+            del user_id
+            return None
+
+        async def visible_turn_ids(self, *, user_id: str) -> tuple[str, ...]:
+            del user_id
+            return ("i1",)
+
+    class _Subscriber:
+        def __init__(self) -> None:
+            self.queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+
+    class _FailingAnalysis:
+        async def get_turn_history(
+            self, turn_ids: list[str], *, user_id: str | None = None
+        ) -> list[dict[str, Any]]:
+            del turn_ids, user_id
+            raise RuntimeError("session sidecar unavailable")
+
+    websocket = _WebSocket()
+    ready = asyncio.Event()
+    await agents_module._bootstrap_ws_send_loop(
+        websocket,  # type: ignore[arg-type]
+        _ActorHandle(),
+        _Subscriber(),
+        session_id="session-1",
+        analysis_service=_FailingAnalysis(),
+        actor="user-1",
+        after_seq=0,
+        subscribe_request_id="subscribe-1",
+        ready=ready,
+    )
+
+    assert ready.is_set()
+    assert websocket.sent == [
+        {
+            "id": "subscribe-1",
+            "error": {
+                "code": -32603,
+                "message": "Chat session bootstrap failed",
+            },
+        }
+    ]
+    assert websocket.closed == [1011]
+
+
+@pytest.mark.asyncio
+async def test_session_state_has_no_transcript_source_switch() -> None:
     rows = [{"id": "i1", "feedback_vote": 1, "proposal_groups": []}]
-    _patch_session_state_deps(monkeypatch, rows=rows)
 
     message = await agents_module._build_ws_session_state(
         "session-1",
+        analysis_service=_session_state_analysis(rows),
         actor="user-1",
         active_tip_turn_id="tip-1",
         active_turn_id=None,
@@ -645,9 +720,7 @@ async def test_session_state_has_no_transcript_source_switch(
 
 
 @pytest.mark.asyncio
-async def test_session_state_votes_and_proposal_sidecar_filtering(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_session_state_votes_and_proposal_sidecar_filtering() -> None:
     posthoc_verification = {
         "result": {
             "verification_id": "verification-i4",
@@ -676,10 +749,9 @@ async def test_session_state_votes_and_proposal_sidecar_filtering(
             "posthoc_verification": posthoc_verification,
         },
     ]
-    _patch_session_state_deps(monkeypatch, rows=rows)
-
     message = await agents_module._build_ws_session_state(
         "session-1",
+        analysis_service=_session_state_analysis(rows),
         actor="user-1",
         active_tip_turn_id="tip-xyz",
         active_turn_id="turn-live",

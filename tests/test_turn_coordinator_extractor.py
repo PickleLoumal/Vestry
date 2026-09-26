@@ -27,6 +27,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from tests.support.model_preferences import EMPTY_MODEL_PREFERENCES_REPOSITORY
 from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
 from vestry.orchestrator.runtime_context import (
     get_runtime_session_id,
@@ -56,6 +57,7 @@ def _service(
     """
     return TurnCoordinator(
         loop=MagicMock(),
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         memory_service=None,
         tool_permission_store=None,
         tool_result_store=None,
@@ -138,14 +140,14 @@ def _answer_document(
 
 def test_remember_called_returns_false_for_unrelated_tool() -> None:
     svc = _service()
-    events = [_tool_event("scout", kind="call", seq=1)]
+    events = [_tool_event("market_quote_history", kind="call", seq=1)]
     assert svc._remember_called_in_events(events) is False
 
 
 def test_remember_called_true_when_tool_call_event_fires() -> None:
     svc = _service()
     events = [
-        _tool_event("scout", kind="call", seq=1),
+        _tool_event("market_quote_history", kind="call", seq=1),
         _tool_event("remember", kind="call", seq=2),
     ]
     assert svc._remember_called_in_events(events) is True
@@ -183,14 +185,14 @@ def test_collect_turn_messages_uses_validated_answer_document() -> None:
 def test_collect_turn_messages_inlines_tool_call_markers() -> None:
     svc = _service()
     events = [
-        _tool_event("scout", kind="call", seq=2),
+        _tool_event("market_quote_history", kind="call", seq=2),
         _answer_document("First then more", seq=3),
     ]
     msgs = svc._collect_turn_messages(events, query="q")
     assert msgs[0] == {"role": "user", "content": "q"}
     # Tool calls collapse to ``[tool: name]`` markers — the extractor
     # sees what happened without paging through raw arg JSON.
-    assert "[tool: scout]" in msgs[1]["content"]
+    assert "[tool: market_quote_history]" in msgs[1]["content"]
     assert msgs[1]["content"].endswith("First then more")
 
 

@@ -9,8 +9,12 @@ from vestry.application.services.installments import (
     InstallmentLifecycle,
 )
 from vestry.presentation.dependencies.auth import get_current_user
+from vestry.presentation.dependencies.providers import get_market_data_engine
 from vestry.presentation.schemas.installments import (
     InstallmentCreateRequest,
+    InstallmentDeletePreviewResponse,
+    InstallmentDeleteRequest,
+    InstallmentDeleteResponse,
     InstallmentListResponse,
     InstallmentPayRequest,
     InstallmentPayResponse,
@@ -24,7 +28,39 @@ router = APIRouter()
 
 
 def _lifecycle() -> InstallmentLifecycle:
-    return InstallmentLifecycle()
+    return InstallmentLifecycle(market_data_provider=get_market_data_engine())
+
+
+@router.get(
+    "/{installment_id}/delete-preview",
+    response_model=InstallmentDeletePreviewResponse,
+    dependencies=[Depends(get_current_user)],
+)
+async def preview_installment_delete(
+    installment_id: str,
+) -> InstallmentDeletePreviewResponse:
+    row = await _lifecycle().preview_delete(installment_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Installment not found")
+    return InstallmentDeletePreviewResponse.model_validate(row)
+
+
+@router.delete(
+    "/{installment_id}",
+    response_model=InstallmentDeleteResponse,
+    dependencies=[Depends(get_current_user)],
+)
+async def delete_installment(
+    request: InstallmentDeleteRequest,
+    installment_id: str,
+) -> InstallmentDeleteResponse:
+    try:
+        result = await _lifecycle().delete(installment_id, **request.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Installment not found")
+    return InstallmentDeleteResponse.model_validate(result)
 
 
 @router.get(

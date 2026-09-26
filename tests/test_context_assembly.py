@@ -4,7 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from vestry.attribution import AnswerAttributor, AttributionRun
+from vestry.attribution.compiler import AnswerAttributor
+from vestry.attribution.run import AttributionRun
 from vestry.runtime.chat_run_events import (
     ITEM_KIND_ATTRIBUTION_FRONTIER,
     ITEM_KIND_CONTEXT_CHECKPOINT,
@@ -55,10 +56,12 @@ def test_context_assembler_assembles_system_history_query() -> None:
     assembler = ContextAssembler(
         system_prompt="SYS",
         query="Q",
-        transcript_store=_FakeStore([
-            ConversationTurn(user="u1", assistant="a1"),
-            ConversationTurn(user="u2", assistant="a2"),
-        ]),
+        transcript_store=_FakeStore(
+            [
+                ConversationTurn(user="u1", assistant="a1"),
+                ConversationTurn(user="u2", assistant="a2"),
+            ]
+        ),
     )
     snapshot = assembler.assemble()
     li = snapshot.provider_input()
@@ -339,9 +342,7 @@ def test_chat_run_events_store_reverse_scans_checkpoint():
 def test_chat_run_events_store_skips_checkpoint_owned_by_different_run():
     valid_replacement = [
         response_item_from_message(role="user", content="kept-u", run_id="valid"),
-        response_item_from_message(
-            role="assistant", content="kept-a", run_id="valid"
-        ),
+        response_item_from_message(role="assistant", content="kept-a", run_id="valid"),
     ]
     mismatched = _checkpoint(
         "newer-record",
@@ -397,9 +398,7 @@ def test_chat_run_events_store_drops_legacy_runs_without_typed_items():
                 ITEM_KIND_EMITTED_EVENT,
                 {
                     "event": "run_completed",
-                    "output": {
-                        "answer": {"text": "legacy-a", "visibility": "user"}
-                    },
+                    "output": {"answer": {"text": "legacy-a", "visibility": "user"}},
                 },
             ),
             *_committed("new-run", "response-u", "response-a"),
@@ -519,11 +518,15 @@ def test_context_assembler_replays_typed_tool_history_in_provider_order() -> Non
         )
     )
 
-    loop_input = ContextAssembler(
-        system_prompt="SYS",
-        query="继续",
-        transcript_store=store,
-    ).assemble().provider_input()
+    loop_input = (
+        ContextAssembler(
+            system_prompt="SYS",
+            query="继续",
+            transcript_store=store,
+        )
+        .assemble()
+        .provider_input()
+    )
 
     assert loop_input == [
         {"role": "system", "content": "SYS"},
@@ -823,9 +826,7 @@ def test_explicit_active_intent_keeps_older_typed_tool_rollout() -> None:
 
     history = store.history_messages()
     assert [
-        item["type"]
-        for item in history
-        if item.get("call_id") == "call-active-intent"
+        item["type"] for item in history if item.get("call_id") == "call-active-intent"
     ] == ["function_call", "function_call_output"]
 
 
@@ -1063,11 +1064,15 @@ async def test_from_canonical_records_preserves_tool_pair_order():
         "sess-1",
         user_id="user-1",
     )
-    loop_input = ContextAssembler(
-        system_prompt="SYS",
-        query="继续",
-        transcript_store=store,
-    ).assemble().provider_input()
+    loop_input = (
+        ContextAssembler(
+            system_prompt="SYS",
+            query="继续",
+            transcript_store=store,
+        )
+        .assemble()
+        .provider_input()
+    )
 
     assert fake.calls == [
         {

@@ -8,13 +8,27 @@ from uuid import uuid4
 
 import pytest
 
-from vestry.agents.quant.engines import market_data as market_data_module
 from vestry.ledger.models import FxRateModel
 from vestry.ledger.repositories.fx import (
     LedgerFxService,
     MissingFxRatesError,
     resolve_rate_from_snapshot,
 )
+from vestry.market import engine as market_data_module
+from vestry.market.models import FxRateSnapshot
+
+
+def _quote(rate: float | None = 7.8, base="USD", quote="HKD") -> FxRateSnapshot:
+    return FxRateSnapshot(
+        base_currency=base,
+        quote_currency=quote,
+        rate=rate,
+        rate_as_of="2026-09-18" if rate is not None else None,
+        availability="available" if rate is not None else "unavailable",
+        source="yfinance",
+        retrieved_at="2026-09-20T09:30:00+00:00",
+        source_issues=[] if rate is not None else ["fx_pair_unavailable"],
+    )
 
 
 def test_resolve_rate_from_snapshot_supports_direct_inverse_and_via_base() -> None:
@@ -53,30 +67,26 @@ def test_resolve_rate_from_snapshot_supports_direct_inverse_and_via_base() -> No
 
 
 @pytest.mark.asyncio
-async def test_fx_provider_calls_are_singleflight_across_engine_instances() -> None:
+async def test_fx_provider_calls_are_singleflight_within_process_owned_engine() -> None:
     calls = 0
     release = asyncio.Event()
 
-    class _Scout:
-        async def snapshot(self, pairs):
-            nonlocal calls
-            calls += 1
-            await release.wait()
-            return {pairs[0]: type("Quote", (), {"price": 7.8})()}
+    async def fetch_rate(_self, base: str, quote: str) -> FxRateSnapshot:
+        nonlocal calls
+        assert (base, quote) == ("USD", "HKD")
+        calls += 1
+        await release.wait()
+        return _quote()
 
-    first = market_data_module.MarketDataEngine(scout_sources=_Scout())
-    second = market_data_module.MarketDataEngine(scout_sources=_Scout())
-    task_one = asyncio.create_task(
-        first.get_fx_pair_rate("USD", "HKD", allow_fallback=False)
-    )
-    task_two = asyncio.create_task(
-        second.get_fx_pair_rate("USD", "HKD", allow_fallback=False)
-    )
+    engine = market_data_module.MarketDataEngine()
+    engine._get_fx_pair_rate_uncached = fetch_rate.__get__(engine)
+    task_one = asyncio.create_task(engine.get_fx_pair_rate("USD", "HKD"))
+    task_two = asyncio.create_task(engine.get_fx_pair_rate("USD", "HKD"))
     await asyncio.sleep(0)
     release.set()
 
-    assert await task_one == 7.8
-    assert await task_two == 7.8
+    assert (await task_one).rate == 7.8
+    assert (await task_two).rate == 7.8
     assert calls == 1
 
 
@@ -90,33 +100,32 @@ async def test_stalled_fx_provider_cannot_starve_database_capacity(monkeypatch) 
     leased_slots = 0
     pool_saturated = asyncio.Event()
 
-    class _Scout:
-        async def snapshot(self, _pairs):
-            nonlocal calls
-            calls += 1
-            await never_returns.wait()
-            return {}
+    async def fetch_rate(_self, _base: str, _quote: str) -> None:
+        nonlocal calls
+        calls += 1
+        await never_returns.wait()
 
     monkeypatch.setattr(market_data_module, "_FX_PROVIDER_TIMEOUT_SECONDS", 0.02)
-    monkeypatch.setattr(market_data_module, "yf", None)
+    monkeypatch.setattr(
+        market_data_module.MarketDataEngine,
+        "_get_fx_pair_rate_uncached",
+        fetch_rate,
+    )
+    engine = market_data_module.MarketDataEngine()
 
-    async def request_holding_a_database_session() -> float | None:
+    async def request_holding_a_database_session() -> FxRateSnapshot:
         nonlocal leased_slots
         async with database_slots:
             leased_slots += 1
             if leased_slots == 6:
                 pool_saturated.set()
-            engine = market_data_module.MarketDataEngine(scout_sources=_Scout())
             try:
-                return await engine.get_fx_pair_rate(
-                    "USD", "HKD", allow_fallback=False
-                )
+                return await engine.get_fx_pair_rate("USD", "HKD")
             finally:
                 leased_slots -= 1
 
     requests = [
-        asyncio.create_task(request_holding_a_database_session())
-        for _ in range(12)
+        asyncio.create_task(request_holding_a_database_session()) for _ in range(12)
     ]
     await asyncio.wait_for(pool_saturated.wait(), timeout=0.1)
 
@@ -125,7 +134,9 @@ async def test_stalled_fx_provider_cannot_starve_database_capacity(monkeypatch) 
     await asyncio.wait_for(database_slots.acquire(), timeout=0.25)
     database_slots.release()
 
-    assert await asyncio.gather(*requests) == [None] * 12
+    results = await asyncio.gather(*requests)
+    assert all(result.rate is None for result in results)
+    assert all(result.source_issues == ["fx_provider_timeout"] for result in results)
     assert calls <= 2
 
 
@@ -145,26 +156,12 @@ async def test_get_rate_fetches_and_persists_missing_provider_rate(monkeypatch) 
             return None
 
     class _MarketData:
-        async def get_fx_pair_rate(
-            self,
-            base_currency,
-            quote_currency,
-            *,
-            allow_fallback,
-        ):
-            assert (base_currency, quote_currency, allow_fallback) == (
-                "USD",
-                "HKD",
-                False,
-            )
-            return 7.82
+        async def get_fx_pair_rate(self, base_currency, quote_currency):
+            assert (base_currency, quote_currency) == ("USD", "HKD")
+            return _quote(7.82)
 
-    service = LedgerFxService()
+    service = LedgerFxService(market_data_provider=_MarketData())
     monkeypatch.setattr(service, "_load_snapshot", AsyncMock(return_value={}))
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.fx._new_market_data_engine",
-        _MarketData,
-    )
 
     rate = await service._get_rate_with_session(
         session=_Session(),
@@ -181,6 +178,7 @@ async def test_get_rate_fetches_and_persists_missing_provider_rate(monkeypatch) 
     assert persisted[0].quote_currency == "HKD"
     assert persisted[0].rate == Decimal("7.8200000000")
     assert persisted[0].source == "market_data"
+    assert persisted[0].as_of.date() == date(2026, 9, 18)
 
 
 @pytest.mark.asyncio
@@ -199,13 +197,9 @@ async def test_historical_rate_miss_never_uses_or_persists_a_live_quote(
 
     market_data = AsyncMock()
     market_data.get_historical_fx_pair_rates.return_value = {}
-    service = LedgerFxService()
+    service = LedgerFxService(market_data_provider=market_data)
     load_snapshot = AsyncMock(return_value={})
     monkeypatch.setattr(service, "_load_snapshot", load_snapshot)
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.fx._new_market_data_engine",
-        lambda: market_data,
-    )
 
     ledger_id = uuid4()
     as_of = datetime(2025, 5, 14, tzinfo=UTC)
@@ -221,8 +215,7 @@ async def test_historical_rate_miss_never_uses_or_persists_a_live_quote(
 
     assert load_snapshot.await_count == 2
     assert all(
-        call.kwargs["max_age_days"] == 7
-        for call in load_snapshot.await_args_list
+        call.kwargs["max_age_days"] == 7 for call in load_snapshot.await_args_list
     )
     market_data.get_fx_pair_rate.assert_not_awaited()
     market_data.get_historical_fx_pair_rates.assert_awaited_once()
@@ -255,12 +248,8 @@ async def test_historical_rate_fetch_persists_a_dated_close(monkeypatch) -> None
             assert as_of_dates == (date(2025, 5, 14),)
             return {date(2025, 5, 14): 7.79}
 
-    service = LedgerFxService()
+    service = LedgerFxService(market_data_provider=_MarketData())
     monkeypatch.setattr(service, "_load_snapshot", AsyncMock(return_value={}))
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.fx._new_market_data_engine",
-        _MarketData,
-    )
 
     rate = await service._get_rate_with_session(
         session=_Session(),
@@ -286,14 +275,10 @@ async def test_get_rate_raises_structured_missing_fx_when_provider_has_no_rate(
 
     class _MarketData:
         async def get_fx_pair_rate(self, *_args, **_kwargs):
-            return None
+            return _quote(None, "THB", "HKD")
 
-    service = LedgerFxService()
+    service = LedgerFxService(market_data_provider=_MarketData())
     monkeypatch.setattr(service, "_load_snapshot", AsyncMock(return_value={}))
-    monkeypatch.setattr(
-        "vestry.ledger.repositories.fx._new_market_data_engine",
-        _MarketData,
-    )
 
     with pytest.raises(MissingFxRatesError) as exc:
         await service._get_rate_with_session(

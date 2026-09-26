@@ -78,7 +78,7 @@ const TOKYO = {
     'HK$186,800',
     '186800',
     'calc',
-    'travel_budget_builder',
+    'analysis_exec',
     'travel.tokyo.standard.post_trip_liquid',
     'current liquid − planned trip cost'
   ),
@@ -195,7 +195,7 @@ const CASH = {
     decimalValue: '2.85',
     dimension: 'percentage',
     canonicalUnit: 'percent',
-    source: 'scout',
+    source: 'web',
     toolName: 'market_rate_search',
     locator: 'market_rates.hkd_time_deposit_12m',
     sourceTitle: 'Hong Kong Monetary Authority',

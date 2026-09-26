@@ -7,6 +7,15 @@ from vestry.ledger.tenancy import get_ledger_owner_user_id, set_ledger_owner_use
 from vestry.presentation import app as app_module
 
 
+@pytest.fixture
+def market_data_provider(monkeypatch):
+    from vestry.presentation.dependencies import providers
+
+    provider = object()
+    monkeypatch.setattr(providers, "get_market_data_engine", lambda: provider)
+    return provider
+
+
 @pytest.mark.asyncio
 async def test_recurring_auto_post_handles_no_active_cloud_users(
     monkeypatch,
@@ -39,7 +48,7 @@ async def test_recurring_auto_post_handles_no_active_cloud_users(
 
 @pytest.mark.asyncio
 async def test_recurring_auto_post_runs_both_sources_for_each_owner_scope(
-    monkeypatch,
+    monkeypatch, market_data_provider,
 ) -> None:
     owner_1 = "00000000-0000-0000-0000-000000000001"
     owner_2 = "00000000-0000-0000-0000-000000000002"
@@ -48,6 +57,7 @@ async def test_recurring_auto_post_runs_both_sources_for_each_owner_scope(
         owner_2: "America/New_York",
     }
     seen: list[tuple[str, str | None, str | None, str | None]] = []
+    seen_providers = []
 
     class CapturingProfileService:
         async def list_active_ledger_owner_ids(self) -> list[str]:
@@ -59,8 +69,11 @@ async def test_recurring_auto_post_runs_both_sources_for_each_owner_scope(
     class CapturingRepository:
         source = ""
 
-        def __init__(self, *, owner_user_id: str | None = None, **_kwargs) -> None:
+        def __init__(
+            self, *, market_data_provider, owner_user_id: str | None = None
+        ) -> None:
             self.owner_user_id = owner_user_id
+            seen_providers.append(market_data_provider)
 
         async def run_auto_post(self):
             seen.append(
@@ -103,6 +116,8 @@ async def test_recurring_auto_post_runs_both_sources_for_each_owner_scope(
         ("subscriptions", owner_2, owner_2, "America/New_York"),
         ("installments", owner_2, owner_2, "America/New_York"),
     ]
+    assert len(seen_providers) == 4
+    assert all(provider is market_data_provider for provider in seen_providers)
     assert result["posted_count"] == 4
     assert result["failure_count"] == 0
     assert result["owners_processed"] == 2
@@ -112,11 +127,14 @@ async def test_recurring_auto_post_runs_both_sources_for_each_owner_scope(
 
 @pytest.mark.asyncio
 async def test_recurring_auto_post_isolates_sources_for_the_same_owner(
-    monkeypatch,
+    monkeypatch, market_data_provider,
 ) -> None:
+    seen_providers = []
+
     class FailingSubscriptionRepository:
-        def __init__(self, **_kwargs) -> None:
-            pass
+        def __init__(self, *, market_data_provider, owner_user_id=None) -> None:
+            assert owner_user_id is None
+            seen_providers.append(market_data_provider)
 
         async def run_auto_post(self):
             raise RuntimeError("subscription probe failed")
@@ -124,8 +142,9 @@ async def test_recurring_auto_post_isolates_sources_for_the_same_owner(
     class CapturingInstallmentRepository:
         called = False
 
-        def __init__(self, **_kwargs) -> None:
-            pass
+        def __init__(self, *, market_data_provider, owner_user_id=None) -> None:
+            assert owner_user_id is None
+            seen_providers.append(market_data_provider)
 
         async def run_auto_post(self):
             self.__class__.called = True
@@ -145,6 +164,7 @@ async def test_recurring_auto_post_isolates_sources_for_the_same_owner(
 
     result = await app_module._run_recurring_auto_post_once()
 
+    assert seen_providers == [market_data_provider, market_data_provider]
     assert CapturingInstallmentRepository.called is True
     assert result["posted_count"] == 2
     assert result["failure_count"] == 1

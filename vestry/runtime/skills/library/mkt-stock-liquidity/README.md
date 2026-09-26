@@ -1,42 +1,26 @@
-# Stock Liquidity Analysis
+# Stock liquidity analysis
 
-Analyze stock liquidity across multiple dimensions using Yahoo Finance data — bid-ask spreads, volume profiles, order book depth estimates, market impact modeling, and turnover ratios.
+Assess the dimensions of liquidity that the available evidence can actually
+support: spread, trading activity, turnover, price impact, and market depth.
 
-## Triggers
+## Runtime path
 
-- "how liquid is AAPL"
-- "bid-ask spread for TSLA"
-- "volume analysis for MSFT"
-- "order book depth"
-- "how much would 50k shares move the price"
-- "market impact of a $1M order"
-- "turnover ratio for GME"
-- "slippage estimate"
-- "compare liquidity between stocks"
-- "is this stock liquid enough to trade"
-- "Amihud illiquidity ratio"
-- "average daily dollar volume"
+- Use `market_quote_history` for a consistently scoped price history.
+- Use `web_search` for dated bid/ask, volume, shares outstanding or float,
+  exchange session, options observations, and order-book facts from identifiable
+  public sources.
+- Use structured `analysis_exec` for normalized spreads, average dollar
+  volume, turnover, Amihud illiquidity, participation, and labeled impact
+  heuristics.
 
-## Platform
+Resolve searchable reads through exact `tool_search` and `use_tool`. Analysis
+receives only current-turn `{name, selection, evidence_ref}` inputs. Choose
+`value` for one canonical quantity or literal, `record` for its complete
+evidence row, or `result` for the full immutable tool result. Read them with
+`$VESTRY_DATA_DIR`, and publishes values with `$VESTRY_RESULTS_PATH`. Include unit, currency,
+precision, rounding, market session, timestamp, observation window, and scenario
+scope; the runtime binds the complete inherited data manifest and execution receipt.
 
-All platforms (CLI + Claude.ai with code execution enabled)
-
-## Prerequisites
-
-- Python 3.8+
-- `yfinance`, `pandas`, `numpy` (auto-installed if missing)
-
-## Sub-Skills
-
-| Sub-Skill | Description |
-|---|---|
-| **Liquidity Dashboard** | Comprehensive snapshot combining all key metrics |
-| **Spread Analysis** | Bid-ask spread breakdown with options context |
-| **Volume Analysis** | ADV, dollar volume, RVOL, volume trends and patterns |
-| **Order Book Depth** | Top-of-book data with intraday volume distribution proxy |
-| **Market Impact** | Square-root model for estimating execution cost of large orders |
-| **Turnover Ratio** | Trading activity relative to shares outstanding and free float |
-
-## Reference Files
-
-- `references/liquidity_reference.md` — Detailed formulas, code templates, metric interpretation guides, edge cases, and yfinance field reference
+See `references/liquidity_reference.md` for formulas and interpretation gates.
+Never infer a live spread or order-book depth from closing prices, and never
+present a heuristic impact estimate as an executable quote.

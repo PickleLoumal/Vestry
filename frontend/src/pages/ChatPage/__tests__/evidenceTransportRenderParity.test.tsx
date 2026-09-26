@@ -2,10 +2,10 @@ import { render } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
 import { AttributedAnswerRenderer } from '@/components/widgets/AttributedAnswerRenderer'
-import { type AttributedAnswer, parseAttributedAnswer } from '@/shared/api/attribution'
 import { RuntimeStreamEventSchema } from '@/shared/api/streaming'
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
 import type { CanonicalChatNotification, ChatTurnWire } from '@/shared/api/ws'
+import { type AttributedAnswer, parseAttributedAnswer } from '@vestry/runtime-contracts'
 import { ChatTranscriptStore } from '../chatTranscriptStore'
 import type { ChatMessage } from '../types'
 
@@ -57,7 +57,7 @@ const richNumericAnswer = (): AttributedAnswer =>
       digest: HASH,
     },
     attribution: {
-      schema_version: 2,
+      schema_version: 3,
       graph_id: 'graph-stage8-transport',
       run_id: RUN_ID,
       session_id: SESSION_ID,

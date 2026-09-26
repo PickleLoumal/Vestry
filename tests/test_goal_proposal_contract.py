@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
 import pytest
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.agents.ledger import tools as ledger_tools
 from vestry.application.services.goal_funding_actions import (
     GoalArchiveActionability,
@@ -34,7 +35,7 @@ def _receipt(*, key: str, kind: str) -> dict[str, Any]:
         "command_kind": kind,
         "payload_fingerprint": "a" * 64,
         "replayed": False,
-        "completed_at": datetime(2026, 8, 7, 1, 2, 3, tzinfo=timezone.utc),
+        "completed_at": datetime(2026, 8, 7, 1, 2, 3, tzinfo=UTC),
     }
 
 
@@ -174,12 +175,18 @@ async def test_goal_binding_proposal_uses_shared_typed_actionability(
                 blockers=[],
             )
 
-    monkeypatch.setattr(ledger_tools, "GoalFundingActionService", Actions)
+    monkeypatch.setattr(
+        ledger_tools,
+        "GoalFundingActionService",
+        lambda **_kwargs: Actions(),
+    )
     proposal_service = ProposalService(
         store=InMemoryProposalStore(),
         executors={},
     )
-    _schemas, handlers = ledger_tools.create_ledger_proposal_tools(proposal_service)
+    _schemas, handlers = ledger_tools.create_ledger_proposal_tools(
+        proposal_service, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     arguments: dict[str, Any] = {
         "action": action,
         "goal_id": "goal-1",
@@ -235,7 +242,9 @@ async def test_bind_reason_is_rejected_with_the_exact_runtime_field_path() -> No
         store=InMemoryProposalStore(),
         executors={},
     )
-    _schemas, handlers = ledger_tools.create_ledger_proposal_tools(proposal_service)
+    _schemas, handlers = ledger_tools.create_ledger_proposal_tools(
+        proposal_service, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     raw_handler = handlers["propose_goal_funding_binding_change"]
     runtime_handler = build_runtime_tool_handlers(
         custom_tool_handlers={
@@ -384,12 +393,18 @@ async def test_goal_funds_proposal_uses_one_typed_envelope(
             calls.append(kwargs)
             return quote
 
-    monkeypatch.setattr(ledger_tools, "GoalFundingActionService", Actions)
+    monkeypatch.setattr(
+        ledger_tools,
+        "GoalFundingActionService",
+        lambda **_kwargs: Actions(),
+    )
     proposal_service = ProposalService(
         store=InMemoryProposalStore(),
         executors={},
     )
-    _schemas, handlers = ledger_tools.create_ledger_proposal_tools(proposal_service)
+    _schemas, handlers = ledger_tools.create_ledger_proposal_tools(
+        proposal_service, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     result = await handlers["propose_goal_funds_transfer"](
         {
@@ -441,9 +456,17 @@ async def test_goal_funds_approval_reuses_frozen_binding_identity_and_key(
             }
 
     monkeypatch.setattr(ledger_tools.settings, "proposal_store_backend", "memory")
-    monkeypatch.setattr(ledger_tools, "GoalFundingActionService", Actions)
-    service = ledger_tools.create_default_proposal_service()
-    _schemas, handlers = ledger_tools.create_ledger_proposal_tools(service)
+    monkeypatch.setattr(
+        ledger_tools,
+        "GoalFundingActionService",
+        lambda **_kwargs: Actions(),
+    )
+    service = ledger_tools.create_default_proposal_service(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    _schemas, handlers = ledger_tools.create_ledger_proposal_tools(
+        service, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     result = await handlers["propose_goal_funds_transfer"](
         {
             "action": "contribute",
@@ -488,9 +511,17 @@ async def test_goal_create_revision_rotates_key_once_and_retry_reuses_it(
             return row
 
     monkeypatch.setattr(ledger_tools.settings, "proposal_store_backend", "memory")
-    monkeypatch.setattr(ledger_tools, "LedgerGoalRepository", Goals)
-    service = ledger_tools.create_default_proposal_service()
-    _schemas, handlers = ledger_tools.create_ledger_proposal_tools(service)
+    monkeypatch.setattr(
+        ledger_tools,
+        "LedgerGoalRepository",
+        lambda **_kwargs: Goals(),
+    )
+    service = ledger_tools.create_default_proposal_service(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    _schemas, handlers = ledger_tools.create_ledger_proposal_tools(
+        service, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     definition = {
         "title": "Emergency fund",
         "purpose": "Keep liquid reserves available.",
@@ -565,9 +596,17 @@ async def test_lifecycle_proposal_forwards_locked_expected_state(
             )
 
     monkeypatch.setattr(ledger_tools.settings, "proposal_store_backend", "memory")
-    monkeypatch.setattr(ledger_tools, "LedgerGoalRepository", Goals)
-    service = ledger_tools.create_default_proposal_service()
-    _schemas, handlers = ledger_tools.create_ledger_proposal_tools(service)
+    monkeypatch.setattr(
+        ledger_tools,
+        "LedgerGoalRepository",
+        lambda **_kwargs: Goals(),
+    )
+    service = ledger_tools.create_default_proposal_service(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    _schemas, handlers = ledger_tools.create_ledger_proposal_tools(
+        service, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     result = await handlers["propose_goal_lifecycle_transition"](
         {"goal_id": "goal-1", "to_state": "active"},
         session_id="session-lifecycle",
@@ -644,9 +683,17 @@ async def test_goal_archive_reuses_shared_preview_and_frozen_command(
             )
 
     monkeypatch.setattr(ledger_tools.settings, "proposal_store_backend", "memory")
-    monkeypatch.setattr(ledger_tools, "GoalFundingActionService", Actions)
-    service = ledger_tools.create_default_proposal_service()
-    _schemas, handlers = ledger_tools.create_ledger_proposal_tools(service)
+    monkeypatch.setattr(
+        ledger_tools,
+        "GoalFundingActionService",
+        lambda **_kwargs: Actions(),
+    )
+    service = ledger_tools.create_default_proposal_service(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    _schemas, handlers = ledger_tools.create_ledger_proposal_tools(
+        service, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     result = await handlers["propose_goal_archive"](
         {"goal_id": "goal-1", "replacement_account_ids": {}},
         session_id="session-archive",
@@ -720,7 +767,7 @@ async def test_definition_proposal_rejects_same_band_observation_drift(
     monkeypatch.setattr(
         ledger_tools,
         "_goal_metric_snapshot",
-        lambda _payload: _async_value(changed),
+        lambda _payload, **_kwargs: _async_value(changed),
     )
     payload = {
         "definition": {"factors": [{"metric_key": "monthly_income"}]},
@@ -731,7 +778,10 @@ async def test_definition_proposal_rejects_same_band_observation_drift(
     }
 
     with pytest.raises(ValueError, match="factor observations changed"):
-        await ledger_tools._assert_goal_definition_proposal_fresh(payload)
+        await ledger_tools._assert_goal_definition_proposal_fresh(
+            payload,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        )
 
 
 async def _async_value(value: Any) -> Any:

@@ -6,7 +6,8 @@ from typing import Any
 
 import pytest
 
-from vestry.attribution import AnswerAttributor, AttributionRun
+from vestry.attribution.compiler import AnswerAttributor
+from vestry.attribution.run import AttributionRun
 from vestry.runtime.contracts import (
     AnswerDocumentEvent,
     ArtifactEvent,
@@ -112,14 +113,23 @@ def _provenance() -> ProvenanceRecord:
 
 def _artifact() -> ArtifactPayload:
     return ArtifactPayload(
+        schema_version=2,
         artifact_id="artifact-runway",
         kind="table",
-        title="Runway detail",
-        mime_type="application/json",
-        data={
-            "columns": ["metric", "value"],
-            "rows": [["runway_months", 8.4]],
+        name="runway-detail.json",
+        mime="application/json",
+        sha256="cb4deaac37b80bd948caf9be6f2f2367bbb5ab450f6c1b3b56957e614e9dc11f",
+        byte_length=61,
+        content={
+            "kind": "inline",
+            "data": {
+                "columns": ["metric", "value"],
+                "rows": [["runway_months", 8.4]],
+            },
         },
+        source_ids=(),
+        evidence_ids=(),
+        derivation_ids=(),
     )
 
 
@@ -398,6 +408,27 @@ async def test_loop_builds_typed_output_with_verification_before_finalization() 
     )
     verification_event = events[verification_index]
     assert verification_event.graph_hash == outcome.output.attribution.graph_hash
+
+
+@pytest.mark.asyncio
+async def test_loop_rejects_conflicting_artifacts_across_tool_results() -> None:
+    artifact = _artifact()
+    conflicting = artifact.model_copy(update={"name": "different-name.json"})
+    loop = _loop(
+        retrieval=_Retrieval(),
+        agent=_Agent(artifacts=(artifact, conflicting)),
+        verification=_Verifier(),
+    )
+
+    outcome = await loop.invoke(_agentic_request("run-conflicting-artifacts"))
+
+    assert outcome.status is TurnStatus.FAILED
+    assert outcome.output is None
+    assert outcome.error is not None
+    assert outcome.error.code == "FINALIZE_FAILED"
+    assert outcome.error.message == (
+        "conflicting artifact payloads share artifact_id 'artifact-runway'"
+    )
 
 
 @pytest.mark.asyncio

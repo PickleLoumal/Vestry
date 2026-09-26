@@ -1,11 +1,137 @@
+import { sha256 } from '@noble/hashes/sha256'
+import { bytesToHex } from '@noble/hashes/utils'
 import { describe, expect, it } from 'vitest'
 
-import { CanonicalQuantitySchema, EVIDENCE_WIRE_KEYS_BY_SCHEMA } from '@/shared/api/attribution'
 import openApiContract from '@/shared/api/openapi.json'
 import { RuntimeStreamEventSchema, safeParseRuntimeStreamEvent } from '@/shared/api/streaming'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
+import {
+  AttributionGraphSnapshotSchema,
+  CanonicalQuantitySchema,
+  EVIDENCE_WIRE_KEYS_BY_SCHEMA,
+  FormulaRecordSchema,
+  ProvenanceLocatorSchema,
+  canonicalJsonString,
+  createClientTextAnswer,
+} from '@vestry/runtime-contracts'
+
+const digest = (value: string): string => bytesToHex(sha256(new TextEncoder().encode(value)))
 
 describe('typed answer runtime contract', () => {
+  it('rejects unknown runtime fields at both event and nested model boundaries', () => {
+    const event = {
+      event: 'work_activity',
+      run_id: 'run-strict',
+      sequence: 1,
+      item_id: 'work-strict',
+      activity_key: 'web_search',
+      status: 'started',
+      details: {
+        schema_version: 1,
+        action: 'search',
+        query: 'cash management rates',
+        queries: [],
+        sources: [],
+      },
+    }
+
+    expect(RuntimeStreamEventSchema.safeParse({ ...event, unexpected: true }).success).toBe(false)
+    expect(
+      RuntimeStreamEventSchema.safeParse({
+        ...event,
+        details: { ...event.details, unexpected: true },
+      }).success
+    ).toBe(false)
+  })
+
+  it('normalizes contract strings while preserving streamed text whitespace', () => {
+    const parsed = RuntimeStreamEventSchema.parse({
+      event: 'assistant_message_delta',
+      run_id: '  run-whitespace  ',
+      sequence: 1,
+      item_id: '  message-whitespace  ',
+      phase: 'commentary',
+      output_index: 0,
+      delta: '  preserve this delta\n',
+    })
+
+    expect(parsed).toMatchObject({
+      run_id: 'run-whitespace',
+      item_id: 'message-whitespace',
+      delta: '  preserve this delta\n',
+    })
+  })
+
+  it('preserves whitespace inside arbitrary runtime JSON payloads', () => {
+    const output = {
+      stdout: { text: '  first line\nsecond line  ' },
+      manifest: { replay_steps: [{ code: '\n  x = 1\n' }] },
+      nested: [{ '  exact key  ': '\tindented\t' }],
+    }
+    const parsed = safeParseRuntimeStreamEvent({
+      event: 'tool_result',
+      run_id: 'run-json-whitespace',
+      sequence: 1,
+      call_id: 'call-json-whitespace',
+      tool_name: 'analysis_exec',
+      status: 'success',
+      outcome: {
+        schema_version: 2,
+        kind: 'succeeded',
+        execution_state: 'completed',
+        side_effect_state: 'none',
+        response_action: 'continue',
+        error_code: null,
+      },
+      output,
+      artifacts: [],
+    })
+
+    expect(parsed).toEqual(expect.objectContaining({ success: true }))
+    if (parsed.success && parsed.data.event === 'tool_result') {
+      expect(parsed.data.output).toEqual(output)
+    }
+
+    const permission = safeParseRuntimeStreamEvent({
+      event: 'tool_permission_resolved',
+      run_id: 'run-json-whitespace',
+      sequence: 2,
+      call_id: 'call-question-whitespace',
+      tool_name: 'ask_user_question',
+      decision: 'allow',
+      answers: { '  question key  ': '  exact user response\n' },
+    })
+    expect(permission).toEqual(expect.objectContaining({ success: true }))
+    if (permission.success && permission.data.event === 'tool_permission_resolved') {
+      expect(permission.data.answers).toEqual({
+        '  question key  ': '  exact user response\n',
+      })
+    }
+  })
+
+  it('rejects provenance spans whose end precedes their start', () => {
+    expect(
+      ProvenanceLocatorSchema.safeParse({
+        start_char: 12,
+        end_char: 11,
+      }).success
+    ).toBe(false)
+  })
+
+  it('hashes client-owned documents and empty graphs with canonical JSON', () => {
+    const answer = createClientTextAnswer({
+      text: 'Guide text',
+      documentId: 'client-guide',
+      runId: 'client-run',
+      sessionId: 'client-session',
+    })
+    const { digest: documentDigest, ...documentPayload } = answer.document
+    const { graph_hash: graphHash, ...graphPayload } = answer.attribution
+
+    expect(documentDigest).toBe(digest(canonicalJsonString(documentPayload)))
+    expect(graphHash).toBe(digest(canonicalJsonString(graphPayload)))
+  })
+
   it('keeps strict frontend evidence value parsers aligned with OpenAPI', () => {
     const openApiWireKeys = {
       CanonicalLiteral: Object.keys(

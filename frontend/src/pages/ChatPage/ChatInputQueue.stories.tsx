@@ -69,7 +69,7 @@ function withQueueCounts(
 function SteerComposerPreview() {
   const [input, setInput] = useState('Also account for the annual insurance renewal.')
   const [mentions, setMentions] = useState<ChatMention[]>([])
-  const [model, setModel] = useState('glm-5.2')
+  const [model, setModel] = useState('glm-5.2-effort-high')
   const [queue, setQueue] = useState<ChatTurnQueueSnapshot>(initialQueue)
 
   const removeItem = (clientUserMessageId: string) => {

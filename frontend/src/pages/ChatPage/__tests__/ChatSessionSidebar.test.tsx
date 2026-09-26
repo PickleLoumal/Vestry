@@ -68,6 +68,8 @@ function titleStatus(status: 'pending' | 'ready'): SessionTitleStatus {
 const apiMocks = vi.hoisted(() => ({
   customFetch: vi.fn(),
 }))
+const toastMocks = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }))
+vi.mock('sonner', () => ({ toast: toastMocks }))
 const chatStreamMocks = vi.hoisted(() => ({
   current: null as { store: ChatTranscriptStore } | null,
 }))
@@ -82,6 +84,9 @@ vi.mock('@/components/chat/ChatStreamProvider', () => ({
 describe('ChatSessionSidebar', () => {
   beforeEach(() => {
     apiMocks.customFetch.mockReset()
+    toastMocks.success.mockReset().mockReturnValue('archive-toast')
+    toastMocks.error.mockReset()
+    toastMocks.dismiss.mockReset()
     chatStreamMocks.current = null
     vi.useRealTimers()
   })
@@ -386,6 +391,7 @@ describe('ChatSessionSidebar', () => {
 
   it('archives a chat without destructive confirmation and removes it from the active list', async () => {
     const onSessionArchived = vi.fn()
+    const onSessionSelect = vi.fn()
     const confirmSpy = vi.spyOn(window, 'confirm')
     apiMocks.customFetch.mockImplementation((url: string) => {
       if (url === '/agents/sessions?limit=2000') {
@@ -405,7 +411,7 @@ describe('ChatSessionSidebar', () => {
       <ChatSessionSidebar
         variant="embedded"
         currentSessionId="archive-session"
-        onSessionSelect={vi.fn()}
+        onSessionSelect={onSessionSelect}
         onNewSession={vi.fn()}
         onSessionArchived={onSessionArchived}
       />
@@ -426,7 +432,101 @@ describe('ChatSessionSidebar', () => {
     expect(onSessionArchived).toHaveBeenCalledWith('archive-session')
     expect(confirmSpy).not.toHaveBeenCalled()
     expect(screen.queryByText('Archive this plan')).not.toBeInTheDocument()
+    expect(toastMocks.success).toHaveBeenCalledWith(
+      'Chat archived',
+      expect.objectContaining({ duration: 5_000 })
+    )
+    const options = toastMocks.success.mock.calls[0][1]
+    expect(options.description).toBeUndefined()
+    render(
+      <>
+        {options.cancel}
+        {options.action}
+      </>
+    )
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    expect(onSessionSelect).toHaveBeenCalledWith('archive-session')
+    expect(toastMocks.dismiss).toHaveBeenCalledWith('archive-toast')
+    expect(
+      apiMocks.customFetch.mock.calls.filter(([, options]) => options?.method === 'PUT')
+    ).toHaveLength(1)
   })
+
+  it.each([false, true])(
+    'handles archive undo after the originating sidebar unmounts (failure: %s)',
+    async (fails) => {
+      let archived = false
+      let finishRestore!: () => void
+      const restored = sessionSummary({
+        id: 'undo-session',
+        title: 'Undo this archive',
+        isPinned: true,
+      })
+      apiMocks.customFetch.mockImplementation(
+        (url: string, options?: { body?: { is_archived: boolean } }) => {
+          if (url === '/agents/sessions?limit=2000')
+            return Promise.resolve(archived ? [] : [restored])
+          if (options?.body?.is_archived === false) {
+            return new Promise((resolve, reject) => {
+              finishRestore = () => {
+                if (fails) return reject(new Error('Restore unavailable'))
+                archived = false
+                resolve({
+                  session_id: 'undo-session',
+                  is_pinned: true,
+                  is_archived: false,
+                  archived_at: null,
+                })
+              }
+            })
+          }
+          archived = true
+          return Promise.resolve({ session_id: 'undo-session', is_pinned: true, is_archived: true })
+        }
+      )
+      const sidebar = render(
+        <ChatSessionSidebar currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} />
+      )
+      fireEvent.contextMenu(await screen.findByText('Undo this archive'))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Archive' }))
+      await waitFor(() =>
+        expect(toastMocks.success).toHaveBeenCalledWith('Chat archived', expect.anything())
+      )
+      const options = toastMocks.success.mock.calls[0][1]
+      sidebar.unmount()
+      render(
+        <>
+          <ChatSessionSidebar
+            currentSessionId=""
+            onSessionSelect={vi.fn()}
+            onNewSession={vi.fn()}
+          />
+          {options.cancel}
+        </>
+      )
+      await screen.findByText('No sessions found')
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+      expect(
+        apiMocks.customFetch.mock.calls.filter(
+          ([, options]) => options?.body?.is_archived === false
+        )
+      ).toHaveLength(1)
+      await act(async () => finishRestore())
+      if (fails) {
+        expect(toastMocks.error).toHaveBeenCalledWith('Could not restore chat', {
+          description: 'Restore unavailable',
+        })
+        expect(screen.queryByText('Undo this archive')).not.toBeInTheDocument()
+        expect(toastMocks.success).not.toHaveBeenCalledWith('Chat restored')
+      } else {
+        expect(await screen.findByText('Undo this archive')).toBeInTheDocument()
+        expect(screen.getByText('Pinned')).toBeInTheDocument()
+        expect(toastMocks.success).toHaveBeenCalledWith('Chat restored')
+      }
+    }
+  )
 
   it('pins a chat from the inline session action', async () => {
     apiMocks.customFetch.mockImplementation((url: string) => {

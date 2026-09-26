@@ -19,6 +19,22 @@ def identity_fragment(_i: SystemPromptInputs) -> str | None:
     return _UNIFIED
 
 
+def genui_fragment(_i: SystemPromptInputs) -> str | None:
+    from vestry.runtime.model_routing import ModelSlot, resolve
+
+    if resolve(ModelSlot.GENUI).enabled:
+        return get_prompt("strategist/genui-v1")
+    return (
+        "## Generative UI availability\n\n"
+        "Generative UI is disabled. No interactive chart will be created or changed "
+        "after your answer. When asked to generate or rearrange charts, explicitly "
+        "say this feature is turned off and can be enabled in AI models > "
+        "Generative UI. Do not say the requested layout has been applied. "
+        "Existing charts remain viewable. Use text or tables for data answers, "
+        "and do not query or recalculate data solely for a layout edit."
+    )
+
+
 def skill_fragment(i: SystemPromptInputs) -> str | None:
     return i.skill_runtime_section or None
 

@@ -16,6 +16,8 @@ from vestry.cli._runner import (
     run,
 )
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
+from vestry.market.engine import MarketDataEngine
+from vestry.market.tools import MarketDataProvider
 
 app = typer.Typer(help="Manage budgets.")
 
@@ -24,8 +26,15 @@ _VALID_COMPARISON_PERIOD_TYPES = {"day", "week", "month", "quarter", "year"}
 _VALID_WRITABLE_PERIOD_TYPES = {"month"}
 
 
-def _repo(ledger_id: str | None) -> LedgerBudgetRepository:
-    return LedgerBudgetRepository(ledger_id=ledger_id)
+def _repo(
+    ledger_id: str | None,
+    *,
+    market_data_provider: MarketDataProvider,
+) -> LedgerBudgetRepository:
+    return LedgerBudgetRepository(
+        ledger_id=ledger_id,
+        market_data_provider=market_data_provider,
+    )
 
 
 def _normalize_period_type(period_type: str, *, valid_values: set[str]) -> str:
@@ -52,7 +61,14 @@ def list_budgets(
         )
 
     try:
-        echo_json(run(_repo(ledger_id).list(period_type=normalized_period_type)))
+        echo_json(
+            run(
+                _repo(
+                    ledger_id,
+                    market_data_provider=MarketDataEngine(),
+                ).list(period_type=normalized_period_type)
+            )
+        )
     except Exception as exc:
         fail("Failed to list budgets.", details=str(exc))
 
@@ -82,7 +98,10 @@ def create_budget(
 
     try:
         row = run(
-            _repo(ledger_id).upsert(
+            _repo(
+                ledger_id,
+                market_data_provider=MarketDataEngine(),
+            ).upsert(
                 period_type=normalized_period_type,
                 period_value=period_value,
                 amount=amount_decimal,
@@ -114,7 +133,10 @@ def compare_budget(
 
     try:
         payload = run(
-            _repo(ledger_id).get_budget_vs_spending(
+            _repo(
+                ledger_id,
+                market_data_provider=MarketDataEngine(),
+            ).get_budget_vs_spending(
                 period_type=normalized_period_type,
                 period_value=period_value,
             )
@@ -140,7 +162,12 @@ def delete_budget(
     require_confirmation(yes=yes, action=f"Delete budget {budget_id}")
 
     try:
-        deleted = run(_repo(ledger_id).delete(budget_id))
+        deleted = run(
+            _repo(
+                ledger_id,
+                market_data_provider=MarketDataEngine(),
+            ).delete(budget_id)
+        )
         if not deleted:
             fail("Budget not found.")
         echo_json({"success": True, "message": "Budget deleted."})

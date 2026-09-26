@@ -36,10 +36,14 @@ def test_goal_router_exposes_only_the_revisioned_contract() -> None:
 
 
 @pytest.mark.asyncio
-async def test_portfolio_forwards_explicit_lifecycle_states(monkeypatch) -> None:
+async def test_portfolio_defaults_only_when_lifecycle_states_are_omitted(
+    monkeypatch,
+) -> None:
+    calls: list[tuple[str, ...]] = []
+
     class Service:
         async def portfolio(self, *, lifecycle_states: tuple[str, ...]):
-            assert lifecycle_states == ("active", "paused")
+            calls.append(lifecycle_states)
             return {
                 "goals": [],
                 "total": 0,
@@ -61,16 +65,15 @@ async def test_portfolio_forwards_explicit_lifecycle_states(monkeypatch) -> None
 
     monkeypatch.setattr(goal_router, "_get_assessment_service", lambda: Service())
 
-    result = await goal_router.get_goal_portfolio(
-        lifecycle_states=[
-            GoalLifecycleState.ACTIVE,
-            GoalLifecycleState.PAUSED,
-        ]
+    default_result = await goal_router.get_goal_portfolio()
+    explicit_result = await goal_router.get_goal_portfolio(
+        lifecycle_states=[GoalLifecycleState.ARCHIVED]
     )
 
-    assert result.total == 0
-    assert result.as_of == date(2026, 8, 7)
-    assert result.freshness.status.value == "fresh"
+    assert calls == [("active", "paused"), ("archived",)]
+    assert default_result.total == explicit_result.total == 0
+    assert default_result.as_of == explicit_result.as_of == date(2026, 8, 7)
+    assert default_result.freshness.status.value == "fresh"
 
 
 @pytest.mark.asyncio
@@ -87,9 +90,7 @@ async def test_batch_health_series_uses_one_service_request(monkeypatch) -> None
             end_date,
             include_partial,
         ):
-            calls.append(
-                (goal_ids, factor_keys, start_date, end_date, include_partial)
-            )
+            calls.append((goal_ids, factor_keys, start_date, end_date, include_partial))
             producer_scope = {
                 "scope_kind": "goal_health_series_batch",
                 "ledger_id": "ledger-1",

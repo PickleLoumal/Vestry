@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import pytest
 
+from tests.support.responses import assistant_message_events
 from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
 from vestry.attribution.references import ModelEvidenceReferenceIndex
@@ -119,7 +120,6 @@ async def test_tool_frontier_tracks_evidence_without_injecting_a_second_catalog(
     )
     from vestry.infrastructure.clients.responses_types import (
         ResponseCompleted,
-        ResponseTextDelta,
         ResponseToolCall,
     )
     from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeCompleted
@@ -142,7 +142,7 @@ async def test_tool_frontier_tracks_evidence_without_injecting_a_second_catalog(
                 ResponseCompleted(response_id="r1", usage={}),
             ],
             [
-                ResponseTextDelta(text=f"Balance {authored_value_1}. News [cite:v2]."),
+                *assistant_message_events(f"Balance {authored_value_1}. News [cite:v2]."),
                 ResponseCompleted(response_id="r2", usage={}),
             ],
         ]
@@ -186,18 +186,17 @@ async def test_recorded_dsml_variants_are_never_published_as_final_answers(artif
     from tests.test_model_tool_loop import _FakeResponsesClient, _tool_snapshot
     from vestry.infrastructure.clients.responses_types import (
         ResponseCompleted,
-        ResponseTextDelta,
     )
     from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeTextDelta
 
     client = _FakeResponsesClient(
         streams=[
             [
-                ResponseTextDelta(text=artifact),
+                *assistant_message_events(artifact),
                 ResponseCompleted(response_id="leak", usage={}),
             ],
             [
-                ResponseTextDelta(text="A supported answer."),
+                *assistant_message_events("A supported answer."),
                 ResponseCompleted(response_id="clean", usage={}),
             ],
         ]

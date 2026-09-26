@@ -88,6 +88,79 @@ def test_calendar_rule_clamps_day_31_to_each_month_end() -> None:
     ]
 
 
+@pytest.mark.parametrize("frequency", ["weekly", "monthly", "quarterly", "yearly"])
+def test_replacement_retires_unposted_old_dates_before_the_new_start(frequency):
+    old = replace(
+        _revision("old", effective_from=date(2026, 8, 2), effective_until=None),
+        frequency=frequency,
+    )
+    new = replace(
+        _revision("new", effective_from=date(2027, 10, 20), effective_until=None),
+        frequency=frequency,
+    )
+    revisions = replace_schedule_revisions((old,), new)
+    projection = project_schedule(
+        subscription_id="codex",
+        revisions=revisions,
+        posted_due_dates={date(2026, 8, 2)},
+        as_of=date(2026, 9, 21),
+    )
+    assert projection.outstanding == ()
+    assert projection.next_due.due_date == new.subscription_date
+    assert (
+        project_occurrences(
+            subscription_id="codex",
+            revisions=revisions,
+            start=date(2026, 9, 21),
+            end=date(2027, 10, 19),
+        )
+        == ()
+    )
+    assert revisions[0].revision_id == "old"
+
+
+def test_codex_monthly_change_skips_october_second_and_stays_idempotent():
+    revisions = replace_schedule_revisions(
+        (_revision("old", effective_from=date(2026, 8, 2), effective_until=None),),
+        _revision("new", effective_from=date(2026, 10, 20), effective_until=None),
+    )
+    paid = {date(2026, 8, 2), date(2026, 9, 2)}
+    for as_of in (date(2026, 9, 21), date(2026, 10, 2)):
+        projection = project_schedule(
+            subscription_id="codex",
+            revisions=revisions,
+            posted_due_dates=paid,
+            as_of=as_of,
+        )
+        assert projection.next_due.due_date == date(2026, 10, 20)
+        assert projection.outstanding == ()
+    paid.add(date(2026, 10, 20))
+    projection = project_schedule(
+        subscription_id="codex",
+        revisions=revisions,
+        posted_due_dates=paid,
+        as_of=date(2026, 10, 20),
+    )
+    assert projection.next_due.due_date == date(2026, 11, 20)
+    assert projection.outstanding == ()
+
+
+@pytest.mark.parametrize("open_count", [0, 2])
+def test_projection_requires_exactly_one_current_rule(open_count):
+    with pytest.raises(ValueError):
+        project_schedule(
+            subscription_id="sub",
+            revisions=tuple(
+                _revision(
+                    str(index), effective_from=date(2026, 8, 2), effective_until=None
+                )
+                for index in range(open_count)
+            ),
+            posted_due_dates=set(),
+            as_of=date(2026, 9, 21),
+        )
+
+
 def test_pause_interval_suppresses_occurrences_without_catch_up() -> None:
     revision = _revision(
         "monthly",
@@ -224,6 +297,15 @@ def test_cutover_boundary_prevents_backfill_without_changing_subscription_date()
     revision = replace(
         _revision("one", effective_from=date(2026, 3, 20), effective_until=None),
         effective_from=date(2026, 9, 9),
+    )
+    assert (
+        project_occurrences(
+            subscription_id="sub",
+            revisions=(revision,),
+            start=date(2026, 3, 20),
+            end=date(2026, 9, 9),
+        )
+        == ()
     )
     fixed = project_schedule(
         subscription_id="sub",

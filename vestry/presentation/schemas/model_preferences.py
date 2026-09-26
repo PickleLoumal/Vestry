@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class ModelOptionSchema(BaseModel):
     model_config = ConfigDict(strict=True)
 
-    provider: Literal["xai", "gemini", "glm", "deepseek", "qwen"]
+    provider: Literal["xai", "gemini", "glm", "deepseek", "qwen", "typesafe"]
     model: str
     label: str
     key: str
@@ -23,7 +23,7 @@ class ModelSlotStateSchema(BaseModel):
     group: str
     title: str
     description: str
-    provider: Literal["xai", "gemini", "glm", "deepseek", "qwen"]
+    provider: Literal["xai", "gemini", "glm", "deepseek", "qwen", "typesafe"]
     model: str
     label: str
     enabled: bool
@@ -45,7 +45,7 @@ class ModelSlotUpdateSchema(BaseModel):
     model_config = ConfigDict(strict=True)
 
     slot: str
-    provider: Literal["xai", "gemini", "glm", "deepseek", "qwen"]
+    provider: Literal["xai", "gemini", "glm", "deepseek", "qwen", "typesafe"]
     model: str
     enabled: bool | None = None
     mode: str | None = None

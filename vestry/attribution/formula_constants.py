@@ -20,9 +20,7 @@ _ANALYSIS_HORIZON_KEYS = frozenset(
         "month_count",
     }
 )
-_UNIT_CONVERSION_KEYS = frozenset(
-    {"value", "dimension", "provenance", "conversion"}
-)
+_UNIT_CONVERSION_KEYS = frozenset({"value", "dimension", "provenance", "conversion"})
 _CALENDAR_CONVERSIONS = {
     "months_per_year": Decimal("12"),
     "months_per_quarter": Decimal("3"),
@@ -122,9 +120,7 @@ def normalize_typed_formula_constant(
                 f"Formula input {name!r} day horizon cannot declare month_count"
             )
         if "day_count" not in raw or not str(raw.get("day_count") or "").strip():
-            raise ValueError(
-                f"Formula input {name!r} requires an explicit day_count"
-            )
+            raise ValueError(f"Formula input {name!r} requires an explicit day_count")
         day_count = str(raw["day_count"]).strip().lower()
         if day_count not in {"inclusive", "exclusive_start"}:
             raise ValueError(
@@ -234,8 +230,7 @@ def normalize_typed_formula_constant(
         )
 
     raise ValueError(
-        f"Formula input {name!r} requires evidence_ref or a supported "
-        "typed provenance"
+        f"Formula input {name!r} requires evidence_ref or a supported typed provenance"
     )
 
 

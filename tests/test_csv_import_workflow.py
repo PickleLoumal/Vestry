@@ -6,6 +6,11 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import UUID
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+from tests.support.model_preferences import (
+    EMPTY_MODEL_PREFERENCES_REPOSITORY,
+    StaticModelPreferencesRepository,
+)
 from vestry.imports import workflow as workflow_module
 from vestry.imports.contracts import CsvImportStatus
 from vestry.imports.errors import CsvReviewResolutionLeaseConflict
@@ -85,16 +90,15 @@ async def test_review_resolution_workflow_honors_actor_csv_model_preference(
                 token_usage=kwargs["token_usage"],
             )
 
-    async def load_preferences(_owner_user_id: str) -> UserModelPreferences:
-        return UserModelPreferences(
+    model_preferences_repository = StaticModelPreferencesRepository(
+        UserModelPreferences(
             overrides={
                 ModelSlot.CSV_IMPORT: SlotOverride(
-                    provider="glm",
-                    model="glm-5.1",
-                    enabled=True,
+                    provider="glm", model="glm-5.1", enabled=True
                 )
-            }
+            },
         )
+    )
 
     class RecordingResolver:
         def __init__(self, *, provider: str, model: str, mode: str) -> None:
@@ -154,11 +158,6 @@ async def test_review_resolution_workflow_honors_actor_csv_model_preference(
     monkeypatch.setattr(workflow_module, "PostgresCsvImportStore", RecordingStore)
     monkeypatch.setattr(
         workflow_module,
-        "load_actor_model_preferences",
-        load_preferences,
-    )
-    monkeypatch.setattr(
-        workflow_module,
         "load_actor_provider_credentials",
         load_credentials,
     )
@@ -187,6 +186,7 @@ async def test_review_resolution_workflow_honors_actor_csv_model_preference(
     )
 
     result = await workflow_module.run_csv_review_resolution(
+        model_preferences_repository=model_preferences_repository,
         run_id="00000000-0000-0000-0000-000000000124",
         session_id="00000000-0000-0000-0000-000000000123",
         owner_user_id="owner-7",
@@ -303,11 +303,6 @@ async def test_duplicate_review_delivery_is_ignored_before_provider_start(
     )
     monkeypatch.setattr(
         workflow_module,
-        "load_actor_model_preferences",
-        return_none,
-    )
-    monkeypatch.setattr(
-        workflow_module,
         "load_actor_provider_credentials",
         return_none,
     )
@@ -316,6 +311,7 @@ async def test_duplicate_review_delivery_is_ignored_before_provider_start(
     monkeypatch.setattr(workflow_module, "ledger_owner_scope", scope)
 
     result = await workflow_module.run_csv_review_resolution(
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         run_id="00000000-0000-0000-0000-000000000124",
         session_id="00000000-0000-0000-0000-000000000123",
         owner_user_id="owner-7",
@@ -444,11 +440,6 @@ async def test_review_resolution_transport_failure_terminalizes_the_run(
     monkeypatch.setattr(workflow_module, "resolve_selected_review_rows", resolve_rows)
     monkeypatch.setattr(
         workflow_module,
-        "load_actor_model_preferences",
-        return_none,
-    )
-    monkeypatch.setattr(
-        workflow_module,
         "load_actor_provider_credentials",
         return_none,
     )
@@ -463,6 +454,7 @@ async def test_review_resolution_transport_failure_terminalizes_the_run(
     monkeypatch.setattr(workflow_module, "ai_usage_scope", scope)
 
     result = await workflow_module.run_csv_review_resolution(
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         run_id="00000000-0000-0000-0000-000000000134",
         session_id="00000000-0000-0000-0000-000000000133",
         owner_user_id="owner-9",
@@ -488,7 +480,13 @@ async def test_commit_workflow_constructs_writer_with_current_identity_contract(
             return {}
 
     class RecordingTransactionWriter:
-        def __init__(self, *, owner_user_id: str) -> None:
+        def __init__(
+            self,
+            *,
+            market_data_provider: object,
+            owner_user_id: str,
+        ) -> None:
+            assert market_data_provider is CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
             writer_owner_ids.append(owner_user_id)
 
     class RecordingCommitService:
@@ -533,6 +531,7 @@ async def test_commit_workflow_constructs_writer_with_current_identity_contract(
         version=3,
         owner_user_id="owner-7",
         idempotency_key="commit-key",
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     assert writer_owner_ids == ["owner-7"]
@@ -599,6 +598,7 @@ async def test_commit_workflow_returns_preflight_blocks_to_review(monkeypatch) -
         version=3,
         owner_user_id="owner-7",
         idempotency_key="commit-key",
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     assert result == {
@@ -628,18 +628,10 @@ async def test_analysis_workflow_persists_unexpected_worker_failure(
         async def analyze_import(self, **_kwargs):
             raise RuntimeError("unexpected analysis failure")
 
-    async def load_preferences(_owner_user_id: str) -> UserModelPreferences:
-        return UserModelPreferences()
-
     async def load_credentials(_owner_user_id: str):
         return {}
 
     monkeypatch.setattr(workflow_module, "PostgresCsvImportStore", RecordingStore)
-    monkeypatch.setattr(
-        workflow_module,
-        "load_actor_model_preferences",
-        load_preferences,
-    )
     monkeypatch.setattr(
         workflow_module,
         "load_actor_provider_credentials",
@@ -652,9 +644,11 @@ async def test_analysis_workflow_persists_unexpected_worker_failure(
     )
 
     result = await workflow_module.run_csv_import_analysis(
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         session_id="00000000-0000-0000-0000-000000000123",
         version=3,
         owner_user_id="owner-7",
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     assert result == {
@@ -709,6 +703,7 @@ async def test_commit_workflow_persists_unexpected_worker_failure(monkeypatch) -
         version=3,
         owner_user_id="owner-7",
         idempotency_key="commit-key",
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     assert result == {
@@ -725,3 +720,20 @@ async def test_commit_workflow_persists_unexpected_worker_failure(monkeypatch) -
             "error": "unexpected commit failure",
         }
     ]
+
+
+def test_duplicate_evidence_dependencies_do_not_expand_selected_rows():
+    from tests.test_csv_import_review_resolver import _row
+
+    row = _row(
+        1,
+        duplicate={
+            "matches": [
+                {"transaction_id": "csv-row:1"},
+                {"transaction_id": "csv-row:2"},
+                {"transaction_id": "ledger-id"},
+                {"transaction_id": "csv-row:invalid"},
+            ]
+        },
+    )
+    assert workflow_module._review_resolution_dependency_row_numbers((row,), {}) == {2}

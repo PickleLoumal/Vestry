@@ -341,7 +341,7 @@ const PermissionFooter = ({
   onDecision,
 }: {
   isRemember: boolean
-  pendingAction: PendingAction
+  pendingAction: CompactDecisionPendingAction
   onDecision: (approved: boolean) => void
 }) => (
   <CardFooter

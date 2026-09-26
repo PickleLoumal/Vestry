@@ -24,6 +24,7 @@ import {
   useCreateCategory,
   useDeleteCategory,
   useReorderCategories,
+  useUndoDeleteCategory,
   useUpdateCategory,
 } from '@/features/categories/hooks'
 import type { CategoryRecord, CategoryType } from '@/features/categories/types'
@@ -56,6 +57,7 @@ export function CategoriesPage() {
   const createCategory = useCreateCategory()
   const updateCategory = useUpdateCategory()
   const deleteCategory = useDeleteCategory()
+  const undoDeleteCategory = useUndoDeleteCategory()
   const bulkDeleteCategories = useBulkDeleteCategories()
   const reorderCategories = useReorderCategories()
 
@@ -142,13 +144,39 @@ export function CategoriesPage() {
   const confirmDelete = async () => {
     if (!deleteTarget) return
     try {
-      await deleteCategory.mutateAsync(deleteTarget.id)
+      const undoToken = await deleteCategory.mutateAsync(deleteTarget.id)
       setSelectedIds((prev) => {
         const next = new Set(prev)
         next.delete(deleteTarget.id)
         return next
       })
-      toast.success('Category deleted')
+      let undoing = false
+      const toastId = toast.success('Category removed', {
+        duration: 5_000,
+        cancel: undoToken ? (
+          <Button
+            size="xs"
+            variant="outline"
+            className="ml-auto rounded-full"
+            onClick={() => {
+              if (undoing) return
+              undoing = true
+              void undoDeleteCategory
+                .mutateAsync(undoToken)
+                .then(() => {
+                  toast.dismiss(toastId)
+                  toast.success('Category restored')
+                })
+                .catch((error) => {
+                  toast.dismiss(toastId)
+                  toast.error('Could not undo', { description: getErrorMessage(error) })
+                })
+            }}
+          >
+            Undo
+          </Button>
+        ) : undefined,
+      })
       setDeleteTarget(null)
     } catch (error) {
       toast.error('Could not delete category', { description: getErrorMessage(error) })
@@ -215,7 +243,8 @@ export function CategoriesPage() {
             <header className="mb-8">
               <h1 className="text-2xl font-medium tracking-[-0.03em] text-zinc-950">Categories</h1>
               <p className="mt-2 text-sm leading-6 text-zinc-500">
-                Organize transactions with reusable groups and nested labels.
+                Moving or removing categories clears their affected budgets from this month onward.
+                Historical transactions keep their original grouping.
               </p>
             </header>
 
@@ -231,7 +260,7 @@ export function CategoriesPage() {
                 typeFilter={typeFilter}
                 onQueryChange={setQuery}
                 onTypeFilterChange={setTypeFilter}
-                disabled={!canonicalLedger}
+                disabled={!canonicalLedger || categoriesQuery.isLoading || categoriesQuery.isError}
                 disableNewLabel={availableGroups.length === 0}
                 onNewGroup={() => setDraft({ mode: 'group', defaultType: defaultDraftType })}
                 onNewLabel={() =>
@@ -246,6 +275,19 @@ export function CategoriesPage() {
 
             {categoriesQuery.isLoading ? (
               <div className="py-16 text-center text-sm text-zinc-500">Loading categories…</div>
+            ) : categoriesQuery.isError ? (
+              <div role="alert" className="py-16 text-center text-sm text-zinc-500">
+                <p>Could not load categories. Please try again.</p>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="mt-3"
+                  disabled={categoriesQuery.isFetching}
+                  onClick={() => void categoriesQuery.refetch()}
+                >
+                  Retry
+                </Button>
+              </div>
             ) : (
               <div className="-ml-[72px] -mr-16 w-[calc(100%+8.5rem)] min-w-0 overflow-x-auto pl-[72px] pr-16">
                 <CategoryTreeTable
@@ -272,7 +314,39 @@ export function CategoriesPage() {
                       setDraft(null)
                       if (created.parent_id) setActiveGroupId(created.parent_id)
                       setFocusNameId(created.id)
-                      toast.success(input.parent_id ? 'Label created' : 'Group created')
+                      let undoing = false
+                      const toastId = toast.success(input.parent_id ? 'Label created' : 'Group created', {
+                        description: created.full_path,
+                        duration: 5_000,
+                        cancel: (
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            className="ml-auto rounded-full"
+                            onClick={() => {
+                              if (undoing) return
+                              undoing = true
+                              void deleteCategory
+                                .mutateAsync(created.id)
+                                .then(() => {
+                                  toast.dismiss(toastId)
+                                  setFocusNameId((current) =>
+                                    current === created.id ? null : current
+                                  )
+                                  toast.success('Category addition undone')
+                                })
+                                .catch((error) => {
+                                  toast.dismiss(toastId)
+                                  toast.error('Could not undo', {
+                                    description: getErrorMessage(error),
+                                  })
+                                })
+                            }}
+                          >
+                            Undo
+                          </Button>
+                        ),
+                      })
                     } catch (error) {
                       toast.error('Could not create category', {
                         description: getErrorMessage(error),
@@ -303,12 +377,10 @@ export function CategoriesPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {deleteTarget?.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              {(deleteTarget?.transaction_count ?? 0) > 0
-                ? `This category is used by ${deleteTarget?.transaction_count} transaction${
-                    deleteTarget?.transaction_count === 1 ? '' : 's'
-                  } and cannot be deleted because its financial history must be preserved.`
-                : 'This category can be deleted only when it has no budget, installment, subscription, journal, or transaction history.'}{' '}
-              Groups with child labels cannot be deleted until every child is included or moved.
+              Referenced categories will be archived so their history stays intact. Unused
+              categories will be deleted. Affected category budgets are cleared from this month
+              onward; earlier budgets, total budgets and tag budgets are preserved. Move or remove
+              child labels first, and reassign any active subscriptions or installments.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -321,7 +393,6 @@ export function CategoriesPage() {
               <Button
                 type="button"
                 className="bg-zinc-900 text-white hover:bg-zinc-800"
-                disabled={(deleteTarget?.transaction_count ?? 0) > 0}
                 onClick={() => void confirmDelete()}
               >
                 Delete

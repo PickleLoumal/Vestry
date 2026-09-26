@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from decimal import Decimal
 from uuid import UUID
 
@@ -9,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from tests.support.model_preferences import EMPTY_MODEL_PREFERENCES_REPOSITORY
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.routers import transactions
 from vestry.presentation.schemas.transactions import (
@@ -31,6 +31,9 @@ def _isolate_actor_provider_credentials(monkeypatch) -> None:
 def _transactions_app() -> FastAPI:
     app = FastAPI()
     app.include_router(transactions.router, prefix="/transactions")
+    app.dependency_overrides[transactions.get_model_preferences_repository] = (
+        lambda: EMPTY_MODEL_PREFERENCES_REPOSITORY
+    )
     app.dependency_overrides[get_current_user] = lambda: CurrentUser(
         id=UUID("00000000-0000-0000-0000-000000000001"),
         username="dev-token",
@@ -61,7 +64,7 @@ def _suggestion_payload() -> dict[str, object]:
         "top_account_confidence": "high",
         "top_category_confidence": "medium",
         "match_count": 3,
-        "match_basis": "llm_rerank",
+        "match_basis": "jev_choice",
         "top_account": top_account,
         "top_category": top_category,
         "top_accounts": [top_account],
@@ -90,7 +93,7 @@ def _suggestion_payload() -> dict[str, object]:
             "transaction-3",
         ],
         "description_signal": "Lunch",
-        "match_strategy": "llm_rerank",
+        "match_strategy": "jev_choice",
         "overall_score": 0.92,
         "top_account_score": 0.92,
         "top_category_score": 0.84,
@@ -144,7 +147,7 @@ def test_suggest_defaults_returns_validated_bookkeeping_defaults(
         "transaction-2",
         "transaction-3",
     ]
-    assert body["match_strategy"] == "llm_rerank"
+    assert body["match_strategy"] == "jev_choice"
     assert body["candidate_source"] == "model_canonical"
     assert body["ledger_id"] == "ledger-1"
 
@@ -272,21 +275,77 @@ def test_suggest_defaults_maps_service_errors(
     assert response.json()["detail"] == str(error)
 
 
-def test_suggestion_stream_keeps_partial_result_before_failure(monkeypatch) -> None:
+def test_suggestions_returns_one_json_result_without_partial_updates(
+    monkeypatch,
+) -> None:
     class _DefaultsService:
         async def suggest(self, **kwargs):
-            kwargs["on_update"](_suggestion_payload())
-            raise TimeoutError("provider timed out")
+            assert "on_update" not in kwargs
+            return _suggestion_payload()
 
     monkeypatch.setattr(
         transactions, "_get_defaults_service", lambda: _DefaultsService()
     )
     response = TestClient(_transactions_app()).post(
-        "/transactions/suggest-defaults?stream=true",
+        "/transactions/suggest-defaults",
         json={"query": "地铁", "transaction_type": "expense"},
-        headers={"Authorization": "Bearer dev-token"},
     )
     assert response.status_code == 200
-    events = [json.loads(line) for line in response.text.splitlines()]
-    assert [event["type"] for event in events] == ["suggestion", "error"]
-    assert events[0]["data"]["top_account"]["name"] == "HSBC One"
+    assert response.headers["content-type"] == "application/json"
+    assert response.json()["top_account"]["name"] == "HSBC One"
+
+
+@pytest.mark.asyncio
+async def test_browser_disconnect_cancels_provider_request(monkeypatch):
+    import asyncio
+    import json
+
+    entered, cancelled = asyncio.Event(), asyncio.Event()
+
+    class Service:
+        async def suggest(self, **_kwargs):
+            entered.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.set()
+
+    monkeypatch.setattr(transactions, "_get_defaults_service", Service)
+    delivered = False
+
+    async def receive():
+        nonlocal delivered
+        if not delivered:
+            delivered = True
+            return {
+                "type": "http.request",
+                "body": json.dumps(
+                    {"query": "coffee", "transaction_type": "expense"}
+                ).encode(),
+                "more_body": False,
+            }
+        await entered.wait()
+        return {"type": "http.disconnect"}
+
+    messages = []
+
+    async def send(message):
+        messages.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/transactions/suggest-defaults",
+        "raw_path": b"/transactions/suggest-defaults",
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"content-type", b"application/json")],
+        "client": ("test", 123),
+        "server": ("test", 80),
+    }
+    await asyncio.wait_for(_transactions_app()(scope, receive, send), timeout=2)
+    assert cancelled.is_set()
+    assert messages[0]["status"] == 499

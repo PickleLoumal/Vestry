@@ -1,169 +1,78 @@
 ---
 name: pf-financial-planning
-display_name: "financial-planning"
-version: "1"
+display_name: Financial planning
+version: "2"
 priority: 72
-enabled_by_default: true
-description: "Plan and manage the finances of a solopreneur business. Use when creating budgets, forecasting revenue and expenses, building a P&L, planning for cash flow, setting financial targets, or preparing for financial decision-making. Covers budgeting frameworks, cash flow management, profit margins, expe…"
-when_to_use: "Use when creating budgets, forecasting revenue and expenses, building a P&L, planning for cash flow, setting financial targets, or preparing for financial decision-making. Covers budgeting frameworks, cash flow management, profit margins,…"
-context: inline
+description: "Build an evidence-backed household or owner-operated-business financial plan covering cash flow, budgets, reserves, targets, and decision scenarios."
+when_to_use: "Use for financial baselines, budgets, revenue and expense forecasts, cash planning, reserve targets, owner compensation, break-even analysis, or recurring financial reviews."
+allowed_tools:
+  - quant_get_balance
+  - quant_get_cashflow
+  - quant_get_income
+  - quant_get_expenses
+  - ledger_transactions_query
+  - ledger_upcoming_payments_read
+  - budget_get_plan
+  - budget_analyze_execution
+  - budget_history_read
+  - market_fx_rates
+  - web_search
+  - analysis_exec
+  - analysis_write
 ---
 
-# Financial Planning
+# Financial planning
 
-## Overview
-Most solopreneurs avoid financial planning until something goes wrong — a surprise tax bill, a month where expenses eat all revenue, or a decision made without understanding the numbers. This playbook gives you a lightweight but rigorous financial system that takes 30 minutes to set up and 15 minutes per month to maintain. No accounting degree required.
+Before applying this Skill, call `Skill` again with
+`{"skill":"pf-financial-planning","resource":"domain-method.md"}`. The
+companion domain method is mandatory for method selection, calculations,
+validation, and interpretation.
 
----
+Confirm whether the plan covers a household, owner-operated business, or both;
+the planning as-of date; currency; time horizon; recurring and one-time cash
+flows; owner draw or compensation; tax jurisdiction; reserve policy; and the
+user's goals and constraints. Keep business and personal scopes separate, then
+show any explicit transfer between them.
 
-## Step 1: Set Up Your Financial Reality Baseline
+Use canonical Quant, Ledger, upcoming-payment, and Budget reads for Vestry
+facts. Use `budget_history_read` for completed-month comparisons and keep the
+partial current month distinct. Use `web_search` only for current external
+rules, rates, deadlines, or planning research, preferring official sources.
+Use `market_fx_rates` for a dated cited conversion.
 
-Before planning, know where you actually stand right now.
+Use `analysis_exec` to build the baseline, normalize recurring and lumpy cash
+flows, calculate margins and break-even revenue, forecast cash, model
+collections and payment timing, compare budget with actuals, derive reserve
+ranges, calculate target gaps, and run downside/base/upside scenarios. Show
+assumptions and sensitivity instead of treating generic percentage rules as
+facts. Missing income, expense, tax, or timing data remains unavailable rather
+than becoming a zero or a favorable state.
 
-**Gather these numbers (estimate if you don't have exact figures):**
-- Monthly revenue (average of last 3 months if you have history; projected if pre-revenue)
-- Monthly fixed expenses (rent/co-working, tools/subscriptions, insurance, hosting, internet — things that don't change month to month)
-- Monthly variable expenses (marketing spend, contractor payments, per-transaction fees, travel — things that fluctuate)
-- One-time expenses coming up in the next 6 months (equipment, legal, conferences, annual subscriptions)
-- Personal income need (the minimum you need to pay yourself each month to cover personal living costs)
+Return the current baseline, monthly plan, cash-flow forecast, reserve and
+runway view, financial targets, scenario risks, prioritized decisions,
+monitoring cadence, and evidence appendix. Recommendations do not mutate a
+budget or ledger. A requested plan, table, chart, CSV, or spreadsheet is a
+sourced analysis artifact.
 
-**Write these down. This is your baseline. Everything else in this playbook builds on it.**
+## Analysis contract
 
----
+Use only Vestry tools for facts. Resolve searchable reads by exact name with
+`tool_search` and invoke them through `use_tool`. Every `analysis_exec` input
+must be `{name, selection, evidence_ref}`: choose `value` for one canonical
+quantity or literal, `record` for its complete evidence row, or `result` for
+the full immutable tool result. User goals, off-ledger cash flows, and planning
+assumptions require current-turn evidence references.
 
-## Step 2: Build Your Monthly Budget
+Each projected JSON file listed in `$VESTRY_DATA_DIR/_manifest.json` contains `{schema_version, selection, data, anchor}`. Read the files listed in `$VESTRY_DATA_DIR/_manifest.json` and inspect `anchor` for source, ledger/entity,
+currency, unit, period, and scope semantics. Publish derived values with
+`$VESTRY_RESULTS_PATH`, including unit, currency when applicable, precision, rounding,
+and comparison scope. The runtime binds the complete inherited data manifest
+and execution receipt automatically. Use any installed language or CLI that
+preserves the required numerical semantics; Python `decimal` is a suitable
+default for exact arithmetic.
 
-A budget is simply: how much money do you plan to spend in each category, and how much do you plan to bring in?
-
-**Budget structure:**
-
-```
-MONTHLY BUDGET
-==============
-
-REVENUE
-  Product/Service Revenue:        $________
-  Secondary Revenue Streams:      $________
-  TOTAL REVENUE:                  $________
-
-EXPENSES — FIXED
-  Hosting & Infrastructure:       $________
-  Tools & Software:               $________
-  Insurance:                      $________
-  Legal / Professional Services:  $________
-  Other Fixed:                    $________
-  TOTAL FIXED:                    $________
-
-EXPENSES — VARIABLE
-  Marketing & Advertising:        $________
-  Contractor / Freelancer:        $________
-  Payment Processing Fees:        $________
-  Travel & Events:                $________
-  Education & Learning:           $________
-  Other Variable:                 $________
-  TOTAL VARIABLE:                 $________
-
-TOTAL EXPENSES:                   $________  (Fixed + Variable)
-
-GROSS PROFIT:                     $________  (Revenue - Expenses)
-
-OWNER SALARY (your pay):          $________
-
-NET PROFIT (retained in business):$________  (Gross Profit - Owner Salary)
-```
-
-**Rules:**
-- Marketing budget should be 10-20% of revenue (or a fixed dollar amount if pre-revenue — treat it as an investment with expected ROI).
-- Owner salary should be set first, then expenses fit around it. If expenses + salary > revenue, something must be cut or revenue must grow.
-- Always budget a 10-15% buffer for unexpected costs. Unexpected things always happen.
-
----
-
-## Step 3: Cash Flow Forecasting
-
-Revenue on paper is not cash in your account. Cash flow timing is what actually keeps a business alive.
-
-**Monthly cash flow forecast (do this 3 months ahead):**
-
-```
-CASH FLOW FORECAST
-==================
-                        Month 1    Month 2    Month 3
-Starting Cash:          $________  $________  $________
-+ Revenue In:           $________  $________  $________
-- Expenses Out:         $________  $________  $________
-= Ending Cash:          $________  $________  $________
-```
-
-**Cash flow timing rules:**
-- Revenue often comes in AFTER the work is done (invoices have Net-15 or Net-30 terms). Budget for this lag.
-- Some expenses are lumpy (annual subscriptions, quarterly contractor payments). Spread these into monthly equivalents in your budget so you're not surprised.
-- Keep a cash reserve of 2-3 months of expenses. This is your runway buffer. Without it, one bad month can threaten the business.
-
-**Cash flow danger signals:**
-- Ending cash drops below 1 month of expenses → urgent. Cut spending or accelerate collections immediately.
-- Revenue is growing but cash is flat → you're spending everything you earn. Examine variable expenses.
-- Revenue is lumpy (big months, dead months) → smooth it out with recurring revenue models or build a larger cash reserve.
-
----
-
-## Step 4: Set Financial Targets
-
-Targets give you something to measure against and decisions to make when you're off track.
-
-**Set targets at three horizons:**
-
-**Monthly targets:**
-- Minimum revenue to cover expenses + salary
-- Marketing spend cap
-- New customer acquisition count
-
-**Quarterly targets:**
-- Revenue growth rate (e.g., 10-15% quarter over quarter)
-- Profit margin target (aim for 30-50% net margin as a solopreneur)
-- Cash reserve target (build toward 3 months of expenses)
-
-**Annual targets:**
-- Total annual revenue
-- Total annual profit
-- Owner salary / total compensation target
-- Business milestones (launch date, customer count, revenue milestone)
-
-**When you miss a target:** Don't panic. Analyze why. Was it a bad assumption? An external factor? A controllable mistake? Adjust the plan, not just the target.
-
----
-
-## Step 5: Track Monthly (The 15-Minute Review)
-
-At the end of every month, spend 15 minutes on this review:
-
-1. **Actual vs. Budget:** Compare every line in your budget to what actually happened. Where did you overspend? Underspend?
-2. **Revenue vs. Target:** Did you hit your revenue target? If not, why?
-3. **Cash position:** What's your current cash balance? Are you above or below your reserve target?
-4. **One action:** Based on this review, identify ONE financial action for next month. (e.g., "Reduce contractor spend by $500", "Raise prices on new customers", "Collect overdue invoice from Client X")
-
-**Tools for tracking:** A shared Google Sheet is sufficient for most solopreneurs. Dedicated tools (QuickBooks, FreshBooks, Wave) add value once revenue exceeds $5K/month or you have complex expenses. Wave is free and handles basic bookkeeping well.
-
----
-
-## Step 6: Tax Planning (Integrated, Not Afterthought)
-
-Tax is an expense like any other. Budget for it monthly — not just once a year in a panic.
-
-**Solopreneur tax budget rule:** Set aside 25-30% of every revenue payment into a separate "tax savings" account. This covers:
-- Self-employment tax (Social Security + Medicare)
-- Federal and state income tax
-- Quarterly estimated tax payments (due Jan 15, Apr 15, Jun 15, Sep 15 in the US)
-
-**If you're outside the US:** Tax rules vary enormously by country. The percentage may differ but the principle is the same — set aside a fixed percentage of revenue immediately, before you spend it.
-
-**If you haven't been doing this and owe back taxes:** Calculate the total owed, divide by the months until the deadline, and set that aside each month. Do not ignore it.
-
----
-
-## Financial Planning Mistakes to Avoid
-- Treating revenue as profit. Revenue minus expenses = profit. Many solopreneurs conflate the two.
-- Not paying yourself a salary. If you don't pay yourself, you don't know if the business is actually profitable for YOU.
-- Ignoring taxes until April (or your country's equivalent). Tax surprises are the #1 financial crisis for solopreneurs.
-- Budgeting optimistically. Budget conservatively on revenue (assume less), aggressively on expenses (assume more). Positive surprises are much better than negative ones.
-- Never revisiting the budget. A budget set in January is stale by March. Update monthly.
+Continue a `running` execution with `analysis_write`; use `analysis_write` with `terminate: true` only
+when its result is no longer needed. Create files with `$VESTRY_OUTPUTS_DIR` and
+expose requested files with `$VESTRY_RESULTS_PATH`. Never install packages, invoke
+a shell or external application, access private storage, or call providers
+from Python.

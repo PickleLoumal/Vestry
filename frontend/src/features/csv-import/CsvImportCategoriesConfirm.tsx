@@ -620,13 +620,13 @@ export function CsvImportCategoriesConfirm({
     <div className="relative flex min-h-0 flex-1 flex-col" data-testid="csv-categories-confirm">
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-8 pb-24 lg:px-8">
         <div className="mx-auto w-full max-w-4xl">
-          <p className="text-[11px] font-normal text-zinc-500">Step 2 of 2 · Categories</p>
+          <p className="onboarding-detail text-zinc-500">Step 2 of 2 · Categories</p>
           {csvMode ? (
             <>
-              <h2 className="mt-1 text-xl font-medium tracking-[-0.03em] text-zinc-950">
+              <h2 className="onboarding-title mt-1 text-zinc-950">
                 Confirm your category tree
               </h2>
-              <p className="mt-2 text-xs leading-5 text-zinc-500">
+              <p className="onboarding-copy mt-2 text-zinc-500">
                 This tree was read from the category column in your file. Rename, recolor, or
                 regroup anything before it is created in your ledger.
               </p>
@@ -634,12 +634,12 @@ export function CsvImportCategoriesConfirm({
             </>
           ) : (
             <>
-              <h2 className="mt-1 text-xl font-medium tracking-[-0.03em] text-zinc-950">
+              <h2 className="onboarding-title mt-1 text-zinc-950">
                 {strategyContext === 'blank'
                   ? 'Choose a category template'
                   : 'Pick a category setup'}
               </h2>
-              <p className="mt-2 text-xs leading-5 text-zinc-500">
+              <p className="onboarding-copy mt-2 text-zinc-500">
                 {strategyContext === 'blank'
                   ? 'Start with a ready-made category tree. You can rename anything before using it.'
                   : 'This file has no category column, so transactions arrive uncategorized. Start from one of these suggested trees — you can rename anything before confirming.'}

@@ -3,12 +3,13 @@ import { MoneyParts } from '@/components/common/MoneyParts'
 import { ChevronRightIcon } from '@/components/ui/Icons'
 import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
-import type { MaterializedToolEvidence } from '@/shared/api/attribution'
 import { normalizeToolDisplay } from '@/shared/api/streaming'
 import type { LogChunk, NormalizedToolDisplay, UsageSummary } from '@/shared/api/streaming'
+import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { CodexAnalysisShell } from '../../components/codex/CodexAnalysisShell'
 import { useChatScrollLayoutChange } from './ChatScrollLayoutContext'
 import { CommentaryDisclosure } from './CommentaryDisclosure'
 import {
@@ -582,31 +583,6 @@ const renderExpenseTable = (data: ExpenseTableData): ReactNode => {
     </VestryDataTable>
   )
 }
-
-const renderFormulaResultsTable = (items: IndicatorValueItem[]): ReactNode => (
-  <VestryDataTable aria-label="Formula results">
-    <colgroup>
-      <col className="w-[58%]" />
-      <col className="w-[42%]" />
-    </colgroup>
-    <thead>
-      <tr>
-        <th scope="col">Result</th>
-        <th scope="col" className="text-right">
-          Value
-        </th>
-      </tr>
-    </thead>
-    <tbody>
-      {items.map((item, index) => (
-        <tr key={`${index}-${item.indicator}`}>
-          <th scope="row">{formatIndicatorLabel(item.indicator)}</th>
-          <td className="text-right tabular-nums text-zinc-700">{indicatorValueToText(item)}</td>
-        </tr>
-      ))}
-    </tbody>
-  </VestryDataTable>
-)
 
 const ledgerTransactionRowsFromMetadata = (
   toolName: string | null,
@@ -1435,93 +1411,6 @@ const standardToolTablesFromMetadata = (
     ]
   }
 
-  if (name === 'scoring_anomaly_detection') {
-    const anomalies = toRecordArray(metadata.anomalies)
-    if (anomalies.length === 0) return []
-    return [
-      {
-        ariaLabel: 'Spending anomalies',
-        columns: [
-          { key: 'period', label: 'Period' },
-          { key: 'value', label: 'Value', align: 'right' },
-          { key: 'score', label: 'Z-score', align: 'right' },
-        ],
-        rows: anomalies.map((anomaly, index) => ({
-          key: toStringValue(anomaly.label) ?? `anomaly-${index}`,
-          cells: {
-            period: textCell(anomaly.label),
-            value: money(anomaly.value, metadata.reporting_currency),
-            score: textCell(anomaly.zscore),
-          },
-        })),
-      },
-    ]
-  }
-
-  if (name === 'travel_budget_builder') {
-    const scenarios = toRecordArray(metadata.scenarios)
-    if (scenarios.length === 0) return []
-    return [
-      {
-        ariaLabel: 'Travel budgets',
-        columns: [
-          { key: 'scenario', label: 'Scenario' },
-          { key: 'subtotal', label: 'Subtotal', align: 'right' },
-          { key: 'contingency', label: 'Contingency', align: 'right' },
-          { key: 'total', label: 'Trip total', align: 'right' },
-          { key: 'remaining', label: 'Remaining', align: 'right' },
-        ],
-        rows: scenarios.map((scenario, index) => ({
-          key: toStringValue(scenario.scenario_name) ?? `travel-budget-${index}`,
-          cells: {
-            scenario: textCell(scenario.scenario_name),
-            subtotal: money(scenario.subtotal_before_contingency, scenario.currency),
-            contingency: money(scenario.contingency, scenario.currency),
-            total: money(scenario.trip_total, scenario.currency),
-            remaining: money(scenario.remaining_to_pay, scenario.currency),
-          },
-        })),
-      },
-    ]
-  }
-
-  if (name === 'travel_scenario_compare') {
-    const scenarios = toRecordArray(metadata.scenarios)
-    if (scenarios.length === 0) return []
-    return [
-      {
-        ariaLabel: 'Travel scenarios',
-        columns: [
-          { key: 'scenario', label: 'Scenario' },
-          { key: 'total', label: 'Trip total', align: 'right' },
-          { key: 'recovery', label: 'Recovery' },
-          { key: 'assetShare', label: 'Liquid asset share', align: 'right' },
-          { key: 'threshold', label: 'Within threshold' },
-        ],
-        rows: scenarios.map((scenario, index) => ({
-          key: toStringValue(scenario.name) ?? `travel-scenario-${index}`,
-          cells: {
-            scenario: textCell(scenario.name),
-            total: money(scenario.trip_total, metadata.currency),
-            recovery: textCell(
-              toNumberValue(scenario.recovery_months) != null
-                ? `${scenario.recovery_months} months`
-                : null
-            ),
-            assetShare: {
-              value:
-                toNumberValue(scenario.spend_to_liquid_assets_ratio) != null
-                  ? (toNumberValue(scenario.spend_to_liquid_assets_ratio) ?? 0) * 100
-                  : null,
-              format: 'percent',
-            },
-            threshold: textCell(scenario.is_within_threshold === true ? 'Yes' : 'No'),
-          },
-        })),
-      },
-    ]
-  }
-
   if (name === 'goal_factor_catalog_read') {
     const factors = toRecordArray(metadata.factors)
     if (factors.length === 0) return []
@@ -1903,25 +1792,54 @@ type ToolDisplayData = {
 const asRecord = (v: unknown): Record<string, unknown> | null =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null
 
-const formatFormulaResultValue = (
-  computed: string,
-  unit: string | null,
-  currency: string | null,
-  perUnit: string | null
-): string => {
-  const numericValue = Number(computed)
-  const formattedValue = Number.isFinite(numericValue)
-    ? formatNumber(numericValue, { maximumFractionDigits: Math.abs(numericValue) < 1 ? 4 : 2 })
-    : computed
+type AnalysisCommandDisplay = {
+  command: string
+  output: string
+  status: 'running' | 'succeeded' | 'failed' | 'cancelled'
+  exitCode: number | null
+}
 
-  if (unit === 'currency') {
-    const amount = currency ? `${currency} ${formattedValue}` : formattedValue
-    return perUnit ? `${amount} / ${perUnit}` : amount
+const appendAnalysisLog = (current: string, addition: string): string => {
+  if (!addition) return current
+  if (!current) return addition
+  return `${current}${current.endsWith('\n') ? '' : '\n'}${addition}`
+}
+
+const analysisCommandDisplayFromMetadata = (
+  toolName: string | null,
+  details: ToolActivityDetails | null,
+  metadata: MetadataValue
+): AnalysisCommandDisplay | null => {
+  const normalizedToolName = toolName?.split('.').pop()
+  if (normalizedToolName !== 'analysis_exec' && normalizedToolName !== 'analysis_write') {
+    return null
   }
-  if (unit === 'percentage') return `${formattedValue}%`
-  if (unit === 'month') return `${formattedValue} ${numericValue === 1 ? 'month' : 'months'}`
-  if (unit === 'day') return `${formattedValue} ${numericValue === 1 ? 'day' : 'days'}`
-  return formattedValue
+  const argumentsValue = asRecord(details?.arguments) ?? asRecord(metadata.arguments)
+  const command = toStringValue(metadata.command) ?? toStringValue(argumentsValue?.cmd)
+  if (!command) return null
+
+  const stdout = toStringValue(asRecord(metadata.stdout)?.text) ?? ''
+  const stderr = toStringValue(asRecord(metadata.stderr)?.text) ?? ''
+  const rawStatus = toStringValue(metadata.status)
+  const status: AnalysisCommandDisplay['status'] =
+    rawStatus === 'running'
+      ? 'running'
+      : rawStatus === 'succeeded'
+        ? 'succeeded'
+        : rawStatus === 'cancelled'
+          ? 'cancelled'
+          : rawStatus === 'failed' || details?.status === 'error'
+            ? 'failed'
+            : details?.status === 'success'
+              ? 'succeeded'
+              : 'running'
+
+  return {
+    command,
+    output: appendAnalysisLog(stdout, stderr),
+    status,
+    exitCode: toNumberValue(metadata.exit_code),
+  }
 }
 
 const extractToolDisplayData = (
@@ -1933,18 +1851,6 @@ const extractToolDisplayData = (
   if (!toolName) return out
   const prefix = toolName.split('.').pop() ?? toolName
 
-  const pushNum = (
-    obj: Record<string, unknown>,
-    key: string,
-    label: string,
-    fmt: (v: number) => string
-  ) => {
-    const v = toNumberValue(obj[key])
-    if (v != null) {
-      out.indicatorValues.push({ indicator: label, value: fmt(v) })
-    }
-  }
-
   const pushMoney = (
     obj: Record<string, unknown>,
     key: string,
@@ -1955,32 +1861,6 @@ const extractToolDisplayData = (
     if (value != null) {
       out.indicatorValues.push({ indicator: label, value, currency })
     }
-  }
-
-  const fmtRunwayMo = (v: number) => `${formatNumber(v, { maximumFractionDigits: 1 })} months`
-
-  const pushRunway = (
-    obj: Record<string, unknown>,
-    monthsKey: string,
-    stateKey: string,
-    label: string,
-    horizonKey = 'projection_horizon_months'
-  ) => {
-    const state = obj[stateKey]
-    if (state === 'not_depleting') {
-      out.indicatorValues.push({ indicator: label, value: 'not depleting' })
-      return
-    }
-    if (state === 'beyond_horizon') {
-      const horizon = obj[horizonKey]
-      const value =
-        typeof horizon === 'number' && Number.isFinite(horizon)
-          ? `more than ${formatNumber(horizon, { maximumFractionDigits: 0 })} months`
-          : 'beyond projection horizon'
-      out.indicatorValues.push({ indicator: label, value })
-      return
-    }
-    pushNum(obj, monthsKey, label, fmtRunwayMo)
   }
 
   // ── quant_get_balance ──
@@ -2087,26 +1967,20 @@ const extractToolDisplayData = (
     }
   }
 
-  // ── quant_get_budget_diagnostics ──
-  if (prefix === 'quant_get_budget_diagnostics') {
-    const diagnostics = asRecord(meta.budget_diagnostics)
-    const currency = toStringValue(diagnostics?.currency) ?? reportingCurrency
-    for (const category of toRecordArray(diagnostics?.categories)) {
+  // ── budget_history_read ──
+  if (prefix === 'budget_history_read') {
+    const history = asRecord(meta.budget_history)
+    const currency = toStringValue(history?.currency) ?? reportingCurrency
+    for (const category of toRecordArray(history?.categories)) {
       const label = toStringValue(category.category)
       if (!label) continue
-      const group = toStringValue(category.category_type) ?? 'category'
-      const average = toNumberValue(category.average)
-      if (average != null) {
-        out.indicatorValues.push({ indicator: `${label} average`, value: average, currency, group })
-      }
-      const reserve = toNumberValue(category.reserve_hint)
-      if (reserve != null) {
-        out.indicatorValues.push({
-          indicator: `${label} reserve`,
-          value: reserve,
-          currency,
-          group,
-        })
+      const monthlyAmounts = asRecord(category.monthly_amounts)
+      if (!monthlyAmounts) continue
+      for (const month of Object.keys(monthlyAmounts).sort()) {
+        const amount = toNumberValue(monthlyAmounts[month])
+        if (amount != null) {
+          out.indicatorValues.push({ indicator: label, value: amount, currency, group: month })
+        }
       }
     }
   }
@@ -2130,184 +2004,10 @@ const extractToolDisplayData = (
     }
   }
 
-  // ── normalized drawdown tools ──
-  if (prefix === 'quant_analyze_drawdown' || prefix === 'risk_analyze_drawdown') {
-    const currency = toStringValue(meta.reporting_currency) ?? reportingCurrency
-    pushMoney(meta, 'current_net_worth', 'Current Net Worth', currency)
-    pushMoney(meta, 'peak_to_trough_loss_amount', 'Peak-To-Trough Loss', currency)
-    pushMoney(meta, 'worst_month_loss_amount', 'Worst Month Loss', currency)
-    pushMoney(meta, 'liquid_assets_at_trough', 'Liquid Assets At Trough', currency)
-    const formatRatio = (value: number) => formatPercentValue(value * 100)
-    pushNum(meta, 'peak_to_trough_loss_pct', 'Peak-To-Trough Loss', formatRatio)
-    pushNum(meta, 'worst_month_return_pct', 'Worst Month Return', formatRatio)
-    pushNum(meta, 'months_to_recover', 'Recovery', fmtRunwayMo)
-  }
-
-  if (prefix === 'cashflow_simulate_life_event') {
-    const currency = toStringValue(meta.reporting_currency) ?? reportingCurrency
-    const eventType = toStringValue(meta.event_type)
-    if (eventType)
-      out.indicatorValues.push({ indicator: 'Event', value: formatResultState(eventType) })
-    pushRunway(meta, 'runway_before', 'runway_before_state', 'Runway Before')
-    pushRunway(meta, 'runway_after', 'runway_after_state', 'Runway After')
-    pushMoney(meta, 'monthly_impact', 'Monthly Impact', currency)
-    pushNum(meta, 'recovery_months', 'Recovery', fmtRunwayMo)
-    const statusChange = toStringValue(meta.status_change)
-    if (statusChange) out.indicatorValues.push({ indicator: 'Status Change', value: statusChange })
-  }
-
-  if (prefix === 'cashflow_bankruptcy_prob') {
-    const currency = toStringValue(meta.reporting_currency) ?? reportingCurrency
-    pushNum(meta, 'bankruptcy_probability', 'Bankruptcy Probability', (value) =>
-      formatPercentValue(value * 100)
-    )
-    pushMoney(meta, 'median_final_assets', 'Median Final Assets', currency)
-    pushMoney(meta, 'percentile_5', '5th Percentile', currency)
-    pushMoney(meta, 'percentile_95', '95th Percentile', currency)
-    pushNum(meta, 'num_simulations', 'Simulations', (value) => formatNumber(value))
-  }
-
-  if (prefix === 'risk_portfolio_analysis') {
-    const formatRatio = (value: number) => formatPercentValue(value * 100)
-    pushNum(meta, 'cvar_95', 'CVaR 95', formatRatio)
-    pushNum(meta, 'var_95', 'VaR 95', formatRatio)
-    pushNum(meta, 'max_drawdown', 'Maximum Drawdown', formatRatio)
-    pushNum(meta, 'volatility', 'Annualized Volatility', formatRatio)
-    pushNum(meta, 'sharpe_ratio', 'Sharpe Ratio', (value) =>
-      formatNumber(value, { maximumFractionDigits: 2 })
-    )
-  }
-
-  if (prefix === 'risk_optimize_allocation') {
-    for (const [group, values] of [
-      ['current_allocation', asRecord(meta.current_allocation)],
-      ['recommended_allocation', asRecord(meta.recommended_allocation)],
-    ] as const) {
-      if (!values) continue
-      for (const [ticker, rawValue] of Object.entries(values)) {
-        const value = toNumberValue(rawValue)
-        if (value != null) {
-          out.indicatorValues.push({
-            indicator: ticker,
-            value: formatPercentValue(value * 100),
-            group,
-          })
-        }
-      }
-    }
-  }
-
-  if (prefix === 'risk_stress_test') {
-    const formatRatio = (value: number) => formatPercentValue(value * 100)
-    const scenario = toStringValue(meta.scenario)
-    if (scenario)
-      out.indicatorValues.push({ indicator: 'Scenario', value: formatResultState(scenario) })
-    pushNum(meta, 'portfolio_return', 'Portfolio Return', formatRatio)
-    pushNum(meta, 'max_drawdown', 'Maximum Drawdown', formatRatio)
-    pushNum(meta, 'worst_month_return', 'Worst Month Return', formatRatio)
-    pushNum(meta, 'recovery_months', 'Recovery', fmtRunwayMo)
-  }
-
-  if (prefix === 'valuation_debt_score') {
-    const currency = toStringValue(meta.reporting_currency) ?? reportingCurrency
-    pushMoney(meta, 'monthly_mortgage_payment', 'Monthly Mortgage Payment', currency)
-    pushMoney(meta, 'total_debt_service', 'Total Debt Service', currency)
-    pushNum(meta, 'dscr', 'Debt Service Coverage Ratio', (value) =>
-      formatNumber(value, { maximumFractionDigits: 2 })
-    )
-    pushNum(meta, 'quality_score', 'Debt Quality Score', (value) =>
-      formatNumber(value, { maximumFractionDigits: 1 })
-    )
-  }
-
-  if (prefix === 'travel_recovery_plan') {
-    const recovery = asRecord(meta.recovery)
-    const currency = toStringValue(meta.currency) ?? reportingCurrency
-    if (recovery) {
-      pushMoney(recovery, 'cash_recovery_gap', 'Cash Recovery Gap', currency)
-      pushMoney(recovery, 'monthly_recovery_capacity', 'Monthly Recovery Capacity', currency)
-      pushMoney(
-        recovery,
-        'recommended_monthly_recovery_amount',
-        'Recommended Monthly Recovery',
-        currency
-      )
-      pushNum(recovery, 'cash_recovery_months', 'Cash Recovery', fmtRunwayMo)
-      pushNum(recovery, 'debt_payoff_months', 'Debt Payoff', fmtRunwayMo)
-      pushNum(recovery, 'overall_recovery_months', 'Overall Recovery', fmtRunwayMo)
-    }
-  }
-
-  // ── valuation_prepay_vs_invest ──
-  if (prefix === 'valuation_prepay_vs_invest') {
-    const currency = toStringValue(meta.reporting_currency) ?? reportingCurrency
-    pushMoney(meta, 'prepay_npv', 'Prepay NPV', currency)
-    pushMoney(meta, 'invest_npv', 'Invest NPV', currency)
-    pushMoney(meta, 'net_benefit_invest_over_prepay', 'Net Benefit', currency)
-    pushMoney(meta, 'investment_final_value', 'Investment Final Value', currency)
-    pushNum(meta, 'prepay_irr_percent', 'Prepay IRR', formatPercentValue)
-    pushNum(meta, 'invest_irr_percent', 'Invest IRR', formatPercentValue)
-    const recommendation = toStringValue(meta.recommendation)
-    if (recommendation) {
-      out.indicatorValues.push({
-        indicator: 'Recommendation',
-        value: formatResultState(recommendation),
-      })
-    }
-  }
-
-  // ── scoring_burn_stats ──
-  if (prefix === 'scoring_burn_stats') {
-    const currency = toStringValue(meta.reporting_currency) ?? reportingCurrency
-    pushMoney(meta, 'mean', 'Mean Burn', currency)
-    pushMoney(meta, 'median', 'Median Burn', currency)
-    pushMoney(meta, 'std', 'Standard Deviation', currency)
-    pushMoney(meta, 'mad', 'Median Absolute Deviation', currency)
-    const volatility = toStringValue(meta.volatility)
-    if (volatility) out.indicatorValues.push({ indicator: 'Volatility', value: volatility })
-    for (const observation of toRecordArray(meta.observations)) {
-      const period = toStringValue(observation.period)
-      const burn = toNumberValue(observation.burn)
-      if (period && burn != null) {
-        out.indicatorValues.push({
-          indicator: period,
-          value: burn,
-          currency,
-          group: 'monthly_burn',
-        })
-      }
-    }
-  }
-
-  // ── quant_eval_formula — publish only named, user-facing results ──
-  if (prefix === 'quant_eval_formula') {
-    const results = Array.isArray(meta.results) ? meta.results : []
-    for (const [index, value] of results.entries()) {
-      const result = asRecord(value)
-      if (!result) continue
-      const label = toStringValue(result.label) ?? `Calculation ${index + 1}`
-      if (result.ok === true) {
-        const computed = toStringValue(result.computed)
-        if (!computed) continue
-        out.indicatorValues.push({
-          indicator: label,
-          value: formatFormulaResultValue(
-            computed,
-            toStringValue(result.unit),
-            toStringValue(result.currency),
-            toStringValue(result.per_unit)
-          ),
-        })
-      } else if (result.ok === false) {
-        out.indicatorValues.push({ indicator: label, value: 'Could not calculate' })
-      }
-    }
-  }
-
-  // ── quant_deep_scan — summary metrics + health status ──
+  // ── quant_deep_scan — metric summary + health status ──
   if (prefix === 'quant_deep_scan') {
-    // `summary` is a lightweight extract that survives _HEAVY_KEYS stripping
-    const s = asRecord(meta.summary)
+    // `metric_summary` keeps timeline metrics separate from the full report.
+    const s = asRecord(meta.metric_summary)
     if (s) {
       const currency =
         toStringValue(s.reporting_currency) ??
@@ -2317,9 +2017,6 @@ const extractToolDisplayData = (
       pushMoney(s, 'total_assets', 'Total Assets', currency)
       pushMoney(s, 'total_liabilities', 'Liabilities', currency)
       pushMoney(s, 'avg_burn', 'Avg Burn', currency)
-      if (typeof s.volatility === 'string') {
-        out.indicatorValues.push({ indicator: 'Volatility', value: s.volatility })
-      }
       const emergencyMonths =
         typeof s.zero_income_emergency_coverage_months === 'number'
           ? s.zero_income_emergency_coverage_months
@@ -2330,29 +2027,18 @@ const extractToolDisplayData = (
           value: `${formatNumber(emergencyMonths, { maximumFractionDigits: 1 })} months`,
         })
       }
-      const runwayMonths =
-        typeof s.net_burn_runway_months === 'number' ? s.net_burn_runway_months : s.runway_months
-      const mo = typeof runwayMonths === 'number' ? runwayMonths : null
+      const mo = typeof s.net_burn_runway_months === 'number' ? s.net_burn_runway_months : null
       const runwayState =
         typeof s.net_burn_runway_state === 'string' ? s.net_burn_runway_state : null
       if (runwayState === 'not_depleting') {
         out.indicatorValues.push({ indicator: 'Net-Burn Runway', value: 'not depleting' })
-      } else if (runwayState === 'beyond_horizon') {
-        out.indicatorValues.push({
-          indicator: 'Net-Burn Runway',
-          value: 'beyond projection horizon',
-        })
       } else if (mo != null && Number.isFinite(mo)) {
         out.indicatorValues.push({
           indicator: 'Net-Burn Runway',
           value: `${formatNumber(mo, { maximumFractionDigits: 0 })} months`,
         })
       }
-      const runwayStatus =
-        typeof s.net_burn_runway_status === 'string' ? s.net_burn_runway_status : s.runway_status
-      if (typeof runwayStatus === 'string') {
-        out.indicatorValues.push({ indicator: 'Net-Burn Status', value: runwayStatus })
-      }
+      pushMoney(s, 'monthly_net_burn', 'Monthly Net Burn', currency)
       const savingsRate = s.savings_rate_percent
       if (typeof savingsRate === 'number' && Number.isFinite(savingsRate)) {
         out.indicatorValues.push({
@@ -2360,89 +2046,19 @@ const extractToolDisplayData = (
           value: `${formatNumber(savingsRate, { maximumFractionDigits: 1 })}%`,
         })
       }
-      pushMoney(s, 'shock_net', 'Shock Net', currency)
-      if (typeof s.recovery_months === 'number' && (s.recovery_months as number) > 0) {
-        out.indicatorValues.push({
-          indicator: 'Recovery',
-          value: `${s.recovery_months} months`,
-        })
-      }
-    }
-  }
-
-  // ── quant_simulate_spending — health status ──
-  if (prefix === 'quant_simulate_spending') {
-    const h = asRecord(meta.health)
-    if (h && typeof h.status === 'string') {
-      out.reasoning = `Health: ${h.status}`
-    }
-    const report = asRecord(meta.report)
-    const sim = asRecord(meta.simulation) ?? asRecord(report?.simulation)
-    if (sim) {
-      pushRunway(
-        sim,
-        'emergency_coverage_post_months',
-        'emergency_coverage_post_state',
-        'Zero-Income Coverage After Spend'
-      )
-      pushRunway(
-        sim,
-        'net_burn_runway_post_months',
-        'net_burn_runway_post_state',
-        'Net-Burn Runway After Spend'
-      )
-      pushNum(sim, 'recovery_months_to_restore_spend', 'Recovery To Restore Spend', fmtRunwayMo)
-    }
-  }
-
-  // ── cashflow_project_runway ──
-  if (prefix === 'cashflow_project_runway') {
-    if (typeof meta.status === 'string') {
-      out.indicatorValues.push({ indicator: 'Status', value: formatResultState(meta.status) })
-    }
-    pushRunway(meta, 'base_scenario_months', 'base_scenario_state', 'Income-Stable Runway')
-    pushRunway(meta, 'optimistic_scenario_months', 'optimistic_scenario_state', 'Optimistic Runway')
-    pushRunway(
-      meta,
-      'pessimistic_scenario_months',
-      'pessimistic_scenario_state',
-      'Pessimistic Runway'
-    )
-    const inputSnapshot = asRecord(meta.input_snapshot)
-    const runwayCurrency = toStringValue(meta.reporting_currency) ?? reportingCurrency
-    const pushRunwayInput = (key: string, label: string) => {
-      const input = asRecord(inputSnapshot?.[key])
-      if (!input) return
-      const value = toNumberValue(input.value)
-      if (value == null) return
-      out.indicatorValues.push({ indicator: label, value, currency: runwayCurrency })
-    }
-    pushRunwayInput('liquid_assets', 'Liquid Assets')
-    pushRunwayInput('monthly_income', 'Monthly Income')
-    pushRunwayInput('monthly_expense', 'Monthly Expense')
-    pushRunwayInput('monthly_net_burn', 'Monthly Net Burn')
-    const bp = meta.bankruptcy_probability
-    if (typeof bp === 'number' && Number.isFinite(bp)) {
-      out.indicatorValues.push({
-        indicator: 'Bankruptcy Prob',
-        value: formatPercentValue(bp * 100),
-      })
     }
   }
 
   // ── market_fx_rates ──
   if (prefix === 'market_fx_rates') {
-    const r = asRecord(meta.rates)
-    if (r) {
-      for (const pair of Object.keys(r).sort().slice(0, 6)) {
-        const rate = r[pair]
-        if (typeof rate === 'number' && Number.isFinite(rate)) {
-          out.indicatorValues.push({
-            indicator: pair,
-            value: formatNumber(rate, { maximumFractionDigits: 4 }),
-          })
-        }
-      }
+    const rate = toNumberValue(meta.rate)
+    const base = toStringValue(meta.base_currency)
+    const quote = toStringValue(meta.quote_currency)
+    if (rate != null && base && quote) {
+      out.indicatorValues.push({
+        indicator: `${base} → ${quote}`,
+        value: `${formatNumber(rate, { maximumFractionDigits: 6 })} ${quote}/${base}`,
+      })
     }
   }
 
@@ -2472,30 +2088,26 @@ const extractToolDisplayData = (
     }
   }
 
-  // ── Scout tools + market_snapshot: extracted_price + market_data → ticker_values ──
-  if (
-    prefix === 'market_snapshot' ||
-    prefix === 'market_quote_history' ||
-    prefix.startsWith('scout_')
-  ) {
-    const scoutPriceCurrency =
+  // ── Canonical quote history: market_data → ticker_values ──
+  if (prefix === 'market_quote_history') {
+    const marketPriceCurrency =
       typeof meta.price_currency === 'string' ? meta.price_currency.trim().toUpperCase() : ''
     // extracted_price → single indicator
     const ep = meta.extracted_price
-    if (typeof ep === 'number' && Number.isFinite(ep) && scoutPriceCurrency) {
+    if (typeof ep === 'number' && Number.isFinite(ep) && marketPriceCurrency) {
       out.indicatorValues.push({
         indicator: 'Extracted Price',
-        value: `${scoutPriceCurrency} ${formatNumber(ep, { maximumFractionDigits: 0 })}`,
+        value: `${marketPriceCurrency} ${formatNumber(ep, { maximumFractionDigits: 0 })}`,
       })
     }
     // price_breakdown → indicators
     const pb = asRecord(meta.price_breakdown)
-    if (pb && scoutPriceCurrency) {
+    if (pb && marketPriceCurrency) {
       for (const [label, amount] of Object.entries(pb)) {
         if (typeof amount === 'number' && Number.isFinite(amount)) {
           out.indicatorValues.push({
             indicator: label,
-            value: `${scoutPriceCurrency} ${formatNumber(amount, { maximumFractionDigits: 0 })}`,
+            value: `${marketPriceCurrency} ${formatNumber(amount, { maximumFractionDigits: 0 })}`,
           })
         }
       }
@@ -3237,7 +2849,6 @@ const structuredToolVerb = (display: ToolDisplayMetadata, isActive = false): str
 const renderStructuredToolHeaderAction = (
   display: ToolDisplayMetadata,
   chevron: ReactNode | null,
-  action: string,
   isActive = false
 ) => {
   const label = display.label?.trim() || null
@@ -3405,6 +3016,11 @@ export const ToolActivityRow = ({
   const outputMetadata = asRecord(details?.output)
   const metadata = mergeToolResultMetadata(eventMetadata, outputMetadata)
   const effectiveToolName = toStringValue(metadata.tool_name) ?? toolName
+  const analysisCommandDisplay = analysisCommandDisplayFromMetadata(
+    effectiveToolName,
+    details,
+    metadata
+  )
   const metadataKeys = Object.keys(metadata).sort()
   const display = toToolDisplayMetadata(metadata.display)
   const resultText = toolResultText(details, display)
@@ -3428,10 +3044,6 @@ export const ToolActivityRow = ({
   const indicatorValues =
     directIndicators.length > 0 ? directIndicators : toolDisplay.indicatorValues
   const expenseTableData = expenseTableDataFromIndicators(indicatorValues)
-  const formulaTableData =
-    effectiveToolName?.split('.').pop() === 'quant_eval_formula' && indicatorValues.length > 0
-      ? indicatorValues
-      : null
   const ledgerTransactionRows = ledgerTransactionRowsFromMetadata(effectiveToolName, metadata)
   const ledgerAccountRows = ledgerAccountRowsFromMetadata(effectiveToolName, metadata)
   const toolSearchRows = toolSearchRowsFromMetadata(effectiveToolName, metadata)
@@ -3443,14 +3055,6 @@ export const ToolActivityRow = ({
   ]
   const reasoning = toStringValue(metadata.reasoning) ?? toolDisplay.reasoning
   const artifactRef = display?.artifact_ref ?? null
-  const shockProfile = toStringValue(metadata.shock_profile)
-  const shockIncomeDropPct = toNumberValue(metadata.shock_income_drop_pct)
-  const shockExpenseIncreasePct = toNumberValue(metadata.shock_expense_increase_pct)
-  const shockIncomeDisplay =
-    shockIncomeDropPct != null ? formatPercentValue(-shockIncomeDropPct * 100) : null
-  const shockExpenseDisplay =
-    shockExpenseIncreasePct != null ? formatPercentValue(shockExpenseIncreasePct * 100) : null
-  const hasShockParams = Boolean(shockProfile || shockIncomeDisplay || shockExpenseDisplay)
   const sourceItems =
     webSearchDetails && webSearchDetails.sources.length > 0
       ? webSearchDetails.sources.map((source) => ({
@@ -3488,7 +3092,7 @@ export const ToolActivityRow = ({
       indicatorValues.length ||
       artifactRef ||
       reasoning ||
-      hasShockParams ||
+      analysisCommandDisplay ||
       ledgerTransactionRows.length > 0 ||
       ledgerAccountRows.length > 0 ||
       toolSearchRows.length > 0 ||
@@ -3529,10 +3133,10 @@ export const ToolActivityRow = ({
     </motion.span>
   )
   const header = display
-    ? renderStructuredToolHeaderAction(display, chevronControl, displayAction, shouldShimmer)
+    ? renderStructuredToolHeaderAction(display, chevronControl, shouldShimmer)
     : renderAlignedToolHeaderAction(displayAction, chevronControl, shouldShimmer)
   const staticHeader = display
-    ? renderStructuredToolHeaderAction(display, null, displayAction, shouldShimmer)
+    ? renderStructuredToolHeaderAction(display, null, shouldShimmer)
     : renderAlignedToolHeaderAction(displayAction, null, shouldShimmer)
   const headerWithVisual = (
     <span className="vcw-tool-header-contents">
@@ -3563,12 +3167,15 @@ export const ToolActivityRow = ({
       goalPortfolioRows.length ||
       standardToolTables.length
   )
-  const hasPrimaryResult = Boolean(resultText || hasStructuredPrimaryResult)
+  const hasPrimaryResult = Boolean(
+    (resultText && !analysisCommandDisplay) || hasStructuredPrimaryResult
+  )
   const metadataPanel = (
     <div className="vcw-tool-detail-panel vestry-type-detail">
+      {analysisCommandDisplay ? <CodexAnalysisShell {...analysisCommandDisplay} /> : null}
       {hasPrimaryResult ? (
         <div
-          className={`vcw-tool-result-surface${expenseTableData || formulaTableData || tickerValues.length || indicatorValues.length || ledgerTransactionRows.length || ledgerAccountRows.length || toolSearchRows.length || goalPortfolioRows.length || standardToolTables.length ? ' vcw-tool-result-table-surface' : ''}`}
+          className={`vcw-tool-result-surface${expenseTableData || tickerValues.length || indicatorValues.length || ledgerTransactionRows.length || ledgerAccountRows.length || toolSearchRows.length || goalPortfolioRows.length || standardToolTables.length ? ' vcw-tool-result-table-surface' : ''}`}
         >
           {resultText && !hasStructuredPrimaryResult ? (
             <div className="vcw-tool-result-summary whitespace-pre-wrap break-words">
@@ -3583,9 +3190,7 @@ export const ToolActivityRow = ({
             <div className="vcw-tool-result-content">
               {expenseTableData
                 ? renderExpenseTable(expenseTableData)
-                : formulaTableData
-                  ? renderFormulaResultsTable(formulaTableData)
-                  : renderIndicatorValuesContent(indicatorValues)}
+                : renderIndicatorValuesContent(indicatorValues)}
             </div>
           ) : null}
           {showIndicators ? (
@@ -3625,7 +3230,7 @@ export const ToolActivityRow = ({
           <div className="space-y-1">
             {details.artifacts.map((artifact) => (
               <div key={artifact.artifact_id} className="text-zinc-600">
-                {artifact.title ?? artifact.artifact_id}
+                {artifact.name}
                 <span className="ml-2 text-zinc-400">{artifact.kind}</span>
               </div>
             ))}
@@ -3682,30 +3287,6 @@ export const ToolActivityRow = ({
             {artifactRef.fetch_tool_name ? (
               <span className="text-zinc-400 text-[11px]">{artifactRef.fetch_tool_name}</span>
             ) : null}
-          </div>
-        )}
-      {hasShockParams &&
-        renderMetaRow(
-          'Shock',
-          <div className="flex flex-wrap gap-x-4 gap-y-1">
-            {shockProfile && (
-              <span>
-                <span className="text-zinc-500">Profile</span>
-                <span className="ml-2 font-mono text-zinc-700 tracking-tight">{shockProfile}</span>
-              </span>
-            )}
-            {shockIncomeDisplay && (
-              <span>
-                <span className="text-zinc-500">Income</span>
-                <span className="ml-2 text-zinc-700 tabular-nums">{shockIncomeDisplay}</span>
-              </span>
-            )}
-            {shockExpenseDisplay && (
-              <span>
-                <span className="text-zinc-500">Expense</span>
-                <span className="ml-2 text-zinc-700 tabular-nums">{shockExpenseDisplay}</span>
-              </span>
-            )}
           </div>
         )}
       {reasoning && renderMetaRow('Reason', <span className="text-zinc-500">{reasoning}</span>)}

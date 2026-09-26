@@ -20,6 +20,8 @@ import { Popover, PopoverContent, PopoverTrigger } from './popover'
 /** Shared surface for Popover content and caret-anchored shells (e.g. @-mentions). */
 export const vestrySelectionMenuRadiusClassName = 'rounded-[14px]'
 
+export const vestrySelectionMenuOptionClassName = '-mx-2 flex h-7 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[-0.01em] text-zinc-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300'
+
 export const vestrySelectionMenuShellClassName = `${vestrySelectionMenuRadiusClassName} border border-zinc-200/90 bg-white px-3 pt-2 pb-1 text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.05),0_14px_36px_rgba(0,0,0,0.12)]`
 
 const CASCADE_VIEWPORT_MARGIN = 3
@@ -156,7 +158,7 @@ export function VestrySelectionMenuOption({
       type="button"
       aria-pressed={selected}
       className={cn(
-        '-mx-2 flex h-7 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[-0.01em] text-zinc-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
+        vestrySelectionMenuOptionClassName,
         icon != null && 'h-8',
         active ? 'bg-zinc-100/90' : 'hover:bg-zinc-100/90',
         className

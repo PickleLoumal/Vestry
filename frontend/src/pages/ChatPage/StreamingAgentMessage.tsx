@@ -3,7 +3,7 @@ import {
   prepareEvidencePreview,
 } from '@/components/widgets/AttributedAnswerRenderer'
 import { answerPresentation } from '@/components/widgets/answerPresentation'
-import type { MaterializedToolEvidence } from '@/shared/api/attribution'
+import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
 import {
   Children,
   type ReactNode,

@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
 
+from tests.support.analysis_runtime import (
+    CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+    CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+    construction_only_proposal_service,
+)
 from vestry.application.services.bookkeeping_defaults_contract import (
+    validate_bookkeeping_defaults_materialized_result,
     validate_bookkeeping_defaults_result,
 )
 from vestry.domain.entities.transaction import Transaction, TransactionType
@@ -55,7 +62,7 @@ def _tx(
         category_path=category_path,
         category_name=category_name,
         tags=list(tags or []),
-        created_at=datetime(2026, 3, 1, 12, 0, tzinfo=timezone.utc),
+        created_at=datetime(2026, 3, 1, 12, 0, tzinfo=UTC),
     )
 
 
@@ -109,13 +116,23 @@ async def test_suggest_prefers_hsbc_for_mcdonalds_and_amount(
         fake_get_all,
     )
 
-    out = await BookkeepingDefaultsService().suggest(
+    out = await BookkeepingDefaultsService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    ).suggest(
         query="\u8bb0\u8d26:\u665a\u991358\u9ea6\u5f53\u52b3",
         amount=58,
         transaction_type="expense",
         as_of=date(2026, 3, 31),
     )
     validate_bookkeeping_defaults_result(out)
+    materialized = validate_bookkeeping_defaults_materialized_result(
+        {
+            **out,
+            "evidence": [],
+            "tool_name": "bookkeeping_suggest_defaults",
+        }
+    )
+    assert materialized["tool_name"] == "bookkeeping_suggest_defaults"
     assert set(out["matched_transaction_ids"]) >= {
         item["transaction_id"] for item in out["recent_matches"]
     }
@@ -171,7 +188,9 @@ async def test_suggest_does_not_infer_a_category_from_amount_alone(
         fake_get_all,
     )
 
-    out = await BookkeepingDefaultsService().suggest(
+    out = await BookkeepingDefaultsService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    ).suggest(
         query="午餐106.9",
         amount=106.9,
         transaction_type="expense",
@@ -183,7 +202,7 @@ async def test_suggest_does_not_infer_a_category_from_amount_alone(
 
 
 @pytest.mark.asyncio
-async def test_suggested_tags_exclude_backend_workflow_markers(
+async def test_suggested_tags_include_only_canonical_business_tags(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import vestry.application.services.bookkeeping_defaults as bd_mod
@@ -200,7 +219,7 @@ async def test_suggested_tags_exclude_backend_workflow_markers(
             source_name="Visa Gold",
             category_id="category-1",
             category_path="App subscriptions / Productivity",
-            tags=["subscription", "auto_post", "fixed"],
+            tags=["Fixed Expenses", "personal"],
         )
     ]
 
@@ -209,7 +228,9 @@ async def test_suggested_tags_exclude_backend_workflow_markers(
 
     monkeypatch.setattr(bd_mod.LedgerTransactionRepository, "get_all", fake_get_all)
 
-    result = await BookkeepingDefaultsService().suggest(
+    result = await BookkeepingDefaultsService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    ).suggest(
         query="Linear subscription",
         amount=Decimal("80"),
         transaction_type="expense",
@@ -217,8 +238,7 @@ async def test_suggested_tags_exclude_backend_workflow_markers(
     )
 
     assert result["suggested_tags"] == ["Fixed Expenses"]
-    assert "subscription" not in result["suggested_tags"]
-    assert "auto_post" not in result["suggested_tags"]
+    assert "personal" not in result["suggested_tags"]
 
 
 @pytest.mark.asyncio
@@ -271,7 +291,9 @@ async def test_suggest_matches_short_chinese_lifestyle_description_without_same_
 
     monkeypatch.setattr(bd_mod.LedgerTransactionRepository, "get_all", fake_get_all)
 
-    out = await BookkeepingDefaultsService().suggest(
+    out = await BookkeepingDefaultsService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    ).suggest(
         query="午餐",
         amount=Decimal("150.40"),
         transaction_type="expense",
@@ -317,7 +339,9 @@ async def test_suggest_amount_only_boost_does_not_block_text_match(
 
     monkeypatch.setattr(bd_mod.LedgerTransactionRepository, "get_all", fake_get_all)
 
-    out = await BookkeepingDefaultsService().suggest(
+    out = await BookkeepingDefaultsService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    ).suggest(
         query="早餐麦当劳",
         amount=Decimal("999.00"),
         transaction_type="expense",
@@ -368,7 +392,9 @@ async def test_suggest_keeps_overall_low_when_account_evidence_is_split(
 
     monkeypatch.setattr(bd_mod.LedgerTransactionRepository, "get_all", fake_get_all)
 
-    out = await BookkeepingDefaultsService().suggest(
+    out = await BookkeepingDefaultsService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    ).suggest(
         query="午餐",
         amount=Decimal("150.40"),
         transaction_type="expense",
@@ -411,7 +437,9 @@ async def test_suggest_applies_new_matcher_to_income_rows(
 
     monkeypatch.setattr(bd_mod.LedgerTransactionRepository, "get_all", fake_get_all)
 
-    out = await BookkeepingDefaultsService().suggest(
+    out = await BookkeepingDefaultsService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    ).suggest(
         query="四月工资",
         amount=Decimal("50000.00"),
         transaction_type="income",
@@ -467,8 +495,10 @@ async def test_suggest_does_not_replace_description_with_same_amount_history(
         fake_get_all,
     )
 
-    out = await BookkeepingDefaultsService().suggest(
-        query="地铁",
+    out = await BookkeepingDefaultsService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    ).suggest(
+        query="代写定金200",
         amount=200,
         transaction_type="expense",
         as_of=date(2026, 3, 31),
@@ -492,7 +522,9 @@ async def test_suggest_empty_when_no_keyword_signal(
 
     monkeypatch.setattr(bd_mod.LedgerTransactionRepository, "get_all", fake_get_all)
 
-    out = await BookkeepingDefaultsService().suggest(
+    out = await BookkeepingDefaultsService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    ).suggest(
         query="   ",
         as_of=date(2026, 3, 31),
     )
@@ -507,15 +539,21 @@ async def test_bookkeeping_suggest_defaults_tool_handler(
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
-    from vestry.orchestrator.tools import create_all_tools
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tools.registry import create_tool_registry
 
     proposal_service = ProposalService(
         store=InMemoryProposalStore(),
         executors={"create_transaction": lambda _p: {"ok": True}},
     )
-    registry = create_all_tools(
-        quant_agent=SimpleNamespace(),
-        proposal_service=proposal_service,
+    registry = compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=SimpleNamespace(),
+            proposal_service=proposal_service,
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        )
     )
     assert "bookkeeping_suggest_defaults" in registry.handlers
     tool_def = registry.get_tool_def("bookkeeping_suggest_defaults")
@@ -561,10 +599,17 @@ async def test_bookkeeping_suggest_defaults_tool_handler(
 def test_bookkeeping_suggest_tool_summary_softens_amount_only_fallback_language() -> (
     None
 ):
-    from vestry.orchestrator.tools import create_all_tools
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tools.registry import create_tool_registry
 
-    registry = create_all_tools(
-        quant_agent=SimpleNamespace(),
+    registry = compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=SimpleNamespace(),
+            proposal_service=construction_only_proposal_service(),
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        )
     )
     tool_def = registry.get_tool_def("bookkeeping_suggest_defaults")
     assert tool_def is not None
@@ -611,15 +656,21 @@ def test_suggest_line_item_title_from_noisier_query() -> None:
 async def test_bookkeeping_suggest_defaults_requires_query() -> None:
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
-    from vestry.orchestrator.tools import create_all_tools
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tools.registry import create_tool_registry
 
     proposal_service = ProposalService(
         store=InMemoryProposalStore(),
         executors={"create_transaction": lambda _p: {"ok": True}},
     )
-    registry = create_all_tools(
-        quant_agent=SimpleNamespace(),
-        proposal_service=proposal_service,
+    registry = compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=SimpleNamespace(),
+            proposal_service=proposal_service,
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        )
     )
     with pytest.raises(ValueError, match="query"):
         await registry.handlers["bookkeeping_suggest_defaults"](

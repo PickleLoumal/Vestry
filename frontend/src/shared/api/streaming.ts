@@ -2,14 +2,10 @@
  * Runtime event schemas shared by the resident WebSocket chat runtime.
  */
 
+import { type TokenUsage, TokenUsageSchema } from '@vestry/runtime-contracts'
 import { z } from 'zod'
 
-export const UsageSummarySchema = z.object({
-  input_tokens: z.number().default(0),
-  cached_input_tokens: z.number().default(0),
-  output_tokens: z.number().default(0),
-  reasoning_tokens: z.number().default(0),
-})
+export const UsageSummarySchema = TokenUsageSchema
 
 export const ApprovalRowSchema = z.object({
   proposal_id: z.string().min(1),
@@ -84,7 +80,7 @@ export function parseProposalGroupFromToolOutput(output: unknown): ProposalGroup
 
 export const LogChunkSchema = z.object({
   type: z.literal('log'),
-  agent: z.enum(['orchestrator', 'scout', 'quant', 'guardian', 'strategist']),
+  agent: z.enum(['orchestrator', 'quant', 'guardian', 'strategist']),
   action: z.string().min(1),
   timestamp: z.number().optional(),
   metadata: z.record(z.unknown()).optional(),
@@ -93,7 +89,7 @@ export const LogChunkSchema = z.object({
 })
 
 export type LogChunk = z.infer<typeof LogChunkSchema>
-export type UsageSummary = z.infer<typeof UsageSummarySchema>
+export type UsageSummary = TokenUsage
 export type ApprovalRow = z.infer<typeof ApprovalRowSchema>
 
 export type {
@@ -105,6 +101,7 @@ export type {
   ArtifactPayload,
   ContextWindowUsageEvent,
   EvidenceFrontierUpdatedEvent,
+  FinancialMissionUpdatedEvent,
   ProvenanceLocator,
   ProvenanceRecord,
   ReasoningDeltaEvent,
@@ -118,6 +115,7 @@ export type {
   RunFailedEvent,
   RunOutput,
   RunStartedEvent,
+  StreamErrorEvent,
   RuntimeEnvelope,
   RuntimeStreamEvent,
   TokenUsage,
@@ -135,15 +133,19 @@ export type {
   WorkUpdateEvent,
   WorkActivityEvent,
   RuntimeEventHandlers,
-} from './runtimeEvents'
+} from '@vestry/runtime-contracts'
 
 // Runtime consumers need these schemas/functions as ESM values, not only their
 // inferred TypeScript types.
 export {
+  AttributedArtifactEnvelopeSchema,
+  ArtifactPayloadListSchema,
+  ArtifactPayloadSchema,
   normalizeToolDisplay,
+  parseArtifactPayloadsForAnswer,
   parseRuntimeStreamEvent,
   RuntimeStreamEventSchema,
   safeParseRuntimeStreamEvent,
   ToolDisplayPayloadSchema,
   ToolExecutionGroupSchema,
-} from './runtimeEvents'
+} from '@vestry/runtime-contracts'

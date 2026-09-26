@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping
-from typing import Annotated, Literal, TypeAlias
+from typing import Annotated, Literal
 
 from pydantic import Field, TypeAdapter, field_validator, model_validator
 
@@ -88,8 +88,12 @@ class ModelResponseItem(RuntimeModel):
             if part_type == "input_text" and isinstance(part.get("text"), str):
                 continue
             if (
-                part_type == "input_image"
-                and isinstance(part.get("image_url"), str)
+                part_type == "input_image_ref"
+                and all(
+                    isinstance(part.get(key), str)
+                    for key in ("sourceId", "mediaType", "sha256")
+                )
+                and isinstance(part.get("byteLength"), int)
                 and part.get("detail", "high") in {"auto", "low", "high", "original"}
             ):
                 continue
@@ -139,7 +143,7 @@ class ModelWebSearchCallItem(RuntimeModel):
     provider_turn: int | None = Field(default=None, ge=0)
 
 
-ModelRolloutItem: TypeAlias = Annotated[
+type ModelRolloutItem = Annotated[
     ModelResponseItem
     | ModelFunctionCallItem
     | ModelFunctionCallOutputItem
@@ -245,8 +249,37 @@ def provider_message_content_from_chat_input(
     """Convert admitted Chat input into Responses message content."""
 
     items = list(input_items)
+    attachments: list[str] = []
+    for item in items:
+        if item.get("type") not in {"file", "image"}:
+            continue
+        relative_path = item.get("relativePath")
+        if not isinstance(relative_path, str):
+            continue
+        name = item.get("name")
+        media_type = item.get("mediaType")
+        byte_length = item.get("byteLength")
+        label = name if isinstance(name, str) else relative_path.rsplit("/", 1)[-1]
+        details = ", ".join(
+            str(value)
+            for value in (
+                media_type,
+                f"{byte_length} bytes" if isinstance(byte_length, int) else None,
+            )
+            if value
+        )
+        attachments.append(
+            f"- {label}{f' ({details})' if details else ''}: "
+            f"$VESTRY_DATA_DIR/{relative_path}"
+        )
+    attachment_context = (
+        "\n\nAttached workspace files:\n" + "\n".join(attachments)
+        if attachments
+        else ""
+    )
+    provider_text = f"{fallback_text}{attachment_context}"
     if not any(item.get("type") == "image" for item in items):
-        return fallback_text
+        return provider_text
     content: list[dict[str, object]] = []
     has_text = False
     for item in items:
@@ -256,18 +289,24 @@ def provider_message_content_from_chat_input(
                 content.append({"type": "input_text", "text": text})
                 has_text = True
         elif item.get("type") == "image":
-            image_url = item.get("url")
             detail = item.get("detail", "high")
-            if isinstance(image_url, str):
+            source_id = item.get("sourceId")
+            if isinstance(source_id, str):
                 content.append(
                     {
-                        "type": "input_image",
-                        "image_url": image_url,
+                        "type": "input_image_ref",
+                        "sourceId": source_id,
+                        "mediaType": item.get("mediaType"),
+                        "sha256": item.get("sha256"),
+                        "byteLength": item.get("byteLength"),
                         "detail": detail,
                     }
                 )
-    if not has_text and fallback_text:
-        content.insert(0, {"type": "input_text", "text": fallback_text})
+    if attachment_context:
+        content.append({"type": "input_text", "text": attachment_context.lstrip()})
+        has_text = True
+    if not has_text and provider_text:
+        content.insert(0, {"type": "input_text", "text": provider_text})
     return content
 
 

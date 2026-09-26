@@ -107,6 +107,8 @@ class GoalPeriodState(StrEnum):
 class GoalObservationValueKind(StrEnum):
     AS_OF_POSITION = "as_of_position"
     CLOSED_PERIOD_ACTUAL = "closed_period_actual"
+    CURRENT_PERIOD_ACTUAL = "current_period_actual"
+    # Persisted pre-v4 tool/proposal snapshots retain their original meaning.
     CURRENT_PERIOD_RUN_RATE = "current_period_run_rate"
 
 
@@ -968,7 +970,9 @@ class GoalFactorCatalogItem(BaseModel):
         "ledger_cashflow",
         "ledger_position_and_cashflow",
     ]
-    partial_period_policy: Literal["as_of_position", "current_month_run_rate"]
+    partial_period_policy: Literal[
+        "as_of_position", "current_month_actual", "current_month_run_rate"
+    ]
     evaluator_version: str
     description: str
 

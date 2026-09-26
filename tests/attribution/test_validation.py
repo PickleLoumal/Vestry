@@ -3,7 +3,8 @@ from __future__ import annotations
 from decimal import Decimal
 
 from vestry.agents.guardian import GuardianAgent
-from vestry.attribution import AnswerAttributor, AttributionRun
+from vestry.attribution.compiler import AnswerAttributor
+from vestry.attribution.run import AttributionRun
 from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import (
     AttributedAnswer,
@@ -71,6 +72,27 @@ def _replace_graph(
     graph = answer.attribution
     values = graph.model_dump(exclude={"graph_hash"})
     values.update(updates)
+    from vestry.attribution.identity import evidence_content_fingerprint
+    from vestry.attribution.contracts import EvidenceItem
+    values["evidence"] = tuple(
+        (item if isinstance(item, EvidenceItem) else EvidenceItem.model_validate(item)).model_copy(
+            update={"fingerprint": evidence_content_fingerprint(item)}
+        )
+        for item in values["evidence"]
+    )
+    from vestry.attribution.identity import formula_record_id
+    from vestry.attribution.contracts import DecimalExpressionFormulaRecord
+    formulas = tuple(
+        item if isinstance(item, DecimalExpressionFormulaRecord) else DecimalExpressionFormulaRecord.model_validate(item)
+        for item in values["formulas"]
+    )
+    formula_ids = {item.formula_id: formula_record_id(item) for item in formulas}
+    values["formulas"] = tuple(item.model_copy(update={"formula_id": formula_ids[item.formula_id]}) for item in formulas)
+    values["edges"] = tuple(
+        edge.model_copy(update={"formula_id": formula_ids.get(edge.formula_id, edge.formula_id)})
+        if hasattr(edge, "model_copy") else {**edge, "formula_id": formula_ids.get(edge.get("formula_id"), edge.get("formula_id"))}
+        for edge in values["edges"]
+    )
     replacement = AttributionGraphSnapshot.create(**values)
     return AttributedAnswer.model_construct(
         document=answer.document,

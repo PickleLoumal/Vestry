@@ -1,3 +1,7 @@
+import {
+  getReadPaymentOccurrencesLedgersPaymentOccurrencesGetQueryKey,
+  getReadUpcomingPaymentsLedgersUpcomingPaymentsGetQueryKey,
+} from '@/shared/api/generated/endpoints/ledgers/ledgers'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderHook, waitFor } from '@testing-library/react'
 import { type ReactNode, createElement } from 'react'
@@ -12,6 +16,8 @@ vi.mock('@/shared/api/fetcher', () => ({ customFetch: apiMocks.customFetch }))
 import { prefetchOverviewPresetData } from '@/pages/quant/overviewPeriodPrefetch'
 import {
   invalidateLedgerDerivedQueries,
+  undoCreatedTransaction,
+  undoUpdatedTransaction,
   quantKeys,
   useBookkeepingSuggestions,
   useQuantOverviewPeriod,
@@ -26,6 +32,55 @@ function deferred<T>() {
   })
   return { promise, resolve }
 }
+
+describe('undoCreatedTransaction', () => {
+  beforeEach(() => apiMocks.customFetch.mockReset())
+
+  it('requires the original journal revision when voiding a new transaction', async () => {
+    apiMocks.customFetch.mockResolvedValue({ success: true })
+    await undoCreatedTransaction('tx 1', 'journal 1')
+    expect(apiMocks.customFetch).toHaveBeenCalledWith(
+      '/transactions/tx%201?expected_journal_entry_id=journal%201',
+      { method: 'DELETE' }
+    )
+  })
+
+  it('reports an unsuccessful void as a failed undo', async () => {
+    apiMocks.customFetch.mockResolvedValue({ success: false, message: 'Transaction changed' })
+    await expect(undoCreatedTransaction('tx-1', 'journal-1')).rejects.toThrow(
+      'Transaction changed'
+    )
+  })
+})
+
+describe('undoUpdatedTransaction', () => {
+  beforeEach(() => apiMocks.customFetch.mockReset())
+
+  it('restores only reviewed fields if the approved revision is still current', async () => {
+    apiMocks.customFetch.mockResolvedValue({ success: true })
+    await undoUpdatedTransaction(
+      'tx 1',
+      'journal 2',
+      { description: 'Before', amount: '100', category_id: 'old-category' },
+      ['description', 'amount']
+    )
+    expect(apiMocks.customFetch).toHaveBeenCalledWith('/transactions/tx%201', {
+      method: 'PUT',
+      body: {
+        description: 'Before',
+        amount: '100',
+        expected_journal_entry_id: 'journal 2',
+      },
+    })
+  })
+
+  it('does not claim success when the revision has moved', async () => {
+    apiMocks.customFetch.mockResolvedValue({ success: false, message: 'Transaction revision conflict' })
+    await expect(undoUpdatedTransaction('tx', 'revision', { amount: 100 }, ['amount'])).rejects.toThrow(
+      'Transaction revision conflict'
+    )
+  })
+})
 
 function queryWrapper({ children }: { children: ReactNode }) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -117,16 +172,28 @@ describe('invalidateLedgerDerivedQueries', () => {
     }
   )
 
+  it('scopes historical category drilldown to its saved root', async () => {
+    renderHook(() => useTransactionsList({ categoryId: 'coffee', rootCategoryId: 'dining' }), {
+      wrapper: queryWrapper,
+    })
+    await waitFor(() => expect(apiMocks.customFetch).toHaveBeenCalledTimes(1))
+    const url = new URL(String(apiMocks.customFetch.mock.calls[0][0]), 'http://vestry.test')
+    expect(url.searchParams.get('category_id')).toBe('coffee')
+    expect(url.searchParams.get('root_category_id')).toBe('dining')
+  })
+
   it('invalidates the budget plan cache used by the app toolbar', async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
     queryClient.setQueryData(['/budgets/plan', '2026-05'], { total_amount: 20000 })
+    queryClient.setQueryData(['/categories', 'list'], [])
 
     await invalidateLedgerDerivedQueries(queryClient)
 
     const queryState = queryClient.getQueryState(['/budgets/plan', '2026-05'])
     expect(queryState?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(['/categories', 'list'])?.isInvalidated).toBe(true)
   })
 
   it('invalidates account statement caches after ledger transaction changes', async () => {
@@ -144,23 +211,26 @@ describe('invalidateLedgerDerivedQueries', () => {
     expect(queryState?.isInvalidated).toBe(true)
   })
 
-  it('invalidates payment occurrence caches after ledger transaction changes', async () => {
+  it('invalidates canonical payment-read caches after ledger transaction changes', async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
-    queryClient.setQueryData(['payment-occurrences', '2026-06-01', '2026-07-19', '2026-06-19'], {
-      items: [],
+    const occurrenceKey = getReadPaymentOccurrencesLedgersPaymentOccurrencesGetQueryKey({
+      start_date: '2026-06-01',
+      end_date: '2026-07-19',
+      as_of: '2026-06-19',
     })
+    const upcomingKey = getReadUpcomingPaymentsLedgersUpcomingPaymentsGetQueryKey({
+      horizon_days: 30,
+      include_overdue: true,
+    })
+    queryClient.setQueryData(occurrenceKey, { items: [] })
+    queryClient.setQueryData(upcomingKey, { obligations: [] })
 
     await invalidateLedgerDerivedQueries(queryClient)
 
-    const queryState = queryClient.getQueryState([
-      'payment-occurrences',
-      '2026-06-01',
-      '2026-07-19',
-      '2026-06-19',
-    ])
-    expect(queryState?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(occurrenceKey)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(upcomingKey)?.isInvalidated).toBe(true)
   })
 })
 
@@ -220,62 +290,43 @@ describe('useBookkeepingSuggestions', () => {
   })
 
   it('requests suggestions for a single character before an amount is entered', async () => {
-    apiMocks.customFetch.mockResolvedValue(
-      new Response(JSON.stringify({ type: 'complete', data: {} }) + '\n')
-    )
+    apiMocks.customFetch.mockResolvedValue({})
     renderHook(() => useBookkeepingSuggestions({ query: '饭', amount: null, type: 'expense' }), {
       wrapper: queryWrapper,
     })
     await waitFor(() => expect(apiMocks.customFetch).toHaveBeenCalledOnce())
-    expect(apiMocks.customFetch).toHaveBeenCalledWith(
-      '/transactions/suggest-defaults?stream=true',
-      {
-        method: 'POST',
-        responseType: 'response',
-        body: { query: '饭', amount: null, transaction_type: 'expense' },
-      },
-      expect.any(AbortSignal)
-    )
+    expect(apiMocks.customFetch).toHaveBeenCalledWith('/transactions/suggest-defaults', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: expect.any(AbortSignal),
+      body: JSON.stringify({ query: '饭', amount: null, transaction_type: 'expense' }),
+    })
   })
 
-  it('publishes a partial candidate while the stream is still pending', async () => {
-    let controller!: ReadableStreamDefaultController<Uint8Array>
-    const stream = new ReadableStream<Uint8Array>({
-      start(value) {
-        controller = value
-      },
-    })
-    apiMocks.customFetch.mockResolvedValue(new Response(stream))
+  it('publishes only the complete Jev result', async () => {
+    const pending = deferred<object>()
+    apiMocks.customFetch.mockReturnValue(pending.promise)
     const { result } = renderHook(
       () => useBookkeepingSuggestions({ query: '地铁', amount: null, type: 'expense' }),
       { wrapper: queryWrapper }
     )
-    const partial = { top_account: { id: 'a', name: 'Card' } }
-    const frame = new TextEncoder().encode(
-      JSON.stringify({ type: 'suggestion', data: partial }) + '\n'
-    )
-    controller.enqueue(frame.slice(0, 15))
-    controller.enqueue(frame.slice(15))
-    await waitFor(() => expect(result.current.data).toEqual(partial))
-    expect(result.current.isFetching).toBe(true)
-    controller.enqueue(
-      new TextEncoder().encode(JSON.stringify({ type: 'error', message: 'Interrupted' }) + '\n')
-    )
-    controller.close()
-    await waitFor(() => expect(result.current.isError).toBe(true))
-    expect(result.current.data).toEqual(partial)
+    await waitFor(() => expect(result.current.isFetching).toBe(true))
+    expect(result.current.data).toBeUndefined()
+    const suggestion = { top_account: { id: 'a', name: 'Card' } }
+    pending.resolve(suggestion)
+    await waitFor(() => expect(result.current.data).toEqual(suggestion))
+    expect(result.current.isFetching).toBe(false)
   })
 
   it('aborts the previous request when the suggestion input changes', async () => {
     const requestSignals: AbortSignal[] = []
-    apiMocks.customFetch.mockImplementation(
-      (_url: string, _options: RequestInit, signal?: AbortSignal) => {
-        if (signal) requestSignals.push(signal)
-        return new Promise((_resolve, reject) => {
-          signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
-        })
-      }
-    )
+    apiMocks.customFetch.mockImplementation((_url: string, options: RequestInit) => {
+      const signal = options.signal
+      if (signal) requestSignals.push(signal)
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+      })
+    })
 
     const { rerender, unmount } = renderHook(
       ({ query }) =>

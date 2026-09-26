@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 from tests.test_evidence_projection_contract import _result
-from vestry.attribution import AttributionRun
+from vestry.attribution.run import AttributionRun
 from vestry.attribution.anchors import value_anchor
 from vestry.attribution.references import (
     ModelEvidenceReferenceIndex,

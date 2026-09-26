@@ -6,14 +6,7 @@ from importlib import import_module
 from typing import Any
 
 _EXPORT_MODULES = {
-    "TOOL_EVIDENCE_CONFIGS": "vestry.orchestrator.tools.evidence",
-    "ToolEvidenceConfig": "vestry.orchestrator.tools.evidence",
-    "_attach_evidence": "vestry.orchestrator.tools.evidence",
-    "ToolExecutionSnapshot": "vestry.orchestrator.tool_pool",
-    "create_all_tools": "vestry.orchestrator.tools.registry",
-    "create_request_tool_pool": "vestry.orchestrator.tools.registry",
     "create_tool_registry": "vestry.orchestrator.tools.registry",
-    "_ASK_USER_QUESTION_TOOL": "vestry.orchestrator.tools.spec",
 }
 
 __all__ = list(_EXPORT_MODULES)

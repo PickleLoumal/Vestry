@@ -70,6 +70,7 @@ def _web_search_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                 scope=query or None,
                 confidence=1.0,
                 metadata={
+                    "source_title": title,
                     "publisher": raw_source.get("source"),
                     "page_age": raw_source.get("published_at"),
                 },

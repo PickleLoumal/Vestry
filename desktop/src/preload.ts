@@ -41,13 +41,6 @@ export interface DesktopBackupResult {
   filename?: string
 }
 
-export interface DesktopChatImage {
-  id: string
-  name: string
-  url: string
-  detail: 'high'
-}
-
 export interface DesktopMenuBarPreferences {
   supported: boolean
   enabled: boolean
@@ -134,8 +127,6 @@ const api = {
 
   restoreDataBackup: (passphrase: string): Promise<DesktopBackupResult> =>
     ipcRenderer.invoke('data-backup:restore', passphrase),
-
-  pickChatImages: (): Promise<DesktopChatImage[]> => ipcRenderer.invoke('chat:images:pick'),
 
   getNavigationState: (): Promise<DesktopNavigationState> =>
     ipcRenderer.invoke(DESKTOP_NAVIGATION_CHANNELS.getState),

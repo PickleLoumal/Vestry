@@ -11,7 +11,6 @@ def test_installment_plans_skill_owns_intake_contract() -> None:
     skills = SkillRegistry.default()
     manifest = skills.get("installment-plans")
     assert manifest is not None
-    assert manifest.enabled_by_default is True
     assert manifest.priority >= 90
 
     tool_names = {tool.name for tool in _build_registry().tool_defs}
@@ -60,7 +59,6 @@ def test_subscription_editor_skill_owns_editor_contract() -> None:
     skills = SkillRegistry.default()
     manifest = skills.get("subscription-editor")
     assert manifest is not None
-    assert manifest.enabled_by_default is True
     assert manifest.priority >= 90
 
     tool_names = {tool.name for tool in _build_registry().tool_defs}
@@ -97,6 +95,6 @@ def test_subscription_editor_skill_owns_editor_contract() -> None:
 def test_goal_builder_skill_owns_archive_and_funded_contract() -> None:
     body = SkillRegistry.default().load_body("goal-builder")
     assert body is not None
-    assert "never auto-completes the Goal" in body
-    assert "never set `status=archived`" in body
-    assert "dedicated archive workflow" in body
+    assert "Never invent a score, `on_track`, `blocked`, or `completed` state" in body
+    assert "Use exactly one terminal proposal" in body
+    assert "atomic archive" in body

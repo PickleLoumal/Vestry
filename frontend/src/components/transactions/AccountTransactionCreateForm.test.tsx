@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ComponentProps } from 'react'
+import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const transactionApiMocks = vi.hoisted(() => ({
@@ -12,6 +13,9 @@ const transactionApiMocks = vi.hoisted(() => ({
   useBookkeepingSuggestions: vi.fn(),
   useCreateTransaction: vi.fn(),
   useUpdateTransaction: vi.fn(),
+  undoCreatedTransaction: vi.fn(),
+  undoUpdatedTransaction: vi.fn(),
+  invalidateLedgerDerivedQueries: vi.fn(),
   mutateAsync: vi.fn(),
   updateMutateAsync: vi.fn(),
 }))
@@ -22,6 +26,9 @@ const businessTagsMocks = vi.hoisted(() => ({
 
 const toastMocks = vi.hoisted(() => ({
   success: vi.fn(),
+  dismiss: vi.fn(),
+  warning: vi.fn(),
+  error: vi.fn(),
 }))
 
 vi.mock('./api', () => ({
@@ -29,6 +36,9 @@ vi.mock('./api', () => ({
   useBookkeepingSuggestions: transactionApiMocks.useBookkeepingSuggestions,
   useCreateTransaction: transactionApiMocks.useCreateTransaction,
   useUpdateTransaction: transactionApiMocks.useUpdateTransaction,
+  undoCreatedTransaction: transactionApiMocks.undoCreatedTransaction,
+  undoUpdatedTransaction: transactionApiMocks.undoUpdatedTransaction,
+  invalidateLedgerDerivedQueries: transactionApiMocks.invalidateLedgerDerivedQueries,
 }))
 
 vi.mock('./useTransactionBusinessTags', async (importOriginal) => {
@@ -252,17 +262,19 @@ function renderForm(props: Partial<ComponentProps<typeof AccountTransactionCreat
   })
   render(
     <QueryClientProvider client={queryClient}>
-      <Dialog open>
-        <DialogContent className="flex h-[min(480px,calc(100vh-2rem))] flex-col gap-0 overflow-hidden p-0">
-          <AccountTransactionCreateForm
-            categories={CATEGORIES}
-            fxRates={[{ symbol: 'HKD=X', label: 'USD/HKD', price: 7.8 }]}
-            onCancel={onCancel}
-            onCreated={onCreated}
-            {...props}
-          />
-        </DialogContent>
-      </Dialog>
+      <MemoryRouter>
+        <Dialog open>
+          <DialogContent className="flex h-[min(480px,calc(100vh-2rem))] flex-col gap-0 overflow-hidden p-0">
+            <AccountTransactionCreateForm
+              categories={CATEGORIES}
+              fxRates={[{ symbol: 'HKD=X', label: 'USD/HKD', price: 7.8 }]}
+              onCancel={onCancel}
+              onCreated={onCreated}
+              {...props}
+            />
+          </DialogContent>
+        </Dialog>
+      </MemoryRouter>
     </QueryClientProvider>
   )
   return { onCancel, onCreated }
@@ -284,7 +296,11 @@ describe('AccountTransactionCreateForm', () => {
     transactionApiMocks.mutateAsync.mockResolvedValue({
       success: true,
       message: 'Transaction created successfully',
+      transaction: { id: 'tx-created', journal_entry_id: 'journal-created' },
     })
+    transactionApiMocks.undoCreatedTransaction.mockResolvedValue(undefined)
+    transactionApiMocks.undoUpdatedTransaction.mockResolvedValue(undefined)
+    transactionApiMocks.invalidateLedgerDerivedQueries.mockResolvedValue(undefined)
     transactionApiMocks.useCreateTransaction.mockReturnValue({
       mutateAsync: transactionApiMocks.mutateAsync,
       isPending: false,
@@ -412,7 +428,17 @@ describe('AccountTransactionCreateForm', () => {
     expect(onCreated).toHaveBeenCalledTimes(1)
     expect(toastMocks.success).toHaveBeenCalledWith('Transaction added', {
       description: 'Coffee with client',
+      action: expect.objectContaining({ props: expect.objectContaining({ children: 'View' }) }),
+      cancel: expect.objectContaining({ props: expect.objectContaining({ children: 'Undo' }) }),
+      duration: 5_000,
     })
+    toastMocks.success.mock.calls.at(-1)?.[1].cancel.props.onClick()
+    await waitFor(() =>
+      expect(transactionApiMocks.undoCreatedTransaction).toHaveBeenCalledWith(
+        'tx-created',
+        'journal-created'
+      )
+    )
   })
 
   it('mirrors the description field into the composer breadcrumb title', async () => {
@@ -466,7 +492,34 @@ describe('AccountTransactionCreateForm', () => {
     expect(onCreated).toHaveBeenCalledTimes(1)
     expect(toastMocks.success).toHaveBeenCalledWith('Transaction updated', {
       description: 'Client coffee',
+      action: expect.objectContaining({ props: expect.objectContaining({ children: 'View' }) }),
+      cancel: undefined,
+      duration: 5_000,
     })
+  })
+
+  it('offers revision-safe Undo for a saved edit', async () => {
+    transactionApiMocks.updateMutateAsync.mockResolvedValue({
+      success: true,
+      transaction: { id: 'tx-edit', journal_entry_id: 'journal-new' },
+    })
+    const user = userEvent.setup()
+    renderForm({ transaction: EDIT_TRANSACTION })
+    await user.clear(screen.getByRole('textbox', { name: 'Description' }))
+    await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Changed coffee')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith(
+      'Transaction updated',
+      expect.objectContaining({ cancel: expect.objectContaining({ props: expect.objectContaining({ children: 'Undo' }) }) })
+    ))
+    const options = toastMocks.success.mock.calls[0][1]
+    options.cancel.props.onClick()
+    await waitFor(() => expect(transactionApiMocks.undoUpdatedTransaction).toHaveBeenCalledWith(
+      'tx-edit',
+      'journal-new',
+      expect.objectContaining({ description: 'Client coffee' }),
+      ['description']
+    ))
   })
 
   it('allows metadata-only edits for a posted subscription while locking accounting fields', async () => {
@@ -990,7 +1043,7 @@ describe('AccountTransactionCreateForm', () => {
         top_category_confidence: 'none',
         tag_confidence: 'none',
         match_count: 1,
-        match_basis: 'llm_rerank',
+        match_basis: 'jev_choice',
         top_account: { id: 'acc-hkd', name: 'HSBC Checking', count: 0, score: null },
         top_category: null,
         suggested_tags: [],

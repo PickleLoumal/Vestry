@@ -5,7 +5,6 @@ import {
   APP_SIDEBAR_RESIZE_END_EVENT,
   isAppSidebarResizing,
 } from '@/components/layout/appSidebarResizeLifecycle'
-import GradualBlur from '@/components/ui/GradualBlur'
 import {
   VESTRY_DECISION_VISIBLE_MS,
   type VestryDecisionOutcome,
@@ -24,7 +23,6 @@ import { cn } from '@/lib/utils'
 import { ACTIVE_CSV_IMPORT_STORAGE_KEY } from '@/shared/userStorage'
 import {
   Activity01Icon,
-  AirplaneTakeOff01Icon,
   Alert02Icon,
   Analytics02Icon,
   ArrowDataTransferHorizontalIcon,
@@ -68,8 +66,9 @@ import type { AgentActivityState } from './AgentActivityPill'
 import { ASK_USER_QUESTION_TOOL_NAME, AskQuestionCard } from './AskQuestionCard'
 import { ChatInput } from './ChatInput'
 import { ChatScrollLayoutProvider } from './ChatScrollLayoutContext'
-import { type ChatSourceBrowseEntry, ChatSourcesBrowsePanel } from './ChatSourcesBrowsePanel'
-import { type ChatTranscriptView, ChatTranscriptViewMenu } from './ChatTranscriptViewMenu'
+import { collectChatSources } from './chatSources'
+import { proposalSource } from './chatWorkspaceFiles'
+import { ChatCsvPreviewProvider } from './ChatCsvPreview'
 import { isToolTimelineItemTerminal } from './RunActivityTimeline'
 import { StructuredStrategistRow, mergeProposalGroupsForDisplay } from './StructuredStrategistRow'
 import { ToolPermissionCard } from './ToolPermissionCard'
@@ -94,7 +93,7 @@ const EMPTY_STATE_GREETINGS = [
   'What would you like to analyze today?',
   'Would like to adjust your budget targets?',
   'What would you like to query in your ledger?',
-  'Would like to model a travel budget today?',
+  'What decision would you like to model today?',
   'What financial scenarios should we model next?',
   'Curious about your recent spending patterns?',
   'Curious where your money is going?',
@@ -110,7 +109,7 @@ const interactionFailureDescription = (error: unknown): string =>
 
 /** Per-task icons — keyed by `SuggestedTask.id` so titles never collide. */
 const SUGGESTED_TASK_ICONS: Readonly<Record<string, IconSvgElement>> = {
-  'tokyo-trip-liquidity': AirplaneTakeOff01Icon,
+  'large-purchase-liquidity': ShoppingBag01Icon,
   'account-health-review': HeartCheckIcon,
   'last-month-expense-breakdown': ReceiptTextIcon,
   'burn-rate-runway-now': HourglassIcon,
@@ -130,7 +129,7 @@ const SUGGESTED_TASK_ICONS: Readonly<Record<string, IconSvgElement>> = {
   'cashflow-by-account': ArrowDataTransferHorizontalIcon,
   'annual-prepay-decision': Calendar03Icon,
   'lifestyle-creep-analysis': ChartIncreaseIcon,
-  'travel-spending-habit': AirplaneTakeOff01Icon,
+  'category-spending-habits': ChartAverageIcon,
   'best-rebalance-move': BalanceScaleIcon,
   'rmb-to-hkd-conversion': CoinsSwapIcon,
   'cash-allocation-plan': Wallet01Icon,
@@ -182,7 +181,6 @@ export default function ChatPage({
   )
   const [appliedSuggestedTask, setAppliedSuggestedTask] = useState<SuggestedTask | null>(null)
   const [missionArmed, setMissionArmed] = useState(false)
-  const [transcriptView, setTranscriptView] = useState<ChatTranscriptView>('answer')
   const [composerReservePx, setComposerReservePx] = useState(160)
   const [csvImportSession, setCsvImportSession] = useState<CsvImportSession | null>(null)
   const [csvWorkspaceOpen, setCsvWorkspaceOpen] = useState(false)
@@ -375,6 +373,7 @@ export default function ChatPage({
         query,
         mentions: payload?.mentions ?? mentions,
         images: payload?.images ?? [],
+        files: payload?.files ?? [],
         ...(financialMissionIntent ? { financialMissionIntent } : {}),
       })
     },
@@ -468,65 +467,26 @@ export default function ChatPage({
     []
   )
 
-  /** Last strategist row in transcript — the Sources tab scopes to this message only. */
-  const latestStrategistMessage = useMemo(() => {
-    for (let i = chatHistory.length - 1; i >= 0; i--) {
-      const m = chatHistory[i]
-      if (m.role === 'strategist') {
-        return m
-      }
-    }
-    return null
-  }, [chatHistory])
-
-  const handleTranscriptViewChange = useCallback((view: ChatTranscriptView) => {
-    setTranscriptView(view)
-  }, [])
-
-  /** User prompt for the same turn as the latest strategist message (preceding user row). */
-  const promptBeforeLatestStrategist = useMemo(() => {
-    const strat = latestStrategistMessage
-    if (!strat) {
-      return ''
-    }
-    const idx = chatHistory.findIndex((m) => m.id === strat.id)
-    if (idx <= 0) {
-      return ''
-    }
-    for (let i = idx - 1; i >= 0; i--) {
-      const m = chatHistory[i]
-      if (m.role === 'user') {
-        return m.content.trim()
-      }
-    }
-    return ''
-  }, [chatHistory, latestStrategistMessage])
-
-  const latestStrategistSourceEntries = useMemo((): ChatSourceBrowseEntry[] => {
-    const m = latestStrategistMessage
-    if (!m) {
-      return []
-    }
-    const map = new Map<string, ChatSourceBrowseEntry>()
-    for (const source of m.attribution?.sources ?? []) {
-      const rawUrl = typeof source.uri === 'string' ? source.uri.trim() : ''
-      if (!rawUrl.startsWith('http://') && !rawUrl.startsWith('https://')) {
-        continue
-      }
-      let domain = rawUrl
-      try {
-        domain = new URL(rawUrl).hostname.replace(/^www\./, '')
-      } catch {
-        /* keep raw */
-      }
-      map.set(rawUrl, { url: rawUrl, title: source.title ?? null, domain })
-    }
-    return [...map.values()]
-  }, [latestStrategistMessage])
-
-  useEffect(() => {
-    setTranscriptView('answer')
-  }, [sessionId])
+  const webSources = useMemo(() => collectChatSources(chatHistory), [chatHistory])
+  // Composer state changes do not change the transcript or its attachments.
+  const workspaceAttachments = useMemo(
+    () =>
+      chatHistory.flatMap((message) => [
+        ...(message.files ?? []),
+        ...(message.images ?? []),
+        ...(message.runTimeline ?? []).flatMap((item) =>
+          item.kind === 'steering_user_message'
+            ? [...(item.files ?? []), ...(item.images ?? [])]
+            : []
+        ),
+      ]),
+    [chatHistory]
+  )
+  const workspaceRunning = useMemo(
+    () =>
+      chatHistory.some((message) => message.isLoading === true && message.streamComplete !== true),
+    [chatHistory]
+  )
 
   const pendingQuestion = useMemo(() => {
     for (let messageIndex = chatHistory.length - 1; messageIndex >= 0; messageIndex -= 1) {
@@ -626,40 +586,64 @@ export default function ChatPage({
     }
     return resolved
   }, [chatHistory])
-  const latestComposerProposal = useMemo(() => {
-    for (let messageIndex = chatHistory.length - 1; messageIndex >= 0; messageIndex -= 1) {
-      const message = chatHistory[messageIndex]
-      if (!message || message.role !== 'strategist') continue
-      const groups = mergeProposalGroupsForDisplay(
+  const [proposalDecisionContainer, setProposalDecisionContainer] = useState<HTMLDivElement | null>(
+    null
+  )
+  const proposalDecisionSources = useMemo(() => {
+    const sources = new Map<
+      string,
+      {
+        messageId: number
+        canAct: boolean
+        proposalGroup: ReturnType<typeof mergeProposalGroupsForDisplay>[number]
+      }
+    >()
+    for (const message of chatHistory) {
+      if (message.role !== 'strategist') continue
+      for (const proposalGroup of mergeProposalGroupsForDisplay(
         message.runTimeline ?? [],
         message.proposalGroups ?? []
-      )
-      for (let groupIndex = groups.length - 1; groupIndex >= 0; groupIndex -= 1) {
-        const proposalGroup = groups[groupIndex]
-        if (
-          proposalGroup?.kind === 'transaction_batch' ||
-          proposalGroup?.kind === 'create_installment' ||
-          proposalGroup?.kind === 'credit_card_payment' ||
-          proposalGroup?.kind === 'account_reconciliation' ||
-          proposalGroup?.kind === 'goal_definition' ||
-          proposalGroup?.kind === 'goal_lifecycle' ||
-          proposalGroup?.kind === 'goal_funding_binding' ||
-          proposalGroup?.kind === 'goal_funds' ||
-          proposalGroup?.kind === 'goal_archive'
-        ) {
-          return { message, proposalGroup }
+      )) {
+        const existing = sources.get(proposalGroup.group_id)
+        if (!existing || proposalGroup.version >= existing.proposalGroup.version) {
+          sources.set(proposalGroup.group_id, {
+            messageId: message.id,
+            canAct: message.streamComplete !== false,
+            proposalGroup,
+          })
         }
       }
     }
-    return null
+    return sources
   }, [chatHistory])
+  const workspaceFiles = useMemo(
+    () => [
+      ...workspaceAttachments,
+      ...chatHistory.flatMap((message) => {
+        if (message.role !== 'strategist') return []
+        const source = proposalSource(message.id, mergeProposalGroupsForDisplay(
+          message.runTimeline ?? [], message.proposalGroups ?? []
+        ).map((group) => ({
+          ...proposalDecisionSources.get(group.group_id)!,
+          onEditProposalGroupItem: handleEditProposalGroupItem,
+        })))
+        return source ? [source] : []
+      }),
+    ],
+    [workspaceAttachments, chatHistory, proposalDecisionSources, handleEditProposalGroupItem]
+  )
+  const hasPendingProposals = [...proposalDecisionSources.values()].some(
+    ({ proposalGroup }) =>
+      (proposalGroup.status === 'pending' || proposalGroup.status === 'partially_approved') &&
+      proposalGroup.items.some((item) => item.status === 'pending')
+  )
   const hasPendingQuestion = pendingQuestion !== null
   const agentActivityState = useMemo<AgentActivityState | null>(() => {
     if (
       !isProcessing ||
       pendingQuestion ||
       pendingToolPermission ||
-      latestComposerProposal ||
+      hasPendingProposals ||
       toolPermissionOutcome ||
       isAgentActivityResumeDelayed
     ) {
@@ -688,7 +672,7 @@ export default function ChatPage({
   }, [
     chatHistory,
     isProcessing,
-    latestComposerProposal,
+    hasPendingProposals,
     pendingQuestion,
     pendingToolPermission,
     isAgentActivityResumeDelayed,
@@ -740,7 +724,6 @@ export default function ChatPage({
 
   useEffect(() => {
     if (hasPendingQuestion) {
-      setTranscriptView('answer')
     }
   }, [hasPendingQuestion])
 
@@ -801,6 +784,67 @@ export default function ChatPage({
     })
     return () => setChatSessionApi(null)
   }, [sessionId, sessionRefreshTrigger, handleSessionDeleted, setChatSessionApi])
+
+  const transcriptRows = useMemo(
+    () =>
+      chatHistory.map((msg, index) => (
+        <div
+          key={msg.id}
+          data-chat-message-role={msg.role}
+          className={cn(
+            index > 0 &&
+              (msg.role === 'strategist' && chatHistory[index - 1]?.role === 'user'
+                ? 'mt-8 md:mt-10'
+                : 'mt-16 md:mt-24')
+          )}
+        >
+          <div
+            data-chat-message-offscreen={index < (latestTurnAnchorIndex ?? 0) ? '' : undefined}
+            ref={index === latestTurnAnchorIndex ? handleActiveMessageRef : undefined}
+          >
+            {msg.role === 'strategist' ? (
+              <StructuredStrategistRow
+                msg={msg}
+                dockedToolPermissionCallId={
+                  pendingQuestion?.permission.callId ?? pendingToolPermission?.permission.callId
+                }
+                proposalDecisionContainer={proposalDecisionContainer}
+                proposalDecisionSources={proposalDecisionSources}
+                onApproveProposalGroup={handleApproveProposalGroup}
+                onApproveProposalGroupItem={handleApproveProposalGroupItem}
+                onRejectProposalGroup={handleRejectProposalGroup}
+                onRejectProposalGroupItem={handleRejectProposalGroupItem}
+                onEditProposalGroupItem={handleEditProposalGroupItem}
+                onFeedback={handleMessageFeedback}
+                onToolPermissionDecision={handleToolPermissionDecision}
+                onRegenerate={handleRegenerate}
+                showLogo={false}
+              />
+            ) : (
+              <TranscriptRow msg={msg} onEditMessage={handleEditMessage} />
+            )}
+          </div>
+        </div>
+      )),
+    [
+      chatHistory,
+      latestTurnAnchorIndex,
+      handleActiveMessageRef,
+      pendingQuestion?.permission.callId,
+      pendingToolPermission?.permission.callId,
+      proposalDecisionContainer,
+      proposalDecisionSources,
+      handleApproveProposalGroup,
+      handleApproveProposalGroupItem,
+      handleRejectProposalGroup,
+      handleRejectProposalGroupItem,
+      handleEditProposalGroupItem,
+      handleMessageFeedback,
+      handleToolPermissionDecision,
+      handleRegenerate,
+      handleEditMessage,
+    ]
+  )
 
   const renderComposerStack = ({
     composerPlaceholderVariant = 'followUp',
@@ -925,43 +969,16 @@ export default function ChatPage({
               </motion.div>
             ) : null}
           </AnimatePresence>
-          <AnimatePresence>
-            {latestComposerProposal ? (
-              <motion.div
-                key={latestComposerProposal.proposalGroup.group_id}
-                initial={{ opacity: 0, scale: prefersReducedMotion ? 1 : 0.98 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{
-                  opacity: 0,
-                  scale: prefersReducedMotion ? 1 : 0.98,
-                  transition: {
-                    duration: prefersReducedMotion ? 0.12 : 0.2,
-                    ease: 'easeInOut',
-                  },
-                }}
-                transition={{
-                  duration: prefersReducedMotion ? 0.12 : 0.2,
-                  delay: prefersReducedMotion ? 0.12 : 0.2,
-                  ease: 'easeInOut',
-                }}
-                data-testid="proposal-decision-dock"
-                className="mx-auto mb-2 w-full max-w-[700px]"
-              >
-                <ToolPermissionCard
-                  proposalGroup={latestComposerProposal.proposalGroup}
-                  messageId={latestComposerProposal.message.id}
-                  canAct={latestComposerProposal.message.streamComplete !== false}
-                  decisionOnly
-                  onApproveProposalGroup={handleApproveProposalGroup}
-                  onApproveProposalGroupItem={handleApproveProposalGroupItem}
-                  onRejectProposalGroup={handleRejectProposalGroup}
-                  onRejectProposalGroupItem={handleRejectProposalGroupItem}
-                  onEditProposalGroupItem={handleEditProposalGroupItem}
-                />
-              </motion.div>
-            ) : null}
-          </AnimatePresence>
+          <div className="mx-auto flow-root w-full max-w-[700px]">
+            {/* Expand the scroll viewport around the unchanged approval width; keep room for shadows. */}
+            <div
+              ref={setProposalDecisionContainer}
+              data-testid="proposal-decision-dock"
+              className="-mx-4 max-h-[40vh] overflow-y-auto px-4 pb-4 empty:hidden [&:not(:empty)]:-mb-2"
+            />
+          </div>
           <ChatInput
+            sessionId={sessionId}
             input={input}
             setInput={setInput}
             mentions={mentions}
@@ -1000,6 +1017,11 @@ export default function ChatPage({
   )
 
   return (
+    <ChatCsvPreviewProvider sessionId={sessionId}
+      files={workspaceFiles}
+      running={workspaceRunning}
+      webSources={webSources}
+    >
     <div
       data-testid="chat-page-surface"
       className="vestry-compact-typography vestry-chat-typography vestry-text-primary flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white [font-family:var(--font-family-sans)] selection:bg-zinc-900 selection:text-white"
@@ -1146,26 +1168,14 @@ export default function ChatPage({
             <>
               <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                 <div className="relative min-h-0 flex-1 min-w-0">
-                  <div className="absolute top-3 right-3 z-[55]">
-                    <ChatTranscriptViewMenu
-                      value={transcriptView}
-                      onChange={handleTranscriptViewChange}
-                    />
-                  </div>
 
-                  {/* Top GradualBlur overlays the scroll parent only */}
-                  <GradualBlur
-                    position="top"
-                    height="4rem"
-                    exponential={true}
-                    strength={0}
-                    divCount={4}
-                    opacity={0.8}
-                    zIndex={10}
-                    className="pointer-events-none"
+                  <div
+                    aria-hidden="true"
+                    data-app-shell-main-content-top-fade="full-bleed"
+                    className="cw-chat-top-fade"
                   />
 
-                  {/* Answer and Sources keep independent scroll positions. Facts opens on the right. */}
+                  {/* Sources live in the workspace panel; the transcript stays visible. */}
                   <div
                     ref={scrollContainerRef}
                     onScroll={handleScroll}
@@ -1173,10 +1183,7 @@ export default function ChatPage({
                     onTouchMove={handleTranscriptScrollIntent}
                     onPointerDown={handleTranscriptScrollIntent}
                     data-chat-scroll-container
-                    className={cn(
-                      'absolute inset-0 overflow-y-auto scrollbar-hide [overflow-anchor:none]',
-                      transcriptView !== 'sources' ? 'z-[1]' : 'pointer-events-none invisible z-0'
-                    )}
+                    className="absolute inset-0 z-[1] overflow-y-auto scrollbar-hide [overflow-anchor:none]"
                   >
                     <ChatScrollLayoutProvider coordinator={scrollLayoutCoordinator}>
                       <div ref={scrollViewportContentRef} className="px-8 pt-12 md:px-16">
@@ -1188,51 +1195,7 @@ export default function ChatPage({
                           }}
                         >
                           <div>
-                            {chatHistory.map((msg, index) => (
-                              <div
-                                key={msg.id}
-                                data-chat-message-role={msg.role}
-                                className={cn(
-                                  index > 0 &&
-                                    (msg.role === 'strategist' &&
-                                    chatHistory[index - 1]?.role === 'user'
-                                      ? 'mt-8 md:mt-10'
-                                      : 'mt-16 md:mt-24')
-                                )}
-                              >
-                                <div
-                                  ref={
-                                    index === latestTurnAnchorIndex
-                                      ? handleActiveMessageRef
-                                      : undefined
-                                  }
-                                >
-                                  {msg.role === 'strategist' ? (
-                                    <StructuredStrategistRow
-                                      msg={msg}
-                                      dockedToolPermissionCallId={
-                                        pendingQuestion?.permission.callId ??
-                                        pendingToolPermission?.permission.callId
-                                      }
-                                      dockedProposalGroupId={
-                                        latestComposerProposal?.proposalGroup.group_id
-                                      }
-                                      onApproveProposalGroup={handleApproveProposalGroup}
-                                      onApproveProposalGroupItem={handleApproveProposalGroupItem}
-                                      onRejectProposalGroup={handleRejectProposalGroup}
-                                      onRejectProposalGroupItem={handleRejectProposalGroupItem}
-                                      onEditProposalGroupItem={handleEditProposalGroupItem}
-                                      onFeedback={handleMessageFeedback}
-                                      onToolPermissionDecision={handleToolPermissionDecision}
-                                      onRegenerate={handleRegenerate}
-                                      showLogo={false}
-                                    />
-                                  ) : (
-                                    <TranscriptRow msg={msg} onEditMessage={handleEditMessage} />
-                                  )}
-                                </div>
-                              </div>
-                            ))}
+                            {transcriptRows}
                           </div>
                           <div ref={messagesEndRef} />
                         </div>
@@ -1241,25 +1204,10 @@ export default function ChatPage({
                     </ChatScrollLayoutProvider>
                   </div>
 
-                  <div
-                    className={cn(
-                      'absolute inset-0 overflow-y-auto scrollbar-hide',
-                      transcriptView === 'sources' ? 'z-[1]' : 'pointer-events-none invisible z-0'
-                    )}
-                  >
-                    <div className="px-8 pt-12 pb-12 md:px-16">
-                      <div className="mx-auto w-full max-w-3xl">
-                        <ChatSourcesBrowsePanel
-                          entries={latestStrategistSourceEntries}
-                          turnUserPrompt={promptBeforeLatestStrategist}
-                        />
-                      </div>
-                    </div>
-                  </div>
+
                 </div>
               </div>
 
-              {transcriptView !== 'sources' && (
                 <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-[50] isolate flex flex-col items-center px-8 md:px-16 pb-4 pt-20">
                   <div
                     data-testid="chat-composer-background"
@@ -1271,7 +1219,6 @@ export default function ChatPage({
                     showInput: true,
                   })}
                 </div>
-              )}
             </>
           )}
         </main>
@@ -1285,5 +1232,6 @@ export default function ChatPage({
         />
       ) : null}
     </div>
+    </ChatCsvPreviewProvider>
   )
 }

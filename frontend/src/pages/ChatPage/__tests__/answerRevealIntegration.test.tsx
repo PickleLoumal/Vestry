@@ -1,11 +1,12 @@
-import type { AttributedAnswer, MaterializedToolEvidence } from '@/shared/api/attribution'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render } from '@testing-library/react'
+import type { AttributedAnswer, MaterializedToolEvidence } from '@vestry/runtime-contracts'
 import { useSyncExternalStore } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { StructuredStrategistRow } from '../StructuredStrategistRow'
 import { ChatTranscriptStore } from '../chatTranscriptStore'
+import type { ChatMessage } from '../types'
 
 const SESSION_ID = 'reveal-batch-session'
 const RUN_ID = 'reveal-batch-run'
@@ -87,7 +88,7 @@ const formattedAnswer = (): AttributedAnswer => ({
     digest: HASH,
   },
   attribution: {
-    schema_version: 2,
+    schema_version: 3,
     graph_id: 'formatted-graph',
     run_id: RUN_ID,
     session_id: SESSION_ID,
@@ -232,6 +233,56 @@ const completedTurn = {
 
 describe('live answer reveal integration', () => {
   afterEach(() => vi.useRealTimers())
+
+  it('shows the answer while work auto-collapses even when deltas arrive faster than reveal frames', async () => {
+    vi.useFakeTimers()
+    const client = new QueryClient()
+    const message: ChatMessage = {
+      id: 1,
+      role: 'strategist',
+      content: '',
+      timestamp: '2026-09-17T01:07:19Z',
+      isLoading: true,
+      streamComplete: false,
+      thinkingStartTime: Date.now() - 83_000,
+      runTimeline: [
+        {
+          kind: 'commentary',
+          itemId: 'work',
+          phase: 'commentary',
+          completedAtMs: 1,
+          text: 'Reviewing your question.',
+        },
+      ],
+    }
+    const surface = (msg: ChatMessage) => (
+      <QueryClientProvider client={client}>
+        <StructuredStrategistRow msg={msg} onToolPermissionDecision={vi.fn()} />
+      </QueryClientProvider>
+    )
+    const { container, rerender } = render(surface(message))
+    expect(container.querySelector('[aria-controls]')).toHaveAttribute('aria-expanded', 'true')
+
+    for (let tick = 1; tick <= 125; tick += 1) {
+      rerender(
+        surface({
+          ...message,
+          answerItemId: ANSWER_ITEM_ID,
+          answerRevealOrigin: 'live',
+          content: 'The answer is ready. '.repeat(tick),
+        })
+      )
+      await act(async () => vi.advanceTimersByTime(8))
+      if (tick === 4) {
+        expect(container.querySelector('[data-answer-item]')?.textContent?.length).toBeGreaterThan(
+          0
+        )
+      }
+    }
+
+    expect(container.querySelector('[aria-controls]')).toHaveAttribute('aria-expanded', 'false')
+    expect(container.querySelector('[data-answer-item]')?.textContent?.length).toBeGreaterThan(0)
+  })
 
   it('paints a completed live answer in place after remount', async () => {
     vi.useFakeTimers()
@@ -389,7 +440,7 @@ describe('live answer reveal integration', () => {
       '',
       '- [Market guide](https://example.com/market)',
       '',
-      'Available [value:v1]',
+      'Available [HKD 40,000](value:v1)',
     ].join('\n')
     const liveEvidence: MaterializedToolEvidence = {
       model_ref: 'v1',

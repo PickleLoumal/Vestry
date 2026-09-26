@@ -96,7 +96,7 @@ export function QuantMetricDetailPage() {
               !reportingCurrency ||
               (config.metric === 'net_worth' && quantLoading)
             }
-            baseCurrency={reportingCurrency}
+            baseCurrency={reportingCurrency ?? undefined}
             metric={config.metric}
             showMetricToggle={false}
             className="[&>div]:ring-1 [&>div]:ring-black/[0.035] [&>div]:shadow-[0_1px_4px_rgba(0,0,0,0.012)]"

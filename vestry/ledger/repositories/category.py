@@ -4,23 +4,34 @@ Category repository for self-hosted ledger.
 
 from __future__ import annotations
 
+import hashlib
+import json
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
+from uuid import UUID, uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import delete as sql_delete
+from sqlalchemy import exists, func, select
 from sqlalchemy.exc import IntegrityError
 
+from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.category_visibility import is_internal_category_name
-from vestry.ledger.db import session_scope
+from vestry.ledger.db import ledger_unit_of_work_scope, session_scope
 from vestry.ledger.models import (
     BudgetModel,
+    CategoryDeletionReceiptModel,
     CategoryModel,
     CurrentTransactionModel,
     InstallmentModel,
     JournalEntryModel,
+    LedgerModel,
     PostingModel,
     SubscriptionModel,
+    SubscriptionPauseModel,
 )
 from vestry.ledger.repositories.base import LedgerRepositoryBase
+from vestry.ledger.repositories.budget import LedgerBudgetRepository
 
 
 class CategoryHasChildrenError(ValueError):
@@ -76,15 +87,28 @@ def _coerce_category_color(raw: str | None) -> str | None:
 class LedgerCategoryRepository(LedgerRepositoryBase):
     """Category CRUD and lookup operations."""
 
-    async def list_categories(self) -> list[dict[str, Any]]:
+    async def list_categories(
+        self, *, include_archived: bool = False
+    ) -> list[dict[str, Any]]:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
             rows = (
-                await session.execute(
-                    select(CategoryModel).where(CategoryModel.ledger_id == ledger_id)
+                (
+                    await session.execute(
+                        select(CategoryModel).where(
+                            CategoryModel.ledger_id == ledger_id
+                        )
+                    )
                 )
-            ).scalars().all()
-            rows = [row for row in rows if not is_internal_category_name(row.name)]
+                .scalars()
+                .all()
+            )
+            rows = [
+                row
+                for row in rows
+                if not is_internal_category_name(row.name)
+                and (include_archived or row.archived_at is None)
+            ]
             stats = await self._transaction_stats(session, [row.id for row in rows])
             row_by_id, child_ids = self._category_context(rows)
             items = [
@@ -109,13 +133,20 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                 row is None
                 or row.ledger_id != ledger_id
                 or is_internal_category_name(row.name)
+                or row.archived_at is not None
             ):
                 return None
             rows = (
-                await session.execute(
-                    select(CategoryModel).where(CategoryModel.ledger_id == ledger_id)
+                (
+                    await session.execute(
+                        select(CategoryModel).where(
+                            CategoryModel.ledger_id == ledger_id
+                        )
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             rows = [item for item in rows if not is_internal_category_name(item.name)]
             stats = await self._transaction_stats(session, [row.id])
             row_by_id, child_ids = self._category_context(rows)
@@ -134,10 +165,15 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
         normalized_name = _normalize_category_name(name)
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
+            await session.get(LedgerModel, ledger_id, with_for_update=True)
             parent_uuid = self._coerce_uuid(parent_id)
             if parent_uuid is not None:
                 parent = await session.get(CategoryModel, parent_uuid)
-                if parent is None or parent.ledger_id != ledger_id:
+                if (
+                    parent is None
+                    or parent.ledger_id != ledger_id
+                    or parent.archived_at is not None
+                ):
                     msg = "Parent category not found in ledger"
                     raise ValueError(msg)
                 if parent.type != category_type:
@@ -180,10 +216,16 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                     "Category name must be unique within the same parent"
                 ) from exc
             rows = (
-                await session.execute(
-                    select(CategoryModel).where(CategoryModel.ledger_id == ledger_id)
+                (
+                    await session.execute(
+                        select(CategoryModel).where(
+                            CategoryModel.ledger_id == ledger_id
+                        )
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             row_by_id, child_ids = self._category_context(rows)
             return self._to_category_dict(row, row_by_id, child_ids)
 
@@ -205,10 +247,12 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
     ) -> dict[str, Any] | None:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
+            await session.get(LedgerModel, ledger_id, with_for_update=True)
             row = await session.get(CategoryModel, self._coerce_uuid(category_id))
-            if row is None or row.ledger_id != ledger_id:
+            if row is None or row.ledger_id != ledger_id or row.archived_at is not None:
                 return None
-            structural_dependencies_checked = False
+            old_parent_id = row.parent_id
+            old_type = row.type
             if name is not None:
                 row.name = _normalize_category_name(name)
             if patch_parent_id:
@@ -218,7 +262,11 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                         msg = "Category cannot be its own parent"
                         raise ValueError(msg)
                     parent = await session.get(CategoryModel, parent_uuid)
-                    if parent is None or parent.ledger_id != ledger_id:
+                    if (
+                        parent is None
+                        or parent.ledger_id != ledger_id
+                        or parent.archived_at is not None
+                    ):
                         msg = "Parent category not found in ledger"
                         raise ValueError(msg)
                     effective_type = (
@@ -234,28 +282,16 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                     has_children = await session.scalar(
                         select(func.count())
                         .select_from(CategoryModel)
-                        .where(CategoryModel.parent_id == row.id)
+                        .where(
+                            CategoryModel.parent_id == row.id,
+                            CategoryModel.archived_at.is_(None),
+                        )
                     )
                     if has_children:
                         msg = (
                             "Move or delete child categories before nesting this group"
                         )
                         raise ValueError(msg)
-                    if await self._would_create_cycle(
-                        session=session,
-                        category_id=row.id,
-                        proposed_parent_id=parent_uuid,
-                    ):
-                        msg = "Category parent cycle detected"
-                        raise ValueError(msg)
-                if parent_uuid != row.parent_id:
-                    await self._assert_no_financial_dependencies(
-                        session=session,
-                        ledger_id=ledger_id,
-                        category_id=row.id,
-                        action="reclassify",
-                    )
-                    structural_dependencies_checked = True
                 row.parent_id = parent_uuid
             if patch_notes:
                 row.notes = notes
@@ -290,15 +326,22 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                         "Change or move child categories before changing this "
                         "category type"
                     )
-                if not structural_dependencies_checked:
-                    await self._assert_no_financial_dependencies(
-                        session=session,
-                        ledger_id=ledger_id,
-                        category_id=row.id,
-                        action="change the type of",
-                    )
+                await self._assert_no_financial_dependencies(
+                    session=session,
+                    ledger_id=ledger_id,
+                    category_id=row.id,
+                    action="change the type of",
+                    include_budgets=False,
+                )
                 row.type = category_type
                 row.is_budgetable = category_type == "expense"
+            if old_parent_id != row.parent_id or old_type != row.type:
+                await LedgerBudgetRepository.clear_category_allocations(
+                    session=session,
+                    ledger_id=ledger_id,
+                    category_ids={row.id, old_parent_id, row.parent_id} - {None},
+                    month=ledger_business_date().strftime("%Y-%m"),
+                )
             await self._assert_unique_name_within_parent(
                 session=session,
                 ledger_id=ledger_id,
@@ -314,41 +357,208 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                     "Category name must be unique within the same parent"
                 ) from exc
             rows = (
-                await session.execute(
-                    select(CategoryModel).where(CategoryModel.ledger_id == ledger_id)
+                (
+                    await session.execute(
+                        select(CategoryModel).where(
+                            CategoryModel.ledger_id == ledger_id
+                        )
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             stats = await self._transaction_stats(session, [row.id])
             row_by_id, child_ids = self._category_context(rows)
             return self._to_category_dict(row, row_by_id, child_ids, stats.get(row.id))
 
+    @staticmethod
+    def _undo_snapshot(row) -> dict:
+        return json.loads(
+            json.dumps(
+                {
+                    column.name: getattr(row, column.name)
+                    for column in row.__table__.columns
+                },
+                default=str,
+            )
+        )
+
+    @staticmethod
+    def _undo_row_values(model, snapshot: dict) -> dict:
+        values = dict(snapshot)
+        for column in model.__table__.columns:
+            value = values[column.name]
+            if value is None:
+                continue
+            kind = column.type.python_type
+            if kind is datetime:
+                values[column.name] = datetime.fromisoformat(value)
+            elif kind in (UUID, Decimal):
+                values[column.name] = kind(value)
+        return values
+
+    async def _undo_budget_snapshot(self, session, ledger_id) -> dict[str, dict]:
+        rows = (
+            (
+                await session.execute(
+                    select(BudgetModel).where(BudgetModel.ledger_id == ledger_id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return {str(row.id): self._undo_snapshot(row) for row in rows}
+
+    @staticmethod
+    def _undo_budget_fingerprint(snapshot: dict) -> str:
+        return hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
+
+    async def delete_with_undo(self, category_id: str) -> str | None:
+        """Use the normal removal contract and retain its exact inverse."""
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            await session.get(LedgerModel, ledger_id, with_for_update=True)
+            row = await session.get(CategoryModel, self._coerce_uuid(category_id))
+            if row is None or row.ledger_id != ledger_id or row.archived_at is not None:
+                return None
+            await LedgerBudgetRepository._lock_budget_plan_write(
+                session=session, ledger_id=ledger_id
+            )
+            before = self._undo_snapshot(row)
+            budgets_before = await self._undo_budget_snapshot(session, ledger_id)
+            with ledger_unit_of_work_scope(session):
+                await self.delete(category_id)
+            after = await session.get(CategoryModel, row.id)
+            budgets_after = await self._undo_budget_snapshot(session, ledger_id)
+            receipt = CategoryDeletionReceiptModel(
+                id=uuid4(),
+                ledger_id=ledger_id,
+                expires_at=datetime.now(UTC) + timedelta(minutes=5),
+                payload={
+                    "category_before": before,
+                    "category_after": self._undo_snapshot(after) if after else None,
+                    "budget_removed": [
+                        v for k, v in budgets_before.items() if k not in budgets_after
+                    ],
+                    "budget_added": [
+                        k for k in budgets_after if k not in budgets_before
+                    ],
+                    "budget_after": self._undo_budget_fingerprint(budgets_after),
+                },
+            )
+            await session.execute(
+                sql_delete(CategoryDeletionReceiptModel).where(
+                    CategoryDeletionReceiptModel.ledger_id == ledger_id,
+                    CategoryDeletionReceiptModel.expires_at < datetime.now(UTC),
+                )
+            )
+            session.add(receipt)
+            await session.flush()
+            return str(receipt.id)
+
+    async def undo_delete(self, receipt_id: str) -> None:
+        """Restore category identity and budget effects, refusing intervening edits."""
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            await session.get(LedgerModel, ledger_id, with_for_update=True)
+            receipt = await session.get(
+                CategoryDeletionReceiptModel,
+                self._coerce_uuid(receipt_id),
+                with_for_update=True,
+            )
+            if receipt is None or receipt.ledger_id != ledger_id:
+                raise ValueError("Category removal not found")
+            if receipt.restored_at is not None:
+                return
+            if receipt.expires_at < datetime.now(UTC):
+                raise ValueError("The undo window has expired")
+            payload = receipt.payload
+            before = payload["category_before"]
+            row = await session.get(CategoryModel, UUID(before["id"]))
+            if (self._undo_snapshot(row) if row else None) != payload["category_after"]:
+                raise ValueError(
+                    "The category changed after removal; undo is unavailable"
+                )
+            if before["parent_id"]:
+                parent = await session.get(CategoryModel, UUID(before["parent_id"]))
+                if (
+                    parent is None
+                    or parent.ledger_id != ledger_id
+                    or parent.archived_at is not None
+                    or parent.parent_id is not None
+                    or parent.type != before["type"]
+                ):
+                    raise ValueError(
+                        "The original category group is no longer available"
+                    )
+            siblings = (
+                (
+                    await session.execute(
+                        select(CategoryModel).where(
+                            CategoryModel.ledger_id == ledger_id,
+                            CategoryModel.archived_at.is_(None),
+                            CategoryModel.type == before["type"],
+                            CategoryModel.parent_id
+                            == self._coerce_uuid(before["parent_id"]),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            if any(
+                item.name.strip().casefold() == before["name"].strip().casefold()
+                for item in siblings
+            ):
+                raise ValueError(
+                    "A category with this name already exists in the group"
+                )
+            await LedgerBudgetRepository._lock_budget_plan_write(
+                session=session, ledger_id=ledger_id
+            )
+            if payload["budget_removed"] or payload["budget_added"]:
+                current = await self._undo_budget_snapshot(session, ledger_id)
+                if self._undo_budget_fingerprint(current) != payload["budget_after"]:
+                    raise ValueError(
+                        "Budgets changed after removal; "
+                        "undo would overwrite newer edits"
+                    )
+            if row is None:
+                session.add(
+                    CategoryModel(**self._undo_row_values(CategoryModel, before))
+                )
+            else:
+                row.archived_at = None
+            await session.flush()
+            for budget_id in payload["budget_added"]:
+                budget = await session.get(BudgetModel, UUID(budget_id))
+                await session.delete(budget)
+            await session.flush()
+            for budget in payload["budget_removed"]:
+                session.add(BudgetModel(**self._undo_row_values(BudgetModel, budget)))
+            receipt.restored_at = datetime.now(UTC)
+            await session.flush()
+
     async def delete(self, category_id: str) -> bool:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
+            await session.get(LedgerModel, ledger_id, with_for_update=True)
             row = await session.get(CategoryModel, self._coerce_uuid(category_id))
-            if row is None or row.ledger_id != ledger_id:
+            if row is None or row.ledger_id != ledger_id or row.archived_at is not None:
                 return False
             child_count = await session.scalar(
                 select(func.count())
                 .select_from(CategoryModel)
-                .where(CategoryModel.parent_id == row.id)
+                .where(
+                    CategoryModel.parent_id == row.id,
+                    CategoryModel.archived_at.is_(None),
+                )
             )
             if child_count:
                 raise CategoryHasChildrenError(
                     "Move or delete child categories before deleting this group"
                 )
-            await self._assert_no_financial_dependencies(
-                session=session,
-                ledger_id=ledger_id,
-                category_id=row.id,
-                action="delete",
-            )
-            try:
-                await session.delete(row)
-                await session.flush()
-            except IntegrityError as exc:
-                msg = "Category is still referenced and cannot be deleted"
-                raise ValueError(msg) from exc
+            await self._delete_or_archive(session=session, ledger_id=ledger_id, row=row)
             return True
 
     async def delete_many(self, category_ids: list[str]) -> int:
@@ -364,10 +574,15 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
 
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
+            await session.get(LedgerModel, ledger_id, with_for_update=True)
             rows: list[CategoryModel] = []
             for category_uuid in category_uuids:
                 row = await session.get(CategoryModel, category_uuid)
-                if row is None or row.ledger_id != ledger_id:
+                if (
+                    row is None
+                    or row.ledger_id != ledger_id
+                    or row.archived_at is not None
+                ):
                     raise ValueError("Category not found in ledger")
                 rows.append(row)
 
@@ -378,30 +593,103 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                     CategoryModel.ledger_id == ledger_id,
                     CategoryModel.parent_id.in_(category_uuids),
                     CategoryModel.id.notin_(category_uuids),
+                    CategoryModel.archived_at.is_(None),
                 )
             )
             if external_child_count:
                 raise CategoryHasChildrenError(
-                    "Move or include child categories before deleting this selection"
+                    "Move or delete child categories before deleting this selection"
                 )
 
+            # Require children to be handled explicitly before their parent.
+            if any(row.parent_id in category_uuids for row in rows):
+                raise CategoryHasChildrenError(
+                    "Delete or move child categories before deleting their parent"
+                )
             for row in rows:
-                await self._assert_no_financial_dependencies(
-                    session=session,
-                    ledger_id=ledger_id,
-                    category_id=row.id,
-                    action="delete",
+                await self._delete_or_archive(
+                    session=session, ledger_id=ledger_id, row=row
                 )
-
-            try:
-                for row in rows:
-                    await session.delete(row)
-                await session.flush()
-            except IntegrityError as exc:
-                raise ValueError(
-                    "One or more categories are still referenced and cannot be deleted"
-                ) from exc
             return len(rows)
+
+    async def active_dependencies(
+        self, *, session, ledger_id, category_id
+    ) -> list[dict[str, str]]:
+        as_of = ledger_business_date()
+        subscriptions = (
+            (
+                await session.execute(
+                    select(SubscriptionModel).where(
+                        SubscriptionModel.ledger_id == ledger_id,
+                        SubscriptionModel.category_id == category_id,
+                        ~exists(
+                            select(SubscriptionPauseModel.id).where(
+                                SubscriptionPauseModel.subscription_id
+                                == SubscriptionModel.id,
+                                SubscriptionPauseModel.paused_from <= as_of,
+                                (
+                                    SubscriptionPauseModel.resumed_on.is_(None)
+                                    | (SubscriptionPauseModel.resumed_on > as_of)
+                                ),
+                            )
+                        ),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        installments = (
+            (
+                await session.execute(
+                    select(InstallmentModel).where(
+                        InstallmentModel.ledger_id == ledger_id,
+                        InstallmentModel.category_id == category_id,
+                        InstallmentModel.status.in_(("active", "needs_repair")),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        return [
+            {"type": "subscription", "id": str(row.id), "name": row.name}
+            for row in subscriptions
+        ] + [
+            {"type": "installment", "id": str(row.id), "name": row.name}
+            for row in installments
+        ]
+
+    async def _delete_or_archive(self, *, session, ledger_id, row) -> None:
+        blockers = await self.active_dependencies(
+            session=session, ledger_id=ledger_id, category_id=row.id
+        )
+        if blockers:
+            names = ", ".join(
+                f"{item['type']}: {item['name']} ({item['id']})" for item in blockers
+            )
+            raise ValueError(
+                "Reassign active subscriptions or installments before deleting: "
+                f"{names}"
+            )
+        await LedgerBudgetRepository.clear_category_allocations(
+            session=session,
+            ledger_id=ledger_id,
+            category_ids={row.id, row.parent_id} - {None},
+            month=ledger_business_date().strftime("%Y-%m"),
+        )
+        try:
+            await self._assert_no_financial_dependencies(
+                session=session,
+                ledger_id=ledger_id,
+                category_id=row.id,
+                action="delete",
+            )
+        except ValueError:
+            row.archived_at = datetime.now(UTC)
+        else:
+            await session.delete(row)
+        await session.flush()
 
     async def _assert_no_financial_dependencies(
         self,
@@ -410,8 +698,16 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
         ledger_id,
         category_id,
         action: str,
+        include_budgets: bool = True,
     ) -> None:
         dependency_checks = (
+            (
+                "retained child categories",
+                select(CategoryModel.id).where(
+                    CategoryModel.ledger_id == ledger_id,
+                    CategoryModel.parent_id == category_id,
+                ),
+            ),
             (
                 "journal entries",
                 select(JournalEntryModel.id).where(
@@ -422,7 +718,11 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
             (
                 "postings",
                 select(PostingModel.id).where(
-                    PostingModel.category_id == category_id,
+                    (PostingModel.category_id == category_id)
+                    | (
+                        PostingModel.category_snapshot["root_id"].astext
+                        == str(category_id)
+                    ),
                 ),
             ),
             (
@@ -430,7 +730,11 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                 select(BudgetModel.id).where(
                     BudgetModel.ledger_id == ledger_id,
                     (BudgetModel.category_id == category_id)
-                    | (BudgetModel.scope_ref_id == category_id),
+                    | (BudgetModel.scope_ref_id == category_id)
+                    | (
+                        BudgetModel.category_snapshot["root_id"].astext
+                        == str(category_id)
+                    ),
                 ),
             ),
             (
@@ -449,6 +753,8 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
             ),
         )
         for dependency_name, stmt in dependency_checks:
+            if dependency_name == "budgets" and not include_budgets:
+                continue
             if await session.scalar(stmt.limit(1)):
                 raise ValueError(
                     f"Cannot {action} a category with financial history or active "
@@ -458,12 +764,19 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
     async def reorder(self, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
+            await session.get(LedgerModel, ledger_id, with_for_update=True)
             rows = (
-                await session.execute(
-                    select(CategoryModel).where(CategoryModel.ledger_id == ledger_id)
+                (
+                    await session.execute(
+                        select(CategoryModel).where(
+                            CategoryModel.ledger_id == ledger_id
+                        )
+                    )
                 )
-            ).scalars().all()
-            row_by_id = {row.id: row for row in rows}
+                .scalars()
+                .all()
+            )
+            row_by_id = {row.id: row for row in rows if row.archived_at is None}
 
             for item in items:
                 category_uuid = self._coerce_uuid(item["id"])
@@ -494,25 +807,27 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                             "Categories support at most one parent level"
                         )
                     # Don't nest a group that still has children.
-                    if any(child.parent_id == row.id for child in rows):
+                    if any(
+                        child.parent_id == row.id and child.archived_at is None
+                        for child in rows
+                    ):
                         raise CategoryReorderError(
                             "Move or delete child categories before nesting this group"
                         )
                 if parent_uuid != row.parent_id:
-                    try:
-                        await self._assert_no_financial_dependencies(
-                            session=session,
-                            ledger_id=ledger_id,
-                            category_id=row.id,
-                            action="reclassify",
-                        )
-                    except ValueError as exc:
-                        raise CategoryReorderError(str(exc)) from exc
+                    await LedgerBudgetRepository.clear_category_allocations(
+                        session=session,
+                        ledger_id=ledger_id,
+                        category_ids={row.id, row.parent_id, parent_uuid} - {None},
+                        month=ledger_business_date().strftime("%Y-%m"),
+                    )
                 row.parent_id = parent_uuid
                 row.sort_order = int(item["sort_order"])
 
             names_by_parent: dict[tuple[str, Any, str], Any] = {}
             for row in rows:
+                if row.archived_at is not None:
+                    continue
                 identity = (row.type, row.parent_id, row.name.strip().casefold())
                 existing_id = names_by_parent.get(identity)
                 if existing_id is not None and existing_id != row.id:
@@ -527,7 +842,11 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
                 raise CategoryReorderError(
                     "Category reorder conflicts with an existing sibling"
                 ) from exc
-            visible = [row for row in rows if not is_internal_category_name(row.name)]
+            visible = [
+                row
+                for row in rows
+                if not is_internal_category_name(row.name) and row.archived_at is None
+            ]
             stats = await self._transaction_stats(session, [row.id for row in visible])
             ctx_by_id, child_ids = self._category_context(visible)
             result = [
@@ -553,14 +872,19 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
             rows = (
-                await session.execute(
-                    select(CategoryModel).where(
-                        CategoryModel.ledger_id == ledger_id,
-                        CategoryModel.type == category_type,
-                        CategoryModel.parent_id.is_(None),
+                (
+                    await session.execute(
+                        select(CategoryModel).where(
+                            CategoryModel.ledger_id == ledger_id,
+                            CategoryModel.type == category_type,
+                            CategoryModel.parent_id.is_(None),
+                            CategoryModel.archived_at.is_(None),
+                        )
                     )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             for existing in rows:
                 if existing.name.strip().casefold() == normalized_name.casefold():
                     return existing
@@ -636,14 +960,19 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
     ) -> None:
         normalized_name = _normalize_category_name(name)
         rows = (
-            await session.execute(
-                select(CategoryModel).where(
-                    CategoryModel.ledger_id == ledger_id,
-                    CategoryModel.type == category_type,
-                    CategoryModel.parent_id == parent_id,
+            (
+                await session.execute(
+                    select(CategoryModel).where(
+                        CategoryModel.ledger_id == ledger_id,
+                        CategoryModel.archived_at.is_(None),
+                        CategoryModel.type == category_type,
+                        CategoryModel.parent_id == parent_id,
+                    )
                 )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         for existing in rows:
             if exclude_category_id is not None and existing.id == exclude_category_id:
                 continue
@@ -664,17 +993,16 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
         last_applied = stats.get("last_applied_at")
         # Transaction.date is a date; expose as datetime midnight for API consistency.
         if last_applied is not None and not hasattr(last_applied, "hour"):
-            from datetime import datetime, timezone
-
             last_applied = datetime(
                 last_applied.year,
                 last_applied.month,
                 last_applied.day,
-                tzinfo=timezone.utc,
+                tzinfo=UTC,
             )
         return {
             "id": self._uuid_str(row.id),
             "name": row.name,
+            "archived_at": row.archived_at,
             "notes": row.notes,
             "icon_key": row.icon_key,
             "color": row.color,
@@ -695,7 +1023,11 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
         rows: list[CategoryModel],
     ) -> tuple[dict[Any, CategoryModel], set[Any]]:
         row_by_id = {row.id: row for row in rows}
-        child_ids = {row.parent_id for row in rows if row.parent_id is not None}
+        child_ids = {
+            row.parent_id
+            for row in rows
+            if row.parent_id is not None and row.archived_at is None
+        }
         return row_by_id, child_ids
 
     def _category_path_from_map(
@@ -716,20 +1048,3 @@ class LedgerCategoryRepository(LedgerRepositoryBase):
             cursor = parent.parent_id
 
         return " / ".join(reversed(names))
-
-    async def _would_create_cycle(
-        self,
-        *,
-        session,
-        category_id,
-        proposed_parent_id,
-    ) -> bool:
-        cursor = proposed_parent_id
-        while cursor is not None:
-            if cursor == category_id:
-                return True
-            parent = await session.get(CategoryModel, cursor)
-            if parent is None:
-                return False
-            cursor = parent.parent_id
-        return False

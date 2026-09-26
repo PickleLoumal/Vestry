@@ -4,7 +4,7 @@ from dataclasses import replace
 
 import pytest
 
-from vestry.orchestrator.tool_contract import ToolDef, ToolDisplaySpec
+from vestry.orchestrator.tool_contract import ExecutionMode, ToolDef, ToolDisplaySpec
 from vestry.orchestrator.tool_outcome import ToolOutcome
 from vestry.orchestrator.tool_pool import ToolRegistry, compile_tool_execution_snapshot
 
@@ -68,7 +68,6 @@ def _financial_mission_projection(
     mission_id: str,
     *,
     objective: str,
-    snapshot_fingerprint: str,
 ) -> dict[str, object]:
     return {
         "mission": {
@@ -132,12 +131,10 @@ async def test_financial_mission_board_update_uses_same_turn_accepted_binding(
     accepted_projection = _financial_mission_projection(
         accepted_mission_id,
         objective="Analyze my finances",
-        snapshot_fingerprint="sha256:" + "a" * 64,
     )
     previous_projection = _financial_mission_projection(
         previous_mission_id,
         objective="Previous objective",
-        snapshot_fingerprint="sha256:" + "b" * 64,
     )
 
     async def _query(_arguments: dict[str, object]) -> dict[str, object]:
@@ -427,6 +424,26 @@ async def test_agent_turn_emits_commentary_between_tools_but_buffers_only_final_
             return None
 
         async def run(self, **_kwargs: object):
+            first_output = {
+                "summary": "First check complete",
+                "_artifacts": [
+                    {
+                        "schema_version": 2,
+                        "artifact_id": "cell-1:table-1",
+                        "kind": "table",
+                        "name": "table.json",
+                        "mime": "application/json",
+                        "sha256": (
+                            "1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655"
+                        ),
+                        "byte_length": 11,
+                        "content": {"kind": "inline", "data": {"rows": []}},
+                        "source_ids": [],
+                        "evidence_ids": [],
+                        "derivation_ids": [],
+                    }
+                ],
+            }
             yield RuntimeAssistantMessageStart(
                 item_id="resp-1:assistant:commentary",
                 phase="commentary",
@@ -467,11 +484,11 @@ async def test_agent_turn_emits_commentary_between_tools_but_buffers_only_final_
                 tool_name="first_tool",
                 is_native=False,
                 summary="First check complete",
-                output={"summary": "First check complete"},
+                output=first_output,
                 outcome=ToolOutcome.succeeded_result(
                     tool_name="first_tool",
-                    output={"summary": "First check complete"},
-                    read_only=True,
+                    output=first_output,
+                    execution_mode=ExecutionMode.READ,
                 ),
                 duration_ms=2,
                 execution_group=RuntimeToolExecutionGroup(
@@ -501,7 +518,7 @@ async def test_agent_turn_emits_commentary_between_tools_but_buffers_only_final_
                 outcome=ToolOutcome.succeeded_result(
                     tool_name="second_tool",
                     output={"summary": "Second check complete"},
-                    read_only=True,
+                    execution_mode=ExecutionMode.READ,
                 ),
                 duration_ms=3,
             )
@@ -549,6 +566,13 @@ async def test_agent_turn_emits_commentary_between_tools_but_buffers_only_final_
         ToolCallEvent,
         ToolResultEvent,
     ]
+    tool_result_events = [
+        event for event in timeline_events if isinstance(event, ToolResultEvent)
+    ]
+    assert [artifact.artifact_id for artifact in tool_result_events[0].artifacts] == [
+        "cell-1:table-1"
+    ]
+    assert [artifact.artifact_id for artifact in result.artifacts] == ["cell-1:table-1"]
     assert [
         event.text
         for event in timeline_events
@@ -586,3 +610,99 @@ async def test_agent_turn_emits_commentary_between_tools_but_buffers_only_final_
     assert result.draft_markdown == "Final verified answer."
     assert result.attribution_snapshot is not None
     assert "inspect the ledger" not in result.draft_markdown
+
+
+@pytest.mark.asyncio
+async def test_analysis_exec_wait_repeated_terminal_merges_artifact_lineage_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.runtime.loop.execution import AgentTurnExecutor
+    from vestry.runtime.loop.model_loop import (
+        RuntimeCompleted,
+        RuntimeTextDelta,
+        RuntimeToolEnd,
+    )
+
+    immutable_artifact = {
+        "schema_version": 2,
+        "artifact_id": "cell-1:table-1",
+        "kind": "text",
+        "name": "analysis.txt",
+        "mime": "text/plain",
+        "sha256": "106c4202d3d02a3ff34000f19889ac489e6a40f2ee68ea9e3984633ab059dd4d",
+        "byte_length": 6,
+        "content": {"kind": "inline", "data": "same"},
+    }
+    terminal_outputs = (
+        (
+            "analysis_exec",
+            {
+                **immutable_artifact,
+                "source_ids": ["source-b"],
+                "evidence_ids": ["evidence-a"],
+                "derivation_ids": [],
+            },
+        ),
+        (
+            "analysis_write",
+            {
+                **immutable_artifact,
+                "source_ids": ["source-a"],
+                "evidence_ids": ["evidence-b"],
+                "derivation_ids": ["formula-b"],
+            },
+        ),
+        (
+            "analysis_write",
+            {
+                **immutable_artifact,
+                "source_ids": ["source-b"],
+                "evidence_ids": ["evidence-a"],
+                "derivation_ids": ["formula-a"],
+            },
+        ),
+    )
+
+    class _FakeModelToolLoop:
+        def __init__(self, **_kwargs: object) -> None:
+            return None
+
+        async def run(self, **_kwargs: object):
+            for index, (tool_name, artifact) in enumerate(terminal_outputs, start=1):
+                output = {"status": "succeeded", "_artifacts": [artifact]}
+                yield RuntimeToolEnd(
+                    call_id=f"call-{index}",
+                    tool_name=tool_name,
+                    is_native=False,
+                    summary="Analysis complete",
+                    output=output,
+                    outcome=ToolOutcome.succeeded_result(
+                        tool_name=tool_name,
+                        output=output,
+                        execution_mode=ExecutionMode.READ,
+                    ),
+                    duration_ms=1,
+                )
+            yield RuntimeTextDelta(text="Analysis complete.")
+            yield RuntimeCompleted(
+                response_id="resp-final",
+                usage={"input_tokens": 1, "output_tokens": 2},
+                final_response_identity=_final_identity("resp-final"),
+            )
+
+    monkeypatch.setattr(
+        "vestry.runtime.loop.execution.ModelToolLoop",
+        _FakeModelToolLoop,
+    )
+
+    result = await AgentTurnExecutor(
+        tool_registry=_snapshot("analysis_exec", "analysis_write"),
+        system_prompt_builder=lambda **_: "You are helpful.",
+    )(_turn_context())
+
+    assert len(result.artifacts) == 1
+    artifact = result.artifacts[0]
+    assert artifact.artifact_id == "cell-1:table-1"
+    assert artifact.source_ids == ("source-a", "source-b")
+    assert artifact.evidence_ids == ("evidence-a", "evidence-b")
+    assert artifact.derivation_ids == ("formula-a", "formula-b")

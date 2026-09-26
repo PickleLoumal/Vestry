@@ -1,101 +1,62 @@
 ---
 name: fs-unit-economics
-display_name: "unit-economics"
-version: "1"
+display_name: Unit economics
+version: "2"
 priority: 52
-enabled_by_default: true
-description: "Analyze unit economics for PE targets — ARR cohorts, LTV/CAC, net retention, payback periods, revenue quality, and margin waterfall. Essential for software/SaaS, recurring revenue, and subscription businesses. Use when evaluating revenue quality, building a cohort analysis, or assessing customer ec…"
-when_to_use: "Use when evaluating revenue quality, building a cohort analysis, or assessing customer economics. Triggers on \"unit economics\", \"cohort analysis\", \"ARR analysis\", \"LTV CAC\", \"net retention\", \"revenue quality\", or \"customer economics\"."
-context: inline
+description: "Analyze evidenced customer, cohort, retention, acquisition-cost, revenue-quality, and margin data with reproducible Python calculations."
+when_to_use: "Use for ARR bridges, cohort analysis, LTV/CAC, retention, payback, revenue quality, customer concentration, or margin waterfalls."
+allowed_tools:
+  - market_fx_rates
+  - web_search
+  - analysis_exec
+  - analysis_write
 ---
 
-# Unit Economics Analysis
+# Unit economics
 
-## Workflow
+Confirm the business model, customer and contract grain, cohort definition,
+reporting periods, currency, revenue-recognition basis, ARR definition, active
+customer rule, churn and expansion definitions, acquisition-cost policy, and
+requested segments. Require complete underlying customer or cohort data for
+the requested frontier; aggregate management KPIs cannot support a reconstructed
+customer-level cohort analysis.
 
-### Step 1: Identify Business Model
+Use web_search for cited issuer filings, reported KPIs, and current benchmark
+methodologies when needed, preferring issuer and primary sources. Use
+market_fx_rates only for explicit currency conversion. Never mix contracted
+ARR with recognized revenue, logos with customer entities, gross with net
+retention, or subscription with services revenue. Benchmarks are dated external
+comparisons, not universal pass/fail rules.
 
-Determine the revenue model to tailor the analysis:
-- **SaaS / Subscription**: ARR, net retention, cohorts
-- **Recurring services**: Contract value, renewal rates, upsell
-- **Transaction / usage-based**: Revenue per transaction, volume trends, take rate
-- **Hybrid**: Break down by revenue stream
+Use analysis_exec to validate population and control totals; build the ARR
+bridge; calculate logo and dollar retention, expansion, contraction, churn,
+CAC, payback, LTV under an explicit method, LTV/CAC, concentration, cohort
+matrices, margin waterfalls, and segment comparisons; and reconcile every
+derived total to its source frontier. Avoid dividing by an annualized churn
+rate without stating the time and survival assumptions. Missing acquisition
+spend, gross margin, new-customer count, or cohort history makes the dependent
+metric unavailable.
 
-### Step 2: Core Metrics
+Return definitions and data quality, reconciled core metrics, ARR and customer
+bridges, absolute and indexed cohorts, segment results, concentration, margin
+waterfall, dated benchmarks, sensitivities, red flags, and diligence requests.
+If requested, create a new sourced workbook, CSV, dashboard table, or chart
+artifact without controlling an external application or private analytics
+platform.
 
-#### ARR / Revenue Quality
-- **ARR bridge**: Beginning ARR → New → Expansion → Contraction → Churn → Ending ARR
-- **ARR by cohort**: Vintage analysis — how does each annual cohort retain and grow?
-- **Revenue concentration**: Top 10/20/50 customers as % of total
-- **Revenue by type**: Recurring vs. non-recurring vs. professional services
-- **Contract structure**: ACV distribution, multi-year %, auto-renewal %
+## Analysis contract
 
-#### Customer Economics
-- **CAC (Customer Acquisition Cost)**: Total S&M spend / new customers acquired
-- **LTV (Lifetime Value)**: (ARPU × Gross Margin) / Churn Rate
-- **LTV:CAC ratio**: Target >3x for healthy businesses
-- **CAC payback period**: Months to recover acquisition cost
-- **Blended vs. segmented**: Break down by customer segment (enterprise vs. SMB vs. mid-market)
+Pass only required current-turn {name, selection, evidence_ref} inputs to
+analysis_exec, choosing value for one canonical quantity or literal, record for
+its complete evidence row, or result for the full immutable tool result. In
+Python read $VESTRY_DATA_DIR and inspect anchor for definition, unit,
+period, and scope. Publish each answerable bridge, rate, ratio, concentration,
+cohort, and margin result with publish a value in `$VESTRY_RESULTS_PATH`, including unit, currency where
+applicable, precision, rounding, and scope_relation="comparison" for genuine
+cross-observation comparisons. The runtime binds the complete inherited data manifest and execution receipt
+and lineage automatically.
 
-#### Retention & Expansion
-- **Gross retention**: % of beginning ARR retained (excludes expansion)
-- **Net retention (NDR)**: % of beginning ARR retained including expansion
-- **Logo churn**: % of customers lost
-- **Dollar churn**: % of revenue lost (often different from logo churn)
-- **Expansion rate**: Upsell + cross-sell as % of beginning ARR
-
-#### Cohort Analysis
-Build a cohort matrix showing:
-
-| Cohort | Year 0 | Year 1 | Year 2 | Year 3 | Year 4 |
-|--------|--------|--------|--------|--------|--------|
-| 2020 | $1.0M | $1.1M | $1.2M | $1.1M | |
-| 2021 | $1.5M | $1.7M | $1.8M | | |
-| 2022 | $2.0M | $2.3M | | | |
-| 2023 | $3.0M | | | | |
-
-Show both absolute $ and indexed (Year 0 = 100%) views.
-
-#### Margin Waterfall
-- Revenue → Gross Profit → Contribution Margin → EBITDA
-- Fully loaded unit economics: what does it cost to acquire, serve, and retain a customer?
-- Gross margin by revenue stream (subscription vs. services vs. other)
-
-### Step 3: Benchmarking
-
-Compare unit economics to relevant benchmarks:
-- **SaaS Rule of 40**: Growth rate + EBITDA margin > 40%
-- **SaaS Magic Number**: Net new ARR / prior period S&M spend > 0.75x
-- **NDR benchmarks**: Best-in-class >120%, good >110%, concerning <100%
-- **LTV:CAC**: Best-in-class >5x, good >3x, concerning <2x
-- **Gross retention**: Best-in-class >95%, good >90%, concerning <85%
-- **CAC payback**: Best-in-class <12mo, good <18mo, concerning >24mo
-
-### Step 4: Revenue Quality Score
-
-Synthesize into a revenue quality assessment:
-
-| Factor | Score (1-5) | Notes |
-|--------|-------------|-------|
-| Recurring % | | |
-| Net retention | | |
-| Customer concentration | | |
-| Cohort stability | | |
-| Growth durability | | |
-| Margin profile | | |
-| **Overall** | | |
-
-### Step 5: Output
-
-- Excel workbook with ARR bridge, cohort matrix, unit economics dashboard
-- Summary slide with key metrics and benchmarks
-- Red flags and areas for further diligence
-
-## Important Notes
-
-- Always ask for raw customer-level data if available — aggregate metrics can hide problems
-- NDR above 100% can mask high gross churn if expansion is strong enough — always show both
-- Cohort analysis is the single most important view for revenue quality — push for this data
-- Differentiate between contracted ARR and actual recognized revenue
-- For usage-based models, focus on consumption trends and expansion patterns rather than traditional ARR metrics
-- Professional services revenue should be evaluated separately — it's not recurring and margins are typically lower
+Continue with analysis_write. Set terminate: true on analysis_write only to abandon an execution
+that is still running. Create files only through $VESTRY_OUTPUTS_DIR and expose them
+with `$VESTRY_RESULTS_PATH`. Never install packages, use external
+application, access private storage, or call an external provider from Python.

@@ -1,8 +1,8 @@
 import type { Goal } from '@/components/goals/api'
 import { aggregateGoalFundingKpi } from '@/components/goals/fundingTotals'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
+import type { QuantReport } from '@/shared/api/generated/model'
 import type { QuantOverviewPeriodResponse } from '@/shared/api/generated/model/quantOverviewPeriodResponse'
-import type { QuantReport } from '@/shared/api/types'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
@@ -128,7 +128,24 @@ describe('buildExpenseKpiBlock', () => {
     )
   })
 
-  it('shows budget utilization with the reserved percentage in the hover card', () => {
+  it('renders KWD KPI amounts with three minor-unit digits', () => {
+    const kwdPlan = {
+      ...BUDGET_PLAN,
+      currency: 'KWD',
+      daily_budget_amount: 322.222,
+    }
+    const block = buildExpenseKpiBlock(null, kwdPlan, 'KWD')
+
+    render(<ExpenseKpiToolbarPanel block={block} todaySpent={100.111} todayCurrency="KWD" />)
+
+    expect(
+      screen.getByRole('img', {
+        name: /Daily budget pace 322\.222 KWD, spent 100\.111 KWD/,
+      })
+    ).toBeInTheDocument()
+  })
+
+  it('shows budget utilization beside the current month savings rate in the hover card', () => {
     const report = {
       metrics: {
         expense_mtd_month: {

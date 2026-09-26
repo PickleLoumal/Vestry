@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from vestry.orchestrator.tool_contract import ExecutionMode
 from vestry.runtime.durable_intent import (
     DurableIntentCheckpointStore,
     DurableToolExecutionAttempt,
@@ -50,18 +51,15 @@ class _ToolJournalConnection:
     async def fetchrow(self, sql: str, *args: Any) -> dict[str, Any] | None:
         assert "FROM rag_intent_tool_executions" in sql
         call_id = str(args[3])
-        provider_turn = int(args[4])
-        tool_name = str(args[5])
-        arguments_hash = str(args[6])
+        tool_name = str(args[4])
+        semantic_key = str(args[5])
         exact = self.rows.get(call_id)
         if exact is not None:
             return dict(exact)
         matches = [
             row
             for row in self.rows.values()
-            if row["provider_turn"] == provider_turn
-            and row["tool_name"] == tool_name
-            and row["arguments_hash"] == arguments_hash
+            if row["tool_name"] == tool_name and row["semantic_key"] == semantic_key
         ]
         if not matches:
             return None
@@ -85,7 +83,7 @@ class _ToolJournalConnection:
                 "tool_name": str(args[9]),
                 "arguments_hash": str(args[10]),
                 "semantic_key": str(args[11]),
-                "read_only": bool(args[12]),
+                "execution_mode": str(args[12]),
                 "stage": str(args[13]),
                 "source_revision": args[14],
                 "outcome": args[15],
@@ -105,9 +103,10 @@ class _ToolJournalConnection:
                 "tool_name": str(args[4]),
                 "provider_turn": int(args[5]),
                 "arguments_hash": str(args[6]),
-                "read_only": bool(args[7]),
+                "semantic_key": str(args[7]),
+                "execution_mode": str(args[8]),
                 "status": "executing",
-                "lease_id": str(args[8]),
+                "lease_id": str(args[9]),
                 "output": None,
             }
             return "INSERT 0 1"
@@ -154,10 +153,7 @@ class _ConcurrentInsertConnection(_ToolJournalConnection):
         self.inject_conflict = True
 
     async def execute(self, sql: str, *args: Any) -> str:
-        if (
-            self.inject_conflict
-            and "INSERT INTO rag_intent_tool_executions" in sql
-        ):
+        if self.inject_conflict and "INSERT INTO rag_intent_tool_executions" in sql:
             self.inject_conflict = False
             call_id = str(args[3])
             self.rows[call_id] = {
@@ -165,9 +161,10 @@ class _ConcurrentInsertConnection(_ToolJournalConnection):
                 "tool_name": str(args[4]),
                 "provider_turn": int(args[5]),
                 "arguments_hash": str(args[6]),
-                "read_only": bool(args[7]),
+                "semantic_key": str(args[7]),
+                "execution_mode": str(args[8]),
                 "status": "completed",
-                "lease_id": str(args[8]),
+                "lease_id": str(args[9]),
                 "output": {"transaction_id": "tx-concurrent"},
             }
             return "INSERT 0 0"
@@ -180,17 +177,26 @@ def _journal_row(
     tool_name: str,
     provider_turn: int,
     arguments: dict[str, Any],
-    read_only: bool,
+    execution_mode: ExecutionMode,
     status: str,
     lease_id: str,
     output: Any = None,
+    logical_identity: str | dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    arguments_hash = stable_payload_sha256(arguments)
+    if logical_identity is not None:
+        semantic_key = f"{tool_name}:logical:{stable_payload_sha256(logical_identity)}"
+    elif execution_mode is ExecutionMode.WORKSPACE_WRITE:
+        semantic_key = f"{tool_name}:call:{call_id}"
+    else:
+        semantic_key = f"{tool_name}:turn:{provider_turn}:arguments:{arguments_hash}"
     return {
         "call_id": call_id,
         "tool_name": tool_name,
         "provider_turn": provider_turn,
-        "arguments_hash": stable_payload_sha256(arguments),
-        "read_only": read_only,
+        "arguments_hash": arguments_hash,
+        "semantic_key": semantic_key,
+        "execution_mode": execution_mode.value,
         "status": status,
         "lease_id": lease_id,
         "output": output,
@@ -213,14 +219,16 @@ def _attempt(
     provider_turn: int,
     tool_name: str,
     arguments: dict[str, Any],
-    read_only: bool,
+    execution_mode: ExecutionMode,
+    logical_identity: str | dict[str, Any] | None = None,
 ) -> DurableToolExecutionAttempt:
     return DurableToolExecutionAttempt.create(
         provider_call_id=call_id,
         provider_turn=provider_turn,
         tool_name=tool_name,
         arguments=arguments,
-        read_only=read_only,
+        execution_mode=execution_mode,
+        logical_identity=logical_identity,
     )
 
 
@@ -233,6 +241,7 @@ async def test_automation_completion_resolver_replays_after_domain_commit() -> N
         ToolDef,
         ToolDisplaySpec,
         ToolResultSpec,
+        ToolRuntimeSpec,
     )
     from vestry.orchestrator.tool_runtime_context import (
         reset_active_tool_runtime_state,
@@ -272,6 +281,7 @@ async def test_automation_completion_resolver_replays_after_domain_commit() -> N
         },
         handler=commit,
         description_builder="Commit a Dream evaluation.",
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
         results=ToolResultSpec(
             output_schema={"type": "object"},
             validate_output=validate,
@@ -343,7 +353,7 @@ async def test_completed_read_replays_for_new_provider_call_id() -> None:
         tool_name="ledger_read",
         provider_turn=3,
         arguments=arguments,
-        read_only=True,
+        execution_mode=ExecutionMode.READ,
         status="completed",
         lease_id="lease-previous",
         output={"balance": "125.00"},
@@ -354,7 +364,7 @@ async def test_completed_read_replays_for_new_provider_call_id() -> None:
         provider_turn=3,
         tool_name="ledger_read",
         arguments=arguments,
-        read_only=True,
+        execution_mode=ExecutionMode.READ,
     )
     await _admit(store, attempt)
     decision = await store.begin_tool_execution(
@@ -379,7 +389,10 @@ async def test_completed_read_replays_for_new_provider_call_id() -> None:
 
 
 @pytest.mark.asyncio
-async def test_interrupted_read_reuses_canonical_row_under_new_lease() -> None:
+@pytest.mark.parametrize("previous_lease", ("lease-expired", "lease-current"))
+async def test_interrupted_read_safely_reuses_canonical_row(
+    previous_lease: str,
+) -> None:
     store, connection = _store(active_lease="lease-current")
     arguments = {"query": "cash flow"}
     connection.rows["call-canonical"] = _journal_row(
@@ -387,9 +400,9 @@ async def test_interrupted_read_reuses_canonical_row_under_new_lease() -> None:
         tool_name="financial_search",
         provider_turn=4,
         arguments=arguments,
-        read_only=True,
+        execution_mode=ExecutionMode.READ,
         status="executing",
-        lease_id="lease-expired",
+        lease_id=previous_lease,
     )
 
     attempt = _attempt(
@@ -397,7 +410,7 @@ async def test_interrupted_read_reuses_canonical_row_under_new_lease() -> None:
         provider_turn=4,
         tool_name="financial_search",
         arguments=arguments,
-        read_only=True,
+        execution_mode=ExecutionMode.READ,
     )
     await _admit(store, attempt)
     decision = await store.begin_tool_execution(
@@ -446,18 +459,26 @@ async def test_interrupted_read_reuses_canonical_row_under_new_lease() -> None:
 
 
 @pytest.mark.asyncio
-async def test_write_replays_completed_but_never_retries_unfinished_execution() -> None:
+@pytest.mark.parametrize(
+    "execution_mode",
+    (ExecutionMode.WORKSPACE_WRITE, ExecutionMode.EXTERNAL_WRITE),
+)
+async def test_writes_replay_completed_but_never_retry_unfinished_execution(
+    execution_mode: ExecutionMode,
+) -> None:
     store, connection = _store(active_lease="lease-current")
     arguments = {"amount": "25.00"}
+    logical_identity = {"revision": 7, "cell_id": "cell-a"}
     connection.rows["write-completed"] = _journal_row(
         call_id="write-completed",
         tool_name="ledger_write",
         provider_turn=5,
         arguments=arguments,
-        read_only=False,
+        execution_mode=execution_mode,
         status="completed",
         lease_id="lease-expired",
         output={"transaction_id": "tx-1"},
+        logical_identity=logical_identity,
     )
 
     replay_attempt = _attempt(
@@ -465,7 +486,8 @@ async def test_write_replays_completed_but_never_retries_unfinished_execution() 
         provider_turn=5,
         tool_name="ledger_write",
         arguments=arguments,
-        read_only=False,
+        execution_mode=execution_mode,
+        logical_identity=logical_identity,
     )
     await _admit(store, replay_attempt)
     replay = await store.begin_tool_execution(
@@ -486,16 +508,18 @@ async def test_write_replays_completed_but_never_retries_unfinished_execution() 
         tool_name="ledger_write",
         provider_turn=5,
         arguments=arguments,
-        read_only=False,
+        execution_mode=execution_mode,
         status="executing",
         lease_id="lease-expired",
+        logical_identity=logical_identity,
     )
     uncertain_attempt = _attempt(
         call_id="write-provider-retry-2",
         provider_turn=5,
         tool_name="ledger_write",
         arguments=arguments,
-        read_only=False,
+        execution_mode=execution_mode,
+        logical_identity=logical_identity,
     )
     await _admit(store, uncertain_attempt)
     uncertain = await store.begin_tool_execution(
@@ -519,6 +543,43 @@ async def test_write_replays_completed_but_never_retries_unfinished_execution() 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("status", ("executing", "completed"))
+async def test_durable_execution_mode_drift_fails_closed(status: str) -> None:
+    store, connection = _store(active_lease="lease-current")
+    arguments = {"cell_id": "cell-a"}
+    logical_identity = {"revision": 7, "cell_id": "cell-a"}
+    connection.rows["canonical-call"] = _journal_row(
+        call_id="canonical-call",
+        tool_name="analysis_exec",
+        provider_turn=6,
+        arguments=arguments,
+        execution_mode=ExecutionMode.WORKSPACE_WRITE,
+        status=status,
+        lease_id="lease-expired",
+        output={"ok": True} if status == "completed" else None,
+        logical_identity=logical_identity,
+    )
+    attempt = _attempt(
+        call_id="provider-retry",
+        provider_turn=6,
+        tool_name="analysis_exec",
+        arguments=arguments,
+        execution_mode=ExecutionMode.EXTERNAL_WRITE,
+        logical_identity=logical_identity,
+    )
+    await _admit(store, attempt)
+
+    with pytest.raises(RuntimeError, match="execution mode differs"):
+        await store.begin_tool_execution(
+            user_id="user-1",
+            session_id="session-1",
+            run_id="run-1",
+            lease_id="lease-current",
+            attempt=attempt,
+        )
+
+
+@pytest.mark.asyncio
 async def test_insert_conflict_reloads_the_concurrent_canonical_result() -> None:
     connection = _ConcurrentInsertConnection(active_lease="lease-current")
     store = DurableIntentCheckpointStore(memory=_ToolJournalMemory(connection))
@@ -527,7 +588,7 @@ async def test_insert_conflict_reloads_the_concurrent_canonical_result() -> None
         provider_turn=7,
         tool_name="ledger_write",
         arguments={"amount": "18.00"},
-        read_only=False,
+        execution_mode=ExecutionMode.EXTERNAL_WRITE,
     )
     await _admit(store, attempt)
 
@@ -668,3 +729,66 @@ async def test_parallel_semantic_reads_execute_once_and_keep_provider_call_ids()
         "provider-call-a",
         "provider-call-b",
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "name,first,second",
+    [
+        ("analysis_exec", {"cmd": "python analysis.py"}, {"cmd": "python analysis.py"}),
+        (
+            "analysis_write",
+            {"session_id": 123, "chars": ""},
+            {"session_id": 123, "chars": ""},
+        ),
+        (
+            "analysis_write",
+            {"session_id": 123, "chars": ""},
+            {"session_id": 123, "terminate": True},
+        ),
+    ],
+)
+async def test_analysis_operations_have_call_identity_and_replay_only_that_call(
+    name, first, second
+):
+    from tests.support.analysis_runtime import CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR
+    from vestry.orchestrator.tools.analysis_workspace import make_analysis_tool_defs
+
+    tool = next(
+        t
+        for t in make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
+        if t.name == name
+    )
+    store, connection = _store(active_lease="lease-current")
+    connection.rows["first"] = _journal_row(
+        call_id="first",
+        tool_name=name,
+        provider_turn=1,
+        arguments=first,
+        execution_mode=tool.execution_mode,
+        status="completed",
+        lease_id="lease-current",
+        logical_identity=tool.resolve_logical_identity(first),
+        output={"status": "running"},
+    )
+    attempt = _attempt(
+        call_id="next",
+        provider_turn=2,
+        tool_name=name,
+        arguments=second,
+        execution_mode=tool.execution_mode,
+        logical_identity=tool.resolve_logical_identity(second),
+    )
+    await _admit(store, attempt)
+    kwargs = {
+        "user_id": "user-1",
+        "session_id": "session-1",
+        "run_id": "run-1",
+        "lease_id": "lease-current",
+        "attempt": attempt,
+    }
+    assert (await store.begin_tool_execution(**kwargs)).action == "execute"
+    connection.rows["next"].update(status="completed", output={"status": "succeeded"})
+    replay = await store.begin_tool_execution(**kwargs)
+    assert replay.action == "replay"
+    assert replay.output == {"status": "succeeded"}

@@ -10,6 +10,7 @@ import typer
 from vestry.application.admin.reset_ledger import reset_from_cookie_csv
 from vestry.cli._runner import echo_json, fail, require_confirmation
 from vestry.config import settings
+from vestry.market.engine import MarketDataEngine
 
 app = typer.Typer(no_args_is_help=True, help="Reset one owned ledger from CSV.")
 
@@ -57,6 +58,7 @@ def run(
                 apply=apply,
                 owner_user_id=owner_user_id,
                 ledger_id=ledger_id,
+                market_data_provider=MarketDataEngine(),
             )
         )
     )

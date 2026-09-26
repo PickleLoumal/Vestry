@@ -47,6 +47,15 @@ const financialMissionProjection = () => ({
   resources: [],
 })
 
+const succeededToolOutcome = {
+  schema_version: 2 as const,
+  kind: 'succeeded' as const,
+  execution_state: 'completed' as const,
+  side_effect_state: 'none' as const,
+  response_action: 'continue' as const,
+  error_code: null,
+}
+
 const flow = (): CanonicalChatNotification[] => [
   canonicalTurn('turn/started', 'inProgress'),
   {
@@ -735,6 +744,22 @@ describe('ChatTranscriptStore canonical projection', () => {
 
   it('merges a typed tool result into the canonical call row by call_id', () => {
     vi.useFakeTimers()
+    const artifact = {
+      schema_version: 2 as const,
+      artifact_id: 'cell-1:table-1',
+      kind: 'table' as const,
+      name: 'table.csv',
+      mime: 'text/csv',
+      sha256: 'a'.repeat(64),
+      byte_length: 128,
+      content: {
+        kind: 'stored' as const,
+        href: '/agents/sessions/thread-1/analysis-artifacts/workspace-1/cell-1/table-1',
+      },
+      source_ids: [],
+      evidence_ids: [],
+      derivation_ids: [],
+    }
     store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
     store.ingestCanonical(
       'thread-1',
@@ -768,9 +793,10 @@ describe('ChatTranscriptStore canonical projection', () => {
         item_id: 'provider-item-1',
         tool_name: 'ledger_recent_spending_read',
         status: 'success',
+        outcome: succeededToolOutcome,
         summary: 'Loaded recent spending',
         output: { total: 420, currency: 'HKD' },
-        artifacts: [],
+        artifacts: [artifact],
         duration_ms: 18,
         source: 'orchestrator',
       },
@@ -794,6 +820,7 @@ describe('ChatTranscriptStore canonical projection', () => {
         arguments: { months: 3 },
         summary: 'Loaded recent spending',
         output: { total: 420, currency: 'HKD' },
+        artifacts: [artifact],
         durationMs: 18,
       },
     })
@@ -816,6 +843,7 @@ describe('ChatTranscriptStore canonical projection', () => {
         call_id: 'call-ledger-1',
         tool_name: 'ledger_recent_spending_read',
         status: 'success',
+        outcome: succeededToolOutcome,
         output: {},
         artifacts: [],
       }),
@@ -911,6 +939,10 @@ describe('ChatTranscriptStore canonical projection', () => {
         call_id: 'call-reconcile',
         tool_name: 'propose_account_reconciliation',
         status: 'success',
+        outcome: {
+          ...succeededToolOutcome,
+          side_effect_state: 'possible',
+        },
         summary: 'Prepared account reconciliation proposal',
         output: {
           proposal_group: {
@@ -1042,6 +1074,116 @@ describe('ChatTranscriptStore canonical projection', () => {
     expect(stable(replay.getSnapshot('thread-1'))).toEqual(stable(live.getSnapshot('thread-1')))
     expect(replay.getSnapshot('thread-1').latestAttentionGlobalSeq).toBe(
       live.getSnapshot('thread-1').latestAttentionGlobalSeq
+    )
+  })
+
+  it('uses the same runtime-event timeline projector for live and replay sidecars', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-08-28T03:00:00Z'))
+    const sidecars: RuntimeEnvelope[] = [
+      {
+        globalSeq: 2,
+        event: parseRuntimeStreamEvent({
+          event: 'work_activity',
+          run_id: 'turn-1',
+          sequence: 1,
+          item_id: 'work:reviewing',
+          activity_key: 'reviewing_context',
+          status: 'completed',
+          duration_ms: 12,
+          metadata: { item_count: 3 },
+        }),
+      },
+      {
+        globalSeq: 3,
+        event: parseRuntimeStreamEvent({
+          event: 'retrieval',
+          run_id: 'turn-1',
+          sequence: 2,
+          source: 'skill',
+          query: 'cash planning',
+          items: [
+            {
+              provenance: {
+                provenance_id: 'skill-1',
+                source_kind: 'system',
+                title: 'financial-modeling',
+              },
+              score: 0.9,
+            },
+          ],
+        }),
+      },
+      {
+        globalSeq: 4,
+        event: parseRuntimeStreamEvent({
+          event: 'tool_permission_request',
+          run_id: 'turn-1',
+          sequence: 3,
+          call_id: 'call-1',
+          tool_name: 'ledger_write',
+          arguments: { amount: 42 },
+          reason: 'Approval required.',
+        }),
+      },
+      {
+        globalSeq: 5,
+        event: parseRuntimeStreamEvent({
+          event: 'tool_permission_resolved',
+          run_id: 'turn-1',
+          sequence: 4,
+          call_id: 'call-1',
+          tool_name: 'ledger_write',
+          decision: 'allow',
+          reason: 'Approved.',
+        }),
+      },
+      {
+        globalSeq: 6,
+        event: parseRuntimeStreamEvent({
+          event: 'tool_result',
+          run_id: 'turn-1',
+          sequence: 5,
+          call_id: 'call-2',
+          tool_name: 'ledger_recent_spending_read',
+          status: 'success',
+          outcome: succeededToolOutcome,
+          summary: 'Loaded recent spending',
+          output: { total: 420, currency: 'HKD' },
+          duration_ms: 18,
+        }),
+      },
+      {
+        globalSeq: 7,
+        event: parseRuntimeStreamEvent({
+          event: 'verification',
+          run_id: 'turn-1',
+          sequence: 6,
+          verifier: 'guardian',
+          status: 'passed',
+          summary: 'All claims supported.',
+          graph_hash: 'a'.repeat(64),
+          issues: [],
+          checked_claim_count: 1,
+          checked_mention_count: 1,
+          checked_formula_count: 0,
+        }),
+      },
+    ]
+
+    const live = new ChatTranscriptStore()
+    live.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
+    sidecars.forEach((envelope) => live.ingestSidecarEnvelope('thread-1', envelope))
+
+    const replay = new ChatTranscriptStore()
+    replay.beginReplay('thread-1')
+    replay.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
+    sidecars.forEach((envelope) => replay.ingestSidecarEnvelope('thread-1', envelope))
+    replay.completeReplay('thread-1', 7)
+    vi.runAllTimers()
+
+    expect(replay.getSnapshot('thread-1').messages[0]?.runTimeline).toEqual(
+      live.getSnapshot('thread-1').messages[0]?.runTimeline
     )
   })
 

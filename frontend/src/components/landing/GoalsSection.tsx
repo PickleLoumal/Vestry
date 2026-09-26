@@ -40,7 +40,6 @@ export function GoalsSection() {
               proposalGroup={DEMO_GOAL_CREATE_GROUP}
               messageId={5}
               canAct
-              hideActions
               onApproveProposalGroup={noop}
               onRejectProposalGroup={noop}
               onEditProposalGroupItem={noop}

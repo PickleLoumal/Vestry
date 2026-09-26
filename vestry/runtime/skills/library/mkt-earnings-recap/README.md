@@ -1,32 +1,26 @@
-# Earnings Recap
+# Earnings recap
 
-Generate a post-earnings analysis for any stock using Yahoo Finance data.
+Explain a completed earnings event from issuer disclosures, filed results,
+attributed expectations, and a common market-reaction window.
 
-## What it does
+## Runtime path
 
-- Shows the EPS beat/miss result with surprise percentage
-- Presents quarterly financial trends (revenue, margins, EPS) over the last 4 quarters
-- Calculates the stock price reaction on earnings day
-- Compares the reaction to the stock's average earnings-day move
-- Provides context on margin trends and revenue growth trajectory
+- Use `web_search` for the earnings release, filed statements, investor
+  presentation, and prepared remarks or transcript when available.
+- Use only expectations whose source and pre-event timestamp are explicit.
+- Use `market_quote_history` for one consistently defined pre/post-event
+  price window.
+- Use structured `analysis_exec` for growth, margins, surprises, guidance
+  comparisons, and event-window returns.
 
-## Triggers
+Resolve searchable reads through exact `tool_search` and `use_tool`. Pass only
+current-turn `{name, selection, evidence_ref}` inputs. Choose `value` for one
+canonical quantity or literal, `record` for its complete evidence row, or
+`result` for the full immutable tool result. Read them with
+`$VESTRY_DATA_DIR`, and publish derived values with `$VESTRY_RESULTS_PATH`. Include unit,
+currency where applicable, precision, rounding, and comparison scope; the
+runtime binds the complete inherited data manifest and execution receipt.
 
-`AAPL earnings recap`, `how did TSLA earnings go`, `MSFT earnings results`, `did NVDA beat earnings`, `post-earnings analysis`, `earnings surprise`, `what happened with GOOGL earnings`, `earnings reaction`, `stock moved after earnings`, `earnings report summary`, `EPS beat or miss`, `quarterly results`, `AMZN reported last night`
-
-## Prerequisites
-
-- Python 3.8+
-- `yfinance` (auto-installed if missing)
-
-## Platform
-
-All platforms (Claude Code, Claude.ai, other agents)
-
-## Setup
-
-No setup required — yfinance pulls data from Yahoo Finance without authentication.
-
-## Reference Files
-
-- `references/api_reference.md` — yfinance API reference for earnings history and financial statement methods
+See `references/api_reference.md` for field alignment and calculation rules.
+Price movement is an observation; causal explanations require dated supporting
+evidence.

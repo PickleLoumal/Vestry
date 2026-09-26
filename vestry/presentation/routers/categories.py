@@ -7,6 +7,7 @@ Provides category and subcategory CRUD operations.
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Path
+from sqlalchemy.exc import IntegrityError
 
 from vestry.ledger.repositories.category import (
     CategoryHasChildrenError,
@@ -22,6 +23,7 @@ from vestry.presentation.schemas.categories import (
     CategoryListResponse,
     CategoryReorderRequest,
     CategoryResponse,
+    CategoryUndoDeleteRequest,
     CategoryUpdateRequest,
 )
 
@@ -112,8 +114,24 @@ async def bulk_delete_categories(
     return CategoryBulkDeleteResponse(
         success=True,
         deleted_count=deleted_count,
-        message=f"Deleted {deleted_count} categories",
+        message=f"Removed {deleted_count} categories",
     )
+
+
+@router.post("/undo-delete", response_model=CategoryDeleteResponse)
+async def undo_delete_category(
+    request: CategoryUndoDeleteRequest,
+    repo: CategoryRepositoryDep,
+) -> CategoryDeleteResponse:
+    try:
+        await repo.undo_delete(request.undo_token)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except IntegrityError as exc:
+        raise HTTPException(
+            status_code=409, detail="Category or budget changed; undo is unavailable"
+        ) from exc
+    return CategoryDeleteResponse(success=True, message="Category restored")
 
 
 @router.get(
@@ -175,11 +193,13 @@ async def delete_category(
 ) -> CategoryDeleteResponse:
     """Delete a category."""
     try:
-        deleted = await repo.delete(category_id)
+        undo_token = await repo.delete_with_undo(category_id)
     except CategoryHasChildrenError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
-    if not deleted:
+    if not undo_token:
         raise HTTPException(status_code=404, detail="Category not found")
-    return CategoryDeleteResponse(success=True, message="Category deleted")
+    return CategoryDeleteResponse(
+        success=True, message="Category removed", undo_token=undo_token
+    )

@@ -7,7 +7,7 @@ import json
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from enum import Enum
 from typing import Any, Literal
@@ -19,11 +19,11 @@ from vestry.application.services.dream_profile_document import (
     DreamProfileDocument,
     DreamProfileDocumentChange,
     DreamProfileOperation,
-    canonical_json_hash,
     canonical_text_hash,
     normalize_dream_operations,
 )
 from vestry.attribution.scope import scope_payload_with_fingerprint
+from vestry.canonical_json import canonical_json_hash
 from vestry.domain.financial_metrics import SavingsRate
 from vestry.infrastructure.rag.dream_profile import (
     DreamProfileBlock,
@@ -41,6 +41,7 @@ from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
 from vestry.ledger.repositories.goal import LedgerGoalRepository
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
+from vestry.market.tools import MarketDataProvider
 
 DreamEvaluationDecision = Literal["update", "no_change", "blocked"]
 DreamEvaluationStatus = Literal["planned", "recorded", "committed"]
@@ -328,8 +329,11 @@ class DreamCommitResult:
 class DreamContextReader:
     """Read the current ledger facts allowed to influence a Dream profile."""
 
+    def __init__(self, *, market_data_provider: MarketDataProvider) -> None:
+        self._market_data_provider = market_data_provider
+
     async def read(self, *, user_id: str) -> DreamContextSnapshot:
-        observed_at = datetime.now(timezone.utc)
+        observed_at = datetime.now(UTC)
         timezone_name = normalize_timezone_name(get_actor_timezone())
         as_of_date = ledger_business_date()
         keys = ("financial_position", "budget_plan", "installments", "goals")
@@ -341,7 +345,7 @@ class DreamContextReader:
         )
         async with ledger_read_snapshot_scope() as session:
             ledger_id = await LedgerAnalyticsRepository(
-                owner_user_id=user_id
+                market_data_provider=self._market_data_provider, owner_user_id=user_id
             ).resolved_ledger_id()
             readers = (
                 self._financial_position,
@@ -395,12 +399,13 @@ class DreamContextReader:
             sections=tuple(sections),
         )
 
-    @staticmethod
     async def _financial_position(
-        *, user_id: str, ledger_id: str, as_of_date: date
+        self, *, user_id: str, ledger_id: str, as_of_date: date
     ) -> dict[str, Any]:
         repository = LedgerAnalyticsRepository(
-            ledger_id=ledger_id, owner_user_id=user_id
+            ledger_id=ledger_id,
+            market_data_provider=self._market_data_provider,
+            owner_user_id=user_id,
         )
         cash_flow = await repository.get_monthly_cashflow(
             months=3,
@@ -475,13 +480,14 @@ class DreamContextReader:
             **savings_rate,
         }
 
-    @staticmethod
     async def _budget_plan(
-        *, user_id: str, ledger_id: str, as_of_date: date
+        self, *, user_id: str, ledger_id: str, as_of_date: date
     ) -> dict[str, Any]:
         month = f"{as_of_date.year}-{as_of_date.month:02d}"
         plan = await LedgerBudgetRepository(
-            ledger_id=ledger_id, owner_user_id=user_id
+            ledger_id=ledger_id,
+            market_data_provider=self._market_data_provider,
+            owner_user_id=user_id,
         ).get_plan(
             month=month,
             as_of_date=as_of_date,
@@ -498,13 +504,14 @@ class DreamContextReader:
             "tags": _stable_json_items(plan.get("tags"))[:100],
         }
 
-    @staticmethod
     async def _installments(
-        *, user_id: str, ledger_id: str, as_of_date: date
+        self, *, user_id: str, ledger_id: str, as_of_date: date
     ) -> dict[str, Any]:
         del as_of_date
         rows = await LedgerInstallmentRepository(
-            ledger_id=ledger_id, owner_user_id=user_id
+            ledger_id=ledger_id,
+            market_data_provider=self._market_data_provider,
+            owner_user_id=user_id,
         ).list(active_only=False)
         stable_rows = _stable_json_items(rows)[:100]
         items_payload: list[dict[str, Any]] = []
@@ -538,13 +545,14 @@ class DreamContextReader:
             "items": items,
         }
 
-    @staticmethod
     async def _goals(
-        *, user_id: str, ledger_id: str, as_of_date: date
+        self, *, user_id: str, ledger_id: str, as_of_date: date
     ) -> dict[str, Any]:
         del as_of_date
         rows = await LedgerGoalRepository(
-            ledger_id=ledger_id, owner_user_id=user_id
+            ledger_id=ledger_id,
+            market_data_provider=self._market_data_provider,
+            owner_user_id=user_id,
         ).list(lifecycle_states=("draft", "active", "paused", "archived"))
         stable_rows = _stable_json_items(rows)[:100]
         items = _stable_json_items(
@@ -574,13 +582,16 @@ class DreamConsolidationService:
     def __init__(
         self,
         *,
+        market_data_provider: MarketDataProvider,
         memory_service: Any,
         profile_service: DreamProfileService,
         context_reader: DreamContextReader | None = None,
     ) -> None:
         self._memory = memory_service
         self._profiles = profile_service
-        self._context_reader = context_reader or DreamContextReader()
+        self._context_reader = context_reader or DreamContextReader(
+            market_data_provider=market_data_provider
+        )
 
     async def snapshot(self, *, user_id: str) -> DreamConsolidationSnapshot:
         """Issue one immutable profile-and-context input for a later commit."""
@@ -994,18 +1005,14 @@ def _normalize_consolidation_operations(
                 "narrow_claim",
                 "restructure",
             }:
-                raise ValueError(
-                    f"operations[{index}].basis.reason is invalid"
-                )
+                raise ValueError(f"operations[{index}].basis.reason is invalid")
             basis = DreamOperationBasis(
                 kind="profile_maintenance",
                 reason=reason,  # type: ignore[arg-type]
             )
         else:
             raise ValueError(f"operations[{index}].basis.kind is invalid")
-        normalized.append(
-            DreamConsolidationOperation(operation=operation, basis=basis)
-        )
+        normalized.append(DreamConsolidationOperation(operation=operation, basis=basis))
     if sum(len(operation.basis.refs) for operation in normalized) > 100:
         raise ValueError("Dream operation bases may contain at most 100 evidence refs")
     return tuple(normalized)

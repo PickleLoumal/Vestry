@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import pytest
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.services.habit import HabitService
 
 
@@ -29,9 +30,7 @@ async def test_habit_adapter_projects_canonical_defaults(
             "suggested_tags": ["Daily"],
         }
 
-    async def get_ledger(
-        _self: object, _ledger_id: str
-    ) -> dict[str, object]:
+    async def get_ledger(_self: object, _ledger_id: str) -> dict[str, object]:
         return {
             "id": "11111111-1111-1111-1111-111111111111",
             "name": "Primary Ledger",
@@ -47,7 +46,9 @@ async def test_habit_adapter_projects_canonical_defaults(
     )
 
     as_of = date(2026, 3, 31)
-    result = await HabitService().get_defaults(
+    result = await HabitService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    ).get_defaults(
         "McDonald's 58",
         ledger_id="11111111-1111-1111-1111-111111111111",
         amount=Decimal("58"),
@@ -92,7 +93,9 @@ async def test_habit_adapter_preserves_empty_canonical_suggestion(
         get_ledger,
     )
 
-    result = await HabitService().get_defaults("", as_of=date(2026, 3, 31))
+    result = await HabitService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    ).get_defaults("", as_of=date(2026, 3, 31))
 
     assert result.ledger_name is None
     assert result.account_name is None

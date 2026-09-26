@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from vestry.attribution import AttributionRun
+from vestry.attribution.run import AttributionRun
 from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
 from vestry.attribution.references import model_references_in, rebind_model_references

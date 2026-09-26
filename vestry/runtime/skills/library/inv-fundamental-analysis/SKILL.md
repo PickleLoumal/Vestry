@@ -1,205 +1,83 @@
 ---
 name: inv-fundamental-analysis
-display_name: "fundamental-analysis"
-version: "1"
+display_name: Fundamental analysis
+version: "2"
 priority: 80
-enabled_by_default: true
-description: "Deep fundamental analysis of US stocks using financial statements"
-when_to_use: "Deep fundamental analysis of US stocks using financial statements"
-context: inline
+description: "Build a cited public-company fundamental assessment from filings, issuer materials, canonical prices, and reproducible financial analysis."
+when_to_use: "Use for a deep fundamental review of financial statements, business quality, growth, returns on capital, capital allocation, valuation, or investment risks."
+allowed_tools:
+  - market_quote_history
+  - market_fx_rates
+  - market_macro_indicators
+  - web_search
+  - analysis_exec
+  - analysis_write
 ---
 
-# Fundamental Analysis
+# Fundamental analysis
 
-Conduct deep-dive fundamental analysis of US stocks using financial statements and business metrics.
+## Required domain method
 
-## Financial Statement Analysis
+Read [domain-method.md](domain-method.md) before performing this analysis. It is
+mandatory and owns the business-quality, financial, peer, valuation-context,
+reconciliation, scenario, and evidence-output methodology.
 
-1. **Income Statement Analysis**
-   - Revenue breakdown and growth drivers
-   - Cost structure and margin trends
-   - Operating leverage analysis
-   - Earnings quality assessment
-   - Non-recurring items identification
+Confirm the issuer/security, reporting currency, as-of date, fiscal periods,
+horizon, and decision question. Use `web_search` for exact filings, issuer
+materials, segment disclosures, guidance, capital allocation, competitors, and
+current events, preferring regulator and issuer sources. Use
+`market_quote_history` for dated price and return context, `market_fx_rates` for
+explicit cross-currency normalization, and `market_macro_indicators` only for a
+named macro exposure. Never claim private consensus or uncited fundamentals.
 
-2. **Balance Sheet Analysis**
-   - Asset quality and composition
-   - Liability structure and debt maturity
-   - Working capital management
-   - Off-balance sheet items
-   - Shareholder equity trends
+## Required analysis
 
-3. **Cash Flow Statement Analysis**
-   - Operating cash flow generation
-   - Capital expenditure requirements
-   - Free cash flow calculation
-   - Cash conversion cycle
-   - Financing and investing activities
+- Reconcile revenue, gross profit, operating income, taxes, net income, diluted
+  shares, operating cash flow, capital expenditure, free cash flow, cash, debt,
+  working capital, and material off-balance-sheet obligations across comparable
+  periods.
+- Explain growth by segment, geography, price, volume, organic activity, and
+  acquisitions where the evidence supports those splits.
+- Assess margin structure, operating leverage, earnings-to-cash conversion,
+  stock-based compensation, dilution, accounting changes, one-time items,
+  receivables, inventory, deferred revenue, and debt maturity/liquidity risk.
+- Calculate ROE, ROA, ROIC, turnover, coverage, leverage, growth, and valuation
+  metrics only from cited, definition-compatible observations.
+- Evaluate business model, industry economics, moat evidence, pricing power,
+  customer/supplier concentration, management execution, reinvestment runway,
+  and the record of dividends, repurchases, M&A, and debt allocation.
+- Triangulate value with methods supported by the evidence. Keep market price,
+  historical multiples, peer observations, DCF assumptions, and analytical
+  conclusions distinct. Omit an unsupported method instead of manufacturing a
+  complete-looking estimate.
 
-## Business Quality Metrics
-
-1. **Profitability Analysis**
-   - Gross margin trends
-   - Operating margin consistency
-   - Net profit margins
-   - ROE, ROA, ROIC trends
-
-2. **Growth Analysis**
-   - Historical growth rates (3, 5, 10 years)
-   - Growth quality (organic vs. acquisitions)
-   - Market share trends
-   - Geographic and product segment analysis
-
-3. **Efficiency Metrics**
-   - Asset turnover ratios
-   - Inventory management
-   - Receivables collection
-   - Fixed asset productivity
-
-4. **Capital Allocation**
-   - Dividend policy and sustainability
-   - Share buyback programs
-   - M&A strategy and execution
-   - R&D and capex investments
-
-## Competitive Analysis
-
-- Porter's Five Forces assessment
-- Competitive moat identification
-- Industry structure and dynamics
-- Market share trends
-- Pricing power evaluation
-
-## Visualization Support
-
-When `--visual` flag is used, include chart data tables for key metrics:
-
-### 1. Revenue & Earnings Growth Chart
-**Chart Type**: Line chart with dual Y-axis
-**Data Table**:
-```
-Year    Revenue ($M)    Revenue Growth %    Net Income ($M)    EPS ($)
-2020    [value]         [%]                 [value]            [value]
-2021    [value]         [%]                 [value]            [value]
-2022    [value]         [%]                 [value]            [value]
-2023    [value]         [%]                 [value]            [value]
-2024    [value]         [%]                 [value]            [value]
-```
-
-### 2. Profit Margin Trends
-**Chart Type**: Line chart with percentage Y-axis
-**Data Table**:
-```
-Year    Gross Margin %    Operating Margin %    Net Margin %    Industry Avg %
-2020    [%]              [%]                   [%]             [%]
-2021    [%]              [%]                   [%]             [%]
-2022    [%]              [%]                   [%]             [%]
-2023    [%]              [%]                   [%]             [%]
-2024    [%]              [%]                   [%]             [%]
-```
-
-### 3. Balance Sheet Composition
-**Chart Type**: Stacked bar chart
-**Data Table**:
-```
-Year    Current Assets ($M)    Fixed Assets ($M)    Intangibles ($M)    Total Assets ($M)
-2020    [value]               [value]              [value]             [value]
-2021    [value]               [value]              [value]             [value]
-2022    [value]               [value]              [value]             [value]
-2023    [value]               [value]              [value]             [value]
-2024    [value]               [value]              [value]             [value]
-
-Year    Current Liab ($M)    Long-term Debt ($M)    Equity ($M)    Total L+E ($M)
-2020    [value]             [value]                [value]        [value]
-2021    [value]             [value]                [value]        [value]
-2022    [value]             [value]                [value]        [value]
-2023    [value]             [value]                [value]        [value]
-2024    [value]             [value]                [value]        [value]
-```
-
-### 4. Cash Flow Waterfall
-**Chart Type**: Waterfall chart
-**Data Table**:
-```
-Component                   Amount ($M)    Notes
-Operating Cash Flow         [value]        Core business generation
-Capital Expenditures        [value]        Investments in assets
-Free Cash Flow             [value]        Available for distribution
-Dividends                  [value]        Shareholder distribution
-Share Buybacks             [value]        Share repurchases
-M&A Activity               [value]        Acquisitions
-Debt Repayment             [value]        Debt reduction
-Net Cash Change            [value]        Bottom line impact
-```
-
-### 5. Valuation Multiples Comparison
-**Chart Type**: Grouped bar chart
-**Data Table**:
-```
-Metric              Company    Industry Avg    5-Year Avg    Assessment
-P/E Ratio           [value]    [value]         [value]       [Over/Under/Fair]
-P/B Ratio           [value]    [value]         [value]       [Over/Under/Fair]
-P/S Ratio           [value]    [value]         [value]       [Over/Under/Fair]
-EV/EBITDA          [value]    [value]         [value]       [Over/Under/Fair]
-PEG Ratio          [value]    [value]         [value]       [Over/Under/Fair]
-```
-
-### ASCII Chart Example (Terminal Display)
-When visual charts aren't available, provide ASCII charts for key metrics:
-
-```
-Revenue Growth (5-Year Trend)
-$250B ┤                                          ╭──
-$200B ┤                                   ╭──────╯
-$150B ┤                            ╭──────╯
-$100B ┤                     ╭──────╯
-$50B  ┤              ╭──────╯
-      └──────┬───────┬───────┬───────┬───────┬──
-           2020    2021    2022    2023    2024
-```
-
-### Integration with Report Generator
-When `--visual` flag is used, output is optimized for `/report-generator` skill:
-- Data tables formatted for Chart.js ingestion
-- Chart type recommendations included
-- Color coding suggestions (green for positive, red for negative)
-- Axis labels and units clearly specified
+Use `analysis_exec` for period normalization, margins, common-size statements,
+growth rates, returns on capital, working-capital diagnostics, cash conversion,
+peer comparisons, valuation ranges, and bear/base/bull sensitivities. Align
+fiscal calendars, units, currency, share counts, price dates, and metric
+definitions before comparing scopes.
 
 ## Output
 
-Provide detailed fundamental report with:
-- Financial strength score
-- Business quality rating
-- Competitive position assessment
-- Key investment risks
-- Fair value estimate with methodology
-- Investment recommendation with time horizon
+Return an executive view, business and industry context, statement analysis,
+quality-of-earnings assessment, balance-sheet and liquidity review, growth and
+capital-allocation record, competitive position, valuation range, thesis and
+counter-thesis, catalysts, risks, monitoring KPIs, and an evidence appendix.
+State which observations are unavailable and how that limits confidence. For a
+requested chart, table, or report file, create it only with `$VESTRY_OUTPUTS_DIR` in
+the analysis workspace, validate its numbers in the same execution, and expose
+it with `$VESTRY_RESULTS_PATH`.
 
-### Enhanced Output (with --visual flag)
-- All standard output sections above
-- Chart data tables for 5 key visualization areas
-- ASCII charts for terminal display
-- Chart specifications for HTML report generation
-- Color-coded metrics (green/red for positive/negative trends)
+## Analysis contract
 
-## Standard Signal Output
-
-All analysis concludes with this standardized block:
-
-```
-╔══════════════════════════════════════════════╗
-║              INVESTMENT SIGNAL               ║
-╠══════════════════════════════════════════════╣
-║ Signal:      BULLISH / NEUTRAL / BEARISH     ║
-║ Confidence:  HIGH / MEDIUM / LOW             ║
-║ Horizon:     SHORT / MEDIUM / LONG-TERM      ║
-║ Score:       X.X / 10                        ║
-╠══════════════════════════════════════════════╣
-║ Action:      BUY / HOLD / SELL               ║
-║ Conviction:  STRONG / MODERATE / WEAK        ║
-╚══════════════════════════════════════════════╝
-```
-
-**Score Guide**: 8.0–10.0 Strongly Bullish | 6.0–7.9 Moderately Bullish | 4.0–5.9 Neutral | 2.0–3.9 Moderately Bearish | 0.0–1.9 Strongly Bearish
-**Confidence**: HIGH (strong data, clear signals) | MEDIUM (mixed signals) | LOW (limited data, conflicting signals)
-**Horizon**: SHORT-TERM (1 week–3 months) | MEDIUM-TERM (3 months–1 year) | LONG-TERM (1+ years)
+Use only Vestry tools and current-turn evidence. Resolve searchable reads by
+exact `tool_search` and `use_tool`. Pass only required inputs shaped as
+`{name, selection, evidence_ref}` to `analysis_exec`, choosing `value` for one
+canonical quantity or literal, `record` for its complete evidence row, or
+`result` for the full immutable tool result. Read each selection with
+`$VESTRY_DATA_DIR` and inspect `anchor` for canonical semantics. Publish
+derived quantities with `$VESTRY_RESULTS_PATH`, including unit, currency where applicable,
+precision, rounding, period, and `scope_relation="comparison"` for cross-scope
+work. The runtime binds the complete inherited data manifest and execution receipt explicitly. Continue
+running work with `analysis_write`. Never install packages, use CLI,
+read private storage, or call an external provider from Python.

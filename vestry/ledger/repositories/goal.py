@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -50,6 +50,7 @@ from vestry.ledger.models import (
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService, MissingFxRatesError
 from vestry.ledger.services.account_balance import compute_account_balances
+from vestry.market.tools import MarketDataProvider
 
 _PRIORITY_ORDER = {
     "urgent": 0,
@@ -62,6 +63,16 @@ _PRIORITY_ORDER = {
 
 class LedgerGoalRepository(LedgerRepositoryBase):
     """Persistent Goal repository."""
+
+    def __init__(
+        self,
+        ledger_id: str | None = None,
+        *,
+        market_data_provider: MarketDataProvider,
+        owner_user_id: str | None = None,
+    ) -> None:
+        super().__init__(ledger_id=ledger_id, owner_user_id=owner_user_id)
+        self._market_data_provider = market_data_provider
 
     @staticmethod
     def _to_date_or_none(value: Any) -> date | None:
@@ -181,7 +192,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
         goal_id,
         result: dict[str, Any],
     ) -> dict[str, Any]:
-        completed_at = datetime.now(timezone.utc)
+        completed_at = datetime.now(UTC)
         receipt.goal_id = goal_id
         receipt.result_json = to_jsonable_python(result)
         receipt.completed_at = completed_at
@@ -429,7 +440,10 @@ class LedgerGoalRepository(LedgerRepositoryBase):
             rate = (
                 self._to_decimal(explicit_rate)
                 if explicit_rate is not None
-                else await LedgerFxService().get_rate(
+                else await LedgerFxService(
+                    market_data_provider=self._market_data_provider,
+                    owner_user_id=self._owner_user_id,
+                ).get_rate(
                     source_currency,
                     destination_currency,
                     as_of=self._to_date(next_payload.get("date")),
@@ -479,7 +493,9 @@ class LedgerGoalRepository(LedgerRepositoryBase):
         if not key:
             return None
         response = await LedgerTransactionModule(
-            ledger_id=str(ledger_id)
+            ledger_id=str(ledger_id),
+            market_data_provider=self._market_data_provider,
+            owner_user_id=self._owner_user_id,
         ).get_by_idempotency_key(
             key,
             session=session,
@@ -707,7 +723,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                 )
             )
             as_of = ledger_business_date()
-            captured_at = datetime.now(timezone.utc)
+            captured_at = datetime.now(UTC)
             evaluator_version = "goal-funding-history@1"
             scope_payload = {
                 "scope_kind": "goal_funding_history",
@@ -1636,7 +1652,10 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                 "Goal funding quote is stale: business date changed"
             )
         try:
-            current_rate = await LedgerFxService().get_rate(
+            current_rate = await LedgerFxService(
+                market_data_provider=self._market_data_provider,
+                owner_user_id=self._owner_user_id,
+            ).get_rate(
                 source_currency,
                 destination_currency,
                 as_of=quote_date,
@@ -1776,7 +1795,10 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                 != destination_currency
             )
             try:
-                current_rate = await LedgerFxService().get_rate(
+                current_rate = await LedgerFxService(
+                    market_data_provider=self._market_data_provider,
+                    owner_user_id=self._owner_user_id,
+                ).get_rate(
                     funding_account.currency,
                     destination_currency,
                     as_of=quote_date,
@@ -2019,7 +2041,9 @@ class LedgerGoalRepository(LedgerRepositoryBase):
             if debit_amount > balances.get(funding_account.id, Decimal("0")):
                 raise ValueError("Release exceeds the Goal account balance")
             transaction = await LedgerTransactionModule(
-                ledger_id=str(ledger_id)
+                ledger_id=str(ledger_id),
+                market_data_provider=self._market_data_provider,
+                owner_user_id=self._owner_user_id,
             ).create(
                 transfer_payload,
                 session=session,
@@ -2221,7 +2245,11 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                         destination_account=destination,
                         allow_system_quote=True,
                     )
-                    await LedgerTransactionModule(ledger_id=str(ledger_id)).create(
+                    await LedgerTransactionModule(
+                        ledger_id=str(ledger_id),
+                        market_data_provider=self._market_data_provider,
+                        owner_user_id=self._owner_user_id,
+                    ).create(
                         leg_payload,
                         session=session,
                         ledger_id=ledger_id,
@@ -2231,7 +2259,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
             previous_binding = self._binding_snapshot(binding)
             binding.revision_number += 1
             binding.active_binding = False
-            binding.closed_at = datetime.now(timezone.utc)
+            binding.closed_at = datetime.now(UTC)
             if binding.funding_mode == "virtual":
                 funding_account.archived_at = binding.closed_at
             previous_state = goal.lifecycle_state
@@ -2379,6 +2407,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                 ledger_id=ledger_id,
                 name=f"{title} Goal ({str(goal.id)[:6]})",
                 type="asset",
+                liquidity_class="restricted",
                 currency=currency,
                 opening_balance=Decimal("0"),
                 include_in_net_worth=True,
@@ -2630,7 +2659,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
             binding.revision_number = revision_number
             binding.closed_at = None
             if previous["funding_mode"] == "virtual":
-                old_account.archived_at = datetime.now(timezone.utc)
+                old_account.archived_at = datetime.now(UTC)
             session.add(
                 GoalFundingBindingEventModel(
                     goal_id=goal.id,
@@ -2709,7 +2738,11 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                 destination_account=new_account,
                 allow_system_quote=True,
             )
-            result = await LedgerTransactionModule(ledger_id=str(ledger_id)).create(
+            result = await LedgerTransactionModule(
+                ledger_id=str(ledger_id),
+                market_data_provider=self._market_data_provider,
+                owner_user_id=self._owner_user_id,
+            ).create(
                 transfer_payload,
                 session=session,
                 ledger_id=ledger_id,
@@ -2770,7 +2803,11 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                 destination_account=destination,
                 allow_system_quote=True,
             )
-            result = await LedgerTransactionModule(ledger_id=str(ledger_id)).create(
+            result = await LedgerTransactionModule(
+                ledger_id=str(ledger_id),
+                market_data_provider=self._market_data_provider,
+                owner_user_id=self._owner_user_id,
+            ).create(
                 return_payload,
                 session=session,
                 ledger_id=ledger_id,
@@ -2911,7 +2948,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
             previous = self._binding_snapshot(binding)
             binding.revision_number += 1
             binding.active_binding = False
-            binding.closed_at = datetime.now(timezone.utc)
+            binding.closed_at = datetime.now(UTC)
             if binding.funding_mode == "virtual":
                 account.archived_at = binding.closed_at
             session.add(
@@ -3006,7 +3043,11 @@ class LedgerGoalRepository(LedgerRepositoryBase):
         if amount + fee_amount > source_balances.get(source.id, Decimal("0")):
             raise ValueError("Contribution exceeds the source account balance")
 
-        result = await LedgerTransactionModule(ledger_id=str(ledger_id)).create(
+        result = await LedgerTransactionModule(
+            ledger_id=str(ledger_id),
+            market_data_provider=self._market_data_provider,
+            owner_user_id=self._owner_user_id,
+        ).create(
             transaction_payload,
             session=session,
             ledger_id=ledger_id,
@@ -3190,7 +3231,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
         )
         plan_by_revision = {rule.definition_revision_id: rule for rule in funding_rules}
         as_of = ledger_business_date()
-        captured_at = datetime.now(timezone.utc)
+        captured_at = datetime.now(UTC)
         evaluator_version = "goal-funding-progress@1"
         for binding in bindings:
             account = account_by_id.get(binding.funding_account_id)

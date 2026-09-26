@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from vestry.market.tools import MarketDataProvider
+from vestry.market.engine import MarketDataEngine
+
 import json
 from decimal import Decimal
 from typing import Any, Literal
@@ -64,7 +67,7 @@ def _match_account(
     return next((account for account in accounts if account.id == matched_id), None)
 
 
-async def load_transaction_parse_context() -> TransactionParseContext:
+async def load_transaction_parse_context(*, market_data_provider: MarketDataProvider) -> TransactionParseContext:
     """Legacy desktop/CLI context adapter; cloud callers supply device snapshots."""
     import asyncio
 
@@ -76,7 +79,7 @@ async def load_transaction_parse_context() -> TransactionParseContext:
     from vestry.ledger.repositories.ledger import LedgerRepository
     from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 
-    repo = LedgerTransactionRepository()
+    repo = LedgerTransactionRepository(market_data_provider=market_data_provider)
     accounts, categories, currency = await asyncio.gather(
         repo.get_all_accounts(),
         repo.get_categories(),
@@ -143,7 +146,7 @@ class TransactionParseService:
     ) -> dict[str, Any]:
         legacy_context = context is None
         if context is None:
-            context = await load_transaction_parse_context()
+            context = await load_transaction_parse_context(market_data_provider=MarketDataEngine())
         request = TransactionParseRequest(
             text=text, images=images or [], context=context
         )

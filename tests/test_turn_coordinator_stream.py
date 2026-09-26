@@ -7,6 +7,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.model_preferences import EMPTY_MODEL_PREFERENCES_REPOSITORY
 from vestry.attribution.contracts import (
     AnswerDocument,
     AttributionGraphSnapshot,
@@ -18,14 +19,13 @@ from vestry.presentation.routers import agents
 from vestry.runtime import (
     AnswerDocumentEvent,
     ArtifactPayload,
-    RunCompletedEvent,
     RunError,
     RunFailedEvent,
-    RunOutput,
     RunStartedEvent,
     ToolPermissionRequestEvent,
     ToolResultEvent,
 )
+from vestry.runtime.contracts import RunCompletedEvent, RunOutput
 from vestry.runtime.json_types import freeze_json_object, thaw_json_value
 from vestry.runtime.loop.engine import VestryLoop
 from vestry.runtime.loop.event_stream import RunEventEmitter
@@ -35,7 +35,7 @@ from vestry.runtime.providers.contracts import (
     ProviderName,
     ResolvedProvider,
 )
-from vestry.runtime.turn_coordinator import TurnCoordinator
+from vestry.runtime.turn_coordinator import TurnCoordinator, _artifacts_from_events
 
 
 def _agents_app() -> FastAPI:
@@ -223,12 +223,17 @@ async def test_turn_coordinator_persists_only_typed_answer_and_attribution() -> 
         emitter: RunEventEmitter,
     ) -> TurnOutcome:
         artifact = ArtifactPayload(
-            artifact_id="travel-table",
+            schema_version=2,
+            artifact_id="analysis-table",
             kind="table",
-            title="Travel scenarios",
-            mime_type="application/vnd.vestry.table+json",
-            data={"columns": [], "rows": []},
+            name="analysis-table.json",
+            mime="application/json",
+            sha256="5021a18642f0f17c1bfce9b758550e34b4cc89b286b179e6dd71a5a4d6194c95",
+            byte_length=24,
+            content={"kind": "inline", "data": {"columns": [], "rows": []}},
             source_ids=(),
+            evidence_ids=(),
+            derivation_ids=(),
         )
         output = _output(request, text="Your typed answer.", artifacts=(artifact,))
         emitter.emit(
@@ -254,6 +259,7 @@ async def test_turn_coordinator_persists_only_typed_answer_and_attribution() -> 
 
     coordinator = TurnCoordinator(
         loop=_FakeLoop(_build),
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         memory_service=memory,
     )
     events = [
@@ -275,10 +281,10 @@ async def test_turn_coordinator_persists_only_typed_answer_and_attribution() -> 
     assert stored.document is not None
     assert stored.attribution is not None
     assert stored.response_summary == "Your typed answer."
-    assert stored.output_schema == "attributed_answer_v2"
+    assert stored.output_schema == "attributed_answer_v3"
     assert stored.tools_used == ["context_preflight"]
     assert stored.interaction_metadata["artifacts"][0]["artifact_id"] == (
-        "travel-table"
+        "analysis-table"
     )
     assert stored.tool_permissions == [
         {
@@ -302,6 +308,46 @@ async def test_turn_coordinator_persists_only_typed_answer_and_attribution() -> 
         assert not hasattr(stored, removed)
 
 
+def test_turn_coordinator_rejects_conflicting_artifacts_before_persistence() -> None:
+    request = TurnRequest(
+        run_id="run-conflicting-artifact-history",
+        query="Show the analysis.",
+        provider=ProviderName.XAI,
+        session_id="sess-conflicting-artifact-history",
+    )
+    emitter = RunEventEmitter(run_id=request.run_id)
+    artifact = ArtifactPayload(
+        schema_version=2,
+        artifact_id="analysis-table",
+        kind="table",
+        name="analysis-table.json",
+        mime="application/json",
+        sha256="5021a18642f0f17c1bfce9b758550e34b4cc89b286b179e6dd71a5a4d6194c95",
+        byte_length=24,
+        content={"kind": "inline", "data": {"columns": [], "rows": []}},
+        source_ids=(),
+        evidence_ids=(),
+        derivation_ids=(),
+    )
+    emitter.emit(
+        ToolResultEvent,
+        node="tools",
+        call_id="call-analysis",
+        tool_name="analysis_exec",
+        status="success",
+        artifacts=(artifact,),
+    )
+    output = _output(
+        request,
+        text="Your typed answer.",
+        artifacts=(artifact.model_copy(update={"name": "different-name.json"}),),
+    )
+    result = _completed_outcome(request, emitter, output=output)
+
+    with pytest.raises(ValueError, match="conflicting artifact payloads"):
+        _artifacts_from_events(emitter.events, result)
+
+
 @pytest.mark.asyncio
 async def test_turn_coordinator_persists_failure_terminal_without_answer() -> None:
     memory = SimpleNamespace(store_interaction=AsyncMock())
@@ -312,7 +358,11 @@ async def test_turn_coordinator_persists_failure_terminal_without_answer() -> No
             message="Provider unavailable.",
         )
     )
-    coordinator = TurnCoordinator(loop=loop, memory_service=memory)
+    coordinator = TurnCoordinator(
+        loop=loop,
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+        memory_service=memory,
+    )
 
     events = [
         event
@@ -339,7 +389,11 @@ async def test_turn_coordinator_persists_failure_terminal_without_answer() -> No
 @pytest.mark.asyncio
 async def test_turn_coordinator_preserves_request_metadata() -> None:
     loop = _FakeLoop(_completed_outcome)
-    coordinator = TurnCoordinator(loop=loop, memory_service=None)
+    coordinator = TurnCoordinator(
+        loop=loop,
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+        memory_service=None,
+    )
     mentions = [
         {
             "type": "account",
@@ -383,6 +437,7 @@ async def test_turn_coordinator_preserves_request_metadata() -> None:
 async def test_turn_coordinator_thaws_automation_metadata_for_admission() -> None:
     coordinator = TurnCoordinator(
         loop=_FakeLoop(_completed_outcome),
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         memory_service=None,
     )
     frozen_metadata = freeze_json_object(
@@ -427,7 +482,11 @@ async def test_turn_coordinator_thaws_automation_metadata_for_admission() -> Non
 @pytest.mark.asyncio
 async def test_turn_coordinator_omits_blank_route_metadata() -> None:
     loop = _FakeLoop(_completed_outcome)
-    coordinator = TurnCoordinator(loop=loop, memory_service=None)
+    coordinator = TurnCoordinator(
+        loop=loop,
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+        memory_service=None,
+    )
 
     _ = [
         event

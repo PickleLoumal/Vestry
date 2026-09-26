@@ -1,3 +1,4 @@
+import { PaginationPill } from '@/components/ui/PaginationPill'
 import { AccountAssignmentPicker } from '@/components/accounts/AccountAssignmentPicker'
 import { AccountCardPill } from '@/components/accounts/AccountCardPill'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
@@ -1413,22 +1414,15 @@ function RecurringReviewProperties({
   ) => void
 }) {
   const profileTimezone = useProfileTimezone()
-  const initialClassification = candidate.classification
-  const [classification, setClassification] =
-    useState<CsvImportRecurringClassification>(initialClassification)
-  const [details, setDetails] = useState<CsvImportRecurringDraftDetails>(candidate.details)
-  const [confirmedFields, setConfirmedFields] = useState<CsvImportRecurringReviewField[]>(
-    candidate.confirmed_fields ?? []
-  )
+  const classification = candidate.classification
+  const details: CsvImportRecurringDraftDetails = candidate.details
+  const confirmedFields: CsvImportRecurringReviewField[] = candidate.confirmed_fields
   const [typeEditing, setTypeEditing] = useState(false)
   const [cadenceEditing, setCadenceEditing] = useState(false)
   const [amountBasisEditing, setAmountBasisEditing] = useState(false)
   const [feeBasisEditing, setFeeBasisEditing] = useState(false)
 
   useEffect(() => {
-    setClassification(candidate.classification)
-    setDetails(candidate.details)
-    setConfirmedFields(candidate.confirmed_fields ?? [])
     setTypeEditing(false)
     setCadenceEditing(false)
     setAmountBasisEditing(false)
@@ -1447,9 +1441,6 @@ function RecurringReviewProperties({
     if (nextClassification !== classification) {
       nextConfirmed = nextConfirmed.filter((value) => value === 'recurring_type')
     }
-    setClassification(nextClassification)
-    setDetails(nextDetails)
-    setConfirmedFields(nextConfirmed)
     onSave(candidate.id, nextClassification, nextDetails, nextConfirmed)
   }
   const updateField = (field: CsvImportRecurringReviewField, value: string | number) => {
@@ -1478,38 +1469,20 @@ function RecurringReviewProperties({
       ['fee_amount']
     )
   }
-  const subscriptionSchedule = (
-    frequency: 'weekly' | 'monthly' | 'quarterly' | 'yearly',
-    effectiveFrom: string
-  ): NonNullable<CsvImportRecurringDraftDetails['schedule']> => {
-    const parsed = new Date(`${effectiveFrom}T00:00:00`)
-    const month = parsed.getUTCMonth() + 1
-    const base = {
-      effective_from: effectiveFrom,
-      timezone: details.schedule?.timezone ?? profileTimezone,
-    }
-    if (frequency === 'weekly') {
-      return { ...base, frequency: 'weekly', weekday: (parsed.getUTCDay() + 6) % 7 }
-    }
-    if (frequency === 'quarterly') {
-      return {
-        ...base,
-        frequency: 'quarterly',
-        quarter_phase_month: ((month - 1) % 3) + 1,
-      }
-    }
-    if (frequency === 'yearly') {
-      return { ...base, frequency: 'yearly', month_of_year: month }
-    }
-    return { ...base, frequency: 'monthly' }
-  }
   const updateSubscriptionSchedule = (
     frequency: 'weekly' | 'monthly' | 'quarterly' | 'yearly',
-    effectiveFrom: string
+    subscriptionDate: string
   ) => {
     persist(
       classification,
-      { ...details, schedule: subscriptionSchedule(frequency, effectiveFrom) },
+      {
+        ...details,
+        schedule: {
+          frequency,
+          subscription_date: subscriptionDate,
+          timezone: details.schedule?.timezone ?? profileTimezone,
+        },
+      },
       'schedule'
     )
   }
@@ -1647,7 +1620,7 @@ function RecurringReviewProperties({
                     classification === 'subscription'
                       ? updateSubscriptionSchedule(
                           cadence,
-                          details.schedule?.effective_from ?? fallbackDate ?? ''
+                          details.schedule?.subscription_date ?? fallbackDate ?? ''
                         )
                       : updateField('frequency', cadence)
                   }
@@ -1670,7 +1643,7 @@ function RecurringReviewProperties({
                     if (classification === 'subscription') {
                       updateSubscriptionSchedule(
                         value as 'weekly' | 'monthly' | 'quarterly' | 'yearly',
-                        details.schedule?.effective_from ?? fallbackDate ?? ''
+                        details.schedule?.subscription_date ?? fallbackDate ?? ''
                       )
                     } else {
                       updateField('frequency', value)
@@ -1685,13 +1658,13 @@ function RecurringReviewProperties({
           </DetailPropertyRow>
           {classification === 'subscription' ? (
             <DetailPropertyRow
-              label="Rule effective"
+              label="Subscription date"
               icon={<HugeiconsIcon icon={Calendar03Icon} size={14} strokeWidth={1.7} />}
             >
               <span className="flex w-full min-w-0 items-center gap-2">
                 <RecurringValuePill
-                  value={details.schedule?.effective_from ?? fallbackDate ?? ''}
-                  fieldLabel="Rule effective date"
+                  value={details.schedule?.subscription_date ?? fallbackDate ?? ''}
+                  fieldLabel="Subscription date"
                   inputType="date"
                   disabled={pending || !cadence}
                   confirmed={isConfirmed('schedule')}
@@ -5965,40 +5938,20 @@ export function CsvImportReviewWorkspace({
                   proposedCategoryOptions={proposedCategoryOptions}
                 />
                 {data ? (
-                  <div
-                    className="absolute bottom-6 left-6 z-40 flex items-center gap-1 rounded-full bg-white/95 p-1.5 pl-4 shadow-[0_1px_2px_rgba(0,0,0,0.06),0_10px_30px_-12px_rgba(0,0,0,0.22)] backdrop-blur-xl"
+                  <PaginationPill
+                    className="absolute bottom-6 left-6 z-40"
                     data-csv-pagination-pill
-                  >
-                    <p className="mr-1 flex items-baseline gap-3 whitespace-nowrap text-[12px] font-medium tabular-nums text-zinc-700">
-                      <span>
-                        Page {data.page} of {totalPages}
-                      </span>
-                      <span className="text-zinc-400">
+                    page={data.page}
+                    totalPages={totalPages}
+                    disabled={refreshing}
+                    onPageChange={setPage}
+                    detail={
+                      <>
                         {data.total.toLocaleString()}{' '}
                         {recurringOnly ? 'series' : data.total === 1 ? 'row' : 'rows'}
-                      </span>
-                    </p>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={page <= 1 || refreshing}
-                      onClick={() => setPage((current) => Math.max(1, current - 1))}
-                      className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
-                    >
-                      Previous
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={page >= totalPages || refreshing}
-                      onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
-                      className="h-7 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
-                    >
-                      Next
-                    </Button>
-                  </div>
+                      </>
+                    }
+                  />
                 ) : null}
               </div>
               <aside

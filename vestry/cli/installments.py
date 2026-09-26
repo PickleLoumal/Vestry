@@ -21,12 +21,21 @@ from vestry.cli._runner import (
     run,
 )
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
+from vestry.market.engine import MarketDataEngine
+from vestry.market.tools import MarketDataProvider
 
 app = typer.Typer(help="Manage installments.")
 
 
-def _repo(ledger_id: str | None) -> LedgerInstallmentRepository:
-    return LedgerInstallmentRepository(ledger_id=ledger_id)
+def _repo(
+    ledger_id: str | None,
+    *,
+    market_data_provider: MarketDataProvider,
+) -> LedgerInstallmentRepository:
+    return LedgerInstallmentRepository(
+        ledger_id=ledger_id,
+        market_data_provider=market_data_provider,
+    )
 
 
 @app.command("list")
@@ -37,7 +46,14 @@ def list_installments(
 ) -> None:
     """List installment plans."""
     try:
-        echo_json(run(_repo(ledger_id).list()))
+        echo_json(
+            run(
+                _repo(
+                    ledger_id,
+                    market_data_provider=MarketDataEngine(),
+                ).list()
+            )
+        )
     except Exception as exc:
         fail("Failed to list installments.", details=str(exc))
 
@@ -155,8 +171,15 @@ def create_installment(
                 "idempotency_key": idempotency_key,
             }
         )
+        market_data_provider = MarketDataEngine()
         created = run(
-            InstallmentLifecycle(_repo(ledger_id)).create(command)
+            InstallmentLifecycle(
+                market_data_provider=market_data_provider,
+                repository=_repo(
+                    ledger_id,
+                    market_data_provider=market_data_provider,
+                ),
+            ).create(command)
         )
         echo_json(created)
     except Exception as exc:
@@ -187,7 +210,10 @@ def pay_installment(
     """Record one installment payment."""
     try:
         updated = run(
-            _repo(ledger_id).pay(
+            _repo(
+                ledger_id,
+                market_data_provider=MarketDataEngine(),
+            ).pay(
                 installment_id=installment_id,
                 expected_payment_number=expected_payment_number,
                 idempotency_key=idempotency_key,

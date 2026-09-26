@@ -1,150 +1,82 @@
-# Sum-of-the-Parts (SOTP) Valuation
+# Sum-of-the-parts valuation reference
 
-For companies with 2+ reporting segments, SOTP values each segment using pure-play peer multiples, sums them, and compares to market cap to detect conglomerate discount.
+SOTP values materially different business segments separately, then reconciles
+the resulting enterprise values to parent equity value. Use it only when segment
+disclosure is sufficient and the operating boundaries are economically
+meaningful.
 
-## When to Use SOTP
+## Evidence inputs
 
-**Triggers:**
-- Company has 2+ reportable operating segments in 10-K / 20-F
-- Segments operate in materially different industries (e.g., tech + retail, media + theme parks)
-- One segment appears to grow faster or be more valuable than blended multiple suggests
-- SOTP analysis suggests >20% upside vs current market cap (meaningful conglomerate discount)
-- Plausible catalyst within 12-24 months: activist, strategic review, rumored spin-off, board pressure
+Use `web_search` for:
 
-**Do not force SOTP when:**
-- Segments share heavy operational integration (e.g., vertically integrated manufacturers) — synergies would be destroyed by separation
-- Segment disclosures are too coarse to model independently
-- No realistic path to value realization (management opposed, no activists)
+- filed segment revenue, profit measure, assets, and reconciliation tables;
+- inter-segment eliminations and unallocated corporate costs;
+- debt, cash, preferred equity, minority interests, pensions, taxes, and other
+  corporate claims;
+- diluted shares and ownership percentages; and
+- dated pure-play peer facts for each segment.
 
-## Workflow
+Use `market_quote_history` for the parent's dated market-price comparison.
+Do not use static peer lists or illustrative companies as current evidence.
 
-### Step 1: Extract Segment Financials
+## Method
 
-From latest 10-K / 10-Q segment disclosure, pull per segment:
-- Revenue
-- Operating income (EBIT)
-- EBITDA (if disclosed, else EBIT + allocated D&A)
-- Revenue growth YoY
-- Operating margin
+1. Align segment metrics to one reporting period and accounting basis.
+2. Select a defensible valuation method and cited peer set for each segment.
+3. Apply each segment method without mixing enterprise and equity multiples.
+4. Reconcile eliminations, shared costs, corporate assets and liabilities, taxes,
+   and ownership claims.
+5. Divide parent equity value by diluted shares.
+6. Compare the result with a price observation from the same valuation date.
 
-Track inter-segment eliminations and unallocated corporate expenses separately.
+A common enterprise-multiple bridge is:
 
-### Step 2: Identify Pure-Play Peers
+```text
+segment_EV_i = normalized_segment_metric_i * peer_multiple_i
+sum_segment_EV = sum(segment_EV_i)
 
-For each segment, find 3-5 listed pure-play peers in the same industry. Examples:
+parent_equity_value = sum_segment_EV
+                      + cash
+                      + non_operating_assets
+                      - debt
+                      - preferred_equity
+                      - minority_interest
+                      - pension_or_other_claims
+                      - capitalized_corporate_costs
+                      - transaction_or_tax_leakage
 
-| Segment type | Pure-play peers |
-|---|---|
-| Cloud infrastructure | MSFT (Azure), AMZN (AWS), GOOGL (GCP) — for growth multiples |
-| Digital advertising | META, GOOGL, TTD, PINS |
-| Streaming | NFLX, DIS (DTC), WBD (DTC) |
-| Theme parks | SIX, FUN, CCL-adjacent leisure |
-| Retail (physical) | WMT, TGT, COST, HD |
-| Semiconductors (design) | NVDA, AMD, AVGO, MRVL |
-| Semiconductor fab | TSM, INTC (IFS), GFS |
-| Auto (legacy) | F, GM, STLA |
-| Auto (EV) | TSLA, RIVN, LCID |
-| Insurance (P&C) | TRV, CB, ALL, PGR |
-| Insurance (life) | MET, PRU, LNC |
-| Utility (regulated) | DUK, SO, AEP |
-| Pharma / biotech | PFE, MRK, LLY, ABBV |
-
-Record peer median EV/EBITDA, EV/Revenue (for growth segments), and P/E.
-
-### Step 3: Apply Multiples
-
-```
-segment_EV_i = segment_EBITDA_i × peer_median_EV/EBITDA_i
+SOTP_value_per_share = parent_equity_value / diluted_shares
+market_gap_percent =
+    (SOTP_value_per_share - market_price) / SOTP_value_per_share * 100
 ```
 
-Use EV/EBITDA as default. For high-growth or pre-profit segments, use EV/Revenue.
+Operational coupling, shared intellectual property, tax leakage, or uncertain
+cost allocation is an explicit scenario assumption, not a hidden haircut.
 
-### Step 4: Adjust for Corporate-Level Items
+## Structured execution
 
-```
-Total EV from segments
-− Unallocated corporate costs (cap at 2-5% of revenue, or discount at 8x the ongoing cost)
-− Minority interest
-− Total debt
-− Preferred stock
-− Pension underfunding
-+ Cash & equivalents
-+ Non-operating assets (excess real estate, investments, NOLs)
-= Equity Value
+Resolve source reads through exact `tool_search` and `use_tool`. Pass only
+needed current-turn `{name, selection, evidence_ref}` inputs. Choose `value`
+for one canonical quantity or literal, `record` for its complete evidence row,
+or `result` for the full immutable tool result. Run them through
+`analysis_exec` and read
+them with `$VESTRY_DATA_DIR`, and validate period, unit, currency, ownership, and
+enterprise/equity identity. Use `market_fx_rates` only for a current
+point-in-time currency conversion; historical normalization requires a
+source-preserved observation for that date. Publish each segment value,
+reconciliation component, parent
+equity value, per-share value, and market comparison through `$VESTRY_RESULTS_PATH` with
+currency, precision, rounding, segment, fact period, and scenario scope. The
+call declares only immutable inputs not already present in the workspace, while the runtime
+binds every result to the complete inherited data manifest and execution receipt.
 
-Implied price = Equity Value / diluted shares
-```
+## Review gates
 
-### Step 5: Compute Conglomerate Discount
-
-```
-discount_pct = (SOTP_price − market_price) / SOTP_price × 100
-```
-
-Thresholds:
-- `>30%`: compelling; likely actionable
-- `20-30%`: meaningful; need catalyst
-- `10-20%`: narrow; requires catalyst + technicals
-- `<10%`: no opportunity
-
-### Step 6: Identify Catalyst
-
-Conglomerate discount can persist indefinitely without a catalyst. Require at least one of:
-- Activist investor filed 13D pushing for breakup
-- Management publicly discussed "strategic alternatives" or "portfolio simplification"
-- Rumored or announced spin-off / divestiture
-- CEO change (new CEOs often simplify)
-- Peer transaction highlighting valuation gap
-- Board refresh with activist nominees
-
-## Example
-
-**DiverseTech Corp (DVTK)** — two segments:
-- Cloud Platform: $3B rev, 30% growth, 25% EBITDA margin → $0.75B EBITDA
-- Legacy Hardware: $5B rev, flat, 15% EBITDA margin → $0.75B EBITDA
-
-Peer multiples:
-- Cloud peers median EV/EBITDA: 20x → cloud EV = $15B
-- Hardware peers median EV/EBITDA: 8x → hardware EV = $6B
-
-```
-Total segment EV = $21B
-− Corporate costs  = $2B
-− Net debt         = $2B
-= Equity value     = $17B
-Shares out         = 250M
-Implied SOTP price = $68
-Market price       = $42
-Discount           = 38% — compelling
-```
-
-Catalyst: Activist filed 13D demanding cloud spin-off. Enter position at $42.
-
-## Edge Cases & Traps
-
-| Issue | Handling |
-|---|---|
-| Shared costs allocated inconsistently | Read 10-K segment footnote; recalculate if allocation is arbitrary |
-| Synergy destruction | Deduct 5-15% of segment EV for operational coupling (shared sales, shared R&D) |
-| Tax leakage on spin-off / divestiture | Factor 10-20% of realized value as tax cost |
-| Minority interest in a segment | Multiply segment EV by parent's ownership % |
-| Hidden liabilities (env, pension, litigation) | Review 10-K footnotes; subtract estimated NPV |
-| Persistent discount with no catalyst | Don't invest — "dead money" until catalyst materializes |
-| Peer group too narrow | Use broader set to avoid anchoring on inflated comps |
-| Segment EBITDA before stock comp | Reconcile — SaaS peers may be post-SBC, industrial peers pre-SBC |
-
-## Position Sizing (if SOTP feeds into a trade)
-
-- 4-6% of portfolio per SOTP position (value trades with identified catalyst)
-- Stop-loss: −15% from entry (wider stop because discount can widen before closing)
-- Time stop: 12 months with no catalyst progress → reassess
-- Portfolio cap: 15% of capital in SOTP / conglomerate-discount trades (correlated risk)
-- Trim when discount narrows to <10%; add when it widens to >35% with no thesis break
-
-## Performance Expectations
-
-- Win rate with catalyst: 55-65%
-- Win rate without catalyst: 40-45%
-- Average winner: +20% to +40% over 12-24 months
-- Average loser: −10% to −15%
-- Risk/reward with catalyst: 2:1 to 3:1
+- Segment reporting is sufficiently granular and reconciles to consolidated
+  statements.
+- Peers are sourced and economically comparable.
+- Eliminations and unallocated costs are not counted twice.
+- Parent ownership and minority interests are explicit.
+- Tax, separation, and dis-synergy assumptions are scenario ranges.
+- A valuation gap is not treated as a catalyst, timing forecast, or trade
+  recommendation.

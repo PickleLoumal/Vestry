@@ -13,6 +13,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from vestry.ledger.account_classification import DebtClass, LiquidityClass
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import (
     normalize_currency_code,
@@ -170,6 +171,13 @@ class CreditCardStatementResponse(BaseModel):
     statement_balance: float
     minimum_payment_due: float
     paid_amount: float
+    cash_payment_transaction_ids: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Explicit payments owned by this statement's original cash window, "
+            "unaffected by manual close"
+        ),
+    )
     cash_paid_amount: float = 0
     effective_paid_amount: float = 0
     statement_credit_amount: float = 0
@@ -266,6 +274,8 @@ class AccountUpdateRequest(BaseModel):
         None,
         description="Primary account type (asset, liability, or credit_card)",
     )
+    liquidity_class: LiquidityClass | None = None
+    debt_class: DebtClass | None = None
     opening_balance: Decimal | None = Field(
         default=None,
         allow_inf_nan=False,
@@ -274,10 +284,6 @@ class AccountUpdateRequest(BaseModel):
     )
     include_net_worth: bool | None = Field(
         None, description="Whether to include this account in net worth calculation"
-    )
-    is_liquid: bool = Field(
-        True,
-        description="Whether positive funds are available for spending",
     )
     notes: str | None = Field(None, description="Account notes")
     card_network: CardNetwork | None = Field(
@@ -324,6 +330,8 @@ class AccountCreateRequest(BaseModel):
 
     name: str = Field(..., min_length=1, max_length=255)
     account_type: AccountType = Field(default="asset", description="Account type")
+    liquidity_class: LiquidityClass | None = None
+    debt_class: DebtClass | None = None
     currency_code: str = Field(..., min_length=3, max_length=3)
     opening_balance: Decimal = Field(
         default=Decimal("0"),
@@ -332,10 +340,6 @@ class AccountCreateRequest(BaseModel):
     )
     opening_balance_as_of: date | None = Field(default=None)
     include_net_worth: bool = Field(default=True)
-    is_liquid: bool = Field(
-        True,
-        description="Whether positive funds are available for spending",
-    )
     notes: str | None = Field(default=None)
     display_order: int = Field(default=0, ge=0)
     card_network: CardNetwork = Field(
@@ -369,6 +373,13 @@ class AccountCreateRequest(BaseModel):
 
     @model_validator(mode="after")
     def validate_credit_card_payload(self) -> AccountCreateRequest:
+        from vestry.ledger.account_classification import account_classifications
+
+        account_classifications(
+            self.account_type,
+            liquidity_class=self.liquidity_class,
+            debt_class=self.debt_class,
+        )
         validate_currency_amount_precision(
             self.opening_balance,
             self.currency_code,
@@ -428,6 +439,8 @@ class AccountResponse(BaseModel):
     type: str = Field(
         ..., description="Primary account type (asset, liability, or credit_card)"
     )
+    liquidity_class: LiquidityClass | None = None
+    debt_class: DebtClass | None = None
     currency_code: str = Field(..., description="Currency code")
     current_balance: float = Field(
         ...,
@@ -453,9 +466,6 @@ class AccountResponse(BaseModel):
     )
     account_role: str | None = Field(None, description="Account role")
     include_net_worth: bool = Field(..., description="Include in net worth")
-    is_liquid: bool = Field(
-        ..., description="Whether positive funds are available for spending"
-    )
     is_system: bool = Field(
         default=False,
         description="Whether this account is managed by a Vestry system workflow",

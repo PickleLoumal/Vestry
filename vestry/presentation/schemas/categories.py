@@ -138,6 +138,7 @@ class CategoryResponse(BaseModel):
     icon_key: str | None = None
     color: str | None = None
     sort_order: int = 0
+    archived_at: datetime | None = None
     created_at: datetime | None = None
     transaction_count: int = 0
     last_applied_at: datetime | None = None
@@ -159,3 +160,10 @@ class CategoryDeleteResponse(BaseModel):
 
     success: bool
     message: str
+    undo_token: str | None = None
+
+
+class CategoryUndoDeleteRequest(BaseModel):
+    """An opaque server-owned category removal receipt."""
+
+    undo_token: str

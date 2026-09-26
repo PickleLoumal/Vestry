@@ -11,6 +11,7 @@ from vestry.attribution.contracts import (
     CanonicalLiteral,
     LiteralSemanticKey,
 )
+from vestry.attribution.financial_evidence import format_currency as _fmt_currency
 from vestry.attribution.scope import canonical_scope_payload
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
@@ -32,10 +33,6 @@ def _coerce_decimal(value: Any) -> Decimal | None:
     except (InvalidOperation, TypeError, ValueError):
         return None
     return result if result.is_finite() else None
-
-
-def _fmt_currency(amount: Decimal, currency: str) -> str:
-    return f"{currency} {amount:,.2f}"
 
 
 def _add_currency_evidence(
@@ -1666,11 +1663,11 @@ def extract_upcoming_payments_read_evidence(
             raw_fields=obligation,
         )
 
-    for idx, summary in enumerate(payload.get("summary") or []):
-        if not isinstance(summary, dict):
+    for idx, total in enumerate(payload.get("source_currency_totals") or []):
+        if not isinstance(total, dict):
             continue
-        currency = str(summary.get("currency") or "")
-        source_type = _safe_name(summary.get("source_type"), "payment")
+        currency = str(total.get("currency") or "")
+        source_type = _safe_name(total.get("source_type"), "payment")
         input_locators = tuple(
             f"obligations.{obligation_idx}.amount"
             for obligation_idx, obligation in obligation_rows
@@ -1679,7 +1676,7 @@ def extract_upcoming_payments_read_evidence(
             == currency.strip().upper()
             and _coerce_decimal(obligation.get("amount")) is not None
         )
-        expected_count = _coerce_decimal(summary.get("count"))
+        expected_count = _coerce_decimal(total.get("count"))
         derivation = None
         if input_locators and (
             expected_count is None or expected_count == Decimal(len(input_locators))
@@ -1695,9 +1692,9 @@ def extract_upcoming_payments_read_evidence(
         _add_currency_evidence(
             rows,
             label=f"Upcoming {source_type} total ({currency})",
-            value=summary.get("amount"),
+            value=total.get("amount"),
             currency=currency,
-            locator=f"summary.{idx}.amount",
+            locator=f"source_currency_totals.{idx}.amount",
             api_endpoint="GET /ledgers/upcoming-payments",
             calculation_method=(
                 "Sum of upcoming payment obligations by source type and currency"
@@ -1709,7 +1706,7 @@ def extract_upcoming_payments_read_evidence(
                     "entity_type": "payment_obligation_summary",
                     "source_type": source_type,
                     "currency": currency,
-                    "obligation_count": summary.get("count"),
+                    "obligation_count": total.get("count"),
                     "query_scope_fingerprint": query_scope_fingerprint,
                     "scope_fingerprint": query_scope_fingerprint,
                     "scope_kind": "obligation_query",
@@ -1727,16 +1724,16 @@ def extract_upcoming_payments_read_evidence(
             aggregation="sum",
             measure="payment_obligation",
             derivation=derivation,
-            raw_fields=summary,
+            raw_fields=total,
         )
         if expected_count is not None:
             _add_scalar_evidence(
                 rows,
                 label=f"Upcoming {source_type} count ({currency})",
-                value=summary.get("count"),
-                display_value=str(summary.get("count")),
+                value=total.get("count"),
+                display_value=str(total.get("count")),
                 unit="count",
-                locator=f"summary.{idx}.count",
+                locator=f"source_currency_totals.{idx}.count",
                 api_endpoint="GET /ledgers/upcoming-payments",
                 calculation_method=(
                     "Count of upcoming obligations by source type and currency"
@@ -1869,10 +1866,8 @@ def extract_merchant_spending_summary_evidence(
                 **scope_metadata,
                 "merchant_key": merchant_key,
                 "rank": merchant.get("rank"),
-                "reduction_rank": merchant.get("reduction_rank"),
                 "transaction_count": merchant.get("transaction_count"),
                 "is_repeated": merchant.get("is_repeated"),
-                "is_small_repeated": merchant.get("is_small_repeated"),
             }
         )
         merchant_entity = f"merchant:{currency}:{merchant_key}"
@@ -1964,24 +1959,6 @@ def extract_merchant_spending_summary_evidence(
                 group="merchant_spending",
                 metadata=metadata,
                 period_id=temporal_scope,
-            )
-        if merchant.get("reduction_rank") is not None:
-            _add_scalar_evidence(
-                rows,
-                label=f"{merchant_name} reduction rank",
-                value=merchant.get("reduction_rank"),
-                display_value=str(merchant.get("reduction_rank")),
-                unit="count",
-                locator=f"{locator_root}.reduction_rank",
-                api_endpoint="tool:ledger_merchant_spending_summary",
-                calculation_method=(
-                    "Rank among repeated small-charge candidates within one currency"
-                ),
-                group="merchant_spending",
-                metadata=metadata,
-                temporal_scope=temporal_scope,
-                entity_scope=merchant_entity,
-                measure="merchant_reduction_rank",
             )
 
     for index, merchant in enumerate(payload.get("merchants") or []):
@@ -2576,6 +2553,110 @@ def extract_budget_plan_evidence(
     return _materialize_observations(rows)
 
 
+def extract_budget_history_evidence(
+    payload: dict[str, Any],
+) -> list[EvidenceObservation]:
+    """Expose canonical complete-month category amounts without interpretation."""
+
+    health = payload.get("health")
+    if isinstance(health, dict) and str(health.get("status") or "").strip().lower() in {
+        "empty",
+        "unavailable",
+    }:
+        return []
+    history = payload.get("budget_history")
+    if not isinstance(history, dict):
+        return []
+    query_scope = payload.get("query_scope")
+    canonical_scope = (
+        canonical_scope_payload(query_scope) if isinstance(query_scope, dict) else {}
+    )
+    scope_metadata = {
+        "scope_kind": "financial_query",
+        "scope_payload": canonical_scope,
+        "scope_fingerprint": str(payload.get("scope_fingerprint") or "").strip(),
+        "ledger_id": (
+            str(query_scope.get("ledger_id") or "").strip()
+            if isinstance(query_scope, dict)
+            else ""
+        ),
+    }
+    currency = (
+        str(
+            history.get("currency")
+            or payload.get("reporting_currency")
+            or (
+                query_scope.get("reporting_currency")
+                if isinstance(query_scope, dict)
+                else ""
+            )
+            or ""
+        )
+        .strip()
+        .upper()
+    )
+    if len(currency) != 3:
+        return []
+    start_date = str(history.get("start_date") or "").strip()
+    end_date = str(history.get("end_date") or "").strip()
+    categories = history.get("categories")
+    if not isinstance(categories, list):
+        return []
+
+    rows: list[dict[str, Any]] = []
+    for index, item in enumerate(categories):
+        if not isinstance(item, dict):
+            continue
+        category_name = str(item.get("category") or "").strip()
+        category_id = str(item.get("category_id") or "").strip()
+        monthly_amounts = item.get("monthly_amounts")
+        if not category_name or not isinstance(monthly_amounts, dict):
+            continue
+        entity_scope = f"category:{category_id or category_name}"
+        for month, raw_amount in monthly_amounts.items():
+            month_label = str(month).strip()
+            amount = _coerce_decimal(raw_amount)
+            if not month_label or amount is None:
+                continue
+            rows.append(
+                {
+                    "source": "ledger",
+                    "kind": "observation",
+                    "label": f"Budget history: {category_name} {month_label}",
+                    "numeric_value": amount,
+                    "display_value": _fmt_currency(amount, currency),
+                    "unit": "currency",
+                    "currency": currency,
+                    "scope": "user_financial",
+                    "locator": (
+                        f"budget_history.categories.{index}."
+                        f"monthly_amounts.{month_label}"
+                    ),
+                    "raw_fields": item,
+                    "api_endpoint": "ledger_sql/get_budget_category_history",
+                    "calculation_method": (
+                        "Canonical category spending total for one complete month"
+                    ),
+                    "group": "budget_category_history",
+                    "metadata": {
+                        **scope_metadata,
+                        "metric_type": "budget_category_monthly_amount",
+                        "category": category_name,
+                        "category_id": category_id or None,
+                        "start_date": start_date or None,
+                        "end_date": end_date or None,
+                    },
+                    "temporal_scope": month_label,
+                    "period_id": month_label,
+                    "entity_scope": entity_scope,
+                    "measure": "cash_flow_amount",
+                    "metric_id": "budget_category_monthly_amount",
+                    "aggregation": "sum",
+                }
+            )
+    return _materialize_observations(rows)
+
+
 def extract_budget_plan_definition_evidence(
     payload: dict[str, Any],
 ) -> list[EvidenceObservation]:
@@ -2631,6 +2712,7 @@ def extract_budget_plan_definition_evidence(
 __all__ = [
     "extract_accounts_read_evidence",
     "extract_bookkeeping_defaults_evidence",
+    "extract_budget_history_evidence",
     "extract_budget_plan_definition_evidence",
     "extract_budget_plan_evidence",
     "extract_card_statement_read_evidence",
@@ -2640,3 +2722,42 @@ __all__ = [
     "extract_transactions_query_evidence",
     "extract_upcoming_payments_read_evidence",
 ]
+
+
+def extract_categories_read_evidence(
+    payload: dict[str, Any],
+) -> list[EvidenceObservation]:
+    rows: list[dict[str, Any]] = []
+    _add_scalar_evidence(
+        rows,
+        label="Category count",
+        value=payload["total"],
+        display_value=str(payload["total"]),
+        unit="count",
+        locator="total",
+        api_endpoint="GET /categories",
+        calculation_method="Count of categories in the captured tree",
+        group="categories",
+        entity_scope=payload["ledger_id"],
+        measure="category_count",
+    )
+    for index, category in enumerate(payload["items"]):
+        _add_scalar_evidence(
+            rows,
+            label=f"{category['full_path']} transaction count",
+            value=category["transaction_count"],
+            display_value=str(category["transaction_count"]),
+            unit="count",
+            locator=f"items.{index}.transaction_count",
+            api_endpoint="GET /categories",
+            calculation_method="Posted transactions assigned directly to this category",
+            group="categories",
+            entity_scope=category["id"],
+            measure="transaction_count",
+            metadata={
+                "entity_type": "category",
+                "source_record_key": category["id"],
+                "source_revision": payload["source_revision"],
+            },
+        )
+    return _materialize_observations(rows)

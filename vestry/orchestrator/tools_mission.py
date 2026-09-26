@@ -42,12 +42,14 @@ from vestry.orchestrator.runtime_context import (
     get_runtime_user_id,
 )
 from vestry.orchestrator.tool_contract import (
+    ExecutionMode,
     ResourceClaim,
     ToolCatalogSpec,
     ToolDef,
     ToolDisplaySpec,
     ToolPermissionSpec,
     ToolResultSpec,
+    ToolRuntimeSpec,
     ToolSemanticsSpec,
 )
 from vestry.orchestrator.tool_outcome import (
@@ -578,6 +580,7 @@ def make_financial_mission_tool_defs(
             "Mission completion is settled from the verified Chat terminal."
         ),
         semantics=ToolSemanticsSpec(is_enabled=_financial_mission_tool_enabled),
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
         permissions=ToolPermissionSpec(
             check_permissions=_allow_mission_management,
         ),

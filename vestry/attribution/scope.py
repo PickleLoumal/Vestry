@@ -9,7 +9,6 @@ from typing import Any
 
 from vestry.attribution.contracts import QUANTITY_SEMANTIC_ROLES
 
-_LEGACY_SCOPE_FINGERPRINT_LENGTH = 24
 _SHA256_HEX_LENGTH = hashlib.sha256().digest_size * 2
 _UNSCOPED_PARAMETER_ROLES = frozenset(
     {"goal_threshold", "policy_threshold", "formula_constant", "conversion_factor"}
@@ -42,10 +41,8 @@ def canonical_scope_payload(scope: Mapping[str, Any]) -> dict[str, Any]:
 
 def scope_fingerprint(
     scope: Mapping[str, Any],
-    *,
-    digest_length: int | None = None,
 ) -> str:
-    """Hash a canonical scope, optionally retaining a legacy digest prefix."""
+    """Hash the complete canonical query scope."""
 
     encoded = json.dumps(
         canonical_scope_payload(scope),
@@ -55,20 +52,17 @@ def scope_fingerprint(
         separators=(",", ":"),
     ).encode("utf-8")
     digest = hashlib.sha256(encoded).hexdigest()
-    return digest if digest_length is None else digest[:digest_length]
+    return digest
 
 
 def scope_payload_with_fingerprint(
     scope: Mapping[str, Any],
-    *,
-    digest_length: int | None = None,
 ) -> dict[str, Any]:
     payload = canonical_scope_payload(scope)
     return {
         **payload,
         "scope_fingerprint": scope_fingerprint(
             payload,
-            digest_length=digest_length,
         ),
     }
 
@@ -166,12 +160,9 @@ def formula_scope_payload(
     for scope in scopes:
         payload = canonical_scope_payload(scope)
         fingerprint = str(scope.get("scope_fingerprint") or "").strip()
-        if len(fingerprint) not in {
-            _LEGACY_SCOPE_FINGERPRINT_LENGTH,
-            _SHA256_HEX_LENGTH,
-        }:
+        if len(fingerprint) != _SHA256_HEX_LENGTH:
             raise ValueError("formula input scope fingerprint is invalid")
-        if fingerprint != scope_fingerprint(payload, digest_length=len(fingerprint)):
+        if fingerprint != scope_fingerprint(payload):
             raise ValueError("formula input scope fingerprint is invalid")
         collect(payload)
 

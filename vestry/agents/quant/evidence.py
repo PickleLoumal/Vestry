@@ -2,27 +2,33 @@
 
 from __future__ import annotations
 
+from vestry.domain.goals import GOAL_FACTOR_CATALOG
+
 import re
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
-from vestry.agents.quant.evidence_contract import (
-    materialize_quant_observations as _materialize_observations,
-)
 from vestry.attribution.contracts import CanonicalLiteral, LiteralSemanticKey
+from vestry.attribution.financial_evidence import (
+    format_currency as _format_currency,
+)
+from vestry.attribution.financial_evidence import (
+    materialize_financial_observations as _materialize_observations,
+)
 from vestry.attribution.scope import canonical_scope_payload, scope_fingerprint
 from vestry.attribution.source_locator import source_record_identifier
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
 )
-from vestry.domain.goals import GOAL_FACTOR_CATALOG
+from vestry.ledger.currencies import quantize_currency_amount
+
+from .models import DEFAULT_DEEP_SCAN_WINDOW
 
 # Cap category observations so the evidence catalog stays usable.
 _MAX_TOP_EXPENSE_EVIDENCE = 24
 _MAX_INCOME_SOURCE_EVIDENCE = 16
 _MAX_CASH_FLOW_PERIOD_EVIDENCE = 24
 _MAX_CATEGORY_COMPARISON_EVIDENCE = 10
-_DEFAULT_DEEP_SCAN_WINDOW_MONTHS = 3
 
 
 def _coerce_decimal(value: Any) -> Decimal | None:
@@ -39,20 +45,6 @@ def _coerce_decimal(value: Any) -> Decimal | None:
     return result if result.is_finite() else None
 
 
-def _coerce_months(value: Any) -> Decimal | None:
-    return _coerce_decimal(value)
-
-
-def _parse_amount_from_formatted_string(s: str) -> Decimal | None:
-    """Parse a numeric amount from strings like '19,594.82 HKD' or 'HKD 32,156'."""
-    if not s or not isinstance(s, str):
-        return None
-    m = re.search(r"([\d]{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)", s)
-    if not m:
-        return None
-    return _coerce_decimal(m.group(1).replace(",", ""))
-
-
 def _display_months_cn(months: Decimal) -> str:
     """Render a Chinese month quantity exactly as it should appear in prose."""
     return f"{months:.1f}个月"
@@ -63,17 +55,9 @@ def _display_runway_months_cn(months: Decimal) -> str:
 
 
 def _display_currency_per_month_cn(base: str, amount: Decimal) -> str:
-    """e.g. HKD 32,156.78/月 — aligns with 平均月收入…元/月 style copy.
+    """Render one canonical monthly amount in the ledger currency."""
 
-    Two decimal places, matching the canonical currency granularity: Guardian
-    compares the displayed number against the exact Decimal identity, so the
-    rendering must not round away precision the identity keeps.
-    """
-    return f"{base} {amount:,.2f}/月"
-
-
-def _display_currency_amount(amount: Decimal, currency: str) -> str:
-    return f"{amount:,.2f} {currency}"
+    return f"{_format_currency(amount, base)}/月"
 
 
 def _display_percent(value: Decimal, *, decimal_places: int = 1) -> str:
@@ -106,15 +90,6 @@ def _metrics_payload(
     return None, "metrics"
 
 
-def _meta_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    meta = payload.get("meta")
-    if isinstance(meta, dict):
-        return meta
-    report = _nested_report(payload)
-    nested_meta = report.get("meta") if isinstance(report, dict) else None
-    return nested_meta if isinstance(nested_meta, dict) else {}
-
-
 def _meta_payload_with_locator(
     payload: dict[str, Any],
 ) -> tuple[dict[str, Any], str]:
@@ -126,27 +101,6 @@ def _meta_payload_with_locator(
     if isinstance(nested_meta, dict):
         return nested_meta, "report.meta"
     return {}, "meta"
-
-
-def _section_payload_with_locator(
-    payload: dict[str, Any], key: str
-) -> tuple[dict[str, Any] | None, str]:
-    """Return ``payload[key]`` or ``payload['report'][key]`` when the tool wraps
-    its model dump under ``"report"`` (e.g. ``quant_simulate_spending_impl``).
-    """
-    direct = payload.get(key)
-    if isinstance(direct, dict):
-        return direct, key
-    report = _nested_report(payload)
-    if isinstance(report, dict):
-        nested = report.get(key)
-        if isinstance(nested, dict):
-            return nested, f"report.{key}"
-    return None, key
-
-
-def _section_payload(payload: dict[str, Any], key: str) -> dict[str, Any] | None:
-    return _section_payload_with_locator(payload, key)[0]
 
 
 def _coerce_int(value: Any) -> int | None:
@@ -223,7 +177,7 @@ def _append_period_comparison_evidence(
             "kind": "metric",
             "label": f"Previous Total {metric_label}",
             "numeric_value": previous_total,
-            "display_value": _display_currency_amount(previous_total, currency),
+            "display_value": _format_currency(previous_total, currency),
             "unit": "currency",
             "currency": currency,
             "scope": "user_financial",
@@ -250,7 +204,7 @@ def _append_period_comparison_evidence(
             "kind": "derived",
             "label": f"{metric_label} Change",
             "numeric_value": change_amount,
-            "display_value": _display_currency_amount(change_amount, currency),
+            "display_value": _format_currency(change_amount, currency),
             "unit": "currency",
             "currency": currency,
             "scope": "derived",
@@ -281,9 +235,7 @@ def _append_period_comparison_evidence(
         trailing_periods=comparison.get("trailing_periods"),
         trailing_average=comparison.get("trailing_average"),
         change_from_average=comparison.get("change_from_trailing_average"),
-        change_from_average_pct=comparison.get(
-            "change_from_trailing_average_pct"
-        ),
+        change_from_average_pct=comparison.get("change_from_trailing_average_pct"),
         base_locator=comparison_locator,
         label=f"Total {metric_label}",
         currency=currency,
@@ -365,7 +317,7 @@ def _append_cash_flow_evidence(
                     "kind": "metric",
                     "label": f"Monthly Income: {period}",
                     "numeric_value": income,
-                    "display_value": _display_currency_amount(income, currency),
+                    "display_value": _format_currency(income, currency),
                     "unit": "currency",
                     "currency": currency,
                     "scope": "user_financial",
@@ -385,7 +337,7 @@ def _append_cash_flow_evidence(
                     "kind": "metric",
                     "label": f"Monthly Expense: {period}",
                     "numeric_value": expense,
-                    "display_value": _display_currency_amount(expense, currency),
+                    "display_value": _format_currency(expense, currency),
                     "unit": "currency",
                     "currency": currency,
                     "scope": "user_financial",
@@ -402,16 +354,16 @@ def _append_cash_flow_evidence(
                 },
             )
         )
-        if net is not None and net.quantize(Decimal("0.01")) == (
-            income - expense
-        ).quantize(Decimal("0.01")):
+        if net is not None and quantize_currency_amount(
+            net, currency
+        ) == quantize_currency_amount(income - expense, currency):
             rows.append(
                 {
                     "source": "calc",
                     "kind": "derived",
                     "label": f"Monthly Net Cash Flow: {period}",
                     "numeric_value": net,
-                    "display_value": _display_currency_amount(net, currency),
+                    "display_value": _format_currency(net, currency),
                     "unit": "currency",
                     "currency": currency,
                     "scope": "derived",
@@ -465,7 +417,7 @@ def _append_cash_flow_evidence(
                 "kind": "metric",
                 "label": "Cash Flow Window Income",
                 "numeric_value": income_total,
-                "display_value": _display_currency_amount(income_total, currency),
+                "display_value": _format_currency(income_total, currency),
                 "unit": "currency",
                 "currency": currency,
                 "scope": "user_financial",
@@ -480,7 +432,7 @@ def _append_cash_flow_evidence(
                 "kind": "metric",
                 "label": "Cash Flow Window Expense",
                 "numeric_value": expense_total,
-                "display_value": _display_currency_amount(expense_total, currency),
+                "display_value": _format_currency(expense_total, currency),
                 "unit": "currency",
                 "currency": currency,
                 "scope": "user_financial",
@@ -492,16 +444,16 @@ def _append_cash_flow_evidence(
             },
         )
     )
-    if net_total is not None and net_total.quantize(Decimal("0.01")) == (
-        income_total - expense_total
-    ).quantize(Decimal("0.01")):
+    if net_total is not None and quantize_currency_amount(
+        net_total, currency
+    ) == quantize_currency_amount(income_total - expense_total, currency):
         rows.append(
             {
                 "source": "calc",
                 "kind": "derived",
                 "label": "Cash Flow Window Net",
                 "numeric_value": net_total,
-                "display_value": _display_currency_amount(net_total, currency),
+                "display_value": _format_currency(net_total, currency),
                 "unit": "currency",
                 "currency": currency,
                 "scope": "derived",
@@ -548,7 +500,7 @@ def _append_income_breakdown_evidence(
                 "kind": "metric",
                 "label": "Total Income",
                 "numeric_value": total_income,
-                "display_value": _display_currency_amount(total_income, currency),
+                "display_value": _format_currency(total_income, currency),
                 "unit": "currency",
                 "currency": currency,
                 "scope": "user_financial",
@@ -602,7 +554,7 @@ def _append_income_breakdown_evidence(
                 "kind": "metric",
                 "label": f"Income: {src_name}" if src_name else "Income source",
                 "numeric_value": amt,
-                "display_value": _display_currency_amount(amt, currency),
+                "display_value": _format_currency(amt, currency),
                 "unit": "currency",
                 "currency": currency,
                 "scope": "user_financial",
@@ -682,7 +634,7 @@ def _append_income_breakdown_evidence(
                 "kind": "metric",
                 "label": f"Monthly Income: {trend_period}",
                 "numeric_value": amount,
-                "display_value": _display_currency_amount(amount, currency),
+                "display_value": _format_currency(amount, currency),
                 "unit": "currency",
                 "currency": currency,
                 "scope": "user_financial",
@@ -746,7 +698,7 @@ def _append_trailing_average_evidence(
                 "kind": "metric",
                 "label": f"{label} trailing period {index + 1}",
                 "numeric_value": amount,
-                "display_value": _display_currency_amount(amount, currency),
+                "display_value": _format_currency(amount, currency),
                 "unit": "currency",
                 "currency": currency,
                 "scope": "user_financial",
@@ -764,9 +716,7 @@ def _append_trailing_average_evidence(
 
     divisor = Decimal(len(period_values))
     computed_average = sum(period_values, Decimal("0")) / divisor
-    if computed_average.quantize(Decimal("0.01")) != average.quantize(
-        Decimal("0.01")
-    ):
+    if computed_average.quantize(Decimal("0.01")) != average.quantize(Decimal("0.01")):
         return
     comparison_period = "::vs::".join(period_ids)
     average_locator = f"{base_locator}.trailing_average"
@@ -785,7 +735,7 @@ def _append_trailing_average_evidence(
             "kind": "derived",
             "label": f"{label} trailing average",
             "numeric_value": average,
-            "display_value": _display_currency_amount(average, currency),
+            "display_value": _format_currency(average, currency),
             "unit": "currency",
             "currency": currency,
             "scope": "derived",
@@ -812,7 +762,7 @@ def _append_trailing_average_evidence(
             "kind": "derived",
             "label": f"{label} change from trailing average",
             "numeric_value": change,
-            "display_value": _display_currency_amount(change, currency),
+            "display_value": _format_currency(change, currency),
             "unit": "currency",
             "currency": currency,
             "scope": "derived",
@@ -939,7 +889,7 @@ def _append_expense_category_comparison_evidence(
                     "kind": "metric",
                     "label": f"Previous Category Expense: {category_name}",
                     "numeric_value": previous_amount,
-                    "display_value": _display_currency_amount(
+                    "display_value": _format_currency(
                         previous_amount,
                         currency,
                     ),
@@ -962,7 +912,7 @@ def _append_expense_category_comparison_evidence(
                     "kind": "derived",
                     "label": f"Category Expense Change: {category_name}",
                     "numeric_value": change_amount,
-                    "display_value": _display_currency_amount(
+                    "display_value": _format_currency(
                         change_amount,
                         currency,
                     ),
@@ -1094,7 +1044,7 @@ def _append_expense_breakdown_evidence(
             "kind": "metric",
             "label": "Total Expense",
             "numeric_value": total_expense,
-            "display_value": _display_currency_amount(total_expense, currency),
+            "display_value": _format_currency(total_expense, currency),
             "unit": "currency",
             "currency": currency,
             "scope": "user_financial",
@@ -1161,7 +1111,7 @@ def _append_expense_breakdown_evidence(
                 "kind": "metric",
                 "label": f"Expense: {cat_name}" if cat_name else "Expense category",
                 "numeric_value": amt,
-                "display_value": _display_currency_amount(amt, currency),
+                "display_value": _format_currency(amt, currency),
                 "unit": "currency",
                 "currency": currency,
                 "scope": "user_financial",
@@ -1260,7 +1210,7 @@ def _append_expense_breakdown_evidence(
                 "kind": "metric",
                 "label": label,
                 "numeric_value": amt,
-                "display_value": _display_currency_amount(amt, currency),
+                "display_value": _format_currency(amt, currency),
                 "unit": "currency",
                 "currency": currency,
                 "scope": "user_financial",
@@ -1284,219 +1234,15 @@ def _append_expense_breakdown_evidence(
         )
 
 
-def _append_budget_diagnostic_evidence(
-    rows: list[dict[str, Any]],
-    diagnostics: dict[str, Any],
-    *,
-    base_currency_hint: str,
-) -> None:
-    currency = str(diagnostics.get("currency") or base_currency_hint)
-    period = str(diagnostics.get("period") or "").strip()
-    period_metadata = _clean_metadata({"period": period})
-    categories = diagnostics.get("categories") or []
-    if not isinstance(categories, list):
-        return
-
-    summary = diagnostics.get("cash_flow_summary")
-    if isinstance(summary, dict):
-        for key, label in (
-            ("average_income", "Budget Avg Income"),
-            ("average_expense", "Budget Avg Expense"),
-            ("average_net", "Budget Avg Net Flow"),
-        ):
-            value = _coerce_decimal(summary.get(key))
-            if value is None:
-                continue
-            rows.append(
-                {
-                    "source": "quant",
-                    "kind": "metric",
-                    "label": label,
-                    "numeric_value": value,
-                    "display_value": _display_currency_amount(value, currency),
-                    "unit": "currency",
-                    "currency": currency,
-                    "scope": "user_financial",
-                    "locator": f"budget_diagnostics.cash_flow_summary.{key}",
-                    "api_endpoint": "ledger_sql/get_budget_category_diagnostics",
-                    "group": "budget_cashflow",
-                    "metadata": {
-                        "metric_type": f"budget_{key}",
-                        **period_metadata,
-                    },
-                    "temporal_scope": period or None,
-                    "entity_scope": "budget_diagnostics",
-                    "measure": f"budget_{key}",
-                }
-            )
-
-    for i, item in enumerate(categories[:_MAX_TOP_EXPENSE_EVIDENCE]):
-        if not isinstance(item, dict):
-            continue
-        cat_name = str(item.get("category") or item.get("name") or "").strip()
-        category_id = str(item.get("category_id") or "").strip()
-        entity_scope = f"category:{category_id}" if category_id else f"diagnostic:{i}"
-        source_record_key = category_id or None
-        category_locator = f"budget_diagnostics.categories.{category_id or i}"
-        avg = _coerce_decimal(item.get("average"))
-        category_type = str(item.get("category_type") or "").strip()
-        active_months = _coerce_int(item.get("active_months"))
-        zero_months = _coerce_int(item.get("zero_months"))
-        context_parts = []
-        if period:
-            context_parts.append(f"period={period}")
-        if category_type:
-            context_parts.append(f"category_type={category_type}")
-        if active_months is not None:
-            context_parts.append(f"active_months={active_months}")
-        if zero_months is not None:
-            context_parts.append(f"zero_months={zero_months}")
-        if category_type:
-            rows.append(
-                {
-                    "source": "quant",
-                    "kind": "context",
-                    "label": f"Budget type: {cat_name}" if cat_name else "Budget type",
-                    "display_value": category_type,
-                    "scope": "user_financial",
-                    "locator": f"{category_locator}.category_type",
-                    "api_endpoint": "ledger_sql/get_budget_category_diagnostics",
-                    "calculation_method": "; ".join(context_parts),
-                    "group": "budget_category_classification",
-                    "metadata": {
-                        "metric_type": "budget_category_classification",
-                        "category": cat_name,
-                        "category_id": category_id or None,
-                        "source_record_key": source_record_key,
-                        "entity_scope": entity_scope,
-                        "classification_basis": item.get("classification_basis"),
-                        **period_metadata,
-                    },
-                    "temporal_scope": period or None,
-                    "entity_scope": entity_scope,
-                    "measure": "budget_category_classification",
-                }
-            )
-        if avg is not None:
-            rows.append(
-                {
-                    "source": "quant",
-                    "kind": "metric",
-                    "label": f"Budget Avg: {cat_name}" if cat_name else "Budget Avg",
-                    "numeric_value": avg,
-                    "display_value": _display_currency_amount(avg, currency),
-                    "unit": "currency",
-                    "currency": currency,
-                    "scope": "user_financial",
-                    "locator": f"{category_locator}.average",
-                    "raw_fields": [cat_name] if cat_name else [],
-                    "api_endpoint": "ledger_sql/get_budget_category_diagnostics",
-                    "calculation_method": "; ".join(context_parts),
-                    "group": "budget_category",
-                    "metadata": {
-                        "metric_type": "budget_category_average",
-                        "category": cat_name,
-                        "category_id": category_id or None,
-                        "source_record_key": source_record_key,
-                        **period_metadata,
-                    },
-                    "temporal_scope": period or None,
-                    "entity_scope": entity_scope,
-                    "measure": "budget_category_average",
-                }
-            )
-        for key, label in (
-            ("p75", "Budget P75"),
-            ("p90", "Budget P90"),
-            ("p95", "Budget P95"),
-            ("reserve_hint", "Budget Reserve Hint"),
-        ):
-            value = _coerce_decimal(item.get(key))
-            if value is None:
-                continue
-            rows.append(
-                {
-                    "source": "quant",
-                    "kind": "metric",
-                    "label": f"{label}: {cat_name}" if cat_name else label,
-                    "numeric_value": value,
-                    "display_value": _display_currency_amount(value, currency),
-                    "unit": "currency",
-                    "currency": currency,
-                    "scope": "user_financial",
-                    "locator": f"{category_locator}.{key}",
-                    "raw_fields": [cat_name] if cat_name else [],
-                    "api_endpoint": "ledger_sql/get_budget_category_diagnostics",
-                    "calculation_method": "; ".join(context_parts),
-                    "group": "budget_category_distribution",
-                    "metadata": {
-                        "metric_type": f"budget_category_{key}",
-                        "category": cat_name,
-                        "category_id": category_id or None,
-                        "source_record_key": source_record_key,
-                        **period_metadata,
-                    },
-                    "temporal_scope": period or None,
-                    "entity_scope": entity_scope,
-                    "measure": f"budget_category_{key}",
-                }
-            )
-
-        monthly_amounts = item.get("monthly_amounts")
-        if not isinstance(monthly_amounts, dict):
-            continue
-        for month, amount in list(monthly_amounts.items())[:6]:
-            value = _coerce_decimal(amount)
-            month_label = str(month).strip()
-            if value is None or not month_label:
-                continue
-            rows.append(
-                {
-                    "source": "quant",
-                    "kind": "metric",
-                    "label": (
-                        f"Budget Monthly: {cat_name} {month_label}"
-                        if cat_name
-                        else f"Budget Monthly: {month_label}"
-                    ),
-                    "numeric_value": value,
-                    "display_value": _display_currency_amount(value, currency),
-                    "unit": "currency",
-                    "currency": currency,
-                    "scope": "user_financial",
-                    "locator": f"{category_locator}.monthly_amounts.{month_label}",
-                    "raw_fields": [cat_name, month_label]
-                    if cat_name
-                    else [month_label],
-                    "api_endpoint": "ledger_sql/get_budget_category_diagnostics",
-                    "group": "budget_category_monthly",
-                    "metadata": {
-                        "metric_type": "budget_category_monthly",
-                        "category": cat_name,
-                        "category_id": category_id or None,
-                        # The leaf lives in a month-keyed value map, not a source
-                        # record. Category identity remains stable in the locator
-                        # and entity scope instead of claiming the map is a row.
-                        "period": month_label,
-                    },
-                    "temporal_scope": month_label,
-                    "entity_scope": entity_scope,
-                    "measure": "budget_category_monthly",
-                }
-            )
-
-
 def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
     """
     Map quant-shaped payloads to structured attribution value candidates.
 
-    Covers: burn rate, runway, savings rate, expense/income breakdowns, simulation,
-    and risk assessment evidence.
+    Covers canonical runway, cash-flow statistics, and breakdown reads.
 
     Balance evidence (net worth, total assets/liabilities) are handled by
-    ``extract_balance_evidence`` (engine_evidence.py) via ``quant_get_balance``.
-    Market data evidence are handled by ``extract_market_evidence`` (engine_evidence.py)
-    via ``market_snapshot``.
+    ``extract_balance_evidence`` (balance_evidence.py) via ``quant_get_balance``.
+    Market data evidence are owned by ``vestry.market.evidence``.
     """
     rows: list[dict[str, Any]] = []
     health = payload.get("health")
@@ -1508,7 +1254,7 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
     if health_status in {"empty", "unavailable"}:
         return []
     metrics, metrics_locator = _metrics_payload(payload)
-    meta, meta_locator = _meta_payload_with_locator(payload)
+    meta, _ = _meta_payload_with_locator(payload)
     query_type = str(meta.get("query_type") or "").strip().lower()
     cash_flow_window_months = _coerce_int(
         meta.get("cash_flow_months")
@@ -1517,7 +1263,6 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
     )
     income_breakdown = payload.get("income_breakdown")
     expense_breakdown = payload.get("expense_breakdown")
-    budget_diagnostics = payload.get("budget_diagnostics")
     has_narrow_breakdown = (
         query_type in {"income_breakdown", "expense_breakdown"}
         or isinstance(income_breakdown, dict)
@@ -1529,24 +1274,13 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
     skip_burn_and_average_metrics = has_narrow_breakdown or is_balance_query
     query_scope = payload.get("query_scope")
     query_scope_currency = (
-        query_scope.get("reporting_currency")
-        if isinstance(query_scope, dict)
-        else None
-    )
-    simulation, simulation_locator = _section_payload_with_locator(
-        payload, "simulation"
-    )
-    simulation_currency = (
-        simulation.get("reporting_currency")
-        if isinstance(simulation, dict)
-        else None
+        query_scope.get("reporting_currency") if isinstance(query_scope, dict) else None
     )
     base_currency_hint = (
         str(
             payload.get("reporting_currency")
             or payload.get("currency")
             or query_scope_currency
-            or simulation_currency
             or ""
         )
         .strip()
@@ -1557,7 +1291,7 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
         window = (
             cash_flow_window_months
             if cash_flow_window_months
-            else _DEFAULT_DEEP_SCAN_WINDOW_MONTHS
+            else DEFAULT_DEEP_SCAN_WINDOW
         )
         cashflow_period = f"last_{window}_months"
         nw = metrics.get("net_worth")
@@ -1566,9 +1300,9 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                 str(nw.get("reporting_currency") or base_currency_hint).strip().upper()
             )
             base_currency_hint = base
-            # Balance evidence (Net Worth, Total Assets, Total Liabilities, Liquidity
-            # Coverage, Debt Quality Score) are now emitted exclusively by
-            # extract_balance_evidence in engine_evidence.py via the
+            # Balance evidence (Net Worth, Total Assets, Total Liabilities, and
+            # Liquidity Coverage) are emitted exclusively by
+            # extract_balance_evidence in balance_evidence.py via the
             # quant_get_balance tool.
             # deep_scan no longer duplicates them.
             fs = nw.get("financial_structure")
@@ -1603,6 +1337,33 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
 
         sr = metrics.get("survival_runway")
         if isinstance(sr, dict) and not skip_runway_metric:
+            monthly_net_burn = _coerce_decimal(sr.get("monthly_net_burn"))
+            if monthly_net_burn is not None:
+                rows.append(
+                    {
+                        "source": "calc",
+                        "kind": "metric",
+                        "label": f"Monthly Net Burn ({window}-mo)",
+                        "numeric_value": monthly_net_burn,
+                        "display_value": _display_currency_per_month_cn(
+                            base_currency_hint,
+                            monthly_net_burn,
+                        ),
+                        "unit": "currency",
+                        "currency": base_currency_hint or None,
+                        "per_unit": "month",
+                        "scope": "derived",
+                        "locator": (
+                            f"{metrics_locator}.survival_runway.monthly_net_burn"
+                        ),
+                        "group": "runway",
+                        "metadata": {
+                            "metric_type": "monthly_net_burn",
+                            "period": cashflow_period,
+                        },
+                        "temporal_scope": cashflow_period,
+                    }
+                )
             months = _coerce_decimal(sr.get("months"))
             if months is not None:
                 runway_label = f"Net-Burn Runway ({window}-mo)"
@@ -1766,7 +1527,7 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                         if cat_name
                         else "Expense category",
                         "numeric_value": amt,
-                        "display_value": f"{currency} {amt:,.2f}",
+                        "display_value": _format_currency(amt, currency),
                         "unit": "currency",
                         "currency": currency,
                         "scope": "user_financial",
@@ -1807,7 +1568,7 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                         "kind": "metric",
                         "label": f"Income: {src_name}" if src_name else "Income source",
                         "numeric_value": amt,
-                        "display_value": f"{currency} {amt:,.2f}",
+                        "display_value": _format_currency(amt, currency),
                         "unit": "currency",
                         "currency": currency,
                         "scope": "user_financial",
@@ -1817,71 +1578,6 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                         "group": "income_source",
                     }
                 )
-
-        anomalies = metrics.get("anomalies")
-        if isinstance(anomalies, dict):
-            duplicate_groups = anomalies.get("duplicate_review_groups")
-            if isinstance(duplicate_groups, list):
-                for index, item in enumerate(duplicate_groups):
-                    if (
-                        not isinstance(item, dict)
-                        or item.get("confidence_tier") != "high"
-                    ):
-                        continue
-                    confidence = _coerce_decimal(item.get("confidence"))
-                    if confidence is None:
-                        continue
-                    rows.append(
-                        {
-                            "source": "quant",
-                            "kind": "metric",
-                            "label": "High-confidence duplicate review group",
-                            "numeric_value": confidence,
-                            "display_value": f"{confidence * 100:.1f}% confidence",
-                            "unit": "ratio",
-                            "scope": "user_financial",
-                            "locator": (
-                                f"{metrics_locator}.anomalies.duplicate_review_groups."
-                                f"{index}.confidence"
-                            ),
-                            "api_endpoint": "ledger_sql/duplicate_review_groups",
-                            "group": "duplicate_review_group",
-                            "metadata": _clean_metadata(
-                                {
-                                    "group_id": item.get("group_id"),
-                                    "transaction_id": item.get(
-                                        "canonical_transaction_id"
-                                    ),
-                                    "confidence_tier": item.get("confidence_tier"),
-                                    "disposition": item.get("disposition"),
-                                }
-                            ),
-                        }
-                    )
-
-    duplicate_scan = meta.get("duplicate_scan")
-    if isinstance(duplicate_scan, dict):
-        high_confidence_count = _coerce_decimal(
-            duplicate_scan.get("high_confidence_group_count")
-        )
-        if high_confidence_count is not None:
-            rows.append(
-                {
-                    "source": "quant",
-                    "kind": "metric",
-                    "label": "High-confidence duplicate group count",
-                    "numeric_value": high_confidence_count,
-                    "display_value": str(int(high_confidence_count)),
-                    "unit": "count",
-                    "scope": "user_financial",
-                    "locator": (
-                        f"{meta_locator}.duplicate_scan."
-                        "high_confidence_group_count"
-                    ),
-                    "api_endpoint": "ledger_sql/duplicate_review_groups",
-                    "group": "duplicate_review_scan",
-                }
-            )
 
     _append_cash_flow_evidence(
         rows,
@@ -1902,250 +1598,6 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
             expense_breakdown,
             base_currency_hint=base_currency_hint,
         )
-
-    if isinstance(budget_diagnostics, dict):
-        _append_budget_diagnostic_evidence(
-            rows,
-            budget_diagnostics,
-            base_currency_hint=base_currency_hint,
-        )
-
-    sim = simulation
-    if isinstance(sim, dict):
-        simulation_currency = (
-            str(sim.get("reporting_currency") or base_currency_hint).strip().upper()
-        )
-        lap = _coerce_decimal(sim.get("liquid_assets_pre"))
-        if lap is not None:
-            rows.append(
-                {
-                    "source": "quant",
-                    "kind": "metric",
-                    "label": "Liquid Assets (pre-spend)",
-                    "numeric_value": lap,
-                    "display_value": f"{simulation_currency} {lap:,.2f}".strip(),
-                    "unit": "currency",
-                    "currency": simulation_currency or None,
-                    "scope": "user_financial",
-                    "locator": f"{simulation_locator}.liquid_assets_pre",
-                    "raw_fields": ["liquid_assets_pre"],
-                    "api_endpoint": "quant_simulate_spending",
-                }
-            )
-        lap_post = _coerce_decimal(sim.get("liquid_assets_post"))
-        if lap_post is not None:
-            rows.append(
-                {
-                    "source": "quant",
-                    "kind": "metric",
-                    "label": "Liquid Assets (post-spend)",
-                    "numeric_value": lap_post,
-                    "display_value": (f"{simulation_currency} {lap_post:,.2f}".strip()),
-                    "unit": "currency",
-                    "currency": simulation_currency or None,
-                    "scope": "user_financial",
-                    "locator": f"{simulation_locator}.liquid_assets_post",
-                    "raw_fields": ["liquid_assets_post"],
-                    "api_endpoint": "quant_simulate_spending",
-                }
-            )
-        rp = sim.get("emergency_coverage_pre_months")
-        if rp is not None and rp != "":
-            months = _coerce_decimal(rp)
-            if months is not None and not any(
-                r.get("label") == "Emergency Coverage (Pre-Spend)" for r in rows
-            ):
-                rows.append(
-                    {
-                        "source": "calc",
-                        "kind": "simulation",
-                        "label": "Emergency Coverage (Pre-Spend)",
-                        "numeric_value": months,
-                        "display_value": _display_months_cn(months),
-                        "unit": "months",
-                        "scope": "derived",
-                        "locator": (
-                            f"{simulation_locator}.emergency_coverage_pre_months"
-                        ),
-                        "calculation_method": (
-                            "Liquid assets / avg monthly expenses; assumes no income."
-                        ),
-                    }
-                )
-
-        proposed_amount = _coerce_decimal(sim.get("expense_reporting_amount"))
-        reporting_currency = sim.get("reporting_currency") or base_currency_hint
-        if isinstance(reporting_currency, str):
-            reporting_currency = reporting_currency.strip().upper()
-        else:
-            reporting_currency = ""
-        candidate_tag: str | None = None
-        if proposed_amount is not None and proposed_amount > 0:
-            candidate_tag = f"{reporting_currency} {proposed_amount:,.0f}"
-            rows.append(
-                {
-                    "source": "calc",
-                    "kind": "simulation",
-                    "label": f"Proposed Spend ({candidate_tag})",
-                    "numeric_value": proposed_amount,
-                    "display_value": f"{reporting_currency} {proposed_amount:,.2f}",
-                    "unit": "currency",
-                    "currency": reporting_currency,
-                    "scope": "derived",
-                    "locator": f"{simulation_locator}.expense_reporting_amount",
-                    "raw_fields": ["expense_reporting_amount"],
-                    "api_endpoint": "quant_simulate_spending",
-                    "calculation_method": (
-                        "Candidate spend amount evaluated by quant_simulate_spending; "
-                        "use this id to cite the recommended budget figure."
-                    ),
-                }
-            )
-
-        stable_pre = _coerce_months(sim.get("net_burn_runway_pre_months"))
-        if stable_pre is not None and not any(
-            r.get("label") == "Net-Burn Runway (Pre-Spend)" for r in rows
-        ):
-            rows.append(
-                {
-                    "source": "calc",
-                    "kind": "simulation",
-                    "label": "Net-Burn Runway (Pre-Spend)",
-                    "numeric_value": stable_pre,
-                    "display_value": _display_runway_months_cn(stable_pre),
-                    "unit": "months",
-                    "scope": "derived",
-                    "locator": (
-                        f"{simulation_locator}.net_burn_runway_pre_months"
-                    ),
-                    "calculation_method": (
-                        "Liquid assets / avg monthly net burn; assumes income "
-                        "continues."
-                    ),
-                }
-            )
-
-        rpost = sim.get("emergency_coverage_post_months")
-        if rpost is not None and rpost != "":
-            months_post = _coerce_decimal(rpost)
-            if months_post is not None and not any(
-                str(r.get("label", "")).startswith("Emergency Coverage (Post-Spend")
-                for r in rows
-            ):
-                if candidate_tag:
-                    runway_post_label = (
-                        f"Emergency Coverage (Post-Spend @ {candidate_tag})"
-                    )
-                else:
-                    runway_post_label = "Emergency Coverage (Post-Spend)"
-                rows.append(
-                    {
-                        "source": "calc",
-                        "kind": "simulation",
-                        "label": runway_post_label,
-                        "numeric_value": months_post,
-                        "display_value": _display_months_cn(months_post),
-                        "unit": "months",
-                        "scope": "derived",
-                        "locator": (
-                            f"{simulation_locator}.emergency_coverage_post_months"
-                        ),
-                        "calculation_method": (
-                            "Liquid assets after candidate spend / avg monthly "
-                            "expenses; assumes no income."
-                        ),
-                    }
-                )
-
-        stable_post = _coerce_months(sim.get("net_burn_runway_post_months"))
-        if stable_post is not None and not any(
-            str(r.get("label", "")).startswith("Net-Burn Runway (Post-Spend")
-            for r in rows
-        ):
-            if candidate_tag:
-                stable_post_label = f"Net-Burn Runway (Post-Spend @ {candidate_tag})"
-            else:
-                stable_post_label = "Net-Burn Runway (Post-Spend)"
-            rows.append(
-                {
-                    "source": "calc",
-                    "kind": "simulation",
-                    "label": stable_post_label,
-                    "numeric_value": stable_post,
-                    "display_value": _display_runway_months_cn(stable_post),
-                    "unit": "months",
-                    "scope": "derived",
-                    "locator": (
-                        f"{simulation_locator}.net_burn_runway_post_months"
-                    ),
-                    "calculation_method": (
-                        "Liquid assets after candidate spend / avg monthly net burn; "
-                        "assumes income continues."
-                    ),
-                }
-            )
-
-        recovery_months = _coerce_decimal(sim.get("recovery_months_to_restore_spend"))
-        if recovery_months is not None and not any(
-            r.get("label") == "Recovery Months To Restore Spend" for r in rows
-        ):
-            rows.append(
-                {
-                    "source": "calc",
-                    "kind": "simulation",
-                    "label": "Recovery Months To Restore Spend",
-                    "numeric_value": recovery_months,
-                    "display_value": _display_months_cn(recovery_months),
-                    "unit": "months",
-                    "scope": "derived",
-                    "locator": (
-                        f"{simulation_locator}.recovery_months_to_restore_spend"
-                    ),
-                    "calculation_method": (
-                        "Candidate spend / avg monthly net flow; only available "
-                        "when net flow is positive."
-                    ),
-                }
-            )
-
-    risk, risk_locator = _section_payload_with_locator(payload, "risk_assessment")
-    if isinstance(risk, dict):
-        oc = _coerce_decimal(risk.get("opportunity_cost_10yr"))
-        if oc is not None:
-            rows.append(
-                {
-                    "source": "calc",
-                    "kind": "derived",
-                    "label": "Opportunity Cost",
-                    "numeric_value": oc,
-                    "display_value": f"{base_currency_hint} {oc:,.2f}".strip(),
-                    "unit": "currency",
-                    "currency": base_currency_hint or None,
-                    "scope": "derived",
-                    "locator": f"{risk_locator}.opportunity_cost_10yr",
-                    "calculation_method": (
-                        "10-year compound growth at 7% annual return"
-                    ),
-                }
-            )
-        cr = _coerce_decimal(risk.get("concentration_ratio"))
-        if cr is not None:
-            # Percent evidence carries the displayed percentage number as its
-            # identity (15.3, not the 0.153 ratio) so display and Decimal agree.
-            cr_pct = cr * 100
-            rows.append(
-                {
-                    "source": "calc",
-                    "kind": "ratio",
-                    "label": "Concentration Ratio",
-                    "numeric_value": cr_pct,
-                    "display_value": _display_percent(cr_pct),
-                    "unit": "percent",
-                    "scope": "derived",
-                    "locator": f"{risk_locator}.concentration_ratio",
-                    "calculation_method": "Single expense / liquid assets",
-                }
-            )
 
     analysis_scope = payload.get("query_scope")
     if not isinstance(analysis_scope, dict):
@@ -2179,9 +1631,7 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
             if temporal_scope and not row.get("temporal_scope"):
                 row["temporal_scope"] = temporal_scope
 
-    # Market data evidence (stock prices) are now emitted exclusively by
-    # extract_market_evidence in engine_evidence.py via the market_snapshot tool
-    # with source="scout".
+    # Market observations are emitted exclusively by ``vestry.market.evidence``.
 
     return _materialize_observations(rows)
 
@@ -2193,7 +1643,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
 
     def display(value: Decimal, unit_name: str, currency: str | None) -> str:
         if currency:
-            return _display_currency_amount(value, currency)
+            return _format_currency(value, currency)
         if unit_name.lower() in {"percent", "percentage"}:
             return f"{value:.2f}%"
         if unit_name.lower() in {"month", "months"}:
@@ -2204,9 +1654,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
         *,
         label: str,
         lexical_value: Any,
-        datatype: Literal[
-            "string", "date", "boolean", "identifier"
-        ] = "string",
+        datatype: Literal["string", "date", "boolean", "identifier"] = "string",
         field_id: str,
         locator: str,
         source_revision: str | None,
@@ -2545,6 +1993,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
             return
         value_kind = str(observation.get("value_kind") or "")
         actual_label = {
+            "current_period_actual": "Current-period actual",
             "current_period_run_rate": "Current-period run-rate",
             "closed_period_actual": "Closed-period actual",
             "as_of_position": "As-of position",
@@ -2602,11 +2051,9 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                             ),
                             "numeric_value": input_value,
                             "display_value": (
-                                f"{input_value} months"
-                                if is_month_count
-                                else str(input_value)
-                                if len(input_currency) != 3
-                                else _display_currency_amount(
+                                f"{input_value} count"
+                                if is_month_count or len(input_currency) != 3
+                                else _format_currency(
                                     input_value,
                                     input_currency,
                                 )
@@ -2801,9 +2248,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
         raw_health_inputs = assessment.get("health_inputs")
         if not isinstance(raw_health_inputs, list):
             raise ValueError("Goal assessment evidence requires health_inputs")
-        health_inputs = [
-            item for item in raw_health_inputs if isinstance(item, dict)
-        ]
+        health_inputs = [item for item in raw_health_inputs if isinstance(item, dict)]
         period_id = str(temporal_scope or "").strip() or None
         entity_id = f"goal:{goal_id}:assessment"
         state_input_locators: list[str] = []
@@ -2863,22 +2308,15 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
         )
         for input_index, health_input in enumerate(health_inputs):
             factor_rule_id = str(health_input.get("factor_rule_id") or "").strip()
-            input_entity_id = (
-                f"goal:{goal_id}:assessment-input:{factor_rule_id}"
-            )
-            input_revision = (
-                "goal-health-input@1:"
-                + scope_fingerprint(
-                    {
-                        "goal_id": goal_id,
-                        "definition_revision_id": definition_revision_id,
-                        "assessment_scope_fingerprint": assessment.get(
-                            "scope_fingerprint"
-                        ),
-                        "input_index": input_index,
-                        "health_input": health_input,
-                    }
-                )
+            input_entity_id = f"goal:{goal_id}:assessment-input:{factor_rule_id}"
+            input_revision = "goal-health-input@1:" + scope_fingerprint(
+                {
+                    "goal_id": goal_id,
+                    "definition_revision_id": definition_revision_id,
+                    "assessment_scope_fingerprint": assessment.get("scope_fingerprint"),
+                    "input_index": input_index,
+                    "health_input": health_input,
+                }
             )
             input_metadata = {
                 "goal_id": goal_id,
@@ -2890,9 +2328,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                 "assessment_input_record_key": (
                     f"goal:{goal_id}:factor:{factor_rule_id}:period:{period_id}"
                 ),
-                "producer_source_record_key": health_input.get(
-                    "source_record_key"
-                ),
+                "producer_source_record_key": health_input.get("source_record_key"),
                 "producer_source_revision": health_input.get("source_revision"),
                 "scope_payload": assessment.get("scope_payload"),
                 "scope_fingerprint": assessment.get("scope_fingerprint"),
@@ -2900,9 +2336,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
             }
             input_locators: list[str] = []
             for field, field_id, field_label, datatype in input_fields:
-                locator = (
-                    f"{assessment_locator}.health_inputs.{input_index}.{field}"
-                )
+                locator = f"{assessment_locator}.health_inputs.{input_index}.{field}"
                 input_locators.append(locator)
                 append_state_literal(
                     label=f"{title} aggregate input {field_label}",
@@ -2925,34 +2359,25 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                     "input_locators": input_locators,
                 }
             )
-        state_revision = (
-            "goal-assessment-state@2:"
-            + scope_fingerprint(
-                {
-                    "goal_id": goal_id,
-                    "definition_revision_id": definition_revision_id,
-                    "producer_source_revision": source_revision,
-                    "evaluator_version": assessment.get("evaluator_version"),
-                    "scope_fingerprint": assessment.get("scope_fingerprint"),
-                    "health_inputs": health_inputs,
-                    "health": assessment.get("health"),
-                    "completeness": assessment.get("completeness"),
-                    "availability": assessment.get("availability"),
-                    "weakest_factor_rule_id": assessment.get(
-                        "weakest_factor_rule_id"
-                    ),
-                }
-            )
+        state_revision = "goal-assessment-state@2:" + scope_fingerprint(
+            {
+                "goal_id": goal_id,
+                "definition_revision_id": definition_revision_id,
+                "producer_source_revision": source_revision,
+                "evaluator_version": assessment.get("evaluator_version"),
+                "scope_fingerprint": assessment.get("scope_fingerprint"),
+                "health_inputs": health_inputs,
+                "health": assessment.get("health"),
+                "completeness": assessment.get("completeness"),
+                "availability": assessment.get("availability"),
+                "weakest_factor_rule_id": assessment.get("weakest_factor_rule_id"),
+            }
         )
         metadata = {
             "goal_id": goal_id,
             "definition_revision_id": definition_revision_id,
-            "source_record_key": (
-                source_record_identifier(assessment) or goal_id
-            ),
-            "assessment_record_key": (
-                f"goal:{goal_id}:assessment:period:{period_id}"
-            ),
+            "source_record_key": (source_record_identifier(assessment) or goal_id),
+            "assessment_record_key": (f"goal:{goal_id}:assessment:period:{period_id}"),
             "producer_source_revision": source_revision,
             "scope_payload": assessment.get("scope_payload"),
             "scope_fingerprint": assessment.get("scope_fingerprint"),
@@ -3114,9 +2539,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                             "source_record_key": (
                                 source_record_identifier(series_item) or goal_id
                             ),
-                            "count_source_locator": (
-                                f"series.{series_index}.points"
-                            ),
+                            "count_source_locator": (f"series.{series_index}.points"),
                             "count_source_identity": "period_end",
                         },
                     }
@@ -3153,9 +2576,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                     },
                     captured_at=point.get("captured_at"),
                 )
-                for factor_index, factor in enumerate(
-                    point.get("factor_rules") or []
-                ):
+                for factor_index, factor in enumerate(point.get("factor_rules") or []):
                     if not isinstance(factor, dict):
                         continue
                     assessment_match = assessments.get(str(factor.get("id") or ""))
@@ -3168,9 +2589,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                             f"series.{series_index}.points.{point_index}."
                             f"factor_rules.{factor_index}"
                         ),
-                        assessment=(
-                            assessment_match[1] if assessment_match else None
-                        ),
+                        assessment=(assessment_match[1] if assessment_match else None),
                         assessment_locator=(
                             f"series.{series_index}.points.{point_index}."
                             f"factors.{assessment_match[0]}"
@@ -3185,8 +2604,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                             else None
                         ),
                         source_scope_fingerprint=(
-                            str(point.get("scope_fingerprint") or "").strip()
-                            or None
+                            str(point.get("scope_fingerprint") or "").strip() or None
                         ),
                     )
                 last_state_revision = append_assessment_state_rows(
@@ -3203,12 +2621,8 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
             if last_point is not None and last_state_revision is not None:
                 summary_metadata = {
                     "goal_id": goal_id,
-                    "definition_revision_id": last_point.get(
-                        "definition_revision_id"
-                    ),
-                    "producer_source_revision": last_point.get(
-                        "source_revision"
-                    ),
+                    "definition_revision_id": last_point.get("definition_revision_id"),
+                    "producer_source_revision": last_point.get("source_revision"),
                     "source_record_key": (
                         source_record_identifier(series_item) or goal_id
                     ),
@@ -3284,9 +2698,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                 title=title,
                 definition_revision_id=revision_id,
                 factor=factor,
-                factor_locator=(
-                    f"{goal_locator}.definition.factors.{factor_index}"
-                ),
+                factor_locator=(f"{goal_locator}.definition.factors.{factor_index}"),
                 assessment=(assessment_match[1] if assessment_match else None),
                 assessment_locator=(
                     f"{goal_locator}.assessment.factors.{assessment_match[0]}"
@@ -3325,7 +2737,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                         "kind": "metric",
                         "label": f"{title} funding target",
                         "numeric_value": target,
-                        "display_value": _display_currency_amount(
+                        "display_value": _format_currency(
                             target,
                             plan_currency,
                         ),
@@ -3365,9 +2777,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
         funding_evaluator = str(funding.get("evaluator_version") or "").strip()
         funding_scope = funding.get("scope_payload")
         funding_scope = funding_scope if isinstance(funding_scope, dict) else None
-        funding_scope_fingerprint = str(
-            funding.get("scope_fingerprint") or ""
-        ).strip()
+        funding_scope_fingerprint = str(funding.get("scope_fingerprint") or "").strip()
         funding_metadata = {
             "goal_id": goal_id,
             "definition_revision_id": revision_id,
@@ -3387,7 +2797,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                     "kind": "metric",
                     "label": f"{title} saved",
                     "numeric_value": current,
-                    "display_value": _display_currency_amount(current, currency),
+                    "display_value": _format_currency(current, currency),
                     "unit": "currency",
                     "currency": currency,
                     "locator": f"{goal_locator}.funding.current_amount",

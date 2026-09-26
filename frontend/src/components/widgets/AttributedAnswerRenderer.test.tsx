@@ -1,14 +1,36 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import type { PostHocVerificationResult } from '@/shared/api/posthocVerification'
 import {
   type AttributedAnswer,
   type MaterializedToolEvidence,
   ProtocolViolation,
-} from '@/shared/api/attribution'
-import type { PostHocVerificationResult } from '@/shared/api/posthocVerification'
+} from '@vestry/runtime-contracts'
 
 import { AttributedAnswerRenderer, type AttributedAnswerSource } from './AttributedAnswerRenderer'
+
+const customFetchBlobMock = vi.hoisted(() => vi.fn())
+const ArtifactIntegrityErrorMock = vi.hoisted(
+  () =>
+    class ArtifactIntegrityError extends Error {
+      constructor(message: string) {
+        super(message)
+        this.name = 'ArtifactIntegrityError'
+      }
+    }
+)
+const createObjectURLMock = vi.hoisted(() => vi.fn(() => 'blob:analysis-artifact'))
+const revokeObjectURLMock = vi.hoisted(() => vi.fn())
+
+vi.mock('@/shared/api/fetcher', () => ({
+  ArtifactIntegrityError: ArtifactIntegrityErrorMock,
+  customFetchBlob: customFetchBlobMock,
+}))
+Object.defineProperties(URL, {
+  createObjectURL: { configurable: true, value: createObjectURLMock },
+  revokeObjectURL: { configurable: true, value: revokeObjectURLMock },
+})
 
 const HASH = 'a'.repeat(64)
 
@@ -123,7 +145,7 @@ const answer = {
     digest: HASH,
   },
   attribution: {
-    schema_version: 2,
+    schema_version: 3,
     graph_id: 'graph_run-1',
     run_id: 'run-1',
     session_id: 'session-1',
@@ -337,6 +359,9 @@ const canonicalSource = (
 
 afterEach(() => {
   vi.useRealTimers()
+  customFetchBlobMock.mockReset()
+  createObjectURLMock.mockClear()
+  revokeObjectURLMock.mockClear()
 })
 
 const finishPreviewReveal = async () => {
@@ -771,7 +796,7 @@ describe('AttributedAnswerRenderer', () => {
 
     const sentenceTrigger = screen.getByRole('button', { name: 'Inspect 2 evidence items' })
     expect(sentenceTrigger).toHaveTextContent('2')
-    expect(sentenceTrigger.querySelector('sup')).toHaveClass('mr-0.5')
+    expect(sentenceTrigger.querySelector('sup')).toHaveClass('ml-0', 'mr-[3px]')
     fireEvent.click(sentenceTrigger)
     expect(screen.getByRole('dialog', { name: 'Evidence for this sentence' })).toHaveTextContent(
       'Monthly expense'
@@ -1048,6 +1073,7 @@ describe('AttributedAnswerRenderer', () => {
     }
     summaryAnswer.attribution.formulas = [
       {
+        kind: 'decimal_expression',
         formula_id: 'formula_upcoming_subscription_total',
         output_evidence_id: 'ev_run-1_cash',
         input_evidence_ids: ['ev_run-1_expense'],
@@ -1277,7 +1303,8 @@ describe('AttributedAnswerRenderer', () => {
       { type: 'math_block', block_id: 'b_math', value: '\\frac{40000}{8000}=5' },
       { type: 'thematic_break', block_id: 'b_rule' },
       { type: 'artifact_ref', block_id: 'b_artifact', artifact_id: 'artifact_1' },
-      { type: 'proposal_ref', block_id: 'b_proposal', group_id: 'group_1' }
+      { type: 'proposal_ref', block_id: 'b_proposal', group_id: 'group_1' },
+      { type: 'proposal_ref', block_id: 'b_grouped_proposal', group_id: 'group_2' }
     )
 
     render(
@@ -1285,17 +1312,25 @@ describe('AttributedAnswerRenderer', () => {
         source={canonicalSource(complete)}
         artifacts={[
           {
+            schema_version: 2,
             artifact_id: 'artifact_1',
             kind: 'text',
-            title: 'Liquidity note',
-            mime_type: 'text/plain',
-            data: 'Keep the reserve accessible.',
+            name: 'Liquidity note',
+            mime: 'text/plain',
+            sha256: 'e6d83d750774deeb9415623222a2b884dc605ab71a13c6610967c5f1179fb0d7',
+            byte_length: 30,
+            content: { kind: 'inline', data: 'Keep the reserve accessible.' },
             source_ids: [],
-            metadata: {},
+            evidence_ids: [],
+            derivation_ids: [],
           },
         ]}
         renderProposalRef={(groupId) =>
-          groupId === 'group_1' ? <div>Approve reserve transfer</div> : null
+          groupId === 'group_1' ? (
+            <div>Approve reserve transfer</div>
+          ) : groupId === 'group_2' ? (
+            false
+          ) : null
         }
       />
     )
@@ -1307,7 +1342,134 @@ describe('AttributedAnswerRenderer', () => {
     expect(screen.getByText('Liquidity note')).toBeInTheDocument()
     expect(screen.getByText('Keep the reserve accessible.')).toBeInTheDocument()
     expect(screen.getByText('Approve reserve transfer')).toBeInTheDocument()
+    expect(document.querySelector('[data-answer-proposal="group_2"]')).toBeNull()
     expect(document.querySelector('.katex')).not.toBeNull()
     expect(document.querySelector('hr')).not.toBeNull()
+  })
+
+  it('loads a stored artifact through the authenticated binary fetcher', async () => {
+    customFetchBlobMock.mockResolvedValue(
+      new Blob(['Stored analysis output.'], { type: 'text/plain' })
+    )
+    const complete = structuredClone(answer)
+    complete.document.blocks.push({
+      type: 'artifact_ref',
+      block_id: 'b_stored_artifact',
+      artifact_id: 'artifact_stored',
+    })
+
+    render(
+      <AttributedAnswerRenderer
+        source={canonicalSource(complete)}
+        artifacts={[
+          {
+            schema_version: 2,
+            artifact_id: 'artifact_stored',
+            kind: 'text',
+            name: 'analysis.txt',
+            mime: 'text/plain',
+            sha256: 'a'.repeat(64),
+            byte_length: 23,
+            content: {
+              kind: 'stored',
+              href: '/agents/sessions/session-1/analysis-artifacts/workspace-1/cell-1/artifact_stored',
+            },
+            source_ids: [],
+            evidence_ids: [],
+            derivation_ids: [],
+          },
+        ]}
+      />
+    )
+
+    expect(await screen.findByText('Stored analysis output.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Download file' })).toHaveAttribute(
+      'href',
+      'blob:analysis-artifact'
+    )
+    expect(customFetchBlobMock).toHaveBeenCalledWith(
+      '/agents/sessions/session-1/analysis-artifacts/workspace-1/cell-1/artifact_stored',
+      { sha256: 'a'.repeat(64), byteLength: 23 },
+      { method: 'GET', headers: { Accept: 'text/plain' } },
+      expect.any(AbortSignal)
+    )
+  })
+
+  it('reports stored artifact integrity failures without exposing a download URL', async () => {
+    customFetchBlobMock.mockRejectedValue(new ArtifactIntegrityErrorMock('mismatch'))
+    const complete = structuredClone(answer)
+    complete.document.blocks.push({
+      type: 'artifact_ref',
+      block_id: 'b_tampered_artifact',
+      artifact_id: 'artifact_tampered',
+    })
+
+    render(
+      <AttributedAnswerRenderer
+        source={canonicalSource(complete)}
+        artifacts={[
+          {
+            schema_version: 2,
+            artifact_id: 'artifact_tampered',
+            kind: 'text',
+            name: 'tampered.txt',
+            mime: 'text/plain',
+            sha256: 'a'.repeat(64),
+            byte_length: 8,
+            content: {
+              kind: 'stored',
+              href: '/agents/sessions/session-1/analysis-artifacts/workspace-1/cell-1/artifact_tampered',
+            },
+            source_ids: [],
+            evidence_ids: [],
+            derivation_ids: [],
+          },
+        ]}
+      />
+    )
+
+    expect(await screen.findByText('Artifact integrity check failed.')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Download file' })).not.toBeInTheDocument()
+    expect(createObjectURLMock).not.toHaveBeenCalled()
+  })
+
+  it('renders generic table artifacts with string columns and array rows', () => {
+    const complete = structuredClone(answer)
+    complete.document.blocks.push({
+      type: 'artifact_ref',
+      block_id: 'b_table_artifact',
+      artifact_id: 'artifact_table',
+    })
+
+    render(
+      <AttributedAnswerRenderer
+        source={canonicalSource(complete)}
+        artifacts={[
+          {
+            schema_version: 2,
+            artifact_id: 'artifact_table',
+            kind: 'table',
+            name: 'runway.json',
+            mime: 'application/json',
+            sha256: 'a'.repeat(64),
+            byte_length: 128,
+            content: {
+              kind: 'inline',
+              data: {
+                columns: ['metric', 'value'],
+                rows: [['runway_months', 8.4]],
+              },
+            },
+            source_ids: [],
+            evidence_ids: [],
+            derivation_ids: [],
+          },
+        ]}
+      />
+    )
+
+    expect(screen.getByRole('columnheader', { name: 'metric' })).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: 'runway_months' })).toBeInTheDocument()
+    expect(screen.getByRole('cell', { name: '8.4' })).toBeInTheDocument()
   })
 })

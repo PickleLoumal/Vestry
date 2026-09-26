@@ -9,7 +9,8 @@ vi.mock('@/lib/supabaseClient', () => ({
   getSupabaseAccessToken: getSupabaseAccessTokenMock,
 }))
 
-import { type ApiError, customFetch } from './fetcher'
+import { onUserUnauthorized } from '@/lib/userClient'
+import { type ApiError, ArtifactIntegrityError, customFetch, customFetchBlob } from './fetcher'
 
 const ORIGINAL_FETCH = globalThis.fetch
 
@@ -37,6 +38,64 @@ function captureFetch(impl: (url: string, init: RequestInit) => Promise<Response
 }
 
 describe('customFetch', () => {
+  it.each([
+    [
+      {
+        detail: [
+          {
+            loc: ['body', 'subscription', 'details', 'schedule', 'effective_from'],
+            msg: 'Extra inputs are not permitted',
+            input: 'private value',
+          },
+        ],
+      },
+      'body.subscription.details.schedule.effective_from: Extra inputs are not permitted',
+    ],
+    [
+      { detail: { code: 'invalid_schedule', message: 'Choose a valid subscription date.' } },
+      'Choose a valid subscription date.',
+    ],
+    [{ detail: { code: 'unknown' } }, 'API Error 422'],
+  ])(
+    'renders structured API failures as messages while preserving the original body',
+    async (body, message) => {
+      captureFetch(async () => makeJsonResponse(422, body))
+      await expect(
+        customFetch('/imports/test/recurring/test', { method: 'PATCH', body: {} })
+      ).rejects.toMatchObject({ status: 422, message, body })
+    }
+  )
+
+  it('does not expire the user session for a separate admin authorization failure', async () => {
+    const unauthorized = vi.fn()
+    const unsubscribe = onUserUnauthorized(unauthorized)
+    captureFetch(async () => makeJsonResponse(401, { detail: 'Admin session required' }))
+    try {
+      await expect(customFetch('/admin/accounts')).rejects.toMatchObject({ status: 401 })
+      expect(unauthorized).not.toHaveBeenCalled()
+    } finally {
+      unsubscribe()
+    }
+  })
+  it.each([401, 403, 503])(
+    'only HTTP 401 invalidates the shared user session (%s)',
+    async (status) => {
+      const unauthorized = vi.fn()
+      const unsubscribe = onUserUnauthorized(unauthorized)
+      captureFetch(async () => makeJsonResponse(status, { detail: 'request rejected' }))
+      try {
+        await expect(customFetch('/market/dashboard')).rejects.toMatchObject({ status })
+        expect(unauthorized).toHaveBeenCalledTimes(status === 401 ? 1 : 0)
+        if (status === 401)
+          expect(unauthorized).toHaveBeenCalledWith({
+            url: 'https://railway.test/market/dashboard',
+            requestStartedAt: expect.any(Number),
+          })
+      } finally {
+        unsubscribe()
+      }
+    }
+  )
   it('reports handled HTTP failures with the same request id sent to the backend', async () => {
     const { calls } = captureFetch(async () =>
       makeJsonResponse(503, { detail: 'Database unavailable' })
@@ -78,6 +137,41 @@ describe('customFetch', () => {
     vi.unstubAllGlobals()
     vi.unstubAllEnvs()
     getSupabaseAccessTokenMock.mockReset()
+  })
+
+  it('cancels the real fetch when the generated suggestions caller aborts', async () => {
+    const { suggestTransactionDefaultsTransactionsSuggestDefaultsPost } = await import(
+      './generated/endpoints/transactions/transactions'
+    )
+    const controller = new AbortController()
+    let markStarted!: () => void
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve
+    })
+    const { calls } = captureFetch(async (_url, init) => {
+      markStarted()
+      return new Promise<Response>((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () =>
+          reject(new DOMException('Aborted', 'AbortError'))
+        )
+      })
+    })
+    const pending = suggestTransactionDefaultsTransactionsSuggestDefaultsPost(
+      { query: 'Coffee', transaction_type: 'expense' },
+      { signal: controller.signal }
+    )
+    await started
+    expect(calls[0].init.signal).toBe(controller.signal)
+    controller.abort()
+    await expect(pending).rejects.toThrow('Aborted')
+  })
+
+  it('preserves the explicit signal argument for existing callers', async () => {
+    const { calls } = captureFetch(async () => makeJsonResponse(200, {}))
+    const optionsController = new AbortController()
+    const argumentController = new AbortController()
+    await customFetch('/accounts', { signal: optionsController.signal }, argumentController.signal)
+    expect(calls[0].init.signal).toBe(argumentController.signal)
   })
 
   it('adds Supabase bearer auth to generated REST calls', async () => {
@@ -131,6 +225,58 @@ describe('customFetch', () => {
     expect(headers.get('X-Vestry-User')).toBeNull()
     expect(headers.get('Content-Type')).toBeNull()
     expect(calls[0]?.init.cache).toBe('no-store')
+  })
+
+  it('fetches authenticated analysis artifacts as binary responses', async () => {
+    const sha256 = '4659fc0570122b0e0aa14f4ff7c261b1fe51795a01ba79963f462ebf40d7520d'
+    const { calls } = captureFetch(
+      async () =>
+        new Response('artifact bytes', {
+          status: 200,
+          headers: { 'content-type': 'text/plain', ETag: `"${sha256}"` },
+        })
+    )
+
+    const blob = await customFetchBlob(
+      '/agents/sessions/session-1/analysis-artifacts/workspace-1/cell-1/result',
+      { sha256, byteLength: 14 }
+    )
+
+    expect(await blob.text()).toBe('artifact bytes')
+    const headers = new Headers(calls[0]?.init.headers)
+    expect(headers.get('Authorization')).toBe('Bearer supabase-access-token')
+    expect(headers.get('Accept')).toBe('*/*')
+    expect(calls[0]?.init.credentials).toBe('omit')
+  })
+
+  it.each([
+    {
+      name: 'ETag',
+      headers: { ETag: `"${'b'.repeat(64)}"` },
+      integrity: { sha256: 'a'.repeat(64), byteLength: 14 },
+    },
+    {
+      name: 'byte length',
+      headers: { ETag: `"${'a'.repeat(64)}"` },
+      integrity: { sha256: 'a'.repeat(64), byteLength: 15 },
+    },
+    {
+      name: 'SHA-256',
+      headers: { ETag: `"${'a'.repeat(64)}"` },
+      integrity: { sha256: 'a'.repeat(64), byteLength: 14 },
+    },
+  ])('rejects an artifact with inconsistent $name', async ({ headers, integrity }) => {
+    captureFetch(
+      async () =>
+        new Response('artifact bytes', {
+          status: 200,
+          headers,
+        })
+    )
+
+    await expect(customFetchBlob('/artifact', integrity)).rejects.toBeInstanceOf(
+      ArtifactIntegrityError
+    )
   })
 
   it('preserves explicit response and cache preferences', async () => {

@@ -7,15 +7,12 @@ Provides CRUD operations for daily bookkeeping with self-hosted ledger.
 from __future__ import annotations
 
 import asyncio
-import json
-from contextlib import suppress
 from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
 from vestry.application.services.ledger_reads import LedgerReadService
@@ -24,7 +21,6 @@ from vestry.application.services.transaction_defaults_suggestion import (
 )
 from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.domain.entities import Transaction
-from vestry.infrastructure.rag.memory import MemoryService
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.fx import MissingFxRatesError
 from vestry.ledger.repositories.ledger import LedgerRepository
@@ -34,11 +30,14 @@ from vestry.ledger.tag_query import (
     TAG_QUERY_UNTAGGED,
     normalize_tags_for_api,
 )
-from vestry.logging import get_logger
 from vestry.presentation.dependencies import (
     CurrentUser,
     get_current_user,
-    get_memory_service,
+)
+from vestry.presentation.dependencies.providers import (
+    get_market_data_engine,
+    get_model_preferences_repository,
+    get_typesafe_client,
 )
 from vestry.presentation.fx_errors import missing_fx_http_exception
 from vestry.presentation.routers.transaction_parse import (
@@ -65,6 +64,7 @@ from vestry.presentation.schemas.transactions import (
     TransactionUpdateRequest,
 )
 from vestry.runtime.model_routing import (
+    ModelPreferencesRepository,
     load_user_model_preferences,
     preferences_scope,
 )
@@ -79,12 +79,12 @@ router.include_router(transaction_parse_router)
 
 def _get_repo() -> LedgerTransactionRepository:
     """Get repository instance."""
-    return LedgerTransactionRepository()
+    return LedgerTransactionRepository(market_data_provider=get_market_data_engine())
 
 
 def _get_transaction_module() -> LedgerTransactionModule:
     """Get the sole transaction write Module."""
-    return LedgerTransactionModule()
+    return LedgerTransactionModule(market_data_provider=get_market_data_engine())
 
 
 def _get_ledger_repo() -> LedgerRepository:
@@ -94,7 +94,9 @@ def _get_ledger_repo() -> LedgerRepository:
 
 def _get_defaults_service() -> TransactionDefaultsSuggestionService:
     """Get the canonical model-assisted bookkeeping-defaults service."""
-    return TransactionDefaultsSuggestionService()
+    return TransactionDefaultsSuggestionService(
+        market_data_provider=get_market_data_engine(), client=get_typesafe_client()
+    )
 
 
 def _normalize_filter_values(values: list[str] | None) -> list[str] | None:
@@ -262,7 +264,9 @@ async def recent_spending_read(
     period: Literal["this_week", "recent"] = Query("this_week"),
 ) -> LedgerRecentSpendingReadResponse:
     try:
-        payload = await LedgerReadService().recent_spending(
+        payload = await LedgerReadService(
+            market_data_provider=get_market_data_engine()
+        ).recent_spending(
             limit=limit,
             start_date=start_date,
             end_date=end_date,
@@ -299,6 +303,9 @@ async def list_transactions(
     category_id: list[str] | None = Query(
         None, description="Filter by category id (Accounts matrix drill-down)"
     ),
+    root_category_id: UUID | None = Query(
+        None, description="Filter by the root category saved at booking time"
+    ),
     tag_operator: Literal["any", "not"] = Query(
         "any", description="Include or exclude the selected tag values."
     ),
@@ -329,6 +336,8 @@ async def list_transactions(
         normalized_tags = _normalize_filter_values(tag)
         normalized_category_ids = _normalize_filter_values(category_id)
         account_filter = {"account_id": str(account_id)} if account_id else {}
+        if isinstance(root_category_id, UUID):
+            account_filter["root_category_id"] = str(root_category_id)
 
         if start_date and end_date:
             transactions = await repo.get_by_date_range(
@@ -358,7 +367,9 @@ async def list_transactions(
                 category_operator=category_operator,
             )
 
-        analytics = LedgerAnalyticsRepository()
+        analytics = LedgerAnalyticsRepository(
+            market_data_provider=get_market_data_engine()
+        )
         amounts_base = await analytics.convert_projection_amounts_to_base(
             [(tx.amount, tx.currency, tx.date) for tx in transactions]
         )
@@ -413,7 +424,9 @@ async def transaction_summary(
 ) -> TransactionSummaryResponse:
     """Get tag/date/category-filtered transaction summary for the journal header."""
     try:
-        analytics = LedgerAnalyticsRepository()
+        analytics = LedgerAnalyticsRepository(
+            market_data_provider=get_market_data_engine()
+        )
         summary = await analytics.get_transaction_summary(
             **({"account_id": str(account_id)} if account_id else {}),
             start_date=start_date,
@@ -446,7 +459,9 @@ async def transaction_category_breakdown(
 ) -> TransactionCategoryBreakdownResponse:
     """Get expense totals grouped by category for the selected tag/date range."""
     try:
-        analytics = LedgerAnalyticsRepository()
+        analytics = LedgerAnalyticsRepository(
+            market_data_provider=get_market_data_engine()
+        )
         result = await analytics.get_transaction_category_breakdown(
             start_date=start_date,
             end_date=end_date,
@@ -469,66 +484,46 @@ async def transaction_category_breakdown(
 )
 async def suggest_transaction_defaults(
     request: TransactionDefaultsSuggestionRequest,
+    http_request: Request,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
-    stream: bool = Query(False),
+    preferences_repository: Annotated[
+        ModelPreferencesRepository, Depends(get_model_preferences_repository)
+    ],
 ) -> TransactionDefaultsSuggestionResponse:
     """Suggest validated defaults through the transaction_defaults model slot."""
-    prefs = await load_user_model_preferences(memory_service, actor=current_user.actor)
+    prefs = await load_user_model_preferences(
+        preferences_repository, actor=current_user.actor
+    )
     credentials = await load_actor_provider_credentials(current_user.actor)
-    if stream:
 
-        async def events():
-            queue = asyncio.Queue()
+    async def disconnected() -> None:
+        while (await http_request.receive())["type"] != "http.disconnect":
+            pass
 
-            async def produce():
-                try:
-                    with (
-                        preferences_scope(prefs),
-                        provider_credentials_scope(credentials),
-                    ):
-                        result = await _get_defaults_service().suggest(
-                            query=request.query,
-                            amount=request.amount,
-                            transaction_type=request.transaction_type,
-                            on_update=lambda data: queue.put_nowait(
-                                {"type": "suggestion", "data": data}
-                            ),
-                        )
-                    await queue.put({"type": "complete", "data": result})
-                except Exception:
-                    get_logger(__name__).exception(
-                        "transaction_suggestion_stream_failed"
-                    )
-                    await queue.put(
-                        {"type": "error", "message": "Suggestions unavailable"}
-                    )
-
-            task = asyncio.create_task(produce())
-            try:
-                while True:
-                    event = await queue.get()
-                    yield json.dumps(event, ensure_ascii=False) + "\n"
-                    if event["type"] in {"complete", "error"}:
-                        break
-            finally:
-                task.cancel()
-                with suppress(asyncio.CancelledError):
-                    await task
-
-        return StreamingResponse(
-            events(),
-            media_type="application/x-ndjson",
-            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
-        )
     try:
         with preferences_scope(prefs), provider_credentials_scope(credentials):
-            result = await _get_defaults_service().suggest(
-                query=request.query,
-                amount=request.amount,
-                transaction_type=request.transaction_type,
+            evaluation = asyncio.create_task(
+                _get_defaults_service().suggest(
+                    query=request.query,
+                    amount=request.amount,
+                    transaction_type=request.transaction_type,
+                )
             )
+            disconnect = asyncio.create_task(disconnected())
+            try:
+                done, _ = await asyncio.wait(
+                    {evaluation, disconnect}, return_when=asyncio.FIRST_COMPLETED
+                )
+                if disconnect in done:
+                    raise HTTPException(status_code=499, detail="Request cancelled")
+                result = evaluation.result()
+            finally:
+                evaluation.cancel()
+                disconnect.cancel()
+                await asyncio.gather(evaluation, disconnect, return_exceptions=True)
         return TransactionDefaultsSuggestionResponse.model_validate(result)
+    except HTTPException:
+        raise
     except ValidationError as exc:
         raise HTTPException(
             status_code=502,
@@ -553,7 +548,9 @@ async def get_transaction(transaction_id: str) -> TransactionResponse:
         if transaction is None:
             raise HTTPException(status_code=404, detail="Transaction not found")
 
-        analytics = LedgerAnalyticsRepository()
+        analytics = LedgerAnalyticsRepository(
+            market_data_provider=get_market_data_engine()
+        )
         amount_base = (
             await analytics.convert_projection_amounts_to_base(
                 [(transaction.amount, transaction.currency, transaction.date)]

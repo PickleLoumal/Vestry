@@ -26,12 +26,14 @@ export const renderDraftInput = (
   field: ProposalFieldConfig,
   value: DraftValue,
   onChange: (next: DraftValue) => void,
-  disabled: boolean
+  disabled: boolean,
+  id?: string
 ) => {
   if (field.kind === 'boolean') {
     return (
       <label className="inline-flex items-center gap-2 text-sm text-foreground">
         <input
+          id={id}
           type="checkbox"
           className="h-4 w-4 rounded border-zinc-300"
           checked={Boolean(value)}
@@ -46,6 +48,7 @@ export const renderDraftInput = (
   if (field.kind === 'select') {
     return (
       <ProposalDraftSelect
+        id={id}
         value={String(value)}
         onChange={(v) => onChange(v)}
         disabled={disabled}
@@ -58,6 +61,7 @@ export const renderDraftInput = (
   if (field.kind === 'json') {
     return (
       <textarea
+        id={id}
         className="min-h-24 w-full resize-y rounded-md border border-zinc-300 bg-background px-3 py-2 font-mono text-xs text-foreground"
         value={String(value)}
         onChange={(event) => onChange(event.target.value)}
@@ -68,6 +72,7 @@ export const renderDraftInput = (
 
   return (
     <input
+      id={id}
       type={field.kind === 'date' ? 'date' : 'text'}
       inputMode={field.kind === 'number' ? 'decimal' : undefined}
       className={cn(
@@ -90,6 +95,7 @@ const PROPOSAL_SELECT_EMPTY = '__vestry_proposal_select_none__'
 type ProposalDraftSelectOption = { value: string; label: string }
 
 export function ProposalDraftSelect(props: {
+  id?: string
   value: string
   onChange: (next: string) => void
   disabled?: boolean
@@ -127,7 +133,7 @@ export function ProposalDraftSelect(props: {
       onValueChange={(v) => onChange(v === PROPOSAL_SELECT_EMPTY ? '' : v)}
       disabled={disabled}
     >
-      <SelectTrigger className="w-full">
+      <SelectTrigger id={props.id} className="w-full">
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
       <SelectContent position="popper">

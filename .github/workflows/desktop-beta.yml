@@ -237,7 +237,11 @@ jobs:
           cache_key="$(
             shasum -a 256 \
               desktop/requirements-runtime.lock \
+              desktop/requirements-runtime-build.lock \
+              uv.lock \
               desktop/scripts/prepare-resources.sh \
+              desktop/scripts/prepare-genui-resources.sh \
+              desktop/scripts/install-pg-contrib.sh \
               desktop/scripts/prune-runtime-bytecode.sh |
               shasum -a 256 |
               awk '{print $1}'
@@ -323,23 +327,10 @@ jobs:
 
       - name: Install JavaScript dependencies
         run: |
-          node - <<'NODE'
-          for (const file of ['frontend/package-lock.json', 'desktop/package-lock.json']) {
-            const lock = require(`./${file}`)
-            const untrusted = Object.values(lock.packages ?? {}).flatMap((entry) => {
-              const resolved = entry?.resolved
-              return typeof resolved === 'string' &&
-                !resolved.startsWith('https://registry.npmjs.org/')
-                ? [resolved]
-                : []
-            })
-            if (untrusted.length) {
-              throw new Error(`${file} contains untrusted package sources: ${untrusted.slice(0, 3).join(', ')}`)
-              }
-          }
-          NODE
+          node desktop/scripts/validate-lockfile-sources.mjs
           npm ci --prefix desktop
           if [[ "${{ steps.notarization-resume.outputs.restored }}" != "true" ]]; then
+            npm ci --prefix packages/runtime-contracts
             npm ci --legacy-peer-deps --prefix frontend
           else
             echo "Skipping frontend dependency install for restored signed application"
@@ -354,8 +345,10 @@ jobs:
           npm run test:desktop-release --prefix frontend
           node desktop/scripts/audit-package-lock.mjs --lock desktop/package-lock.json --omit-dev --level high
           node desktop/scripts/audit-package-lock.mjs --lock frontend/package-lock.json --omit-dev --level high
+          node desktop/scripts/audit-package-lock.mjs --lock packages/runtime-contracts/package-lock.json --omit-dev --level high
           node desktop/scripts/audit-package-lock.mjs --lock desktop/package-lock.json --level critical
           node desktop/scripts/audit-package-lock.mjs --lock frontend/package-lock.json --level critical
+          node desktop/scripts/audit-package-lock.mjs --lock packages/runtime-contracts/package-lock.json --level critical
 
       - name: Prepare public runtime configuration
         if: steps.notarization-resume.outputs.restored != 'true'

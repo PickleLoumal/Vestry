@@ -13,38 +13,28 @@ from typing import Any
 from vestry.agents.ledger.evidence import (
     extract_accounts_read_evidence,
     extract_bookkeeping_defaults_evidence,
+    extract_budget_history_evidence,
     extract_budget_plan_definition_evidence,
     extract_budget_plan_evidence,
     extract_card_statement_read_evidence,
+    extract_categories_read_evidence,
     extract_credit_card_payment_options_evidence,
     extract_merchant_spending_summary_evidence,
     extract_subscriptions_read_evidence,
     extract_transactions_query_evidence,
     extract_upcoming_payments_read_evidence,
 )
-from vestry.agents.quant.engine_evidence import (
+from vestry.agents.quant.balance_evidence import (
     extract_account_snapshot_evidence,
-    extract_allocation_evidence,
-    extract_anomaly_evidence,
     extract_balance_evidence,
-    extract_bankruptcy_prob_evidence,
-    extract_burn_stats_evidence,
-    extract_debt_score_evidence,
-    extract_drawdown_evidence,
-    extract_formula_evidence,
+)
+from vestry.agents.quant.evidence import extract_goal_evidence, extract_quant_evidence
+from vestry.market.evidence import (
     extract_fx_rate_evidence,
-    extract_historical_return_evidence,
-    extract_life_event_evidence,
     extract_macro_evidence,
     extract_market_evidence,
     extract_market_history_evidence,
-    extract_portfolio_risk_evidence,
-    extract_prepay_vs_invest_evidence,
-    extract_runway_projection_evidence,
-    extract_stress_test_evidence,
 )
-from vestry.agents.quant.evidence import extract_goal_evidence, extract_quant_evidence
-from vestry.agents.travel.evidence import extract_travel_evidence
 from vestry.orchestrator.ask_user_question import ASK_USER_QUESTION_TOOL_NAME
 from vestry.orchestrator.tool_contract import (
     EvidenceEmptyResultPredicate,
@@ -99,20 +89,10 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
         summary="Cash flow analysis",
         fail_on_unresolved_locator=True,
     ),
-    "quant_get_budget_diagnostics": ToolEvidenceConfig(
-        extractors=(extract_quant_evidence,),
-        summary="Budget diagnostics",
-        fail_on_unresolved_locator=True,
-    ),
-    "quant_simulate_spending": ToolEvidenceConfig(
-        extractors=(extract_quant_evidence,),
-        summary="Spending simulation",
-        fail_on_unresolved_locator=True,
-    ),
-    "quant_analyze_drawdown": ToolEvidenceConfig(
-        extractors=(extract_drawdown_evidence,),
-        summary="Drawdown analysis",
-        source_override="calc",
+    "budget_history_read": ToolEvidenceConfig(
+        extractors=(extract_budget_history_evidence,),
+        summary="Budget history",
+        source_override="ledger",
         fail_on_unresolved_locator=True,
     ),
     "quant_account_snapshot": ToolEvidenceConfig(
@@ -146,6 +126,7 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
         summary="Querying ledger transactions",
         fail_on_unresolved_locator=True,
     ),
+    "ledger_categories_read": ToolEvidenceConfig(extractors=(extract_categories_read_evidence,), summary="Ledger categories", fail_on_unresolved_locator=True),
     "ledger_accounts_read": ToolEvidenceConfig(
         extractors=(extract_accounts_read_evidence,),
         summary="Ledger accounts",
@@ -186,108 +167,20 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
         summary="Budget execution",
         fail_on_unresolved_locator=True,
     ),
-    "quant_eval_formula": ToolEvidenceConfig(
-        extractors=(extract_formula_evidence,),
-        summary="Formula evaluation",
-        fail_on_unresolved_locator=True,
-    ),
-    "market_snapshot": ToolEvidenceConfig(
-        extractors=(extract_market_evidence,),
-        summary="Live market snapshot",
-        source_override="scout",
-    ),
     "market_fx_rates": ToolEvidenceConfig(
         extractors=(extract_fx_rate_evidence,),
         summary="FX rates",
-        source_override="scout",
+        source_override="market",
     ),
     "market_macro_indicators": ToolEvidenceConfig(
         extractors=(extract_macro_evidence,),
         summary="Macro indicators",
-        source_override="scout",
+        source_override="market",
     ),
     "market_quote_history": ToolEvidenceConfig(
         extractors=(extract_market_evidence, extract_market_history_evidence),
         summary="Market quote and history",
-        source_override="scout",
-    ),
-    "market_historical_returns": ToolEvidenceConfig(
-        extractors=(extract_historical_return_evidence,),
-        summary="Historical return data",
-        source_override="scout",
-    ),
-    "cashflow_project_runway": ToolEvidenceConfig(
-        extractors=(extract_runway_projection_evidence,),
-        summary="Runway projection",
-    ),
-    "cashflow_simulate_life_event": ToolEvidenceConfig(
-        extractors=(extract_life_event_evidence,),
-        summary="Life event simulation",
-        source_override="calc",
-    ),
-    "cashflow_bankruptcy_prob": ToolEvidenceConfig(
-        extractors=(extract_bankruptcy_prob_evidence,),
-        summary="Bankruptcy Monte Carlo",
-        source_override="calc",
-    ),
-    "risk_portfolio_analysis": ToolEvidenceConfig(
-        extractors=(extract_portfolio_risk_evidence,),
-        summary="Portfolio risk metrics",
-        source_override="calc",
-    ),
-    "risk_optimize_allocation": ToolEvidenceConfig(
-        extractors=(extract_allocation_evidence,),
-        summary="Allocation optimization",
-        source_override="calc",
-    ),
-    "risk_stress_test": ToolEvidenceConfig(
-        extractors=(extract_stress_test_evidence,),
-        summary="Stress test",
-        source_override="calc",
-    ),
-    "risk_analyze_drawdown": ToolEvidenceConfig(
-        extractors=(extract_drawdown_evidence,),
-        summary="Portfolio drawdown analysis",
-        source_override="calc",
-    ),
-    "valuation_debt_score": ToolEvidenceConfig(
-        extractors=(extract_debt_score_evidence,),
-        summary="Debt quality score",
-        source_override="calc",
-    ),
-    "valuation_prepay_vs_invest": ToolEvidenceConfig(
-        extractors=(extract_prepay_vs_invest_evidence,),
-        summary="Prepay vs invest comparison",
-        source_override="calc",
-    ),
-    "scoring_anomaly_detection": ToolEvidenceConfig(
-        extractors=(extract_anomaly_evidence,),
-        summary="Anomaly detection",
-        source_override="calc",
-    ),
-    "scoring_burn_stats": ToolEvidenceConfig(
-        extractors=(extract_burn_stats_evidence,),
-        summary="Burn rate statistics",
-    ),
-    "travel_budget_builder": ToolEvidenceConfig(
-        extractors=(extract_travel_evidence,),
-        summary="Building travel budget",
-        source_override="calc",
-    ),
-    "travel_scenario_compare": ToolEvidenceConfig(
-        extractors=(extract_travel_evidence,),
-        summary="Comparing travel scenarios",
-        source_override="calc",
-    ),
-    "travel_budget_affordability_table": ToolEvidenceConfig(
-        extractors=(extract_travel_evidence,),
-        summary="Building travel affordability table",
-        source_override="calc",
-    ),
-    "travel_recovery_plan": ToolEvidenceConfig(
-        extractors=(extract_travel_evidence,),
-        summary="Calculating travel recovery plan",
-        source_override="calc",
+        source_override="market",
     ),
     "tool_result_fetch": ToolEvidenceConfig(
         extractors=(),

@@ -1,169 +1,59 @@
-# Earnings Recap — yfinance API Reference
+# Earnings recap input reference
 
-Detailed reference for the yfinance methods used by the earnings-recap skill.
+This reference defines the source, alignment, and calculation contract for a
+post-earnings review.
 
----
+## Evidence set
 
-## Earnings History
+Capture through `web_search`:
 
-```python
-ticker.earnings_history
+- issuer release and filed statements for the reported fiscal period;
+- presentation and management commentary;
+- prior-period comparable values on the same accounting basis;
+- the company's prior guidance, including issue date and range; and
+- any external expectation captured before the release, with publisher,
+  timestamp, forecast period, unit, currency, and sample definition when known.
+
+Fetch `market_quote_history` once for a window covering the last unaffected
+close, first tradable post-release session, and any longer reaction window the
+user requests. State the exchange calendar and whether the release occurred
+before open, during session, or after close.
+
+## Alignment rules
+
+- Match fiscal quarter to fiscal quarter, not table position.
+- Keep GAAP and non-GAAP measures separate.
+- Normalize scale and currency before arithmetic.
+- Treat restated values as a distinct source revision.
+- Separate reported facts, guidance, external estimates, and derived values.
+- Mark a missing expectation or price observation unavailable.
+
+## Structured calculations
+
+Use `analysis_exec` with current-turn
+`{name, selection, evidence_ref}` inputs. Choose `value`, `record`, or
+`result` for the required evidence shape:
+
+```text
+year_over_year_growth = (reported - prior_comparable) / abs(prior_comparable)
+margin = component / revenue
+surprise = reported - estimate
+surprise_percent = (reported - estimate) / abs(estimate)
+guidance_midpoint = (guidance_low + guidance_high) / 2
+event_return = post_event_price / last_unaffected_price - 1
 ```
 
-Returns a DataFrame with the last 4 quarters of actual vs estimated earnings:
+For zero or sign-changing denominators, emit an absolute difference or mark the
+percentage unavailable. Read every input through `$VESTRY_DATA_DIR`, then publish
+answerable results through `$VESTRY_RESULTS_PATH` with unit, currency, precision,
+rounding, fact period, and comparison relation. The runtime binds the complete
+the complete inherited data manifest and execution receipt.
 
-Columns:
-- `epsEstimate` — consensus EPS estimate at the time of reporting
-- `epsActual` — reported EPS
-- `epsDifference` — actual minus estimate
-- `surprisePercent` — surprise as a percentage (decimal form: 0.037 = 3.7%)
+## Output structure
 
-Index is datetime of each earnings report date.
-
-**Usage for recap**: The most recent row (index[0]) is the latest earnings report. Use this as the primary data point for the recap.
-
----
-
-## Quarterly Financial Statements
-
-### Income Statement
-
-```python
-ticker.quarterly_income_stmt
-```
-
-Returns a DataFrame with financial line items as rows and quarter-end dates as columns (most recent first).
-
-Key rows for earnings recap:
-- `Total Revenue` — top-line revenue
-- `Cost Of Revenue` — COGS
-- `Gross Profit` — revenue minus COGS
-- `Operating Income` — EBIT
-- `Net Income` — bottom line
-- `Basic EPS` — earnings per share (basic)
-- `Diluted EPS` — earnings per share (diluted)
-- `EBITDA` — if available
-
-**Margin calculations:**
-```python
-gross_margin = df.loc['Gross Profit'] / df.loc['Total Revenue']
-operating_margin = df.loc['Operating Income'] / df.loc['Total Revenue']
-net_margin = df.loc['Net Income'] / df.loc['Total Revenue']
-```
-
-**YoY Growth:**
-```python
-# Columns are ordered most-recent-first
-# Column 0 = latest quarter, Column 4 = same quarter last year (if available)
-# Match by quarter (e.g., Q3 2024 vs Q3 2023)
-revenue = df.loc['Total Revenue']
-yoy_growth = (revenue.iloc[0] - revenue.iloc[3]) / abs(revenue.iloc[3])
-```
-
-Note: Column indexing depends on how many quarters are returned. Typically 4-5 quarters are available.
-
-### Cash Flow Statement
-
-```python
-ticker.quarterly_cashflow
-```
-
-Key rows:
-- `Operating Cash Flow` — cash from operations
-- `Capital Expenditure` — capex
-- `Free Cash Flow` — OCF minus capex
-
-### Balance Sheet
-
-```python
-ticker.quarterly_balance_sheet
-```
-
-Key rows:
-- `Total Assets`
-- `Total Debt`
-- `Cash And Cash Equivalents`
-- `Total Stockholders Equity`
-
----
-
-## Historical Prices
-
-```python
-# Around earnings date
-from datetime import timedelta
-hist = ticker.history(
-    start=earnings_date - timedelta(days=10),
-    end=earnings_date + timedelta(days=10)
-)
-```
-
-Returns DataFrame with: Open, High, Low, Close, Volume.
-
-**Price reaction calculation tips:**
-- After-hours reporters: compare prior day's Close to next day's Open (gap) and next day's Close (full reaction)
-- Before-market reporters: compare prior day's Close to same day's Close
-- The biggest single-day |%change| near the earnings date is usually the reaction day
-- Volume spike confirms the reaction day
-
----
-
-## Company Info
-
-```python
-ticker.info
-```
-
-Key fields for context:
-- `shortName` — company name
-- `sector`, `industry`
-- `marketCap`
-- `currentPrice`, `previousClose`
-- `forwardPE`, `trailingPE`
-- `fiftyTwoWeekHigh`, `fiftyTwoWeekLow`
-
----
-
-## News
-
-```python
-ticker.news
-```
-
-Returns a list of dicts:
-- `title` — headline
-- `link` — URL
-- `publisher` — source name
-- `providerPublishTime` — unix timestamp
-
-Filter for recent news around the earnings date for earnings-related headlines.
-
----
-
-## Recommendations
-
-```python
-ticker.recommendations
-```
-
-Returns a DataFrame with columns: `strongBuy`, `buy`, `hold`, `sell`, `strongSell`.
-
-Use the most recent row to show current analyst sentiment distribution. Compare to the prior period to detect any post-earnings sentiment shifts.
-
----
-
-## Error Handling
-
-```python
-try:
-    hist = ticker.earnings_history
-    if hist is None or (hasattr(hist, 'empty') and hist.empty):
-        print("No earnings history — ticker may not have reported recently")
-except Exception as e:
-    print(f"Error: {e}")
-```
-
-Common issues:
-- **No earnings history**: Company hasn't reported yet, or it's an ETF/fund
-- **Missing financial statement rows**: Not all companies report the same line items; check with `.loc` and handle KeyError
-- **Quarterly alignment**: Q-end dates in financial statements don't always align perfectly with calendar quarters; use the dates as-is from yfinance
+- reported headline metrics and comparable-period changes;
+- guidance versus the prior company range;
+- separately attributed expectation comparisons;
+- cash-flow, balance-sheet, and accounting-scope changes;
+- clearly timed market reaction; and
+- evidence-backed management explanations and remaining uncertainties.

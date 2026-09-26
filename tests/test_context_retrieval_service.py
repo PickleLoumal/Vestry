@@ -14,7 +14,7 @@ from vestry.infrastructure.rag.models import (
     MemoryContext,
     MemoryEntity,
 )
-from vestry.runtime import RetrievalEvent
+from vestry.runtime.contracts import RetrievalEvent
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.models import TurnExecutionContext, TurnRequest
 from vestry.runtime.providers.contracts import (
@@ -1050,11 +1050,11 @@ def test_success_case_title_fallback_uses_realistic_metadata_patterns() -> None:
             "id": "case_realistic",
             "document": (
                 "Query: How do I extend runway?\n"
-                "Tools: quant_deep_scan, scout_market\n"
+                "Tools: quant_deep_scan, market_quote_history\n"
                 "Output Schema: analysis"
             ),
             "metadata": {
-                "tools_used": ["quant_deep_scan", "scout_market"],
+                "tools_used": ["quant_deep_scan", "market_quote_history"],
                 "query_preview": "How do I extend runway?",
                 "output_schema": "analysis",
             },
@@ -1063,7 +1063,9 @@ def test_success_case_title_fallback_uses_realistic_metadata_patterns() -> None:
         source="success_cases",
     )
 
-    assert item.title == "quant_deep_scan, scout_market for How do I extend runway?"
+    assert item.title == (
+        "quant_deep_scan, market_quote_history for How do I extend runway?"
+    )
 
 
 def test_content_preservation_survives_selected_context_item_construction() -> None:

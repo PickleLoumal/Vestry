@@ -16,11 +16,14 @@ export type CategoryPathPreviewModel = {
 export function CategoryPathPreview({
   category,
   leafSlot,
+  parentSlot,
   parentTestId = 'category-parent-pill',
 }: {
   category: CategoryPathPreviewModel
   /** Replaces the selected node (e.g. a solid editable category pill). */
   leafSlot?: ReactNode
+  /** Replaces the parent pill while keeping its hierarchy position. */
+  parentSlot?: ReactNode
   parentTestId?: string
 }) {
   const path = category.path?.length ? category.path : [category.name]
@@ -37,7 +40,7 @@ export function CategoryPathPreview({
     </>
   )
 
-  if (!parent) {
+  if (!parent && !parentSlot) {
     return (
       <div className="flex min-h-7 items-center gap-2 px-1 text-[13px] text-zinc-700">
         {selectedRow}
@@ -48,15 +51,17 @@ export function CategoryPathPreview({
   return (
     <div className="px-1">
       <div className="flex min-h-7 items-center gap-2 text-[13px] text-zinc-700">
-        <MetaStaticPill
-          testId={parentTestId}
-          label={parent}
-          leading={
-            <span className="flex size-4 shrink-0 items-center justify-center">
-              <CategoryTreeMarker color={defaultColorForName(parent)} group />
-            </span>
-          }
-        />
+        {parentSlot ?? (
+          <MetaStaticPill
+            testId={parentTestId}
+            label={parent ?? ''}
+            leading={
+              <span className="flex size-4 shrink-0 items-center justify-center">
+                <CategoryTreeMarker color={defaultColorForName(parent ?? '')} group />
+              </span>
+            }
+          />
+        )}
       </div>
       <div className="relative mt-0.5 flex min-h-7 items-center gap-2 pl-[26px] text-[13px] text-zinc-700">
         <CategoryTreeChildConnector

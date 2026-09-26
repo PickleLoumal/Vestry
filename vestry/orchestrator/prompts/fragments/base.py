@@ -82,6 +82,7 @@ def _build_registry() -> tuple[Fragment, ...]:
         account_schema_fragment,
         cfo_fragment,
         date_fragment,
+        genui_fragment,
         identity_fragment,
         memory_fragment,
         skill_fragment,
@@ -92,7 +93,8 @@ def _build_registry() -> tuple[Fragment, ...]:
     )
 
     # Order contract (identity -> date -> [Task3 permissions] -> [Task4 environment]
-    #   -> user instructions -> goals -> skill -> cfo -> memory -> success -> schema).
+    #   -> GenUI -> user instructions -> goals -> skill -> cfo -> memory
+    #   -> success -> schema).
     # Identity leads so the large static block forms a byte-identical, KV-cacheable
     # prefix; the date header churns daily and would invalidate that cache if it
     # stayed first. Everything from date onward is per-day / per-session dynamic.
@@ -103,6 +105,7 @@ def _build_registry() -> tuple[Fragment, ...]:
         date_fragment,
         render_permissions_fragment,
         render_session_environment_fragment,
+        genui_fragment,
         render_user_instructions_fragment,
         render_active_goals_fragment,
         skill_fragment,

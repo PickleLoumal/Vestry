@@ -1,10 +1,54 @@
 import type { AccountResponse } from '@/shared/api'
-import { render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { AccountsRoster } from './AccountsRoster'
+import { setAccountCardArt } from './accountCardArt'
+import { CARD_ARTWORK, cardArtworkUrl } from './card-art/catalogue'
 
 describe('Accounts holdings column mapping', () => {
+  it('shows saved card faces, synchronizes changes and falls back when artwork fails or resets', () => {
+    const accounts: AccountResponse[] = ['art-roster-one', 'art-roster-two'].map((id) => ({
+      id,
+      name: id,
+      type: 'asset',
+      currency_code: 'HKD',
+      current_balance: 0,
+      include_net_worth: true,
+    }))
+    const first = CARD_ARTWORK[0]
+    const second = CARD_ARTWORK[1]
+    render(
+      <MemoryRouter>
+        <AccountsRoster accounts={accounts} reportingCurrency="HKD" />
+      </MemoryRouter>
+    )
+    const row = screen.getByRole('link', { name: `Open ${accounts[0].id}` })
+    const other = screen.getByRole('link', { name: `Open ${accounts[1].id}` })
+    expect(row.querySelector('[data-card-thumbnail]')).toHaveAttribute(
+      'data-card-thumbnail',
+      'default'
+    )
+    act(() => setAccountCardArt(accounts[0].id, first.id))
+    expect(row.querySelector('img')).toHaveAttribute('src', cardArtworkUrl(first))
+    expect(other.querySelector('[data-card-thumbnail]')).toHaveAttribute(
+      'data-card-thumbnail',
+      'default'
+    )
+    fireEvent.error(row.querySelector('img')!)
+    expect(row.querySelector('[data-card-thumbnail]')).toHaveAttribute(
+      'data-card-thumbnail',
+      'default'
+    )
+    act(() => setAccountCardArt(accounts[0].id, second.id))
+    expect(row.querySelector('img')).toHaveAttribute('src', cardArtworkUrl(second))
+    act(() => setAccountCardArt(accounts[0].id, null))
+    expect(row.querySelector('[data-card-thumbnail]')).toHaveAttribute(
+      'data-card-thumbnail',
+      'default'
+    )
+  })
+
   it('draws each utilization from its own percentage, with empty and full endpoints', () => {
     const percentages = [30.66, 0, 25.22, 75, 100, 179.15]
     const accounts: AccountResponse[] = percentages.map((percent, index) => ({

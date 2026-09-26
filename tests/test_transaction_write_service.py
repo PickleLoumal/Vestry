@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import pytest
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.services.transaction_write import (
     LedgerTransactionModule,
     _source_identity_from_payload,
@@ -182,6 +183,7 @@ async def test_outbox_event_is_staged_in_the_writer_session() -> None:
     module = LedgerTransactionModule(
         ledger_id=str(ledger_id),
         owner_user_id="user-1",
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
     await module._record_automation_event(
         session,
@@ -212,7 +214,9 @@ async def test_matching_idempotency_key_replays_current_revision(monkeypatch) ->
         "source_account_id": str(uuid4()),
         "idempotency_key": "manual-entry-20260807",
     }
-    module = LedgerTransactionModule()
+    module = LedgerTransactionModule(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     aggregate = SimpleNamespace(
         id=uuid4(),
         request_fingerprint=module._request_fingerprint(payload),
@@ -252,7 +256,9 @@ async def test_public_idempotency_lookup_returns_canonical_current_projection(
     ledger_id = uuid4()
     aggregate = SimpleNamespace(id=uuid4())
     current = SimpleNamespace(id=aggregate.id, ledger_id=ledger_id)
-    module = LedgerTransactionModule()
+    module = LedgerTransactionModule(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     class Session:
         async def scalar(self, _statement):
@@ -285,7 +291,9 @@ async def test_public_idempotency_lookup_returns_canonical_current_projection(
 @pytest.mark.asyncio
 async def test_idempotency_key_rejects_a_different_payload() -> None:
     ledger_id = uuid4()
-    module = LedgerTransactionModule()
+    module = LedgerTransactionModule(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     first = {
         "type": "expense",
         "amount": Decimal("10.00"),
@@ -311,7 +319,9 @@ async def test_idempotency_key_rejects_a_different_payload() -> None:
 @pytest.mark.parametrize("retired_type", [None, "", "withdrawal", "deposit", "other"])
 def test_transaction_type_contract_has_no_legacy_fallback(retired_type) -> None:
     with pytest.raises(ValueError, match="expense, income, or transfer"):
-        LedgerTransactionModule()._normalize_transaction_type(retired_type)
+        LedgerTransactionModule(
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+        )._normalize_transaction_type(retired_type)
 
 
 @pytest.mark.parametrize("transaction_type", ["expense", "income", "transfer"])
@@ -319,13 +329,17 @@ def test_transaction_type_contract_accepts_only_canonical_values(
     transaction_type: str,
 ) -> None:
     assert (
-        LedgerTransactionModule()._normalize_transaction_type(transaction_type)
+        LedgerTransactionModule(
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+        )._normalize_transaction_type(transaction_type)
         == transaction_type
     )
 
 
 def test_cross_currency_transfer_requires_explicit_settlement() -> None:
-    module = LedgerTransactionModule()
+    module = LedgerTransactionModule(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     source = SimpleNamespace(currency="HKD")
     destination = SimpleNamespace(currency="USD")
 
@@ -342,7 +356,9 @@ def test_cross_currency_transfer_requires_explicit_settlement() -> None:
 
 
 def test_same_currency_transfer_rejects_a_hidden_amount_difference() -> None:
-    module = LedgerTransactionModule()
+    module = LedgerTransactionModule(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     source = SimpleNamespace(currency="HKD")
     destination = SimpleNamespace(currency="HKD")
 
@@ -364,12 +380,19 @@ async def test_category_writer_accepts_a_parent_category() -> None:
     category_id = uuid4()
 
     class Session:
-        async def get(self, model, key):
-            assert model is CategoryModel
+        async def get(self, model, key, **kwargs):
+            if model is not CategoryModel:
+                assert key == ledger_id
+                assert kwargs == {"with_for_update": {"read": True}}
+                return SimpleNamespace(id=key)
             assert key == category_id
-            return SimpleNamespace(id=key, ledger_id=ledger_id, type="expense")
+            return SimpleNamespace(
+                id=key, ledger_id=ledger_id, type="expense", archived_at=None
+            )
 
-    resolved = await LedgerTransactionModule()._resolve_category_id(
+    resolved = await LedgerTransactionModule(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )._resolve_category_id(
         session=Session(),
         ledger_id=ledger_id,
         transaction_type="expense",
@@ -389,7 +412,9 @@ async def test_source_identity_cannot_change_during_revision() -> None:
             return existing
 
     with pytest.raises(ValueError, match="source identity is immutable"):
-        await LedgerTransactionModule()._assert_primary_source_identity_unchanged(
+        await LedgerTransactionModule(
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+        )._assert_primary_source_identity_unchanged(
             session=Session(),
             aggregate=aggregate,
             payload={"source_type": "goal", "source_id": "goal-1"},
@@ -409,8 +434,11 @@ def test_domain_owned_transactions_require_their_workflow(
     entry_kind: str,
 ) -> None:
     with pytest.raises(ValueError, match="managed by a domain workflow"):
-        LedgerTransactionModule()._assert_transaction_user_deletable(
-            SimpleNamespace(source_type=source_type, entry_kind=entry_kind)
+        LedgerTransactionModule(
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+        )._assert_transaction_user_revisable(
+            SimpleNamespace(source_type=source_type, entry_kind=entry_kind),
+            {"description": "Updated"},
         )
 
 
@@ -418,7 +446,9 @@ def test_reconciliation_can_be_deleted_but_not_revised() -> None:
     transaction = SimpleNamespace(
         source_type="transaction", entry_kind="reconciliation"
     )
-    module = LedgerTransactionModule()
+    module = LedgerTransactionModule(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     module._assert_transaction_user_deletable(transaction)
     with pytest.raises(ValueError, match="cannot be edited directly"):
@@ -427,13 +457,16 @@ def test_reconciliation_can_be_deleted_but_not_revised() -> None:
 
 def test_posted_subscription_allows_only_metadata_revision() -> None:
     transaction = SimpleNamespace(source_type="subscription", entry_kind="expense")
-    module = LedgerTransactionModule()
+    module = LedgerTransactionModule(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     module._assert_transaction_user_deletable(transaction)
     module._assert_transaction_user_revisable(
         transaction,
         {
             "description": "Spotify Premium",
+            "expected_journal_entry_id": str(uuid4()),
             "category_id": str(uuid4()),
             "tags": ["Fixed Expenses"],
             "exclude_from_budget": False,
@@ -461,3 +494,46 @@ def test_source_claim_uniqueness_is_account_scoped() -> None:
         "external_id",
     ]
     assert index.dialect_options["postgresql"]["nulls_not_distinct"] is True
+
+
+async def test_revision_write_preserves_reviewed_fx_rate_after_rounding(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    module = LedgerTransactionModule(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    monkeypatch.setattr(
+        module._fx_service, "get_rate", AsyncMock(return_value=Decimal("8"))
+    )
+    payload = {
+        "amount": "17.74",
+        "currency": "USD",
+        "date": "2026-09-22",
+        "original_amount": "17.74",
+        "original_currency": "USD",
+        "settled_amount": "138.37",
+        "settled_currency": "HKD",
+        "executed_fx_rate": "7.8",
+        "fx_rate_source": "fx_rates",
+    }
+    normalized = await module._payload_with_automatic_fx(
+        session=object(),
+        ledger_id=uuid4(),
+        payload=payload,
+        transaction_type="expense",
+        source_row=SimpleNamespace(currency="HKD"),
+        destination_row=None,
+    )
+    assert normalized["executed_fx_rate"] == Decimal("7.8")
+    assert normalized["settled_amount"] == Decimal("138.37")
+    # A reference rate may change; it must not replace the reviewed posting rate.
+    assert normalized["reference_fx_rate"] == Decimal("8")
+    with pytest.raises(ValueError, match="Frozen FX quote"):
+        await module._payload_with_automatic_fx(
+            session=object(),
+            ledger_id=uuid4(),
+            payload={**payload, "executed_fx_rate": "8"},
+            transaction_type="expense",
+            source_row=SimpleNamespace(currency="HKD"),
+            destination_row=None,
+        )

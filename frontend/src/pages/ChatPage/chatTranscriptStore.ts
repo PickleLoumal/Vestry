@@ -12,20 +12,21 @@
  * {@link ChatTranscriptStore.subscribe} / {@link ChatTranscriptStore.getSnapshot}.
  */
 
-import type { ChatImageAttachment } from '@/components/chat/chatTurnQueue'
+import type { ChatFileAttachment, ChatImageAttachment } from '@/components/chat/chatTurnQueue'
 import {
   isChatSessionAttentionEvent,
   isChatTerminalAttentionStatus,
 } from '@/features/chat/sessionListLifecycle'
 import { recordWebSocketProtocolError } from '@/lib/performanceMetrics'
-import { materializedEvidenceFromToolOutput, parseAttributedAnswer } from '@/shared/api/attribution'
 import {
   type PostHocVerificationRecord,
   parsePostHocVerificationRecord,
 } from '@/shared/api/posthocVerification'
-import type { FinancialMissionUpdatedEvent } from '@/shared/api/runtimeEvents'
-import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
-import { normalizeToolDisplay } from '@/shared/api/streaming'
+import type {
+  FinancialMissionUpdatedEvent,
+  RuntimeEnvelope,
+  RuntimeStreamEvent,
+} from '@/shared/api/streaming'
 import type {
   CanonicalChatNotification,
   ChatErrorNotification,
@@ -33,6 +34,10 @@ import type {
   ChatThreadItem,
   ItemStartedMessage,
 } from '@/shared/api/ws'
+import {
+  materializedEvidenceFromToolOutput,
+  parseAttributedAnswer,
+} from '@vestry/runtime-contracts'
 import { type ChatPageAction, chatPageActions, chatPageReducer } from './chatPageReducer'
 import {
   THROTTLE_INTERVAL_MS,
@@ -41,8 +46,8 @@ import {
   createBatchedThrottle,
   normalizeStoredProposalGroups,
   proposalGroupFromToolOutput,
-  retrievalSidecarToActivitySteps,
   runTimelineItemKey,
+  runtimeEventToRunTimelineItems,
   toolPermissionFromRuntimeRequest,
   toolPermissionFromRuntimeResolved,
   verificationSidecarToActivityStep,
@@ -104,6 +109,7 @@ interface ActiveTurn {
   submittedPrompt?: string
   submittedMentions?: ChatMention[]
   submittedImages?: ChatImageAttachment[]
+  submittedFiles?: ChatFileAttachment[]
   thinkingThrottle: { add: (chunk: ThinkingTimelineEvent) => void; flush: () => void }
   timelineThrottle: { add: (item: RunTimelineItem) => void; flush: () => void }
 }
@@ -169,9 +175,7 @@ const transcriptFrameKey = (frame: ChatTranscriptFrame): string => {
 }
 
 const canonicalNotificationRunId = (notification: CanonicalChatNotification): string =>
-  notification.type === 'turn/started' || notification.type === 'turn/completed'
-    ? notification.turn.id
-    : notification.turnId
+  'turn' in notification ? notification.turn.id : notification.turnId
 
 type ChatSidecarEvent = Extract<
   RuntimeStreamEvent,
@@ -200,6 +204,7 @@ export interface ActiveRunMeta {
   submittedPrompt?: string
   submittedMentions?: ChatMention[]
   submittedImages?: ChatImageAttachment[]
+  submittedFiles?: ChatFileAttachment[]
 }
 
 export interface StartLocalTurnInput {
@@ -207,6 +212,7 @@ export interface StartLocalTurnInput {
   query: string
   mentions?: ChatMention[]
   images?: ChatImageAttachment[]
+  files?: ChatFileAttachment[]
 }
 
 const DEFAULT_MAX_SESSIONS = 4
@@ -429,7 +435,14 @@ export class ChatTranscriptStore {
     this.dispatchSilent(
       sessionId,
       chatPageActions.appendUserMessage(
-        buildUserMessage(userMessageId, input.query, input.mentions, input.requestId, input.images)
+        buildUserMessage(
+          userMessageId,
+          input.query,
+          input.mentions,
+          input.requestId,
+          input.images,
+          input.files
+        )
       )
     )
     this.dispatchSilent(
@@ -450,6 +463,7 @@ export class ChatTranscriptStore {
       submittedPrompt: input.query,
       submittedMentions: input.mentions,
       submittedImages: input.images,
+      submittedFiles: input.files,
       thinkingThrottle: this.makeThrottle(sessionId, loadingMessageId),
       timelineThrottle: this.makeTimelineThrottle(sessionId, loadingMessageId),
     }
@@ -498,6 +512,8 @@ export class ChatTranscriptStore {
         clientUserMessageId: input.requestId,
         content: input.query,
         mentions: input.mentions,
+        images: input.images,
+        files: input.files,
         status: 'pending',
       })
     )
@@ -560,6 +576,7 @@ export class ChatTranscriptStore {
       submittedPrompt: run.submittedPrompt,
       submittedMentions: run.submittedMentions,
       submittedImages: run.submittedImages,
+      submittedFiles: run.submittedFiles,
     }
   }
 
@@ -582,27 +599,45 @@ export class ChatTranscriptStore {
     message: ItemStartedMessage
   ): boolean {
     if (message.item.type !== 'userMessage') return false
-    if (runtime.seenThreadItemIds.has(message.item.id)) return false
-    runtime.seenThreadItemIds.add(message.item.id)
+    const item = message.item
+    if (runtime.seenThreadItemIds.has(item.id)) return false
+    runtime.seenThreadItemIds.add(item.id)
 
-    const text = message.item.content
+    const text = item.content
       .filter((item): item is Extract<typeof item, { type: 'text' }> => item.type === 'text')
       .map((item) => item.text)
       .filter((value) => value.trim())
       .join('\n')
-    const mentions: ChatMention[] = message.item.content
+    const mentions: ChatMention[] = item.content
       .filter((item): item is Extract<typeof item, { type: 'mention' }> => item.type === 'mention')
       .map((item) => chatMentionFromPath(item.name, item.path))
       .filter((mention): mention is ChatMention => mention !== null)
     const images: ChatImageAttachment[] = message.item.content
       .filter((item): item is Extract<typeof item, { type: 'image' }> => item.type === 'image')
       .map((item, index) => ({
-        id: `${message.item.id}:image:${index}`,
-        name: `Image ${index + 1}`,
-        url: item.url,
+        id: item.id || `${message.item.id}:image:${index}`,
+        name: item.name || `Image ${index + 1}`,
         detail: item.detail ?? 'high',
+        mediaType: item.mediaType,
+        sourceId: item.sourceId,
+        relativePath: item.relativePath,
+        sha256: item.sha256,
+        byteLength: item.byteLength,
+        contentHref: item.contentHref,
       }))
-    if (!text && mentions.length === 0 && images.length === 0) return false
+    const files: ChatFileAttachment[] = message.item.content
+      .filter((item): item is Extract<typeof item, { type: 'file' }> => item.type === 'file')
+      .map((item) => ({
+        id: item.id,
+        name: item.name,
+        mediaType: item.mediaType,
+        sourceId: item.sourceId,
+        relativePath: item.relativePath,
+        sha256: item.sha256,
+        byteLength: item.byteLength,
+        contentHref: item.contentHref,
+      }))
+    if (!text && mentions.length === 0 && images.length === 0 && files.length === 0) return false
 
     const current = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
     const activeRun = runtime.activeRun
@@ -646,15 +681,15 @@ export class ChatTranscriptStore {
           content: canonicalContent,
           mentions: mentions.length > 0 ? mentions : undefined,
           images: images.length > 0 ? images : undefined,
+          files: files.length > 0 ? files : undefined,
           status: 'accepted',
         })
       )
       return true
     }
-    const localMessageIndex = message.item.clientId
-      ? current.messages.findIndex(
-          (candidate) => candidate.clientUserMessageId === message.item.clientId
-        )
+    const clientId = message.item.clientId
+    const localMessageIndex = clientId
+      ? current.messages.findIndex((candidate) => candidate.clientUserMessageId === clientId)
       : -1
     if (localMessageIndex >= 0) {
       const messages = [...current.messages]
@@ -665,10 +700,11 @@ export class ChatTranscriptStore {
           content: text || mentions.map((mention) => `@${mention.label_snapshot}`).join(' '),
           mentions: mentions.length > 0 ? mentions : undefined,
           images: images.length > 0 ? images : undefined,
+          files: files.length > 0 ? files : undefined,
           interactionId: message.turnId,
         }
       }
-      if (activeRun?.requestId === message.item.clientId) {
+      if (activeRun?.requestId === item.clientId) {
         activeRun.runId = message.turnId
       }
       this.patch(sessionId, {
@@ -695,6 +731,7 @@ export class ChatTranscriptStore {
           content: text || mentions.map((mention) => `@${mention.label_snapshot}`).join(' '),
           mentions: mentions.length > 0 ? mentions : undefined,
           images: images.length > 0 ? images : undefined,
+          files: files.length > 0 ? files : undefined,
           status: 'accepted',
         })
       )
@@ -708,7 +745,8 @@ export class ChatTranscriptStore {
         text || mentions.map((mention) => `@${mention.label_snapshot}`).join(' '),
         mentions,
         message.item.clientId ?? undefined,
-        images
+        images,
+        files
       ),
       interactionId: message.turnId,
     }
@@ -812,21 +850,22 @@ export class ChatTranscriptStore {
     // it here would make applyPendingSessionState append a duplicate Working
     // row for the very same turn. A replay-only tail that is not authoritative
     // must be settled so its clock cannot keep running forever.
-    flushTurnThrottles(runtime.activeRun)
-    const authoritativeActiveTurnId = runtime.pendingSessionState?.activeTurnId ?? null
-    if (runtime.activeRun?.runId !== authoritativeActiveTurnId) {
-      if (runtime.activeRun) {
+    const replayedRuntime = this.ensure(sessionId)
+    flushTurnThrottles(replayedRuntime.activeRun)
+    const authoritativeActiveTurnId = replayedRuntime.pendingSessionState?.activeTurnId ?? null
+    if (replayedRuntime.activeRun?.runId !== authoritativeActiveTurnId) {
+      if (replayedRuntime.activeRun) {
         this.dispatchSilent(
           sessionId,
-          chatPageActions.markStreamComplete(runtime.activeRun.loadingMessageId)
+          chatPageActions.markStreamComplete(replayedRuntime.activeRun.loadingMessageId)
         )
       }
-      runtime.activeRun = null
+      replayedRuntime.activeRun = null
     }
     this.patch(sessionId, {
       historyReady: true,
-      isProcessing: runtime.activeRun !== null,
-      activeRunId: runtime.activeRun?.runId ?? null,
+      isProcessing: replayedRuntime.activeRun !== null,
+      activeRunId: replayedRuntime.activeRun?.runId ?? null,
     })
     this.applyPendingSessionState(sessionId)
     this.emit()
@@ -1604,6 +1643,9 @@ export class ChatTranscriptStore {
 
     const now = Date.now()
     const context = { timestamp: now, elapsedMs: now - run.thinkingStartTime }
+    runtimeEventToRunTimelineItems(event, context).forEach((item) => {
+      run.timelineThrottle.add(item)
+    })
     switch (event.event) {
       case 'context_window_usage':
         this.patch(sessionId, {
@@ -1617,46 +1659,8 @@ export class ChatTranscriptStore {
         this.emit()
         return
       case 'work_update':
-        run.timelineThrottle.add({
-          kind: 'work_update',
-          itemId: event.item_id,
-          providerTurn: event.provider_turn,
-          state: event.state,
-          labelKey: event.label_key,
-          relatedCallIds: [...event.related_call_ids],
-        })
-        return
       case 'work_activity':
-        if (event.activity_key === 'context_compaction') {
-          run.timelineThrottle.add({
-            kind: 'context_compaction',
-            itemId: event.item_id,
-            status: event.status,
-            source: 'automatic',
-            durationMs: event.duration_ms,
-          })
-          return
-        }
-        run.timelineThrottle.add({
-          kind: 'work_activity',
-          itemId: event.item_id,
-          activityKey: event.activity_key,
-          status: event.status,
-          durationMs: event.duration_ms,
-          metadata: { ...event.metadata },
-          details: event.details,
-        })
-        return
       case 'retrieval':
-        retrievalSidecarToActivitySteps(event, context).forEach((step, index) => {
-          if (step.type === 'log') {
-            run.timelineThrottle.add({
-              kind: 'activity',
-              itemId: `${event.run_id}:${event.sequence}:${index}`,
-              step,
-            })
-          }
-        })
         return
       case 'tool_permission_request':
       case 'tool_permission_resolved': {
@@ -1664,11 +1668,6 @@ export class ChatTranscriptStore {
           event.event === 'tool_permission_request'
             ? toolPermissionFromRuntimeRequest(event)
             : toolPermissionFromRuntimeResolved(event)
-        const kind =
-          normalizeToolDisplay(event.display)?.interaction_kind === 'question'
-            ? 'ask_question'
-            : 'permission'
-        run.timelineThrottle.add({ kind, callId: event.call_id, permission })
         this.dispatch(
           sessionId,
           chatPageActions.upsertToolPermission(run.loadingMessageId, permission)
@@ -1676,7 +1675,6 @@ export class ChatTranscriptStore {
         return
       }
       case 'tool_result': {
-        const display = normalizeToolDisplay(event.display)
         const liveEvidence = materializedEvidenceFromToolOutput(event.output)
         if (liveEvidence.length > 0) {
           this.dispatch(
@@ -1684,39 +1682,6 @@ export class ChatTranscriptStore {
             chatPageActions.upsertLiveEvidence(run.loadingMessageId, liveEvidence)
           )
         }
-        run.timelineThrottle.add({
-          kind: 'tool',
-          callId: event.call_id,
-          toolName: event.tool_name,
-          itemId: event.item_id,
-          outputIndex: event.output_index,
-          providerTurn: event.provider_turn,
-          step: {
-            type: 'log',
-            agent: 'orchestrator',
-            action: `${event.status === 'success' ? 'Completed' : 'Failed'} ${event.tool_name}`,
-            timestamp: now,
-            metadata: {
-              tool: event.tool_name,
-              call_id: event.call_id,
-              status: event.status,
-              summary: event.summary,
-              duration_ms: event.duration_ms,
-              outcome: event.outcome,
-              ...(display ? { display } : {}),
-            },
-          },
-          display,
-          ...(event.execution_group ? { executionGroup: event.execution_group } : {}),
-          details: {
-            status: event.status,
-            summary: event.summary,
-            output: event.output,
-            artifacts: event.artifacts,
-            durationMs: event.duration_ms,
-            outcome: event.outcome,
-          },
-        })
         if (event.status === 'success') {
           const proposalGroup = proposalGroupFromToolOutput(event.tool_name, event.output)
           if (proposalGroup) {

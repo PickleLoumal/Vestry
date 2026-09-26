@@ -1,32 +1,26 @@
-# Earnings Preview
+# Earnings preview
 
-Generate a pre-earnings briefing for any stock using Yahoo Finance data.
+Prepare a pre-event briefing that separates issuer facts, management guidance,
+external expectations, historical results, derived comparisons, and scenarios.
 
-## What it does
+## Runtime path
 
-- Shows upcoming earnings date and key dates
-- Presents consensus EPS and revenue estimates with analyst count and range
-- Reviews the company's historical beat/miss track record (last 4 quarters)
-- Summarizes analyst sentiment (buy/hold/sell distribution, price targets)
-- Highlights key metrics to watch based on recent quarterly trends
+- Use `web_search` for the confirmed event date, issuer filings and releases,
+  guidance, and dated expectation sources. Prefer issuer, regulator, and exchange
+  material; identify every third-party consensus source.
+- Use `market_quote_history` for pre-event context and consistently defined
+  historical reaction windows.
+- Use structured `analysis_exec` for growth, guidance midpoints, prior
+  beat/miss history, reaction statistics, and transparent sensitivities.
 
-## Triggers
+Searchable reads use exact `tool_search` plus `use_tool`. Analysis receives
+only current-turn `{name, selection, evidence_ref}` inputs. Choose `value` for
+one canonical quantity or literal, `record` for its complete evidence row, or
+`result` for the full immutable tool result. Read them with
+`$VESTRY_DATA_DIR`,
+and publishes answerable values with `$VESTRY_RESULTS_PATH`. Each output declares unit,
+currency where relevant, precision, rounding, and comparison scope; the runtime
+binds the complete inherited data manifest and execution receipt.
 
-`earnings preview for AAPL`, `what to expect from TSLA earnings`, `MSFT reports next week`, `pre-earnings analysis`, `what are analysts expecting`, `will GOOGL beat earnings`, `earnings beat/miss history`, `upcoming earnings`, `consensus estimates`, `EPS expectations`, `what's the street expecting`, `earnings season preview`
-
-## Prerequisites
-
-- Python 3.8+
-- `yfinance` (auto-installed if missing)
-
-## Platform
-
-All platforms (Claude Code, Claude.ai, other agents)
-
-## Setup
-
-No setup required — yfinance pulls data from Yahoo Finance without authentication.
-
-## Reference Files
-
-- `references/api_reference.md` — yfinance API reference for earnings and estimate methods
+See `references/api_reference.md` for the source and normalization contract.
+Missing consensus or guidance remains unavailable rather than being inferred.

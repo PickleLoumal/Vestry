@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-import inspect
+import json
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Protocol
 
+from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
 from vestry.attribution.posthoc_verification import POSTHOC_ALGORITHM_VERSION
 from vestry.logging import get_logger
+from vestry.runtime.contracts import ArtifactPayload, RunOutput
 
 if TYPE_CHECKING:
     from vestry.infrastructure.rag import Interaction, MemoryService
@@ -24,8 +27,7 @@ class SessionHistoryBackend(Protocol):
         limit: int = 100,
         *,
         user_id: str | None = None,
-    ) -> list[str]:
-        ...
+    ) -> list[str]: ...
 
     async def get_session_summaries(
         self,
@@ -33,8 +35,7 @@ class SessionHistoryBackend(Protocol):
         *,
         user_id: str | None = None,
         archived: bool = False,
-    ) -> list[dict[str, Any]]:
-        ...
+    ) -> list[dict[str, Any]]: ...
 
     async def get_session_history(
         self,
@@ -42,24 +43,28 @@ class SessionHistoryBackend(Protocol):
         limit: int = 50,
         *,
         user_id: str | None = None,
-    ) -> list[dict[str, Any]]:
-        ...
+    ) -> list[dict[str, Any]]: ...
 
     async def get_turn_history(
         self,
         turn_ids: list[str],
         *,
         user_id: str | None = None,
-    ) -> list[dict[str, Any]]:
-        ...
+    ) -> list[dict[str, Any]]: ...
 
     async def delete_session(
         self,
         session_id: str,
         *,
         user_id: str | None = None,
-    ) -> int:
-        ...
+    ) -> int: ...
+
+    async def session_exists(
+        self,
+        session_id: str,
+        *,
+        user_id: str | None = None,
+    ) -> bool: ...
 
     async def set_session_title(
         self,
@@ -67,8 +72,7 @@ class SessionHistoryBackend(Protocol):
         title: str,
         *,
         user_id: str | None = None,
-    ) -> None:
-        ...
+    ) -> None: ...
 
     async def update_session_organization(
         self,
@@ -77,32 +81,52 @@ class SessionHistoryBackend(Protocol):
         user_id: str | None = None,
         is_pinned: bool | None = None,
         is_archived: bool | None = None,
-    ) -> dict[str, Any] | None:
-        ...
-
-    async def get_session_titles(
-        self,
-        session_ids: list[str],
-        *,
-        user_id: str | None = None,
-    ) -> dict[str, str]:
-        ...
-
-    async def get_session_title_statuses(
-        self,
-        session_ids: list[str],
-        *,
-        user_id: str | None = None,
-    ) -> dict[str, dict[str, str | None]]:
-        ...
+    ) -> dict[str, Any] | None: ...
 
     async def get_session_title_lookup(
         self,
         session_ids: list[str],
         *,
         user_id: str | None = None,
-    ) -> tuple[dict[str, str], dict[str, dict[str, str | None]]]:
-        ...
+    ) -> tuple[dict[str, str], dict[str, dict[str, str | None]]]: ...
+
+
+def _artifact_payloads_for_history(
+    raw: object,
+    *,
+    document: object | None,
+    attribution: object | None,
+) -> list[dict[str, Any]]:
+    """Validate the persisted artifact envelope before history publication."""
+
+    if not isinstance(raw, (list, tuple)):
+        raise TypeError("persisted artifacts must be a JSON array")
+    artifacts = tuple(ArtifactPayload.model_validate(item) for item in raw)
+    artifact_ids = [artifact.artifact_id for artifact in artifacts]
+    if len(artifact_ids) != len(set(artifact_ids)):
+        raise ValueError("persisted artifact ids must be unique")
+    if (document is None) != (attribution is None):
+        raise ValueError("history document and attribution must be present together")
+    if document is None:
+        if artifacts:
+            raise ValueError("persisted artifacts require document and attribution")
+        return []
+    canonical_document = (
+        document
+        if isinstance(document, AnswerDocument)
+        else AnswerDocument.model_validate_json(json.dumps(document))
+    )
+    canonical_attribution = (
+        attribution
+        if isinstance(attribution, AttributionGraphSnapshot)
+        else AttributionGraphSnapshot.model_validate_json(json.dumps(attribution))
+    )
+    output = RunOutput(
+        document=canonical_document,
+        attribution=canonical_attribution,
+        artifacts=artifacts,
+    )
+    return [artifact.model_dump(mode="json") for artifact in output.artifacts]
 
 
 def _interaction_to_history_row(
@@ -110,6 +134,17 @@ def _interaction_to_history_row(
     *,
     posthoc_verification: Any | None = None,
 ) -> dict[str, Any]:
+    metadata = interaction.interaction_metadata
+    artifacts = _artifact_payloads_for_history(
+        metadata.get("artifacts", []) if isinstance(metadata, Mapping) else [],
+        document=interaction.document,
+        attribution=interaction.attribution,
+    )
+    public_metadata = (
+        {key: value for key, value in metadata.items() if key != "artifacts"}
+        if isinstance(metadata, Mapping)
+        else metadata
+    )
     row = {
         "id": interaction.interaction_id,
         "query": interaction.query,
@@ -130,7 +165,8 @@ def _interaction_to_history_row(
             else None
         ),
         "interaction_kind": interaction.interaction_kind,
-        "interaction_metadata": interaction.interaction_metadata,
+        "interaction_metadata": public_metadata,
+        "artifacts": artifacts,
         "tool_permissions": interaction.tool_permissions,
         "success": interaction.success,
         "feedback_vote": interaction.feedback_vote,
@@ -173,55 +209,14 @@ class MemorySessionHistoryBackend:
         if self._memory is None:
             raise SessionHistoryUnavailable("memory service unavailable")
 
-        lookup = getattr(self._memory, "get_session_summaries", None)
-        summary_lookup_failed = False
-        if callable(lookup):
-            try:
-                return await lookup(limit=limit, user_id=user_id, archived=archived)
-            except Exception as exc:
-                summary_lookup_failed = True
-                logger.warning(
-                    "session_summary_lookup_failed",
-                    error=str(exc),
-                    fallback="legacy_session_list",
-                )
-
-        if archived:
-            if summary_lookup_failed:
-                raise SessionHistoryUnavailable(
-                    "archived session summaries unavailable"
-                )
-            return []
-
         try:
-            session_ids = await self.get_sessions(limit=limit, user_id=user_id)
-            titles, statuses = await self.get_session_title_lookup(
-                session_ids,
+            return await self._memory.get_session_summaries(
+                limit=limit,
                 user_id=user_id,
+                archived=archived,
             )
-            return [
-                {
-                    "session_id": session_id,
-                    "title": titles.get(session_id),
-                    "title_status": (statuses.get(session_id) or {}).get(
-                        "title_status", "ready"
-                    ),
-                    "title_source": (statuses.get(session_id) or {}).get(
-                        "title_source", "fallback"
-                    ),
-                    "title_error": (statuses.get(session_id) or {}).get("title_error"),
-                    "title_updated_at": (statuses.get(session_id) or {}).get(
-                        "title_updated_at"
-                    ),
-                    "last_activity_at": None,
-                    "proposal_kinds": [],
-                }
-                for session_id in session_ids
-            ]
         except Exception as exc:
             logger.warning("session_summary_lookup_failed", error=str(exc))
-            if isinstance(exc, SessionHistoryUnavailable):
-                raise
             raise SessionHistoryUnavailable("session summaries unavailable") from exc
 
     async def get_session_history(
@@ -279,29 +274,20 @@ class MemorySessionHistoryBackend:
         user_id: str | None,
     ) -> list[dict[str, Any]]:
         verifications: dict[str, Any] = {}
-        verification_lookup = getattr(self._memory, "get_posthoc_verifications", None)
-        if inspect.iscoroutinefunction(verification_lookup):
-            by_session: dict[str, list[str]] = {}
-            for interaction in interactions:
-                by_session.setdefault(interaction.session_id, []).append(
-                    interaction.interaction_id
+        by_session: dict[str, list[str]] = {}
+        for interaction in interactions:
+            by_session.setdefault(interaction.session_id, []).append(
+                interaction.interaction_id
+            )
+        for source_session_id, interaction_ids in by_session.items():
+            verifications.update(
+                await self._memory.get_posthoc_verifications(
+                    session_id=source_session_id,
+                    interaction_ids=interaction_ids,
+                    user_id=user_id,
+                    algorithm_version=POSTHOC_ALGORITHM_VERSION,
                 )
-            for source_session_id, interaction_ids in by_session.items():
-                try:
-                    verifications.update(
-                        await verification_lookup(
-                            session_id=source_session_id,
-                            interaction_ids=interaction_ids,
-                            user_id=user_id,
-                            algorithm_version=POSTHOC_ALGORITHM_VERSION,
-                        )
-                    )
-                except Exception as exc:
-                    logger.warning(
-                        "session_posthoc_verification_hydration_failed",
-                        error=str(exc),
-                        session_id=source_session_id,
-                    )
+            )
         return [
             _interaction_to_history_row(
                 interaction,
@@ -317,7 +303,7 @@ class MemorySessionHistoryBackend:
         user_id: str | None = None,
     ) -> int:
         if self._memory is None:
-            return 0
+            raise SessionHistoryUnavailable("memory service unavailable")
 
         try:
             return await self._memory.delete_session(session_id, user_id=user_id)
@@ -327,7 +313,30 @@ class MemorySessionHistoryBackend:
                 error=str(exc),
                 session_id=session_id,
             )
-            raise
+            raise SessionHistoryUnavailable("session deletion unavailable") from exc
+
+    async def session_exists(
+        self,
+        session_id: str,
+        *,
+        user_id: str | None = None,
+    ) -> bool:
+        """Return whether the exact user owns the canonical session row."""
+
+        if self._memory is None:
+            raise SessionHistoryUnavailable("memory service unavailable")
+        try:
+            return await self._memory.session_exists(
+                session_id,
+                user_id=user_id,
+            )
+        except Exception as exc:
+            logger.warning(
+                "session_ownership_lookup_failed",
+                error=str(exc),
+                session_id=session_id,
+            )
+            raise SessionHistoryUnavailable("session ownership unavailable") from exc
 
     async def set_session_title(
         self,
@@ -337,7 +346,7 @@ class MemorySessionHistoryBackend:
         user_id: str | None = None,
     ) -> None:
         if self._memory is None:
-            return
+            raise SessionHistoryUnavailable("memory service unavailable")
 
         try:
             await self._memory.upsert_session_title(
@@ -354,7 +363,7 @@ class MemorySessionHistoryBackend:
                 error=str(exc),
                 session_id=session_id,
             )
-            raise
+            raise SessionHistoryUnavailable("session title update unavailable") from exc
 
     async def update_session_organization(
         self,
@@ -365,7 +374,7 @@ class MemorySessionHistoryBackend:
         is_archived: bool | None = None,
     ) -> dict[str, Any] | None:
         if self._memory is None:
-            return None
+            raise SessionHistoryUnavailable("memory service unavailable")
 
         try:
             return await self._memory.update_session_organization(
@@ -380,43 +389,9 @@ class MemorySessionHistoryBackend:
                 error=str(exc),
                 session_id=session_id,
             )
-            raise
-
-    async def get_session_titles(
-        self,
-        session_ids: list[str],
-        *,
-        user_id: str | None = None,
-    ) -> dict[str, str]:
-        if self._memory is None:
-            return {}
-
-        try:
-            return await self._memory.get_session_titles_for_ids(
-                session_ids,
-                user_id=user_id,
-            )
-        except Exception as exc:
-            logger.warning("session_titles_lookup_failed", error=str(exc))
-            return {}
-
-    async def get_session_title_statuses(
-        self,
-        session_ids: list[str],
-        *,
-        user_id: str | None = None,
-    ) -> dict[str, dict[str, str | None]]:
-        if self._memory is None:
-            return {}
-
-        try:
-            return await self._memory.get_session_title_statuses_for_ids(
-                session_ids,
-                user_id=user_id,
-            )
-        except Exception as exc:
-            logger.warning("session_title_statuses_lookup_failed", error=str(exc))
-            return {}
+            raise SessionHistoryUnavailable(
+                "session organization update unavailable"
+            ) from exc
 
     async def get_session_title_lookup(
         self,
@@ -425,18 +400,13 @@ class MemorySessionHistoryBackend:
         user_id: str | None = None,
     ) -> tuple[dict[str, str], dict[str, dict[str, str | None]]]:
         if self._memory is None:
-            return {}, {}
+            raise SessionHistoryUnavailable("memory service unavailable")
 
         try:
-            lookup = getattr(self._memory, "get_session_title_lookup_for_ids", None)
-            if callable(lookup):
-                return await lookup(session_ids, user_id=user_id)
-            titles = await self.get_session_titles(session_ids, user_id=user_id)
-            statuses = await self.get_session_title_statuses(
+            return await self._memory.get_session_title_lookup_for_ids(
                 session_ids,
                 user_id=user_id,
             )
-            return titles, statuses
         except Exception as exc:
             logger.warning("session_title_lookup_failed", error=str(exc))
-            return {}, {}
+            raise SessionHistoryUnavailable("session title lookup unavailable") from exc

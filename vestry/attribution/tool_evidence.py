@@ -12,7 +12,7 @@ import json
 import math
 from collections.abc import Iterable, Mapping
 from datetime import date, datetime
-from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
+from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Literal
 
 from pydantic import Field, field_serializer, field_validator, model_validator
@@ -21,8 +21,8 @@ from vestry.attribution.contracts import (
     AttributionModel,
     CanonicalLiteral,
     CanonicalQuantity,
+    DecimalExpressionDerivationDraft,
     EvidenceAuthorityClass,
-    EvidenceDerivationDraft,
     EvidenceDerivationInput,
     EvidenceDraft,
     EvidenceHandle,
@@ -88,8 +88,10 @@ class VerifiableDerivationObservation(AttributionModel):
     """
 
     expression: str = Field(min_length=1)
-    evaluator_version: str = Field(min_length=1)
+    evaluator_version: Literal["decimal-expression-v1"] = "decimal-expression-v1"
     inputs: tuple[DerivationInputObservation, ...] = Field(min_length=1)
+    precision: int = Field(default=28, ge=1)
+    rounding_mode: str = Field(default="ROUND_HALF_EVEN", min_length=1)
 
 
 class UnresolvedDerivationObservation(AttributionModel):
@@ -106,7 +108,7 @@ class UnresolvedDerivationObservation(AttributionModel):
 class EvidenceObservation(AttributionModel):
     """Strict tool-engine observation before run-scoped evidence materialization."""
 
-    source: Literal["quant", "calc", "scout", "ledger", "web", "user"]
+    source: Literal["quant", "calc", "market", "ledger", "web", "user"]
     source_revision: str | None = Field(default=None, min_length=1)
     kind: Literal[
         "metric",
@@ -269,7 +271,7 @@ def observation_to_evidence(
     locator = value.locator
 
     source = source_override or value.source
-    if source not in {"quant", "calc", "scout", "ledger", "web", "user"}:
+    if source not in {"quant", "calc", "market", "ledger", "web", "user"}:
         raise ValueError(f"unsupported evidence source: {source!r}")
 
     # A computed value becomes calculation evidence only when the extractor
@@ -323,18 +325,18 @@ def observation_to_evidence(
 
     captured_at = value.captured_at or value.query_timestamp
     confidence = value.confidence
-    derivation = (
-        EvidenceDerivationDraft(
+    if value.derivation is not None:
+        derivation = DecimalExpressionDerivationDraft(
             expression=value.derivation.expression,
-            evaluator_version=value.derivation.evaluator_version,
             inputs=tuple(
                 EvidenceDerivationInput.model_validate(item.model_dump())
                 for item in value.derivation.inputs
             ),
+            precision=value.derivation.precision,
+            rounding_mode=value.derivation.rounding_mode,
         )
-        if value.derivation is not None
-        else None
-    )
+    else:
+        derivation = None
     return EvidenceDraft(
         source=source,
         kind=kind,
@@ -391,12 +393,16 @@ def _presentation_transforms(
     displayed = visible.decimal_value
     operation = "identity"
     quantum = visible.granularity
+    rounding_mode: Literal["ROUND_HALF_EVEN", "ROUND_HALF_UP"] = (
+        "ROUND_HALF_UP" if quantity.dimension == "currency" else "ROUND_HALF_EVEN"
+    )
+    rounding = ROUND_HALF_UP if rounding_mode == "ROUND_HALF_UP" else ROUND_HALF_EVEN
     if displayed != quantity.decimal_value:
         operation = "quantize"
         try:
             rendered = quantity.decimal_value.quantize(
                 quantum,
-                rounding=ROUND_HALF_EVEN,
+                rounding=rounding,
             )
         except InvalidOperation:
             return ()
@@ -410,6 +416,7 @@ def _presentation_transforms(
             operation=operation,
             quantum=quantum,
             notation_scale=visible.scale,
+            rounding_mode=rounding_mode,
         )
     ]
     seen = {(displayed, quantity.canonical_unit)}
@@ -417,7 +424,7 @@ def _presentation_transforms(
         try:
             alternative = quantity.decimal_value.quantize(
                 allowed_quantum,
-                rounding=ROUND_HALF_EVEN,
+                rounding=rounding,
             )
         except InvalidOperation:
             continue
@@ -434,6 +441,7 @@ def _presentation_transforms(
                 ),
                 quantum=allowed_quantum,
                 notation_scale=Decimal("1"),
+                rounding_mode=rounding_mode,
             )
         )
     return tuple(presentations)
@@ -446,6 +454,7 @@ def _presentation_transform(
     operation: Literal["identity", "quantize"],
     quantum: Decimal,
     notation_scale: Decimal,
+    rounding_mode: Literal["ROUND_HALF_EVEN", "ROUND_HALF_UP"],
 ) -> QuantityPresentationTransform:
     payload = "|".join(
         (
@@ -454,7 +463,7 @@ def _presentation_transform(
             operation,
             format(display_decimal, "f"),
             format(quantum, "f"),
-            "ROUND_HALF_EVEN",
+            rounding_mode,
             format(notation_scale, "f"),
         )
     )
@@ -465,7 +474,7 @@ def _presentation_transform(
         display_decimal=display_decimal,
         canonical_unit=quantity.canonical_unit,
         quantum=quantum,
-        rounding_mode="ROUND_HALF_EVEN",
+        rounding_mode=rounding_mode,
         notation_scale=notation_scale,
     )
 

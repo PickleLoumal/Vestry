@@ -8,20 +8,13 @@ LLM Clients:
     AsyncLLMClient:
         Unified interface for OpenAI and Anthropic APIs.
         Supports streaming, function calling, and structured output.
-        Uses Langfuse for observability and cost tracking.
-
-Market Data Clients:
-    MarketDataClient:
-        Multi-source market data fetcher. Supports Yahoo Finance (free)
-        and Alpha Vantage (requires API key). Includes caching and
-        rate limiting to respect API quotas.
+        Emits through Vestry's structured usage and telemetry layers.
 
 Configuration:
     API keys loaded from `vestry.config.settings`:
     - `OPENAI_API_KEY`: OpenAI API access
     - `ANTHROPIC_API_KEY`: Anthropic Claude access
     - `XAI_API_KEY`: x.ai Agent Tools access
-    - `ALPHA_VANTAGE_API_KEY`: Alpha Vantage market data
 
 Note:
     Prompt management (previously here) has moved to `vestry.prompts`.
@@ -41,7 +34,6 @@ if TYPE_CHECKING:
     )
     from vestry.infrastructure.clients.glm_responses import GLMResponsesClient
     from vestry.infrastructure.clients.llm import AsyncLLMClient
-    from vestry.infrastructure.clients.market import MarketDataClient
     from vestry.infrastructure.clients.qwen_responses import QwenResponsesClient
     from vestry.infrastructure.clients.xai_responses import XAIResponsesClient
     from vestry.infrastructure.clients.xai_sdk_responses import XAISDKResponsesClient
@@ -60,7 +52,6 @@ _EXPORTS = {
         "vestry.infrastructure.clients.glm_responses",
         "GLMResponsesClient",
     ),
-    "MarketDataClient": ("vestry.infrastructure.clients.market", "MarketDataClient"),
     "QwenResponsesClient": (
         "vestry.infrastructure.clients.qwen_responses",
         "QwenResponsesClient",
@@ -89,12 +80,12 @@ def __getattr__(name: str) -> Any:
 def __dir__() -> list[str]:
     return sorted((*globals(), *_EXPORTS))
 
+
 __all__ = [
     "AsyncLLMClient",
     "DeepSeekResponsesClient",
     "DeepSeekWebSearchClient",
     "GLMResponsesClient",
-    "MarketDataClient",
     "QwenResponsesClient",
     "XAIResponsesClient",
     "XAISDKResponsesClient",

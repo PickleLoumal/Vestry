@@ -6,6 +6,11 @@ from types import SimpleNamespace
 
 import pytest
 
+from tests.support.analysis_runtime import (
+    CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+    CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+)
 from vestry.agents.ledger.tools import create_ledger_proposal_tools
 from vestry.application.services.proposals import ProposalService
 from vestry.application.services.proposals_store import InMemoryProposalStore
@@ -15,12 +20,14 @@ from vestry.orchestrator.prompts.fragments.permissions import (
 )
 from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
 from vestry.orchestrator.tool_contract import (
+    ExecutionMode,
     ResourceClaim,
     ToolCatalogSpec,
     ToolDef,
     ToolDisplaySpec,
     ToolPermissionSpec,
     ToolResultSpec,
+    ToolRuntimeSpec,
 )
 from vestry.orchestrator.tool_policy import (
     AutomationToolPolicyEngine,
@@ -78,6 +85,7 @@ def test_goal_proposal_is_one_card_approval_after_tool_invocation() -> None:
             "additionalProperties": False,
         },
         handler=_noop_handler,
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
         permissions=ToolPermissionSpec(check_permissions=lambda _ctx: "allow"),
         results=ToolResultSpec(model_view="interaction_ref"),
         catalog=ToolCatalogSpec(
@@ -106,7 +114,8 @@ def test_goal_proposal_is_one_card_approval_after_tool_invocation() -> None:
 
 def test_goal_ai_write_surface_is_split_by_state_machine() -> None:
     schemas, handlers = create_ledger_proposal_tools(
-        ProposalService(store=InMemoryProposalStore(), executors={})
+        ProposalService(store=InMemoryProposalStore(), executors={}),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
     schema_by_name = {schema["name"]: schema for schema in schemas}
     expected = {
@@ -125,8 +134,7 @@ def test_goal_ai_write_surface_is_split_by_state_machine() -> None:
     lifecycle = schema_by_name["propose_goal_lifecycle_transition"]
     definition_variants = definition["parameters"]["anyOf"]
     assert {
-        variant["properties"]["action"]["enum"][0]
-        for variant in definition_variants
+        variant["properties"]["action"]["enum"][0] for variant in definition_variants
     } == {"create", "revise"}
     assert all("definition" in variant["properties"] for variant in definition_variants)
     assert all("status" not in variant["properties"] for variant in definition_variants)
@@ -150,12 +158,13 @@ def test_goal_ai_write_surface_is_split_by_state_machine() -> None:
         "paused",
         "archived",
     ]
-    binding_variants = schema_by_name[
-        "propose_goal_funding_binding_change"
-    ]["parameters"]["anyOf"]
+    binding_variants = schema_by_name["propose_goal_funding_binding_change"][
+        "parameters"
+    ]["anyOf"]
     assert all("currency" not in variant["properties"] for variant in binding_variants)
-    assert "factor-only, funding-only, or combined factor-and-funding Goal" in (
-        definition["description"]
+    assert (
+        "factor-only, funding-only, or combined factor-and-funding Goal"
+        in (definition["description"])
     )
     assert "generation-time ledger assessment" in definition["description"]
     assert "Funding-only proposals have no factor health" in definition["description"]
@@ -178,9 +187,9 @@ def test_goal_ai_write_surface_is_split_by_state_machine() -> None:
         "string",
         "null",
     }
-    transfer_variants = schema_by_name["propose_goal_funds_transfer"][
-        "parameters"
-    ]["anyOf"]
+    transfer_variants = schema_by_name["propose_goal_funds_transfer"]["parameters"][
+        "anyOf"
+    ]
     assert all(
         variant["properties"]["amount"]["type"] == "string"
         for variant in transfer_variants
@@ -308,7 +317,9 @@ async def test_goal_read_handler_validates_arguments_before_service(
         raise AssertionError("invalid arguments reached Goal service")
 
     monkeypatch.setattr(goal_handlers, "_build_goal_read_context", fail_if_called)
-    handler = goal_handlers.build_goal_handlers()["goal_health_series_read"]
+    handler = goal_handlers.build_goal_handlers(CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER)[
+        "goal_health_series_read"
+    ]
 
     with pytest.raises(ValidationError):
         await handler(
@@ -330,7 +341,8 @@ def test_goal_proposal_input_schema_and_runtime_use_one_closed_contract() -> Non
     )
 
     schemas, _handlers = create_ledger_proposal_tools(
-        ProposalService(store=InMemoryProposalStore(), executors={})
+        ProposalService(store=InMemoryProposalStore(), executors={}),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
     goal_schemas = {
         schema["name"]: schema["parameters"]
@@ -339,14 +351,14 @@ def test_goal_proposal_input_schema_and_runtime_use_one_closed_contract() -> Non
     }
     for tool_name, schema in goal_schemas.items():
         assert schema == goal_proposal_input_schema(tool_name)
+        assert schema["type"] == "object"
         serialized = json.dumps(schema, sort_keys=True)
         assert '"$defs"' not in serialized
         assert '"$ref"' not in serialized
         if "anyOf" in schema:
             assert "additionalProperties" not in schema
             assert all(
-                variant["additionalProperties"] is False
-                for variant in schema["anyOf"]
+                variant["additionalProperties"] is False for variant in schema["anyOf"]
             )
         else:
             assert schema["additionalProperties"] is False
@@ -367,16 +379,13 @@ def test_goal_proposal_input_schema_and_runtime_use_one_closed_contract() -> Non
         1,
     ]
     assert all(
-        "reason" not in variant["properties"]
-        for variant in variants_by_action["bind"]
+        "reason" not in variant["properties"] for variant in variants_by_action["bind"]
     )
     assert all(
-        "memo" in variant["properties"]
-        for variant in variants_by_action["bind"]
+        "memo" in variant["properties"] for variant in variants_by_action["bind"]
     )
     assert all(
-        "reason" in variant["properties"]
-        for variant in variants_by_action["rebind"]
+        "reason" in variant["properties"] for variant in variants_by_action["rebind"]
     )
     assert "reason" in variants_by_action["unbind"][0]["properties"]
     assert "funding_mode" not in variants_by_action["unbind"][0]["properties"]
@@ -503,7 +512,8 @@ def test_use_tool_accepts_valid_factor_goal_from_discovered_schema() -> None:
     )
 
     schemas, handlers = create_ledger_proposal_tools(
-        ProposalService(store=InMemoryProposalStore(), executors={})
+        ProposalService(store=InMemoryProposalStore(), executors={}),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
     definition_tool = next(
         schema
@@ -574,7 +584,8 @@ def test_goal_tool_schemas_never_require_undeclared_properties() -> None:
 
     read_schemas = [goal_tool_input_schema(tool["name"]) for tool in _GOAL_TOOLS]
     proposal_schemas, _handlers = create_ledger_proposal_tools(
-        ProposalService(store=InMemoryProposalStore(), executors={})
+        ProposalService(store=InMemoryProposalStore(), executors={}),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     for schema in [
@@ -589,12 +600,15 @@ def test_goal_tool_schemas_never_require_undeclared_properties() -> None:
 
 
 def test_goal_read_and_write_tools_use_the_searchable_capability_path() -> None:
-    from vestry.orchestrator.tool_pool import ToolRegistry
+    from vestry.orchestrator.tool_pool import (
+        ToolRegistry,
+        compile_tool_execution_snapshot,
+    )
     from vestry.orchestrator.tool_search import (
         SEARCHABLE_TOOL_NAMES,
         CapabilitySearchIndex,
     )
-    from vestry.orchestrator.tools import create_all_tools
+    from vestry.orchestrator.tools.registry import create_tool_registry
 
     goal_tools = {
         "goal_portfolio_read",
@@ -609,12 +623,17 @@ def test_goal_read_and_write_tools_use_the_searchable_capability_path() -> None:
     }
     assert goal_tools <= SEARCHABLE_TOOL_NAMES
 
-    response_registry = create_all_tools(
-        quant_agent=SimpleNamespace(),
-        proposal_service=ProposalService(
-            store=InMemoryProposalStore(),
-            executors={},
-        ),
+    response_registry = compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=SimpleNamespace(),
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+            proposal_service=ProposalService(
+                store=InMemoryProposalStore(),
+                executors={},
+            ),
+        )
     )
     catalog = ToolRegistry(response_registry.tool_defs)
     search = CapabilitySearchIndex(catalog)
@@ -636,10 +655,12 @@ def test_goal_read_and_write_tools_use_the_searchable_capability_path() -> None:
         assert name not in direct_names
 
 
-def test_automation_grant_can_prepare_each_goal_proposal_but_cannot_execute_it(
-) -> None:
+def test_automation_grant_can_prepare_each_goal_proposal_but_cannot_execute_it() -> (
+    None
+):
     schemas, handlers = create_ledger_proposal_tools(
-        ProposalService(store=InMemoryProposalStore(), executors={})
+        ProposalService(store=InMemoryProposalStore(), executors={}),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
     goal_schemas = {
         schema["name"]: schema
@@ -676,10 +697,7 @@ def test_automation_grant_can_prepare_each_goal_proposal_but_cannot_execute_it(
         assert decision.decision == "allow"
         assert tool_def.display.interaction_kind == "proposal"
 
-    assert "goal_portfolio_read" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "propose_goal_definition_change" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "propose_goal_lifecycle_transition" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "propose_goal_funding_binding_change" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "propose_goal_funds_transfer" in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "propose_goal_archive" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "Goal reads" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "matching dedicated Goal proposal tool" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "generic transaction tools" in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "funding binding holds real ledger money" in UNIFIED_AGENT_SYSTEM_PROMPT
