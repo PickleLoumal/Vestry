@@ -75,6 +75,9 @@ def test_cached_runtime_assembly_removes_bytecode_without_rebuilding(
     scripts.mkdir(parents=True)
     for name in ("prepare-resources.sh", "prune-runtime-bytecode.sh"):
         shutil.copy2(ROOT / "desktop/scripts" / name, scripts / name)
+    # This regression exercises Python cache pruning, not Node downloads/bundling.
+    # The production assembler invokes the separate composer resource builder.
+    (scripts / "prepare-genui-resources.sh").write_text("#!/bin/bash\nexit 0\n")
     for directory in ("vestry", "alembic", "supabase/migrations"):
         (repo / directory).mkdir(parents=True)
     (repo / "alembic.ini").write_text("[alembic]\n")
