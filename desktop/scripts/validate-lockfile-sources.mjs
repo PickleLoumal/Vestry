@@ -25,7 +25,7 @@ export function validateLockfileSources(lock, relativeFile, repositoryRoot = roo
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
-  for (const file of ['frontend/package-lock.json', 'desktop/package-lock.json']) {
+  for (const file of ['frontend/package-lock.json', 'desktop/package-lock.json', 'packages/runtime-contracts/package-lock.json']) {
     validateLockfileSources(JSON.parse(fs.readFileSync(path.join(root, file), 'utf8')), file)
     console.log(`Validated package sources: ${file}`)
   }

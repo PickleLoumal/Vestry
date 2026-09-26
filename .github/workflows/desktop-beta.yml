@@ -330,6 +330,7 @@ jobs:
           node desktop/scripts/validate-lockfile-sources.mjs
           npm ci --prefix desktop
           if [[ "${{ steps.notarization-resume.outputs.restored }}" != "true" ]]; then
+            npm ci --prefix packages/runtime-contracts
             npm ci --legacy-peer-deps --prefix frontend
           else
             echo "Skipping frontend dependency install for restored signed application"
@@ -344,8 +345,10 @@ jobs:
           npm run test:desktop-release --prefix frontend
           node desktop/scripts/audit-package-lock.mjs --lock desktop/package-lock.json --omit-dev --level high
           node desktop/scripts/audit-package-lock.mjs --lock frontend/package-lock.json --omit-dev --level high
+          node desktop/scripts/audit-package-lock.mjs --lock packages/runtime-contracts/package-lock.json --omit-dev --level high
           node desktop/scripts/audit-package-lock.mjs --lock desktop/package-lock.json --level critical
           node desktop/scripts/audit-package-lock.mjs --lock frontend/package-lock.json --level critical
+          node desktop/scripts/audit-package-lock.mjs --lock packages/runtime-contracts/package-lock.json --level critical
 
       - name: Prepare public runtime configuration
         if: steps.notarization-resume.outputs.restored != 'true'
