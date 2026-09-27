@@ -82,24 +82,28 @@ function compactLayout(spec) {
   spec.root = visit(spec.root, true)
 }
 
-try {
-  const options = await read()
-  for await (const event of experimental_composeSpec({
-    ...options,
-    catalog,
-    evaluate: async ({ state, questions }) => {
-      describePlacement(state, questions)
-      send({ type: 'evaluate', state, questions })
-      return await read()
-    },
-  })) {
-    // Events contain private snapshots; this never mutates the composer's tree.
-    if (event.spec) compactLayout(event.spec)
-    send({ type: 'event', event })
+async function main() {
+  try {
+    const options = await read()
+    for await (const event of experimental_composeSpec({
+      ...options,
+      catalog,
+      evaluate: async ({ state, questions }) => {
+        describePlacement(state, questions)
+        send({ type: 'evaluate', state, questions })
+        return await read()
+      },
+    })) {
+      // Events contain private snapshots; this never mutates the composer's tree.
+      if (event.spec) compactLayout(event.spec)
+      send({ type: 'event', event })
+    }
+  } catch (error) {
+    send({ type: 'error', message: error.message })
+    process.exitCode = 1
+  } finally {
+    input.close()
   }
-} catch (error) {
-  send({ type: 'error', message: error.message })
-  process.exitCode = 1
-} finally {
-  input.close()
 }
+
+void main()
