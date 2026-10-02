@@ -739,9 +739,6 @@ export function SkillsPage() {
         <div className="mx-auto flex w-full max-w-4xl flex-col">
           <header className="mb-8">
             <h1 className="text-2xl font-medium tracking-[-0.03em]">Skills</h1>
-            <p className="mt-2 text-sm leading-6 text-zinc-500">
-              Browse the specialized capabilities Vestry can use for your work.
-            </p>
           </header>
 
           <div className="w-full">

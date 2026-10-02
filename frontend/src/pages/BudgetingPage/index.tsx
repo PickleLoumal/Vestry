@@ -338,10 +338,12 @@ export function BudgetingPage() {
         <main className="px-8 pb-20 pt-10 lg:px-16 lg:pt-12">
           <div className="mx-auto flex w-full max-w-6xl flex-col gap-8">
             <header>
-              <h1 className="text-2xl font-medium tracking-[-0.03em] text-zinc-950">Budgeting</h1>
-              <p className="mt-2 text-sm leading-6 text-zinc-500">
-                Set a monthly plan and track how spending is pacing against it.
-              </p>
+              <h1
+                className="font-sans text-zinc-950 [font-synthesis:none]"
+                style={{ fontSize: 24, fontWeight: 500, lineHeight: 1.33, letterSpacing: '-0.012em' }}
+              >
+                Budgeting
+              </h1>
             </header>
 
             {plan ? <BudgetPaceKpiRow plan={plan} /> : null}

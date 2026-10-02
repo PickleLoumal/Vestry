@@ -133,7 +133,9 @@ export function AccountsWorkspaceHeader({
                       />
                     ) : null))
                   : null}
-                <span className="truncate">{item.label}</span>
+                <span className={cn('truncate', item.label === 'Accounts' && 'vestry-type-normal')}>
+                  {item.label}
+                </span>
               </>
             )
 

@@ -125,9 +125,6 @@ export function ArchivedChatsPage() {
         <div className="mx-auto max-w-4xl">
           <header className="mb-8">
             <h1 className="text-2xl font-medium tracking-[-0.03em]">Archived chats</h1>
-            <p className="mt-2 text-sm leading-6 text-zinc-500">
-              Archived chats stay out of the active sidebar until you restore them.
-            </p>
           </header>
 
           {error ? (

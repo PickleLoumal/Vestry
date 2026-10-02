@@ -492,10 +492,6 @@ export function AiUsagePage() {
         <div className="mx-auto w-full max-w-4xl">
           <header className="mb-8">
             <h1 className="text-2xl font-medium tracking-[-0.03em]">AI usage</h1>
-            <p className="mt-2 text-sm leading-6 text-zinc-500">
-              Token activity across chat, background intelligence, imports, research, and
-              automations.
-            </p>
             <div className="mt-5">
               <PeriodSelector
                 value={period}
