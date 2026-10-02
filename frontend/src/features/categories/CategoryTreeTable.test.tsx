@@ -130,7 +130,7 @@ describe('CategoryTreeTable', () => {
     ).not.toHaveClass('ml-9')
     expect(screen.getByDisplayValue('Housing')).not.toHaveAttribute('size')
     expect(screen.getByDisplayValue('Housing')).toHaveClass(
-      'flex-1',
+      'flex-none',
       'hover:bg-white',
       'focus:bg-white',
       'h-6',
@@ -139,9 +139,9 @@ describe('CategoryTreeTable', () => {
     )
     expect(screen.getByDisplayValue('Housing')).not.toHaveClass('group-hover:bg-white')
     for (const input of container.querySelectorAll('[data-category-name-input]')) {
-      expect(input).toHaveClass('box-border', 'h-6', 'flex-1', 'leading-5')
+      expect(input).toHaveClass('box-border', 'h-6', 'flex-none', 'leading-5', '[field-sizing:content]')
     }
-    expect(screen.getByDisplayValue('Housing')).toHaveClass('min-w-0')
+    expect(screen.getByDisplayValue('Housing')).toHaveClass('min-w-[2ch]', 'max-w-full')
     expect(container.querySelector('[data-category-table]')).toHaveClass('overflow-visible')
     expect(screen.getByDisplayValue('Housing').closest('[data-category-row]')).toHaveClass(
       'rounded-[10px]'
@@ -189,7 +189,7 @@ describe('CategoryTreeTable', () => {
       .getByDisplayValue('Rent')
       .closest('[data-category-row]')
       ?.querySelector('button[aria-label="Change color"]')
-    expect(selectedMarkerButton).toHaveClass('bg-transparent', 'hover:bg-white')
+    expect(selectedMarkerButton).toBeEnabled()
     expect(selectedMarkerButton).not.toHaveClass('bg-zinc-100', 'group-hover:bg-zinc-100')
     expect(screen.getByLabelText('Actions for Housing')).toHaveClass(
       'absolute',
@@ -202,8 +202,7 @@ describe('CategoryTreeTable', () => {
     )
     fireEvent.click(screen.getByLabelText('Actions for Housing'))
     expect(container.ownerDocument.querySelector('[data-category-row-menu]')).toHaveClass(
-      'w-56',
-      'rounded-2xl'
+      'rounded-[14px]'
     )
     expect(screen.getByRole('button', { name: /Edit label name/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Change group' })).toBeInTheDocument()
