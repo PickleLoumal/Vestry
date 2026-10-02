@@ -14,6 +14,8 @@ from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, TypeVar
 
+import sentry_sdk
+
 from vestry.attribution.contracts import (
     AnswerBlock,
     AnswerDocument,
@@ -27,13 +29,13 @@ from vestry.attribution.evaluation import (
     ShadowEvaluationInput,
     ShadowEvaluationRunner,
 )
+from vestry.infrastructure.sentry_telemetry import runtime_trace
 from vestry.logging import get_logger
 from vestry.orchestrator.tool_outcome import server_owned_proposal_group_id
 from vestry.runtime.contracts import (
     AnswerDocumentEvent,
     ArtifactEvent,
     ProviderAttemptSummary,
-    RetrievalEvent,
     RunCompletedEvent,
     RunError,
     RunFailedEvent,
@@ -198,6 +200,42 @@ class VestryLoop:
         emit_started: bool,
         pending_input_source: PendingTurnInputSource | None = None,
     ) -> TurnOutcome:
+        with runtime_trace(request) as span:
+            outcome = await self._execute(
+                request,
+                emitter=emitter,
+                emit_started=emit_started,
+                pending_input_source=pending_input_source,
+            )
+            code = outcome.error.code if outcome.error else None
+            span.set_status(
+                "ok"
+                if outcome.status is TurnStatus.COMPLETED
+                else "cancelled"
+                if code == "TURN_CANCELLED"
+                else "internal_error"
+            )
+            span.set_data("runtime.status", outcome.status.value)
+            if code:
+                span.set_data("error_code", code)
+                span.set_data("error.type", code)
+            logger.info(
+                "runtime_finished",
+                run_id=request.run_id,
+                session_id=request.session_id,
+                status=outcome.status.value,
+                error_code=code,
+            )
+            return outcome
+
+    async def _execute(
+        self,
+        request: TurnRequest,
+        *,
+        emitter: RunEventEmitter,
+        emit_started: bool,
+        pending_input_source: PendingTurnInputSource | None = None,
+    ) -> TurnOutcome:
         """Run the admitted request using an existing single-owner emitter.
 
         A coordinator may emit admission/preparation events first and then pass
@@ -242,7 +280,8 @@ class VestryLoop:
                 provider_registry=self._provider_registry,
                 allowed_skill_ids=turn_snapshot.allowed_skill_ids_for_turn(),
             )
-            plan = await prefetch.collect()
+            with sentry_sdk.start_span(op="runtime.admission", name="admission"):
+                plan = await prefetch.collect()
             admitted_metadata = thaw_json_object(request.metadata)
             admitted_metadata["turn_execution_kind"] = plan.execution_kind.value
             request = replace(request, metadata=admitted_metadata)
@@ -289,7 +328,8 @@ class VestryLoop:
             )
 
             stage = "verification"
-            verification = await self._services.verification(context, agent)
+            with sentry_sdk.start_span(op="runtime.verification", name="verification"):
+                verification = await self._services.verification(context, agent)
             verification = self._reconcile_proposal_anchors(agent, verification)
             record = verification.record
             emitter.emit(
@@ -512,6 +552,13 @@ class VestryLoop:
                 raise TypeError("ShadowEvaluationRunner.submit() must return a Task")
             self._shadow_tasks.add(task)
             evaluation = await task
+            logger.info(
+                "attribution_shadow_evaluation_completed",
+                run_id=outcome.request.run_id,
+                semantic_check_status=evaluation.tags.get("semantic_check_status"),
+                semantic_checks_completed=len(evaluation.semantic_checks),
+                checker_version=evaluation.checker_version,
+            )
             for failure in evaluation.failures:
                 logger.warning(
                     "attribution_shadow_evaluation_degraded",

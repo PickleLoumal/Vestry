@@ -9,7 +9,7 @@ import httpx
 import pytest
 from sentry_sdk.utils import event_from_exception
 
-from vestry.desktop.sentry import scrub_sentry_event
+from vestry.desktop.sentry import scrub_sentry_breadcrumb, scrub_sentry_event
 from vestry.infrastructure.clients.qwen_responses import QwenResponsesClient
 
 BULK_CONTENT = "BULK_" + "CONTENT_CANARY"
@@ -195,6 +195,68 @@ def test_structlog_exception_reaches_sdk_as_exception_not_only_a_string():
     assert payload["tags"]["stage"] == "verification"
     assert payload["contexts"]["log"]["event"] == "vestry_loop_failed"
     assert payload["exception"]["values"][0]["stacktrace"]["frames"]
+
+
+@pytest.mark.parametrize("event_level,expected", [(40, 0), (30, 1)])
+def test_warning_threshold_ablation_preserves_recovered_failure(event_level, expected):
+    import logging
+
+    import sentry_sdk
+    import structlog
+    from sentry_sdk.integrations.logging import LoggingIntegration
+    from sentry_sdk.transport import Transport
+
+    from vestry.logging import _wrap_for_formatter
+
+    envelopes = []
+
+    class MemoryTransport(Transport):
+        def capture_envelope(self, envelope):
+            envelopes.append(envelope)
+
+    logger = structlog.wrap_logger(
+        logging.getLogger("warning-ablation"), processors=[_wrap_for_formatter]
+    )
+    with sentry_sdk.init(
+        dsn="https://public@example.com/1",
+        transport=MemoryTransport,
+        default_integrations=False,
+        integrations=[LoggingIntegration(event_level=event_level)],
+        before_breadcrumb=scrub_sentry_breadcrumb,
+        before_send=scrub_sentry_event,
+        include_local_variables=False,
+        send_client_reports=False,
+    ):
+        try:
+            raise ValueError("Retryable provider failure")
+        except ValueError as exc:
+            logger.warning(
+                "provider_retry", error=str(exc), attempt=1, body=BULK_CONTENT
+            )
+        sentry_sdk.flush()
+    events = [envelope.get_event() for envelope in envelopes if envelope.get_event()]
+    assert len(events) == expected
+    if expected:
+        event = events[0]
+        assert event["level"] == "warning"
+        assert event["exception"]["values"][0]["type"] == "ValueError"
+        assert event["exception"]["values"][0]["stacktrace"]["frames"]
+        assert event["logentry"]["message"] == "provider_retry"
+        assert event["contexts"]["log"]["attempt"] == 1
+        assert BULK_CONTENT not in json.dumps(event)
+
+
+def test_log_boundary_respects_explicit_no_exception_and_success():
+    from vestry.logging import _wrap_for_formatter
+
+    try:
+        raise RuntimeError("unrelated active exception")
+    except RuntimeError:
+        for method, fields in [("info", {}), ("warning", {"exc_info": False})]:
+            _, kwargs = _wrap_for_formatter(
+                None, method, {"event": "control", **fields}
+            )
+            assert not kwargs.get("exc_info")
 
 
 @pytest.mark.asyncio

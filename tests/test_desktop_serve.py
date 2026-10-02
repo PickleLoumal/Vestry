@@ -53,13 +53,30 @@ def test_serve_import_does_not_materialize_settings() -> None:
     )
 
 
-def test_sentry_init_disables_sessions_profiles_logs_and_client_reports() -> None:
+def test_sentry_init_enables_scrubbed_diagnostics_without_profiles_or_sessions() -> None:
     source = inspect.getsource(serve._init_sentry)
 
     assert "auto_session_tracking=False" in source
     assert "profiles_sample_rate=0" in source
-    assert "enable_logs=False" in source
+    assert "enable_logs=True" in source
+    assert "before_send_log=scrub_sentry_log" in source
+    assert "before_send_transaction=scrub_sentry_event" in source
     assert "send_client_reports=False" in source
+
+
+def test_sentry_init_captures_warnings_without_sampling(monkeypatch) -> None:
+    import logging
+    from unittest.mock import Mock
+
+    import sentry_sdk
+
+    init = Mock()
+    monkeypatch.setenv("SENTRY_DSN", "https://public@example.com/1")
+    monkeypatch.setattr(sentry_sdk, "init", init)
+    serve._init_sentry()
+    options = init.call_args.kwargs
+    assert options["sample_rate"] == 1.0
+    assert options["integrations"][0]._handler.level == logging.WARNING
 
 
 class TestParseArgs:
@@ -101,7 +118,7 @@ class TestExportEnvironment:
         for var in (
             "VESTRY_RUNTIME_MODE",
             "LEDGER_DB_LOCAL_DSN",
-            "RAG_DB_LOCAL_DSN",
+            "RUNTIME_DB_LOCAL_DSN",
             "VESTRY_SESSION_SECRET",
             "VESTRY_USER_UPLOAD_ROOT",
             "MPLCONFIGDIR",
@@ -119,7 +136,7 @@ class TestExportEnvironment:
         )
         assert os.environ["VESTRY_RUNTIME_MODE"] == "local_app"
         assert os.environ["LEDGER_DB_LOCAL_DSN"].endswith("/vestry_ledger")
-        assert os.environ["RAG_DB_LOCAL_DSN"].endswith("/vestry_rag")
+        assert os.environ["RUNTIME_DB_LOCAL_DSN"].endswith("/vestry_rag")
         assert os.environ["VESTRY_SESSION_SECRET"]
         assert os.environ["VESTRY_USER_UPLOAD_ROOT"] == str(tmp_path / "uploads")
         assert os.environ["MPLCONFIGDIR"] == str(tmp_path / "cache" / "matplotlib")

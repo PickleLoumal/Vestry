@@ -71,7 +71,10 @@ const sentryPlugin =
         authToken: process.env.SENTRY_AUTH_TOKEN,
         org: process.env.SENTRY_ORG,
         project: process.env.SENTRY_RENDERER_PROJECT || process.env.SENTRY_PROJECT,
-        release: { name: process.env.VITE_SENTRY_RELEASE },
+        release: {
+          name: process.env.VITE_SENTRY_RELEASE,
+          setCommits: { auto: true, ignoreMissing: true },
+        },
         sourcemaps: { filesToDeleteAfterUpload: ['dist/**/*.map'] },
         telemetry: false,
       })

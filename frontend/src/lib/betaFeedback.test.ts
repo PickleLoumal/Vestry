@@ -18,6 +18,7 @@ vi.mock('@/shared/api/runtime', () => ({ isLocalAppMode: () => false }))
 
 vi.mock('@/lib/telemetry', () => ({
   captureTelemetryEvent: vi.fn(),
+  captureTelemetryFeedback: vi.fn(),
   getInstallationId: () => '00000000-0000-4000-8000-000000000001',
   getLastSentryEventId: () => null,
   getRecentTelemetryEvents: () => [],
@@ -25,6 +26,8 @@ vi.mock('@/lib/telemetry', () => ({
 
 describe('beta feedback outbox', () => {
   beforeEach(async () => {
+    const { captureTelemetryFeedback } = await import('./telemetry')
+    vi.mocked(captureTelemetryFeedback).mockClear()
     post.mockReset()
     randomUUID.mockReset()
     randomUUID.mockReturnValue('00000000-0000-4000-8000-000000000002')
@@ -54,6 +57,8 @@ describe('beta feedback outbox', () => {
       ownerId: 'user-a',
     })
 
+    const { captureTelemetryFeedback } = await import('./telemetry')
+    expect(captureTelemetryFeedback).not.toHaveBeenCalled()
     expect(receipt.state).toBe('queued_offline')
     expect(await listQueuedFeedback('user-a')).toEqual([
       expect.objectContaining({
@@ -61,6 +66,38 @@ describe('beta feedback outbox', () => {
         attempts: 0,
       }),
     ])
+  })
+
+  it('mirrors opted-in feedback once with the exact failed tool across hosted retries', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-09-28T10:00:00Z'))
+    const { captureTelemetryFeedback } = await import('./telemetry')
+    const { submitBetaFeedback, flushBetaFeedbackQueue } = await import('./betaFeedback')
+    post.mockRejectedValueOnce(new TypeError('offline'))
+    await submitBetaFeedback({
+      category: 'bug',
+      source: 'chat',
+      message: 'Tool failed.',
+      allowContact: false,
+      includeDiagnostics: true,
+      ownerId: 'user-a',
+      context: { sessionId: 'session-1', callId: 'call-1', toolName: 'analysis_exec' },
+    })
+    expect(captureTelemetryFeedback).toHaveBeenCalledWith('Tool failed.', {
+      feedbackId: '00000000-0000-4000-8000-000000000002',
+      sessionId: 'session-1',
+      callId: 'call-1',
+      toolName: 'analysis_exec',
+    })
+    vi.setSystemTime(new Date('2026-09-28T10:01:00Z'))
+    post.mockResolvedValueOnce({
+      id: 'server-id',
+      shortId: 'SERVER',
+      state: 'received',
+      createdAt: '2026-09-28T10:01:00Z',
+    })
+    await flushBetaFeedbackQueue('user-a')
+    expect(captureTelemetryFeedback).toHaveBeenCalledTimes(1)
   })
 
   it('surfaces a permanent function response instead of mislabeling it as offline', async () => {

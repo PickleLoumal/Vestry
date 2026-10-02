@@ -220,7 +220,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
               />
               <PreferenceRow
                 title="Send crash reports"
-                description="Share scrubbed technical details when Vestry crashes. Screenshots, minidumps, local file paths, conversations, and free-form financial values are excluded."
+                description="Share errors, runtime traces, and structured logs linked to your account, including tool call IDs, timings, file paths, and stack traces. Credentials, conversation bodies, screenshots, and minidumps are excluded."
                 checked={privacyPreferences.crashReports}
                 onCheckedChange={(checked) =>
                   setPrivacyPreferences((current) => ({ ...current, crashReports: checked }))
@@ -321,7 +321,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
               <div className="space-y-1">
                 <PreferenceRow
                   title="Include diagnostics"
-                  description="App version, system details, error codes, and recent allowlisted event names only."
+                  description="Attach app and error details. When crash reporting is enabled, also send this feedback text and available session/tool IDs to Sentry for investigation."
                   checked={includeDiagnostics}
                   onCheckedChange={setIncludeDiagnostics}
                 />

@@ -97,6 +97,10 @@ _BULK_KEYS = {
     "completion",
     "messages",
     "attachments",
+    "gen_ai.input.messages",
+    "gen_ai.output.messages",
+    "gen_ai.tool.call.arguments",
+    "gen_ai.tool.call.result",
 }
 _TEXT_RULES = (
     (re.compile(r"\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+", re.I), r"\1 [Filtered]"),
@@ -139,6 +143,21 @@ def _redact(value: Any, seen: set[int] | None = None) -> Any:
     if value is None or isinstance(value, (int, float, bool)):
         return value
     return _redact(str(value))
+
+
+def scrub_sentry_breadcrumb(
+    breadcrumb: dict[str, Any], hint: dict[str, Any]
+) -> dict[str, Any]:
+    # The SDK otherwise stringifies structlog dictionaries before storing them;
+    # retain their structure so bulk-field removal also works on breadcrumbs.
+    record = hint.get("log_record")
+    message = getattr(record, "msg", None)
+    if isinstance(message, dict):
+        breadcrumb["message"] = str(message.get("event", record.name))
+        breadcrumb["data"] = {
+            key: value for key, value in message.items() if key != "exc_info"
+        }
+    return _redact(breadcrumb)
 
 
 def scrub_sentry_event(
@@ -184,11 +203,36 @@ def scrub_sentry_event(
         contexts["log"] = {
             key: value for key, value in log_message.items() if key != "exc_info"
         }
-        for key in ("run_id", "session_id", "stage", "user_id", "request_id"):
+        # Do not ship a second stringified copy of the structured payload: it
+        # bypasses structural bulk-field removal and fragments issue grouping.
+        event["logentry"] = {"message": str(log_message.get("event", log_record.name))}
+        for key in (
+            "run_id",
+            "session_id",
+            "stage",
+            "user_id",
+            "request_id",
+            "tool_name",
+            "call_id",
+            "tool_ref",
+            "provider_turn",
+            "error_code",
+            "kind",
+            "provider",
+            "model",
+        ):
             if isinstance(log_message.get(key), (str, int)):
                 tags[key] = log_message[key]
         if isinstance(log_message.get("event"), str):
             tags["log_event"] = log_message["event"]
+        if log_message.get("event") == "tool_invocation_completed" and log_message.get(
+            "error_code"
+        ):
+            event["fingerprint"] = [
+                "{{ default }}",
+                str(log_message.get("tool_name")),
+                str(log_message["error_code"]),
+            ]
     from vestry.orchestrator import runtime_context
 
     run_context = {
@@ -204,6 +248,7 @@ def scrub_sentry_event(
         contexts["run"] = {
             key: value for key, value in run_context.items() if value is not None
         }
+        tags.update(contexts["run"])
     actor = run_context["user_id"] or tags.get("user_id")
     if actor:
         try:

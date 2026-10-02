@@ -38,10 +38,12 @@ export function PrivacyNoticePage() {
           <strong>Settings → Privacy and diagnostics</strong>.
         </p>
         <p>
-          When enabled, Vestry sends product metrics or detailed error reports to Sentry&apos;s
-          Germany-hosted service. Error reports can include your account ID and username, original
+          When enabled, Vestry sends product metrics or detailed errors, runtime execution traces,
+          and structured diagnostic logs to Sentry&apos;s Germany-hosted service. Error reports
+          can include your account ID and username, original
           exception messages, API error responses, operation history, request and run identifiers,
-          file paths, and stack traces with source context. Exception text may contain values
+          tool names and call IDs, model usage, execution timings, file paths, and stack traces
+          with source context. Exception text may contain values
           involved in the failure. Credentials are filtered; request bodies, local variables,
           uploaded files, screen recordings, screenshots, and memory dumps are excluded. Sentry
           events are configured for a 30-day retention period.
@@ -51,7 +53,9 @@ export function PrivacyNoticePage() {
       <LegalSection title="Feedback">
         <p>
           Feedback is sent only when you choose to submit it. It can include the category, message,
-          app version, and any diagnostics you review and attach. Do not include passwords, account
+          app version, and any diagnostics you review and attach. If you attach diagnostics and
+          enable crash reporting, a copy of your submitted feedback text and available session/tool
+          references also goes to Sentry. Do not include passwords, account
           numbers, API keys, or information that is not needed to understand your request.
         </p>
         <p>

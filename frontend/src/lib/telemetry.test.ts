@@ -4,6 +4,8 @@ const scopeMock = vi.hoisted(() => ({ clearBreadcrumbs: vi.fn(), setLastEventId:
 
 const sentryMock = vi.hoisted(() => ({
   captureException: vi.fn(() => 'event-id'),
+  captureFeedback: vi.fn(() => 'feedback-id'),
+  logger: { info: vi.fn(), error: vi.fn() },
   addBreadcrumb: vi.fn(),
   getIsolationScope: vi.fn(() => scopeMock),
   init: vi.fn(),
@@ -62,6 +64,22 @@ describe('desktop telemetry', () => {
     })
     expect(localStorage.getItem('vestry_privacy_notice_v1')).toBe('accepted')
     expect(sentryMock.init).toHaveBeenCalledOnce()
+    const options = (
+      sentryMock.init.mock.calls[0] as unknown as [
+        {
+          sampleRate: number
+          integrations: (items: { name: string }[]) => { name: string }[]
+        },
+      ]
+    )[0]
+    expect(options.sampleRate).toBe(1)
+    expect(
+      options.integrations([
+        { name: 'Dedupe' },
+        { name: 'BrowserSession' },
+        { name: 'GlobalHandlers' },
+      ])
+    ).toEqual([{ name: 'GlobalHandlers' }])
   })
 
   it('does not migrate cached renderer consent into a fresh Electron profile', async () => {
@@ -216,9 +234,89 @@ describe('desktop telemetry', () => {
       request_id: 'request-123',
     })
     expect(sentryMock.captureException).toHaveBeenLastCalledWith(error, {
-      tags: { error_code: 'renderer_tree_failed' },
+      tags: { error_code: 'renderer_tree_failed', request_id: 'request-123' },
       contexts: { operation: { componentStack: 'ProposalReviewCard', request_id: 'request-123' } },
     })
+    expect(sentryMock.logger.error).toHaveBeenLastCalledWith('renderer_tree_failed', {
+      error_code: 'renderer_tree_failed',
+      request_id: 'request-123',
+      event_id: 'event-id',
+    })
+  })
+
+  it('scrubs structured logs and drops them after diagnostic consent is revoked', async () => {
+    const telemetry = await import('./telemetry')
+    await telemetry.setTelemetryPreferences({
+      productAnalytics: false,
+      crashReports: true,
+      includeDiagnosticsByDefault: false,
+    })
+    const options = sentryMock.init.mock.calls[0][0] as { beforeSendLog: (log: unknown) => unknown }
+    const log = {
+      message: 'failed api_key=SECRET',
+      attributes: { call_id: 'call-1', api_key: 'SECRET', prompt: 'PRIVATE_PROMPT' },
+    }
+    expect(options.beforeSendLog(log)).toEqual({
+      message: 'failed api_key=[Filtered]',
+      attributes: { call_id: 'call-1', api_key: '[Filtered]' },
+    })
+    await telemetry.setTelemetryPreferences({
+      productAnalytics: false,
+      crashReports: false,
+      includeDiagnosticsByDefault: false,
+    })
+    expect(options.beforeSendLog(log)).toBeNull()
+  })
+
+  it('links opt-in feedback to explicit references and never guesses the last error', async () => {
+    const telemetry = await import('./telemetry')
+    expect(
+      telemetry.captureTelemetryFeedback('Tool failed', { feedbackId: 'feedback-1' })
+    ).toBeNull()
+    await telemetry.setTelemetryPreferences({
+      productAnalytics: false,
+      crashReports: true,
+      includeDiagnosticsByDefault: false,
+    })
+    telemetry.captureTelemetryFeedback('Tool failed', {
+      feedbackId: 'feedback-1',
+      sessionId: 'session-1',
+      callId: 'call-1',
+      toolName: 'analysis_exec',
+    })
+    expect(sentryMock.captureFeedback).toHaveBeenCalledWith(
+      {
+        message: 'Tool failed',
+        associatedEventId: undefined,
+        source: 'vestry-beta-feedback',
+        tags: {
+          feedback_id: 'feedback-1',
+          session_id: 'session-1',
+          call_id: 'call-1',
+          tool_name: 'analysis_exec',
+        },
+      },
+      { includeReplay: false }
+    )
+    expect(sentryMock.lastEventId).not.toHaveBeenCalled()
+  })
+
+  it('does not throw into feedback submission when the Sentry SDK fails', async () => {
+    const telemetry = await import('./telemetry')
+    await telemetry.setTelemetryPreferences({
+      productAnalytics: false,
+      crashReports: true,
+      includeDiagnosticsByDefault: false,
+    })
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    sentryMock.captureFeedback.mockImplementationOnce(() => {
+      throw new Error('SDK failed')
+    })
+    expect(
+      telemetry.captureTelemetryFeedback('Tool failed', { feedbackId: 'feedback-1' })
+    ).toBeNull()
+    expect(warning).toHaveBeenCalledWith('Sentry feedback capture failed', expect.any(Error))
+    warning.mockRestore()
   })
 
   it('sends allowlisted product and AI aggregates through Sentry Metrics', async () => {

@@ -2182,6 +2182,7 @@ class ModelToolLoop:
             selected_final_item: _AssistantItemState | None = None
             final_candidate_item_id: str | None = None
             active_web_searches: dict[str, ResponseWebSearchActivity] = {}
+            native_search_spans: dict[str, Span] = {}
             terminal_web_searches: dict[str, ResponseWebSearchActivity] = {}
             last_completed: ResponseCompleted | None = None
 
@@ -2378,7 +2379,48 @@ class ModelToolLoop:
                 status: Literal["started", "completed", "failed"] | None = None,
                 error: str | None = None,
                 _provider_turn: int = turn_index,
+                _native_spans: dict[str, Span] = native_search_spans,
             ) -> RuntimeWebSearchActivity:
+                terminal_status = status or activity.status
+                span = _native_spans.get(activity.item_id)
+                if span is None:
+                    span = sentry_sdk.start_span(
+                        op="gen_ai.execute_tool", name="execute_tool web_search"
+                    )
+                    for key, value in {
+                        "gen_ai.operation.name": "execute_tool",
+                        "gen_ai.tool.name": "web_search",
+                        "gen_ai.tool.call.id": activity.item_id,
+                        "call_id": activity.item_id,
+                        "provider_turn": _provider_turn,
+                        "tool.source": "provider_native",
+                        "gen_ai.agent.name": "Vestry",
+                    }.items():
+                        span.set_data(key, value)
+                    _native_spans[activity.item_id] = span
+                if terminal_status != "started":
+                    failed = terminal_status == "failed"
+                    span.set_status("internal_error" if failed else "ok")
+                    span.set_data("tool.outcome", terminal_status)
+                    if failed:
+                        span.set_data("error.type", "native_web_search_failed")
+                    with sentry_sdk.new_scope() as scope:
+                        scope.span = span
+                        log = logger.error if failed else logger.info
+                        log(
+                            "tool_invocation_completed",
+                            tool_name="web_search",
+                            call_id=activity.item_id,
+                            provider_turn=_provider_turn,
+                            stage="native_tool_execution",
+                            kind=terminal_status,
+                            error_code="native_web_search_failed" if failed else None,
+                            error_message=(
+                                error if error is not None else activity.error
+                            ),
+                        )
+                    span.finish()
+                    _native_spans.pop(activity.item_id, None)
                 return RuntimeWebSearchActivity(
                     provider_item_id=activity.item_id,
                     provider_turn=_provider_turn,
@@ -2509,6 +2551,7 @@ class ModelToolLoop:
                 try:
                     while True:
                         attempt_id: int | None = None
+                        provider_span: Span | None = None
                         completed_receipt: ResponseCompleted | None = None
                         try:
                             candidate_model = candidate_models[candidate_index]
@@ -2522,71 +2565,110 @@ class ModelToolLoop:
                                     retry_of_attempt_id=retry_of_attempt_id,
                                 )
                             retry_of_attempt_id = None
-                            provider_stream = await self._client.create(
-                                **request_kwargs
-                            )
-                            async for provider_item in coalesce_response_stream(
-                                provider_stream
+                            with (
+                                sentry_sdk.new_scope(),
+                                sentry_sdk.start_span(
+                                    op="gen_ai.chat", name=f"chat {candidate_model}"
+                                ) as provider_span,
                             ):
-                                if isinstance(provider_item, ResponseToolCall):
-                                    provider_tool_observed = True
-                                if isinstance(provider_item, ResponseCompleted):
-                                    completed_receipt = provider_item
-                                if not provider_event_observed:
-                                    provider_event_observed = True
-                                    active_model = candidate_model
-                                    if latency_run_id_for_turn is not None:
-                                        run_latency_registry.mark(
-                                            latency_run_id_for_turn,
-                                            "first_provider_byte",
-                                            attributes={
-                                                "provider": (
-                                                    request_provider_for_turn
-                                                    or "unknown"
-                                                ),
-                                                "model": candidate_model,
-                                                "provider_byte_source": (
-                                                    "first_normalized_event"
-                                                ),
-                                            },
-                                        )
-                                await event_queue.put(("provider", provider_item))
-                            if completed_receipt is not None:
-                                disposition = _response_terminal_disposition(
-                                    completed_receipt
+                                for key, value in {
+                                    "gen_ai.operation.name": "chat",
+                                    "gen_ai.agent.name": "Vestry",
+                                    "gen_ai.response.streaming": True,
+                                    "gen_ai.provider.name": (
+                                        request_provider_for_turn or "unknown"
+                                    ),
+                                    "gen_ai.request.model": candidate_model,
+                                    "provider_turn": provider_turn_for_turn,
+                                    "retry_attempt": attempt,
+                                }.items():
+                                    provider_span.set_data(key, value)
+                                provider_stream = await self._client.create(
+                                    **request_kwargs
                                 )
-                                if disposition != "completed":
-                                    raise ProviderGenerationError(
-                                        completed_receipt.finish_reason or "unknown",
-                                        terminal_status=disposition,
+                                async for provider_item in coalesce_response_stream(
+                                    provider_stream
+                                ):
+                                    if isinstance(provider_item, ResponseToolCall):
+                                        provider_tool_observed = True
+                                    if isinstance(provider_item, ResponseCompleted):
+                                        completed_receipt = provider_item
+                                    if not provider_event_observed:
+                                        provider_event_observed = True
+                                        active_model = candidate_model
+                                        if latency_run_id_for_turn is not None:
+                                            run_latency_registry.mark(
+                                                latency_run_id_for_turn,
+                                                "first_provider_byte",
+                                                attributes={
+                                                    "provider": (
+                                                        request_provider_for_turn
+                                                        or "unknown"
+                                                    ),
+                                                    "model": candidate_model,
+                                                    "provider_byte_source": (
+                                                        "first_normalized_event"
+                                                    ),
+                                                },
+                                            )
+                                    await event_queue.put(("provider", provider_item))
+                                if completed_receipt is not None:
+                                    disposition = _response_terminal_disposition(
+                                        completed_receipt
                                     )
-                            if attempt_id is not None:
-                                run_usage_registry.finish_provider_attempt(
-                                    attempt_run_id_for_turn or "",
-                                    attempt_id,
-                                    status=(
-                                        "completed"
-                                        if completed_receipt is not None
-                                        else "failed"
-                                    ),
-                                    usage_reported=bool(
-                                        completed_receipt is not None
-                                        and completed_receipt.usage_reported
-                                    ),
-                                    usage=(
-                                        completed_receipt.usage
-                                        if completed_receipt is not None
-                                        and completed_receipt.usage_reported
-                                        else None
-                                    ),
+                                    if disposition != "completed":
+                                        raise ProviderGenerationError(
+                                            completed_receipt.finish_reason
+                                            or "unknown",
+                                            terminal_status=disposition,
+                                        )
+                                if attempt_id is not None:
+                                    run_usage_registry.finish_provider_attempt(
+                                        attempt_run_id_for_turn or "",
+                                        attempt_id,
+                                        status=(
+                                            "completed"
+                                            if completed_receipt is not None
+                                            else "failed"
+                                        ),
+                                        usage_reported=bool(
+                                            completed_receipt is not None
+                                            and completed_receipt.usage_reported
+                                        ),
+                                        usage=(
+                                            completed_receipt.usage
+                                            if completed_receipt is not None
+                                            and completed_receipt.usage_reported
+                                            else None
+                                        ),
+                                    )
+                                if completed_receipt is None:
+                                    raise RuntimeError(
+                                        "Provider stream ended without a terminal "
+                                        "ResponseCompleted receipt"
+                                    )
+                                provider_span.set_status("ok")
+                                provider_span.set_data(
+                                    "gen_ai.response.id", completed_receipt.response_id
                                 )
-                            if completed_receipt is None:
-                                raise RuntimeError(
-                                    "Provider stream ended without a terminal "
-                                    "ResponseCompleted receipt"
-                                )
+                                if completed_receipt.usage_reported:
+                                    for source, target in {
+                                        "input_tokens": "gen_ai.usage.input_tokens",
+                                        "output_tokens": "gen_ai.usage.output_tokens",
+                                        "cached_input_tokens": (
+                                            "gen_ai.usage.cache_read.input_tokens"
+                                        ),
+                                        "reasoning_tokens": (
+                                            "gen_ai.usage.reasoning.output_tokens"
+                                        ),
+                                    }.items():
+                                        value = completed_receipt.usage.get(source)
+                                        if value is not None:
+                                            provider_span.set_data(target, value)
                             return
                         except BaseException as exc:
+                            if provider_span is not None:
+                                provider_span.set_data("error.type", type(exc).__name__)
                             if attempt_id is not None:
                                 run_usage_registry.finish_provider_attempt(
                                     attempt_run_id_for_turn or "",

@@ -130,8 +130,24 @@ def _shorten_logger_name(logger: Any, method_name: str, event_dict: dict) -> dic
 
 
 def _wrap_for_formatter(logger: Any, method_name: str, event_dict: dict) -> tuple:
+    try:
+        from vestry.infrastructure.sentry_telemetry import emit_diagnostic_log
+
+        emit_diagnostic_log(method_name, event_dict)
+    except Exception as exc:
+        # Diagnostics must not abort the operation being diagnosed. Preserve the
+        # failure in the original local record without recursively logging it.
+        event_dict["sentry_log_error"] = f"{type(exc).__name__}: {exc}"
     # Pass the original exception to stdlib/Sentry before the console formatter
     # turns it into text. Keep the event dict for existing JSON/pretty output.
+    if (
+        "exc_info" not in event_dict
+        and method_name in {"warning", "warn", "error", "critical", "exception"}
+        and sys.exc_info()[0] is not None
+    ):
+        # Recovered failures commonly log only error=str(exc). Preserve the
+        # active chain at this shared boundary; respect explicit exc_info=False.
+        event_dict["exc_info"] = sys.exc_info()
     args, kwargs = structlog.stdlib.ProcessorFormatter.wrap_for_formatter(
         logger, method_name, event_dict
     )

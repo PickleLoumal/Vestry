@@ -63,23 +63,39 @@ def _init_sentry() -> None:
     dsn = os.environ.get("SENTRY_DSN", "").strip()
     if not dsn:
         return
+    import logging
+
     import sentry_sdk
+    from sentry_sdk.integrations.logging import LoggingIntegration
+
+    from vestry.infrastructure.sentry_telemetry import (
+        sample_runtime_trace,
+        scrub_sentry_log,
+    )
 
     sentry_sdk.init(
         dsn=dsn,
         environment=os.environ.get("SENTRY_ENVIRONMENT", "beta"),
         release=os.environ.get("SENTRY_RELEASE") or None,
+        # Recovered provider failures and runtime degradations are warnings.
+        integrations=[LoggingIntegration(event_level=logging.WARNING, sentry_logs_level=None)],
+        sample_rate=1.0,
         auto_session_tracking=False,
-        enable_logs=False,
+        enable_logs=True,
         profiles_sample_rate=0,
         send_client_reports=False,
         send_default_pii=False,
-        traces_sample_rate=0,
+        traces_sampler=sample_runtime_trace,
+        trace_propagation_targets=[],
         include_local_variables=False,
+        attach_stacktrace=True,
         max_request_body_size="never",
         max_breadcrumbs=100,
         max_value_length=16384,
         before_send=scrub_sentry_event,
+        before_breadcrumb=scrub_sentry_breadcrumb,
+        before_send_transaction=scrub_sentry_event,
+        before_send_log=scrub_sentry_log,
     )
 
 
