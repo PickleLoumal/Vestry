@@ -120,7 +120,7 @@ export function AccountCardArtPicker({
           Change card face
         </Button>
       </DialogTrigger>
-      <VestryLightDialogContent className="flex max-h-[min(820px,90dvh)] flex-col text-zinc-900">
+      <VestryLightDialogContent className="flex max-h-[min(820px,90dvh)] flex-col text-zinc-900 supports-[corner-shape:squircle]:rounded-[32.4px] supports-[corner-shape:squircle]:[corner-shape:squircle] sm:supports-[corner-shape:squircle]:rounded-[32.4px]">
         <div className="shrink-0 px-6 pt-5 pb-2">
           <div className="flex items-center gap-3">
             <DialogTitle className="shrink-0 text-base font-medium">Card face</DialogTitle>

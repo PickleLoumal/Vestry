@@ -1,5 +1,5 @@
 import { formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
-import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
+import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
 import { VestrySelectionMenuOption } from '@/components/ui/vestry-selection-menu'
 import type { ComponentProps } from 'react'
 
@@ -17,7 +17,7 @@ type OptionButtonProps = Omit<
 
 /**
  * Left-icon Vestry selection row for accounts — same variant as @-mention account picks:
- * network mark · name · masked last4 · optional check.
+ * card thumbnail · name · masked last4 · optional check.
  */
 export function AccountVestrySelectionOption({
   account,
@@ -31,7 +31,12 @@ export function AccountVestrySelectionOption({
 
   return (
     <VestrySelectionMenuOption
-      icon={<AccountNetworkMark account={account} muted />}
+      icon={
+        <AccountCardThumbnail
+          account={{ ...account, card_network: account.card_network ?? null }}
+          width={20}
+        />
+      }
       label={account.name}
       value={maskedLast4 ? (
         <span className="inline-flex items-center gap-1 align-middle leading-none">

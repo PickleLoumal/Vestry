@@ -440,7 +440,7 @@ export function InstallmentCreateForm({
       }}
       title={mode === 'edit' ? 'Edit installment' : 'Create installment'}
       appearance="account"
-      maxWidthClassName="max-w-[640px]"
+      maxWidthClassName="max-w-[640px] supports-[corner-shape:squircle]:rounded-[32.4px] supports-[corner-shape:squircle]:[corner-shape:squircle] sm:supports-[corner-shape:squircle]:rounded-[32.4px]"
       onSubmit={handleSubmit}
       dismissDisabled={isPreviewPending}
       footer={

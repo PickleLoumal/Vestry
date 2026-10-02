@@ -18,7 +18,9 @@ import { ArrowDown01Icon, ArrowUp01Icon } from '../common/sharpArrowIcons'
 import { Popover, PopoverContent, PopoverTrigger } from './popover'
 
 /** Shared surface for Popover content and caret-anchored shells (e.g. @-mentions). */
-export const vestrySelectionMenuRadiusClassName = 'rounded-[14px]'
+// Expand the corner region for a continuous curve; retain 14px on older engines.
+export const vestrySelectionMenuRadiusClassName =
+  'rounded-[14px] sm:rounded-[14px] supports-[corner-shape:squircle]:rounded-[25.2px] sm:supports-[corner-shape:squircle]:rounded-[25.2px] supports-[corner-shape:squircle]:[corner-shape:squircle]'
 
 export const vestrySelectionMenuOptionClassName = '-mx-2 flex h-7 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[-0.01em] text-zinc-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300'
 
@@ -578,6 +580,7 @@ export function VestrySelectionMenuSeparator({ className }: { className?: string
 /** Root-menu cascade row: Label · value › (keeps root visible; submenu flies out) */
 export function VestrySelectionMenuNavRow({
   label,
+  icon,
   value,
   active = false,
   onSelect,
@@ -586,6 +589,7 @@ export function VestrySelectionMenuNavRow({
   ...buttonProps
 }: {
   label: string
+  icon?: ReactNode
   value: string
   active?: boolean
   onSelect: () => void
@@ -605,6 +609,9 @@ export function VestrySelectionMenuNavRow({
       onMouseEnter={onHover}
       {...buttonProps}
     >
+      {icon != null ? (
+        <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>{icon}</span>
+      ) : null}
       <span className="shrink-0 text-zinc-900">{label}</span>
       <span className="min-w-0 flex-1 truncate text-right text-zinc-400">{value}</span>
       <ChevronRight className="size-3.5 shrink-0 text-zinc-400" strokeWidth={1.75} aria-hidden />
@@ -734,7 +741,8 @@ export function VestrySelectionMenuCascade({
       className={cn(
         // Labeled flyouts: keep top air for the section label; use pb-1 so the
         // last option does not sit on an empty cushion (same as Content shell).
-        'absolute z-50 w-[210px] overflow-y-auto overscroll-contain rounded-[14px] border border-zinc-200/90 bg-white px-3 pt-2.5 pb-1 text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.05),0_14px_36px_rgba(0,0,0,0.12)]',
+        'absolute z-50 w-[210px] overflow-y-auto overscroll-contain border border-zinc-200/90 bg-white px-3 pt-2.5 pb-1 text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.05),0_14px_36px_rgba(0,0,0,0.12)]',
+        vestrySelectionMenuRadiusClassName,
         resolvedStackIndex === 0 &&
           (resolvedSide === 'left' ? 'right-full mr-4' : 'left-full ml-4'),
         resolvedStackIndex > 0 && 'z-[60]',

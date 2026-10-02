@@ -60,6 +60,19 @@
   transition: transform 160ms ease-out, box-shadow 160ms ease-out;
 }
 
+/* Expand the corner region by 1.8 while preserving proportional card geometry. */
+@supports (corner-shape: squircle) {
+  .account-card-face--vestry,
+  .account-card-flip-trigger {
+    border-radius: 6.75% / 10.71%;
+    corner-shape: squircle;
+  }
+
+  .account-card-thumbnail {
+    border-radius: 3.6px;
+  }
+}
+
 .vestry-holdings-row:hover .account-card-thumbnail,
 .account-card-thumbnail:hover,
 a:focus-visible .account-card-thumbnail {
@@ -111,6 +124,7 @@ a:focus-visible .account-card-thumbnail {
   user-select: none;
   pointer-events: none;
   border-radius: inherit;
+  corner-shape: inherit;
 }
 
 .account-card-back-microprint {

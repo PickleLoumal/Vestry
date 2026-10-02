@@ -143,6 +143,7 @@ export function VestryAccountPill({
   textClassName,
   last4ClassName,
   compactLast4 = false,
+  leading,
   trailing,
   fallbackToText = true,
 }: {
@@ -161,6 +162,8 @@ export function VestryAccountPill({
   last4ClassName?: string
   /** Drop the decorative mask when the pill is rendered in a constrained table cell. */
   compactLast4?: boolean
+  /** Optional account preview replacing the network mark. */
+  leading?: ReactNode
   /** Optional control affordance rendered after the account identity, such as a selection chevron. */
   trailing?: ReactNode
   fallbackToText?: boolean
@@ -186,11 +189,13 @@ export function VestryAccountPill({
           className
         )}
       >
-        <AccountNetworkMark
-          account={{ name: accountLabel || null, card_network: network }}
-          iconSize={VESTRY_ACCOUNT_PILL_ICON_SIZE[size]}
-          className={cn(muted && 'opacity-45 grayscale', logoClassName)}
-        />
+        {leading ?? (
+          <AccountNetworkMark
+            account={{ name: accountLabel || null, card_network: network }}
+            iconSize={VESTRY_ACCOUNT_PILL_ICON_SIZE[size]}
+            className={cn(muted && 'opacity-45 grayscale', logoClassName)}
+          />
+        )}
         {accountLabel ? (
           <span className={cn('min-w-0 max-w-[16rem] flex-1 truncate', textClassName)}>
             {accountLabel}
@@ -217,7 +222,7 @@ export function VestryAccountPill({
   const displayValue = formatAccountCardPillLabel({ value, cardLast4 })
   if (!displayValue) return null
 
-  if (resolvedNetwork === 'generic' && fallbackToText) {
+  if (resolvedNetwork === 'generic' && fallbackToText && leading == null) {
     return <>{displayValue}</>
   }
 
@@ -234,13 +239,14 @@ export function VestryAccountPill({
         className
       )}
     >
-      {resolvedNetwork !== 'generic' ? (
-        <AccountNetworkMark
-          account={{ name: accountLabel || null, card_network: resolvedNetwork }}
-          iconSize={VESTRY_ACCOUNT_PILL_ICON_SIZE[size]}
-          className={cn(muted && 'opacity-45 grayscale', logoClassName)}
-        />
-      ) : null}
+      {leading ??
+        (resolvedNetwork !== 'generic' ? (
+          <AccountNetworkMark
+            account={{ name: accountLabel || null, card_network: resolvedNetwork }}
+            iconSize={VESTRY_ACCOUNT_PILL_ICON_SIZE[size]}
+            className={cn(muted && 'opacity-45 grayscale', logoClassName)}
+          />
+        ) : null)}
       <span className={cn(textClassName, last4ClassName)}>
         <AccountPillValue value={displayValue} size={size} />
       </span>

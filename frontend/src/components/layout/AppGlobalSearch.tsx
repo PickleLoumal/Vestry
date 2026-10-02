@@ -1,3 +1,4 @@
+import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { InstallmentProgressRing } from '@/components/installments/InstallmentProgressRing'
 import { buildSettingsSections } from '@/components/layout/settingsNavigation'
@@ -17,6 +18,7 @@ import { vestrySelectionMenuShellClassName } from '@/components/ui/vestry-select
 import { useCategories } from '@/features/categories/hooks'
 import { cn } from '@/lib/utils'
 import { customFetch } from '@/shared/api'
+import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
 import type {
   GlobalSearchItem,
   GlobalSearchResponse,
@@ -203,6 +205,11 @@ function AppGlobalSearchContent({
   const [selectedTransactionId, setSelectedTransactionId] = useState<string | null>(null)
   const debouncedQuery = useDebouncedValue(query.trim(), 180)
   const categoriesQuery = useCategories()
+  const accountsQuery = useListAccountsAccountsGet(undefined, { query: { enabled: open } })
+  const accountsById = useMemo(
+    () => new Map((accountsQuery.data?.data ?? []).map((account) => [account.id, account])),
+    [accountsQuery.data?.data]
+  )
   const searchQuery = useQuery({
     queryKey: ['global-search', debouncedQuery],
     queryFn: ({ signal }) => fetchGlobalSearch(debouncedQuery, signal),
@@ -318,14 +325,15 @@ function AppGlobalSearchContent({
         className={cn(
           'electron-no-drag pointer-events-auto flex items-center text-left text-[13px] tracking-[-0.01em] transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
           triggerAppearance === 'icon'
-            ? 'size-7 justify-center rounded-[10px] bg-transparent text-zinc-500 hover:bg-zinc-200/40 hover:text-zinc-900'
+            ? 'sidebar-icon-button'
             : 'h-8 gap-2 rounded-full border border-zinc-200/80 bg-white text-zinc-400 shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:text-zinc-600',
           triggerAppearance === 'field' && (collapsed ? 'w-8 justify-center px-0' : 'w-full px-3')
         )}
         aria-label="Search Vestry"
         aria-keyshortcuts="Meta+K Control+K"
+        title="Search Vestry · ⌘K"
       >
-        <HugeiconsIcon icon={Search01Icon} size={14} strokeWidth={1.7} aria-hidden />
+        <HugeiconsIcon icon={Search01Icon} size={16} strokeWidth={1.6} aria-hidden />
         {collapsed || triggerAppearance === 'icon' ? null : (
           <>
             <span className="min-w-0 flex-1 truncate">Search Vestry</span>
@@ -351,7 +359,7 @@ function AppGlobalSearchContent({
           <Command
             shouldFilter={false}
             loop
-            className="rounded-[13px] bg-white [&_[cmdk-input-wrapper]]:border-0"
+            className="rounded-none bg-white [&_[cmdk-input-wrapper]]:border-0"
           >
             <CommandInput
               ref={inputRef}
@@ -423,7 +431,16 @@ function AppGlobalSearchContent({
                           onSelect={() => handleSelect(item)}
                           className={COMMAND_ITEM_CLASS_NAME}
                         >
-                          {installmentProgress ? (
+                          {item.entity === 'account' ? (
+                            <AccountCardThumbnail
+                              account={accountsById.get(item.id) ?? {
+                                id: item.id,
+                                name: item.title,
+                                card_network: null,
+                              }}
+                              width={20}
+                            />
+                          ) : installmentProgress ? (
                             <InstallmentProgressRing
                               current={installmentProgress.installments_paid}
                               total={installmentProgress.installments_total}

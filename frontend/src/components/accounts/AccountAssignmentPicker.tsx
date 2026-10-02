@@ -1,5 +1,5 @@
 import { formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
-import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
+import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
 import {
   VestryAccountPill,
   type VestryAccountPillSize,
@@ -33,7 +33,7 @@ export type AccountAssignmentLedgerAccount = {
 export type AccountAssignmentIdentity = Pick<
   AccountAssignmentLedgerAccount,
   'name' | 'card_last4' | 'card_network'
->
+> & { id?: string }
 
 export type AccountAssignmentPickOption = {
   id: string
@@ -44,7 +44,7 @@ export type AccountAssignmentPickOption = {
 }
 
 /**
- * CSV / Account-detail account pill: white MetaFilled shell with network logo,
+ * CSV / Account-detail account pill: outlined shell with card thumbnail,
  * name, masked last4, and chevron — or dashed add when empty.
  */
 export function AccountAssignmentPicker({
@@ -105,19 +105,29 @@ export function AccountAssignmentPicker({
           type="button"
           aria-label={ariaLabel ?? label}
           disabled={disabled}
-          className="group inline-flex min-w-0 max-w-full overflow-hidden rounded-full border-0 bg-transparent p-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+          className="group inline-flex min-w-0 max-w-full overflow-visible rounded-full border-0 bg-transparent p-0 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <VestryAccountPill
             value={label}
             accountName={label}
             cardLast4={filled ? selectedAccount?.card_last4 : null}
             network={filled ? selectedAccount?.card_network : 'generic'}
+            leading={filled ? (
+              <AccountCardThumbnail
+                account={{
+                  id: selectedAccount?.id ?? '',
+                  name: selectedAccount?.name ?? label,
+                  card_network: selectedAccount?.card_network ?? null,
+                }}
+                width={20}
+              />
+            ) : undefined}
             variant="account"
             size={resolvedSize}
             compactLast4={compact}
             style={vestryAccountPillStyle(resolvedSize, { selection: true })}
             interactive
-            className={cn(!filled && 'border-dashed text-zinc-500')}
+            className={cn('overflow-visible border-zinc-200/70 bg-transparent', !filled && 'border-dashed text-zinc-500')}
             trailing={
               <HugeiconsIcon
                 icon={ArrowDown01Icon}
@@ -161,7 +171,10 @@ export function AccountAssignmentPicker({
                     title={accountDisabled ? 'Already used by the other side' : undefined}
                     className="min-h-8 rounded-lg px-2.5 py-1 text-left data-[selected=true]:bg-zinc-100"
                   >
-                    <AccountNetworkMark account={account} muted />
+                    <AccountCardThumbnail
+                      account={{ ...account, card_network: account.card_network ?? null }}
+                      width={20}
+                    />
                     <span className="flex min-w-0 flex-1 items-baseline justify-start gap-1.5 text-left">
                       <span className="truncate text-left text-[12px] font-medium text-zinc-900">
                         {account.name}
@@ -195,7 +208,10 @@ export function AccountAssignmentPicker({
                   onSelect={() => pick(option)}
                   className="min-h-8 rounded-lg px-2.5 py-1 text-left data-[selected=true]:bg-zinc-100"
                 >
-                  <AccountNetworkMark account={null} muted />
+                  <AccountCardThumbnail
+                    account={{ id: option.id, name: option.name, card_network: null }}
+                    width={20}
+                  />
                   <span className="min-w-0 flex-1 truncate text-left text-[12px] font-medium text-zinc-900">
                     {option.name}
                   </span>

@@ -171,7 +171,7 @@ export function CurrencyPicker({
       key={option.code}
       aria-label={option.code}
       data-currency-option
-      icon={<CurrencyFlag code={option.code} variant="small" className="size-4" />}
+      icon={<CurrencyFlag appearance="picker" code={option.code} variant="small" className="size-4" />}
       label={
         <span className="flex min-w-0 items-baseline gap-1.5">
           <span className="shrink-0 font-normal text-zinc-950">{option.code}</span>
@@ -210,7 +210,7 @@ export function CurrencyPicker({
             className="h-16 w-full justify-between rounded-[18px] border border-zinc-100 bg-white px-4 text-left shadow-[0_18px_45px_-34px_rgba(24,24,27,0.45)] transition hover:bg-zinc-50/70 disabled:opacity-50"
           >
             <span className="flex min-w-0 items-center gap-3 rounded-[16px] bg-zinc-50 px-3 py-2 ring-1 ring-black/[0.02]">
-              <CurrencyFlag key={selected?.code ?? normalizedValue} code={normalizedValue} />
+              <CurrencyFlag appearance="picker" key={selected?.code ?? normalizedValue} code={normalizedValue} />
               <span className="truncate text-[16px] font-semibold tracking-[-0.02em] text-zinc-950">
                 {selected ? selected.code : 'Select Currency'}
               </span>
@@ -238,6 +238,7 @@ export function CurrencyPicker({
             )}
           >
             <CurrencyFlag
+              appearance="picker"
               key={selected?.code ?? normalizedValue}
               code={normalizedValue}
               variant="small"
@@ -267,6 +268,7 @@ export function CurrencyPicker({
             )}
           >
             <CurrencyFlag
+              appearance="picker"
               key={selected?.code ?? normalizedValue}
               code={normalizedValue}
               variant="small"
@@ -305,6 +307,7 @@ export function CurrencyPicker({
               className={cn('flex min-w-0 items-center', triggerClassName ? 'gap-2' : 'gap-2.5')}
             >
               <CurrencyFlag
+              appearance="picker"
                 key={selected?.code ?? normalizedValue}
                 code={normalizedValue}
                 variant={triggerClassName ? 'small' : 'default'}
