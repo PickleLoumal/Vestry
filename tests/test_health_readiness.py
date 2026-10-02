@@ -52,7 +52,6 @@ def test_desktop_route_hash_generates_the_full_application_openapi() -> None:
     assert runway_state["enum"] == [
         "finite",
         "not_depleting",
-        "beyond_horizon",
         "depleted",
         "unavailable",
     ]

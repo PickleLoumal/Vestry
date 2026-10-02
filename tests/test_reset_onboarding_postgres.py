@@ -1,13 +1,13 @@
 """Reset regression against real schemas in a newly created, disposable database.
 
-Set VESTRY_TEST_RAG_POSTGRES_DSN to a PostgreSQL server with pgvector and
+Set VESTRY_TEST_RAG_POSTGRES_DSN to a PostgreSQL server with
 CREATE DATABASE permission. Application rows in that database are never touched.
 """
 
 from __future__ import annotations
 
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
@@ -42,12 +42,10 @@ async def test_reset_removes_events_and_deliveries_only_for_target_owner(
         memory = RuntimeStore(
             dsn=dsn,
         )
-        async with memory._connection() as connection:
-            await memory._create_table_if_needed(connection)
-            await memory._create_tiered_tables_if_needed(connection)
+        await memory.initialize()
 
         store = PostgresAutomationStore(memory=memory)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         service = AutomationService(store=store, clock=lambda: now)
         owner = str(reset_onboarding.TARGET_AUTH_USER_ID)
         other_owner = "other-reset-test-user"

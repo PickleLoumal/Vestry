@@ -91,9 +91,8 @@ async def test_full_reset_with_goal_returns_to_first_onboarding_step(
             check=True,
             capture_output=True,
         )
+        await memory.initialize()
         async with memory._connection() as connection:
-            await memory._create_table_if_needed(connection)
-            await memory._create_tiered_tables_if_needed(connection)
             await connection.execute(
                 """INSERT INTO memory.automation_events
                    (id, user_id, event_type, source_ref, occurred_at, payload)

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from http.cookies import SimpleCookie
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,9 +29,7 @@ from vestry.presentation.schemas.auth import UserLoginRequest, UserProfileUpdate
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_user_auth_response_advertises_optional_runtime_capabilities(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_user_auth_response_advertises_optional_runtime_capabilities() -> None:
     user = SimpleNamespace(
         id=uuid4(),
         username="user@example.test",
@@ -72,8 +70,8 @@ def test_app_user_carries_profile_fields() -> None:
         is_admin=True,
         is_active=True,
         timezone="America/New_York",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
     )
 
     assert user.display_name == "J"
@@ -122,6 +120,7 @@ def test_supabase_profile_avatar_rejects_insecure_external_url() -> None:
 
 @pytest.mark.asyncio
 async def test_avatar_persist_uses_supabase_storage(monkeypatch) -> None:
+    monkeypatch.setattr(avatar_storage.settings, "runtime_mode", "server")
     uid = uuid4()
     seen: dict[str, object] = {}
 
@@ -407,8 +406,8 @@ async def test_new_supabase_profile_provisions_starter_experts_once(
         is_active=True,
         legacy_app_user_id=None,
         timezone="America/New_York",
-        created_at=datetime.now(timezone.utc),
-        updated_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
         starter_experts_initialized=False,
     )
     initialized = await auth_dep._ensure_starter_experts(
@@ -550,7 +549,7 @@ async def test_local_app_profile_bootstrap_preserves_existing_users(
 ) -> None:
     requested_auth_user_id = uuid4()
     records = {}
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     class MappingResult:
         def __init__(self, record):
@@ -717,8 +716,8 @@ async def test_avatar_upload_updates_supabase_user_profile(monkeypatch) -> None:
                 is_active=True,
                 legacy_app_user_id=None,
                 timezone="Asia/Hong_Kong",
-                created_at=datetime.now(timezone.utc),
-                updated_at=datetime.now(timezone.utc),
+                created_at=datetime.now(UTC),
+                updated_at=datetime.now(UTC),
             )
 
     class FakeUploadFile:

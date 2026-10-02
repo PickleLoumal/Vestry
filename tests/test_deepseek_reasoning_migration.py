@@ -20,7 +20,6 @@ from vestry.infrastructure.runtime_store.responses_loop_state_migration import (
     responses_loop_state_hardcut_sql,
     responses_loop_state_v11_hardcut_sql,
 )
-from vestry.runtime.loop_state import ResponsesLoopState
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = (
@@ -34,7 +33,9 @@ MIGRATION = (
 def test_deepseek_reasoning_cutover_covers_every_durable_mode_surface() -> None:
     migration = MIGRATION.read_text(encoding="utf-8")
     core = deepseek_reasoning_cutover_sql()
-    memory = (ROOT / "vestry/infrastructure/runtime_store/store.py").read_text(encoding="utf-8")
+    memory = (ROOT / "vestry/infrastructure/runtime_store/store.py").read_text(
+        encoding="utf-8"
+    )
 
     assert core in migration
     assert "CREATE TABLE IF NOT EXISTS rag_user_model_preferences" in migration
@@ -1418,7 +1419,9 @@ async def test_cutover_executes_on_disposable_local_and_cloud_layouts(
             session_id="loop-v11-session",
             permission_call_id="call-loop-v11",
         )
-        current_loop_state = ResponsesLoopState.create().to_payload()
+        # This historical migration accepts v11, independently of the live
+        # runtime's newer schema. Keep the fixture at its migration boundary.
+        current_loop_state = {"schema_version": 11, "force_final_synthesis": False}
         await conn.execute(
             """
             INSERT INTO rag_intent_checkpoints (
