@@ -32,7 +32,7 @@ For a definition, establish:
 
 ## 4. Validate funding
 
-An existing binding uses the whole live balance of a dedicated real asset account. A virtual binding starts at zero and moves only through Goal funding operations. Its currency must match the current funding plan. An active binding prevents removing or changing the plan currency. For a currency change, release virtual funds, unbind, revise the definition, then bind again; do not describe this as one cross-currency rebind.
+An existing binding uses the whole live account balance only when the Goal read returns `include_account_balance=true`; otherwise current funding consists of attributed contributions. Use the returned current funding amount, and keep it distinct from the account total balance. A virtual binding starts at zero and moves only through Goal funding operations. Its currency must match the current funding plan. An active binding prevents removing or changing the plan currency. For a currency change, release virtual funds, unbind, revise the definition, then bind again; do not describe this as one cross-currency rebind.
 
 Before any contribution or release proposal, the authoritative Goal read must show the active funding binding. If no binding exists, do not call `propose_goal_funds_transfer`: prepare the binding proposal first when the user supplied a resolvable account, and state that the requested transfer remains a separate action after binding approval. Only after a binding exists, verify the transfer account, available balance, currency, settlement, and fee pair. Preserve source provenance.
 

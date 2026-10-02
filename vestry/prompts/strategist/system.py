@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from vestry.infrastructure.rag.models import KnowledgeEntry
 from vestry.prompts.date_header import get_date_header
 from vestry.prompts.registry import get_prompt
 
@@ -17,29 +16,6 @@ STRATEGIST_IDENTITY = get_prompt("strategist/system-v10")
 # =============================================================================
 
 
-def build_cfo_knowledge_section(cfo_knowledge: list[KnowledgeEntry]) -> str:
-    """
-    Build CFO knowledge section from RAG-retrieved entries.
-
-    Args:
-        cfo_knowledge: List of KnowledgeEntry from RAG retrieval
-
-    Returns:
-        Formatted markdown section for prompt injection
-    """
-    if not cfo_knowledge:
-        return ""
-
-    section = "\n## CFO Decision Framework (Retrieved Context)\n\n"
-    section += "Use these principles to guide your analysis:\n\n"
-
-    for entry in cfo_knowledge:
-        content = entry.content.strip()
-        if len(content) > 500:
-            content = content[:500].rstrip() + "..."
-        section += f"### {entry.title}\n{content}\n\n"
-
-    return section
 
 
 # =============================================================================
@@ -47,7 +23,7 @@ def build_cfo_knowledge_section(cfo_knowledge: list[KnowledgeEntry]) -> str:
 # =============================================================================
 
 
-def build_system_prompt(cfo_knowledge: list[KnowledgeEntry] | None = None) -> str:
+def build_system_prompt() -> str:
     """
     Build complete system prompt for Strategist.
 
@@ -71,7 +47,5 @@ def build_system_prompt(cfo_knowledge: list[KnowledgeEntry] | None = None) -> st
         base,
     ]
 
-    if cfo_knowledge:
-        parts.append(build_cfo_knowledge_section(cfo_knowledge))
 
     return "\n".join(parts)

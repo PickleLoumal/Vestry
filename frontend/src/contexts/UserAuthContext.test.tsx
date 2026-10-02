@@ -84,7 +84,6 @@ function meResponse() {
     timezone: 'Asia/Hong_Kong',
     expires_in_seconds: null,
     capabilities: {
-      curated_memory: true,
       dream_profile: true,
     },
   }

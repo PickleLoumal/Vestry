@@ -240,7 +240,6 @@ const RowStatsPopover = ({
             <span className="min-w-0 truncate text-[11px] font-medium text-zinc-900">
               {row.label}
             </span>
-            <span className="shrink-0 text-[10px] text-zinc-400">Details</span>
           </div>
           <div className="flex flex-col py-1.5">
             {groups.map((group) => (

@@ -1,5 +1,5 @@
 import * as Sentry from '@sentry/react'
-import { scrubSentryEvent } from '../../../packages/telemetry/sentry'
+import { scrubSentryEvent, scrubSentryLog } from '../../../packages/telemetry/sentry'
 
 const PREFERENCES_KEY = 'vestry_telemetry_preferences_v1'
 const INSTALLATION_ID_KEY = 'vestry_installation_id_v1'
@@ -236,7 +236,9 @@ function initializeSentry(): void {
     dsn,
     environment: import.meta.env.VITE_SENTRY_ENVIRONMENT || 'beta',
     release: import.meta.env.VITE_SENTRY_RELEASE || undefined,
-    enableLogs: false,
+    sampleRate: 1,
+    enableLogs: true,
+    beforeSendLog: (log) => (preferences.crashReports ? scrubSentryLog(log) : null),
     maxBreadcrumbs: 100,
     maxValueLength: 16384,
     normalizeDepth: 8,
@@ -254,7 +256,11 @@ function initializeSentry(): void {
       ) as unknown as typeof event
     },
     integrations: (integrations) =>
-      integrations.filter((integration) => integration.name !== 'BrowserSession'),
+      // Consecutive failures with the same stack can belong to different
+      // requests. Keep each occurrence; Sentry groups them server-side.
+      integrations.filter(
+        (integration) => !['BrowserSession', 'Dedupe'].includes(integration.name)
+      ),
   })
   Sentry.setUser(diagnosticUser ?? { id: getInstallationId() })
   Sentry.setTags(
@@ -326,6 +332,9 @@ export function captureTelemetryEvent(
   if (recentEvents.length > MAX_RECENT_EVENTS) recentEvents.shift()
   if (sentryInitialized) {
     Sentry.addBreadcrumb({ category: 'vestry', message: name, data: properties, level: 'info' })
+    if (preferences.crashReports && name.startsWith('chat_run_')) {
+      Sentry.logger.info(name, { ...properties })
+    }
   }
   if (!preferences.productAnalytics) return
   if (!sentryInitialized) initializeSentry()
@@ -341,10 +350,55 @@ export function captureTelemetryError(
   context: Record<string, unknown> = {}
 ): string | null {
   if (!sentryInitialized) return null
-  return Sentry.captureException(error, {
-    tags: { error_code: errorCode },
+  const tags: Record<string, string> = { error_code: errorCode }
+  for (const key of ['run_id', 'session_id', 'request_id', 'call_id', 'tool_name', 'stage']) {
+    const value = context[key]
+    if (typeof value === 'string' || typeof value === 'number') tags[key] = String(value)
+  }
+  const eventId = Sentry.captureException(error, {
+    tags,
     contexts: { operation: context },
   })
+  if (preferences.crashReports) {
+    Sentry.logger.error(errorCode, { ...tags, event_id: eventId })
+  }
+  return eventId
+}
+
+export function captureTelemetryFeedback(
+  message: string,
+  reference: {
+    feedbackId: string
+    sessionId?: string
+    interactionId?: string
+    callId?: string
+    toolName?: string
+    eventId?: string
+  }
+): string | null {
+  if (!sentryInitialized || !preferences.crashReports) return null
+  // Never attach the global lastEventId: it may belong to a different run/user.
+  try {
+    return Sentry.captureFeedback(
+      {
+        message,
+        associatedEventId: reference.eventId,
+        source: 'vestry-beta-feedback',
+        tags: {
+          feedback_id: reference.feedbackId,
+          ...(reference.sessionId ? { session_id: reference.sessionId } : {}),
+          ...(reference.interactionId ? { interaction_id: reference.interactionId } : {}),
+          ...(reference.callId ? { call_id: reference.callId } : {}),
+          ...(reference.toolName ? { tool_name: reference.toolName } : {}),
+        },
+      },
+      { includeReplay: false }
+    )
+  } catch (error) {
+    // The optional diagnostic copy must not prevent hosted feedback submission.
+    console.warn('Sentry feedback capture failed', error)
+    return null
+  }
 }
 
 export function getRecentTelemetryEvents(): RecentTelemetryEvent[] {

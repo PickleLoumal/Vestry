@@ -4,7 +4,7 @@
 # Produces:
 #   data-snapshots/<UTC ISO>/
 #     ledger.dump      (pg_dump -Fc of vestry_ledger)
-#     rag.dump         (pg_dump -Fc of vestry_rag, includes pgvector extension)
+#     rag.dump         (pg_dump -Fc of the runtime database vestry_rag)
 #     manifest.json    (sizes, row counts, container image tags, git HEAD)
 #   data-snapshots/latest -> <timestamp>   (symlink, atomically updated)
 #
@@ -22,7 +22,7 @@ LEDGER_CONTAINER="${LEDGER_CONTAINER:-vestry-ledger-db}"
 LEDGER_DB="${LEDGER_DB:-vestry_ledger}"
 LEDGER_USER="${LEDGER_USER:-vestry}"
 
-RAG_CONTAINER="${RAG_CONTAINER:-vestry-pgvector}"
+RAG_CONTAINER="${RAG_CONTAINER:-vestry-runtime-db}"
 RAG_DB="${RAG_DB:-vestry_rag}"
 RAG_USER="${RAG_USER:-vestry}"
 

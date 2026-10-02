@@ -28,9 +28,9 @@ export interface QuantMetrics {
   top_expenses: CategorySummary[]
   income_summary: CategorySummary[]
   net_worth?: NetWorth | null
-  avg_monthly_income?: number | null
-  avg_monthly_expense?: number | null
-  avg_monthly_net_flow?: number | null
+  avg_monthly_income?: number | string | null
+  avg_monthly_expense?: number | string | null
+  avg_monthly_net_flow?: number | string | null
   resilience_floor?: ResilienceFloor | null
   /** Savings divided by income as a ratio (0.2 means 20%). */
   savings_rate_ratio?: number | null

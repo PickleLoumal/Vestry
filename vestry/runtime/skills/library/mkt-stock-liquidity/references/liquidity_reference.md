@@ -82,14 +82,7 @@ reported as measured depth.
 
 ## Structured execution
 
-Pass only needed current-turn `{name, selection, evidence_ref}` inputs. Choose
-`value` for one canonical quantity or literal, `record` for its complete
-evidence row, or `result` for the full immutable tool result. Run them through
-`analysis_exec`. Read values with `$VESTRY_DATA_DIR`, validate unit,
-currency, session, and window compatibility, and publish each answerable metric
-through `$VESTRY_RESULTS_PATH` with precision, rounding, period, and scenario scope. The
-call declares only immutable inputs not already present in the workspace, while the runtime
-binds every result to the complete inherited data manifest and execution receipt.
+Use `analysis_exec` under its tool contract. Validate unit, currency, session, and window compatibility; preserve period and scenario scope for each published metric.
 
 A useful output includes source timestamps, measured dimensions, missing
 dimensions, a size-participation sensitivity when requested, and limitations.

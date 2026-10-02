@@ -49,6 +49,12 @@ def test_catalog_covers_every_product_slot() -> None:
     assert len(MODEL_OPTIONS) >= 5
 
 
+@pytest.fixture(autouse=True)
+def _isolate_model_settings(monkeypatch):
+    # Catalog tests must not inherit the developer's local deployment choices.
+    _install_settings(monkeypatch)
+
+
 def test_attribution_evaluator_is_internal_and_not_user_configurable() -> None:
     definition = next(
         item
@@ -89,7 +95,7 @@ def test_product_defaults_match_settings_ui_baseline() -> None:
             "qwen3.6-27b-thinking",
         ),
         ModelSlot.SESSION_TITLE: ("qwen", "Qwen3.6-27B", True, "qwen3.6-27b"),
-        ModelSlot.MEMORY_EXTRACTOR: ("glm", "glm-5.2", False, "glm-5.2-effort-high"),
+        ModelSlot.MEMORY_EXTRACTION: ("deepseek", "deepseek-v4-flash-vision-exp", True, "deepseek-v4-flash-vision-exp-effort-low"),
         ModelSlot.TRANSACTION_PARSE: (
             "deepseek",
             "deepseek-v4-flash-vision-exp",
@@ -190,6 +196,7 @@ def test_open_llm_carries_deepseek_effort_into_the_client(
 @pytest.mark.asyncio
 async def test_mode_bound_provider_allows_call_specific_option_override() -> None:
     from vestry.runtime.model_routing.clients import _ModeBoundProviderClient
+    from vestry.runtime.providers.contracts import ProviderGenerationPolicy
 
     captured: dict[str, Any] = {}
 
@@ -201,6 +208,7 @@ async def test_mode_bound_provider_allows_call_specific_option_override() -> Non
     client = _ModeBoundProviderClient(
         RecordingProvider(),
         {"thinking": True, "reasoning_effort": "high"},
+        ProviderGenerationPolicy(),
     )
 
     result = await client.create(extra_body={"provider_options": {"thinking": False}})
@@ -287,7 +295,28 @@ def test_invalid_transaction_parse_setting_is_rejected(
         resolve(ModelSlot.TRANSACTION_PARSE, prefs=UserModelPreferences())
 
 
-def test_glm_provider_default_does_not_override_csv_import_catalog(
+def test_invalid_deployment_binding_is_scoped_and_valid_actor_override_wins(
+    monkeypatch,
+):
+    _install_settings(monkeypatch, transaction_parse_model="unknown-model")
+    assert (
+        resolve(ModelSlot.SESSION_TITLE, prefs=UserModelPreferences()).source
+        == "catalog"
+    )
+    prefs = UserModelPreferences(
+        overrides={
+            ModelSlot.TRANSACTION_PARSE: SlotOverride(provider="glm", model="glm-5.1"),
+        }
+    )
+    binding = resolve(ModelSlot.TRANSACTION_PARSE, prefs=prefs)
+    assert (binding.provider, binding.model, binding.source) == (
+        "glm",
+        "glm-5.1",
+        "override",
+    )
+
+
+def test_csv_import_preserves_its_supported_legacy_environment_override(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _install_settings(monkeypatch, glm_model="glm-5.1")
@@ -296,8 +325,8 @@ def test_glm_provider_default_does_not_override_csv_import_catalog(
 
     assert (csv_binding.provider, csv_binding.model, csv_binding.source) == (
         "glm",
-        "glm-4.7-flash",
-        "catalog",
+        "glm-5.1",
+        "settings",
     )
 
 
@@ -339,14 +368,6 @@ def test_glm_provider_default_does_not_override_attribution_evaluator(
     ("slot", "settings_values", "expected_enabled"),
     [
         (
-            ModelSlot.MEMORY_EXTRACTOR,
-            {
-                "extract_memories_enabled": True,
-                "use_curated_memory": True,
-            },
-            True,
-        ),
-        (
             ModelSlot.CSV_IMPORT,
             {"csv_import_ai_enabled": False},
             False,
@@ -385,7 +406,7 @@ def test_dedicated_csv_settings_are_independent_of_glm_provider_default(
     )
 
 
-def test_disallowed_override_falls_back_with_catalog_source(
+def test_disallowed_override_is_rejected_without_selecting_another_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _install_settings(monkeypatch)
@@ -399,13 +420,10 @@ def test_disallowed_override_falls_back_with_catalog_source(
         }
     )
 
-    binding = resolve(ModelSlot.TRANSACTION_PARSE, prefs=prefs)
-
-    assert (binding.provider, binding.model) == (
-        "deepseek",
-        "deepseek-v4-flash-vision-exp",
-    )
-    assert binding.source == "catalog"
+    with pytest.raises(
+        ValueError, match="invalid override model binding for transaction_parse"
+    ):
+        resolve(ModelSlot.TRANSACTION_PARSE, prefs=prefs)
 
 
 @pytest.mark.asyncio
@@ -415,12 +433,9 @@ async def test_resolve_provider_client_injects_effective_mode_options(
     from types import SimpleNamespace
 
     from vestry.runtime.model_routing.clients import resolve_provider_client
+    from vestry.runtime.providers.contracts import ProviderGenerationPolicy
 
-    _install_settings(
-        monkeypatch,
-        extract_memories_enabled=True,
-        use_curated_memory=True,
-    )
+    _install_settings(monkeypatch)
     observed: dict[str, Any] = {}
 
     class RecordingNativeClient:
@@ -434,10 +449,12 @@ async def test_resolve_provider_client_injects_effective_mode_options(
 
     class Registry:
         def resolve(self, **_kwargs: Any) -> Any:
-            return SimpleNamespace(client=native)
+            return SimpleNamespace(
+                client=native, generation_policy=ProviderGenerationPolicy()
+            )
 
     client, binding = resolve_provider_client(
-        ModelSlot.MEMORY_EXTRACTOR,
+        ModelSlot.MEMORY_EXTRACTION,
         provider_registry=Registry(),
     )
     await client.create(model=binding.model, input=[], extra_body={"trace": "kept"})
@@ -446,7 +463,7 @@ async def test_resolve_provider_client_injects_effective_mode_options(
         "trace": "kept",
         "provider_options": {
             "thinking": True,
-            "reasoning_effort": "high",
+            "reasoning_effort": "low",
         },
     }
 

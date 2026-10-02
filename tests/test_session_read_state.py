@@ -11,8 +11,8 @@ from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapsho
 from vestry.automation.service import AutomationService
 from vestry.automation.triggers import schedule_trigger
 from vestry.config import get_settings
-from vestry.infrastructure.rag.memory import MemoryService
-from vestry.infrastructure.rag.session_read_state import (
+from vestry.infrastructure.runtime_store.store import RuntimeStore
+from vestry.infrastructure.runtime_store.session_read_state import (
     PostgresSessionReadStateStore,
 )
 from vestry.ledger.tenancy import ledger_owner_scope
@@ -27,17 +27,15 @@ from vestry.runtime.accounting_barrier import (
 from vestry.runtime.chat_run_events import ChatRunEventStore
 
 
-async def _memory_service_or_skip() -> MemoryService:
-    dsn = get_settings().rag_dsn
+async def _memory_service_or_skip() -> RuntimeStore:
+    dsn = get_settings().runtime_dsn
     try:
         conn = await asyncpg.connect(dsn, timeout=3.0)
         await conn.close()
     except Exception:
         pytest.skip("RAG PostgreSQL not available")
-    service = MemoryService(
+    service = RuntimeStore(
         dsn=dsn,
-        use_voyage_embeddings=False,
-        use_tiered_memory=False,
     )
     await service.initialize()
     async with service._connection():
@@ -88,7 +86,7 @@ def _completed(run_id: str) -> RunCompletedEvent:
 
 
 async def _append_protocol_attention(
-    memory: MemoryService,
+    memory: RuntimeStore,
     *,
     user_id: str,
     session_id: str,
@@ -413,7 +411,7 @@ async def test_unread_cursor_survives_memory_service_restart() -> None:
     user_id = f"restart-user-{suffix}"
     session_id = f"restart-session-{suffix}"
     run_id = f"restart-run-{suffix}"
-    dsn = get_settings().rag_dsn
+    dsn = get_settings().runtime_dsn
 
     await memory.register_session(session_id, user_id=user_id)
     record_sequence = await _append_protocol_attention(
@@ -424,10 +422,8 @@ async def test_unread_cursor_survives_memory_service_restart() -> None:
     )
     await memory.close()
 
-    restarted = MemoryService(
+    restarted = RuntimeStore(
         dsn=dsn,
-        use_voyage_embeddings=False,
-        use_tiered_memory=False,
     )
     await restarted.initialize()
     service = PostgresSessionReadStateStore(memory=restarted)

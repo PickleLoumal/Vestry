@@ -17,8 +17,6 @@ import { AdminLoginCard } from './AdminLoginCard'
 
 export interface RequireAdminProps {
   children: ReactNode
-  /** Optional gate on a feature flag from /admin/auth/me, e.g. `'curated_enabled'`. */
-  requireFlag?: 'curated_enabled'
   /** Custom title forwarded to the inline login card. */
   loginTitle?: string
   /** Custom description forwarded to the inline login card. */
@@ -46,32 +44,12 @@ function LoadingState() {
   )
 }
 
-function FeatureDisabled({ flag }: { flag: NonNullable<RequireAdminProps['requireFlag']> }) {
-  // Soft-fail copy — surfaces *why* the section is missing instead of just
-  // 404'ing the route.
-  const label = flag === 'curated_enabled' ? 'Curated memory' : 'Dream consolidation'
-  return (
-    <CenterFrame>
-      <div
-        className="rounded-md border border-zinc-200 bg-white p-6 text-sm text-zinc-700"
-        data-testid="admin-feature-disabled"
-      >
-        <p className="font-medium text-zinc-900">{label} is disabled</p>
-        <p className="mt-1 text-xs text-zinc-500">
-          Set the corresponding feature flag in the server configuration to enable this surface.
-        </p>
-      </div>
-    </CenterFrame>
-  )
-}
-
 export function RequireAdmin({
   children,
-  requireFlag,
   loginTitle,
   loginDescription,
 }: RequireAdminProps) {
-  const { status, me } = useAdminAuth()
+  const { status } = useAdminAuth()
 
   if (status === 'loading') {
     return <LoadingState />
@@ -83,10 +61,6 @@ export function RequireAdmin({
         <AdminLoginCard title={loginTitle} description={loginDescription} />
       </CenterFrame>
     )
-  }
-
-  if (requireFlag && me && !me[requireFlag]) {
-    return <FeatureDisabled flag={requireFlag} />
   }
 
   return <>{children}</>

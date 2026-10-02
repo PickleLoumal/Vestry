@@ -80,7 +80,7 @@ async def test_dry_run_inventories_both_databases_without_mutation(
     result = await reset_onboarding.reset_onboarding_account(
         home=tmp_path,
         ledger_dsn="ledger",
-        rag_dsn="rag",
+        runtime_dsn="rag",
         dry_run=True,
     )
 
@@ -157,13 +157,13 @@ async def test_reset_rag_deletes_every_owned_session_through_canonical_service(
         assert owner_user_id == OWNER
         return {}
 
-    monkeypatch.setattr(reset_onboarding, "MemoryService", Memory)
+    monkeypatch.setattr(reset_onboarding, "RuntimeStore", Memory)
     monkeypatch.setattr(reset_onboarding.asyncpg, "connect", connect)
     monkeypatch.setattr(
         reset_onboarding, "_delete_session_projection_rows", delete_projection
     )
     monkeypatch.setattr(reset_onboarding, "_delete_owned", delete_owned)
-    monkeypatch.setattr(reset_onboarding, "_rag_owned_counts", no_remaining)
+    monkeypatch.setattr(reset_onboarding, "_runtime_owned_counts", no_remaining)
 
     result = await reset_onboarding.reset_rag("rag", OWNER, inventory)
 
@@ -215,7 +215,7 @@ def test_remove_local_artifacts_deletes_only_exact_owned_paths(tmp_path: Path) -
 def test_explicit_database_dsns_must_be_supplied_as_a_pair() -> None:
     args = SimpleNamespace(
         ledger_dsn="postgresql://ledger",
-        rag_dsn=None,
+        runtime_dsn=None,
         home=Path("/tmp/vestry-reset-test"),
         pg_port=5842,
     )

@@ -25,13 +25,7 @@ Use `analysis_exec` for:
 - Black-Scholes-compatible values and Greeks where assumptions fit; and
 - scenario grids or a registered payoff artifact.
 
-Resolve searchable reads through exact `tool_search` and `use_tool`. Pass only
-current-turn `{name, selection, evidence_ref}` inputs. Choose `value` for one
-canonical quantity or literal, `record` for its complete evidence row, or
-`result` for the full immutable tool result. Read values with
-`$VESTRY_DATA_DIR`, and publish outputs with `$VESTRY_RESULTS_PATH`. Include unit, currency,
-precision, rounding, valuation time, expiry, leg or strategy identity, and
-scenario scope; the runtime binds the complete inherited data manifest and execution receipt.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring contract for inputs, calculations, results, and citations.
 
 - `references/strategies.md` defines expiry-payoff structures.
 - `references/bs_code.md` defines the language-neutral theoretical model.

@@ -216,10 +216,6 @@ export function AiModelsPage() {
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
           <header className="mb-2">
             <h1 className="text-2xl font-medium tracking-[-0.03em]">AI models</h1>
-            <p className="mt-2 text-sm leading-6 text-zinc-500">
-              Choose which model powers each Vestry feature. Chat turns use the model picker in
-              Chat. Provider keys stay on the AI providers page.
-            </p>
           </header>
 
           {query.isLoading ? (

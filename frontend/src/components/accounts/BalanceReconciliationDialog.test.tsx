@@ -1,21 +1,50 @@
-import { describe, expect, it } from 'vitest'
-
-import { resolveBalanceAdjustment } from './BalanceReconciliationDialog'
-
-describe('resolveBalanceAdjustment', () => {
-  it('reports increases and decreases from the original signed balance', () => {
-    expect(resolveBalanceAdjustment(-930, '-800', 'HKD')).toEqual({
-      direction: 'increase',
-      amount: 130,
-    })
-    expect(resolveBalanceAdjustment(-930, '-1000', 'HKD')).toEqual({
-      direction: 'decrease',
-      amount: 70,
-    })
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { render, screen } from '@testing-library/react'
+import { createRef } from 'react'
+import { expect, it, vi } from 'vitest'
+import { customFetch } from '@/shared/api'
+import { BalanceReconciliationDialog } from './BalanceReconciliationDialog'
+vi.mock('@/hooks/useProfileTimezone', () => ({ useProfileTimezone: () => 'Asia/Hong_Kong' }))
+vi.mock('@/shared/api', () => ({ customFetch: vi.fn() }))
+it('displays a backend correction preview without subtracting balances in the browser', async () => {
+  vi.mocked(customFetch).mockResolvedValue({
+    direction: 'increase',
+    amount: '137.25',
+    current_balance: '-937.25',
   })
-
-  it('hides the preview for unchanged or invalid input', () => {
-    expect(resolveBalanceAdjustment(-930, '-930.00', 'HKD')).toBeNull()
-    expect(resolveBalanceAdjustment(-930, 'not-a-number', 'HKD')).toBeNull()
-  })
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <BalanceReconciliationDialog
+        open
+        account={{
+          id: 'card',
+          name: 'Visa',
+          type: 'credit_card',
+          currency_code: 'HKD',
+          current_balance: -930,
+        }}
+        title="Adjust balance"
+        description="Bank balance"
+        currentBalance={-930}
+        targetBalanceValue="-800"
+        currency="HKD"
+        inputStep="0.01"
+        date="2026-09-28"
+        note=""
+        inputRef={createRef()}
+        onOpenChange={vi.fn()}
+        onTargetBalanceChange={vi.fn()}
+        onDateChange={vi.fn()}
+        onNoteChange={vi.fn()}
+        onSubmit={vi.fn()}
+      />
+    </QueryClientProvider>
+  )
+  expect(await screen.findByLabelText('Increase adjustment of 137.25 HKD')).toBeInTheDocument()
+  expect(customFetch).toHaveBeenCalledWith(
+    '/accounts/card/reconciliations/preview',
+    expect.objectContaining({ body: { target_balance: '-800' } })
+  )
 })

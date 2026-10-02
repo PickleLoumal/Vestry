@@ -15,7 +15,7 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseToolCall,
     ResponseWebSearchActivity,
 )
-from vestry.orchestrator.prompts.memory_extract import EXTRACTOR_OP_SCHEMA
+from vestry.memories.contracts import ExtractionOutput
 
 
 def _sse_payload(*events: object) -> str:
@@ -355,20 +355,12 @@ async def test_gemini_client_supports_non_stream_structured_json_output() -> Non
     assert generation_config["responseJsonSchema"]["additionalProperties"] is False
 
 
-def test_gemini_structured_output_uses_real_json_schema_shape() -> None:
-    extractor_schema = GeminiResponsesClient._structured_response_schema(
-        {"format": {"type": "json_schema", **EXTRACTOR_OP_SCHEMA}}
+def test_gemini_structured_output_uses_native_memory_schema() -> None:
+    schema = ExtractionOutput.model_json_schema()
+    projected = GeminiResponsesClient._structured_response_schema(
+        {"format": {"type": "json_schema", "name": "memory_extraction", "schema": schema}}
     )
-
-    assert extractor_schema is not None
-    serialized_schema = json.dumps(extractor_schema)
-    assert "additionalProperties" in serialized_schema
-    assert "maxLength" in serialized_schema
-    memory_type = extractor_schema["properties"]["ops"]["items"]["properties"][
-        "memory_type"
-    ]
-    assert memory_type["type"] == ["string", "null"]
-    assert memory_type["enum"][-1] is None
+    assert projected == schema
 
 
 def test_gemini_tool_uses_json_schema_field_for_references() -> None:

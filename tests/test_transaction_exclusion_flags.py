@@ -100,7 +100,6 @@ def test_build_installment_charge_payload_carries_exclusion_flags() -> None:
         installment_id="installment-1",
         name="Kyoto/2026",
         payment_number=1,
-        installments_total=6,
         installment_amount=100,
         contract_currency="HKD",
         settlement_account_id="account-1",

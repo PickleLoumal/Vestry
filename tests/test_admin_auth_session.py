@@ -52,7 +52,7 @@ def test_cookie_grants_admin_access_without_bearer() -> None:
     body = response.json()
     assert body["authenticated"] is True
     assert body["via"] == "cookie"
-    assert "curated_enabled" in body
+    assert "curated_enabled" not in body
     assert "dream_enabled" not in body
     # default_user_id is what the SPA uses to pre-select the memory-manager
     # combobox; absence here would re-introduce the "Pick an existing user…"
@@ -140,9 +140,7 @@ def test_me_reflects_feature_flags() -> None:
     cookie = issue_session_cookie(sub="admin")
     client = TestClient(_app())
 
-    with patch.object(
-        admin_auth.settings, "use_curated_memory", True
-    ), patch.object(admin_auth.settings, "default_user_id", "aaron"):
+    with patch.object(admin_auth.settings, "default_user_id", "aaron"):
         response = client.get(
             "/admin/auth/me",
             cookies={SESSION_COOKIE_NAME: cookie},
@@ -150,6 +148,6 @@ def test_me_reflects_feature_flags() -> None:
 
     assert response.status_code == 200
     body = response.json()
-    assert body["curated_enabled"] is True
+    assert "curated_enabled" not in body
     assert "dream_enabled" not in body
     assert body["default_user_id"] == "aaron"

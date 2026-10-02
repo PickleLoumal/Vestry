@@ -83,7 +83,9 @@ from vestry.application.services.subscription_tool_contract import (
     SubscriptionProposalArguments,
 )
 from vestry.application.services.transaction_write import LedgerTransactionModule
+from vestry.attribution.scope import scope_payload_with_fingerprint
 from vestry.config import settings
+from vestry.ledger.business_date import DEFAULT_LEDGER_TIMEZONE, get_actor_timezone
 from vestry.ledger.currencies import (
     quantize_currency_amount,
     validate_currency_amount_precision,
@@ -1444,7 +1446,8 @@ async def _subscription_revision_content(
 async def _subscription_update_details(
     payload: dict[str, Any],
     previous_details: dict[str, Any],
-    *, market_data_provider: MarketDataProvider,
+    *,
+    market_data_provider: MarketDataProvider,
 ) -> dict[str, Any]:
     """Creation and edits render the same canonical target-state projection."""
     current = dict(previous_details.get("current_subscription") or {})
@@ -1455,7 +1458,9 @@ async def _subscription_update_details(
             after.get("currency", current.get("currency")),
         )
     if payload.get("active") is not None or payload.get("schedule_change") is not None:
-        after = await LedgerSubscriptionRepository(market_data_provider=market_data_provider).preview_update(
+        after = await LedgerSubscriptionRepository(
+            market_data_provider=market_data_provider
+        ).preview_update(
             str(payload["subscription_id"]),
             expected_version=int(payload["expected_version"]),
             as_of=date.fromisoformat(str(payload["as_of"])),
@@ -1494,12 +1499,15 @@ async def _subscription_update_details(
 async def _subscription_update_revision_content(
     payload: dict[str, Any],
     previous_revision,
-    *, market_data_provider: MarketDataProvider,
+    *,
+    market_data_provider: MarketDataProvider,
 ) -> ProposalRevisionContent:
     return ProposalRevisionContent(
         summary=previous_revision.summary,
         details=await _subscription_update_details(
-            payload, dict(previous_revision.details), market_data_provider=market_data_provider
+            payload,
+            dict(previous_revision.details),
+            market_data_provider=market_data_provider,
         ),
         impact_snapshot=dict(previous_revision.impact_snapshot),
     )
@@ -2097,12 +2105,20 @@ async def _normalize_budget_plan_payload(payload: dict[str, Any]) -> dict[str, A
     return normalized
 
 
-async def _normalize_subscription_payload(payload: dict[str, Any], *, market_data_provider: MarketDataProvider) -> dict[str, Any]:
+async def _normalize_subscription_payload(
+    payload: dict[str, Any], *, market_data_provider: MarketDataProvider
+) -> dict[str, Any]:
     request = SubscriptionCreateRequest.model_validate(payload)
     normalize_subscription_money(request.amount, request.currency)
-    await _assert_account_exists(request.account_id, market_data_provider=market_data_provider)
+    await _assert_account_exists(
+        request.account_id, market_data_provider=market_data_provider
+    )
     if request.category_id is not None:
-        await _assert_category_exists(request.category_id, market_data_provider=market_data_provider, expected_type="expense")
+        await _assert_category_exists(
+            request.category_id,
+            market_data_provider=market_data_provider,
+            expected_type="expense",
+        )
     normalized = request.model_dump(mode="python")
     normalized["tags"] = normalize_transaction_tags_for_write(request.tags)
     return to_jsonable_python(normalized)
@@ -2110,7 +2126,8 @@ async def _normalize_subscription_payload(payload: dict[str, Any], *, market_dat
 
 async def _normalize_update_subscription_payload(
     payload: dict[str, Any],
-    *, market_data_provider: MarketDataProvider,
+    *,
+    market_data_provider: MarketDataProvider,
 ) -> dict[str, Any]:
     subscription_id = str(payload.get("subscription_id") or "").strip()
     if not subscription_id:
@@ -2126,7 +2143,9 @@ async def _normalize_update_subscription_payload(
     )
     patch = request.patch.model_dump(exclude_unset=True) if request.patch else None
     if patch:
-        await _validate_subscription_update_patch_references(patch, market_data_provider=market_data_provider)
+        await _validate_subscription_update_patch_references(
+            patch, market_data_provider=market_data_provider
+        )
         if "tags" in patch:
             patch["tags"] = normalize_transaction_tags_for_write(patch["tags"])
     command = {
@@ -2137,8 +2156,6 @@ async def _normalize_update_subscription_payload(
     if patch:
         command["patch"] = patch
     return to_jsonable_python({"subscription_id": subscription_id, **command})
-
-
 
 
 def _validate_subscription_update_patch(raw_patch: Any) -> dict[str, Any]:
@@ -3205,11 +3222,6 @@ def create_default_proposal_service(
             funding_amount=(
                 None if raw_funding_amount is None else Decimal(str(raw_funding_amount))
             ),
-            decision=(
-                str(payload["over_under_decision"])
-                if payload.get("over_under_decision") is not None
-                else None
-            ),
             payment_date=date.fromisoformat(str(payload["payment_date"])),
             idempotency_key=str(payload["idempotency_key"]),
             approved_payment_amount=Decimal(str(payload["approved_payment_amount"])),
@@ -3249,7 +3261,9 @@ def create_default_proposal_service(
             "pay_credit_card_statement": _pay_credit_card_statement,
         },
         revision_builders={
-            "revise_transaction": partial(_transaction_change_content, market_data_provider=market_data_provider),
+            "revise_transaction": partial(
+                _transaction_change_content, market_data_provider=market_data_provider
+            ),
             "category_change": category_revision_content,
             "create_transaction": partial(
                 _transaction_revision_content,
@@ -3257,7 +3271,10 @@ def create_default_proposal_service(
             ),
             "save_budget_plan": _budget_plan_revision_content,
             "create_subscription": _subscription_revision_content,
-            "update_subscription": partial(_subscription_update_revision_content, market_data_provider=market_data_provider),
+            "update_subscription": partial(
+                _subscription_update_revision_content,
+                market_data_provider=market_data_provider,
+            ),
             "create_installment": partial(
                 _installment_revision_content,
                 market_data_provider=market_data_provider,
@@ -3334,7 +3351,9 @@ def create_default_proposal_service(
             "pay_credit_card_statement": _normalize_credit_card_payment_payload,
         },
         payload_patch_normalizers={
-            "revise_transaction": partial(_patch_transaction_change, market_data_provider=market_data_provider),
+            "revise_transaction": partial(
+                _patch_transaction_change, market_data_provider=market_data_provider
+            ),
             "category_change": patch_category_payload,
             "create_transaction": partial(
                 _normalize_transaction_patched_payload,
@@ -3468,10 +3487,8 @@ def create_ledger_proposal_tools(
                 "Custom mode requires custom_amount. "
                 "For cross-currency funding, funding_amount is the exact amount debited in "
                 "the funding account currency and must come from the user, not an estimate. "
-                "Underpayment requires carry or reconcile; overpayment requires overpay or "
-                "reconcile. Reconcile treats the approved payment as authoritative and "
-                "posts a balance correction for the statement variance, so neither an "
-                "unpaid remainder nor excess card credit carries forward. The proposal "
+                "Partial payments leave the unpaid remainder; extra payments leave card "
+                "credit. Correct an erroneous balance separately with reconciliation. The proposal "
                 "creates no ledger transaction until approved."
             ),
             parameters={
@@ -3506,16 +3523,6 @@ def create_ledger_proposal_tools(
                         "description": (
                             "Exact amount debited in the funding account currency. "
                             "Required for cross-currency payment."
-                        ),
-                    },
-                    "over_under_decision": {
-                        "type": "string",
-                        "enum": ["carry", "overpay", "reconcile"],
-                        "description": (
-                            "For underpayment, carry preserves the unpaid remainder; for "
-                            "overpayment, overpay preserves excess card credit. Reconcile "
-                            "instead treats the approved payment as authoritative and posts "
-                            "a balance correction for the variance."
                         ),
                     },
                     "payment_date": {
@@ -4379,20 +4386,6 @@ def create_ledger_proposal_tools(
             statement_balance=remaining_due,
             currency=card_currency,
         )
-        decision = str(arguments.get("over_under_decision") or "").strip() or None
-        if payment_kind == "under" and decision not in {"carry", "reconcile"}:
-            raise ValueError(
-                "Underpayment requires over_under_decision='carry' or 'reconcile'"
-            )
-        if payment_kind == "over" and decision not in {"overpay", "reconcile"}:
-            raise ValueError(
-                "Overpayment requires over_under_decision='overpay' or 'reconcile'"
-            )
-        if payment_kind == "exact" and decision not in {None, "reconcile"}:
-            raise ValueError(
-                "carry/overpay is inconsistent with an exact statement payment"
-            )
-
         funding_amount = arguments.get("funding_amount")
         source_amount = CreditCardPaymentService._resolve_funding_amount(
             payment_amount=resolved_amount,
@@ -4403,7 +4396,7 @@ def create_ledger_proposal_tools(
             funding_currency=funding_currency,
         )
         payload = {
-            "action_contract_ref": "propose_credit_card_payment@3",
+            "action_contract_ref": "propose_credit_card_payment@4",
             "account_id": account_id,
             "statement_id": statement_id,
             "mode": mode,
@@ -4421,7 +4414,6 @@ def create_ledger_proposal_tools(
             "card_currency": card_currency,
             "funding_currency": funding_currency,
             "funding_balance": format(Decimal(str(funding["current_balance"])), "f"),
-            "over_under_decision": decision,
             "payment_date": payment_date.isoformat(),
             "approved_payment_amount": str(resolved_amount),
             "expected_snapshot_fingerprint": str(
@@ -4453,7 +4445,6 @@ def create_ledger_proposal_tools(
             "funding_amount": format(source_amount, "f"),
             "funding_currency": funding_currency,
             "payment_date": payment_date.isoformat(),
-            "over_under_decision": decision,
         }
         return await _grouped_single_item_result(
             context=context,
@@ -4800,9 +4791,11 @@ def create_ledger_proposal_tools(
         query = str(arguments.get("query") or "").strip()
         active_only = bool(arguments.get("active_only", False))
         as_of = date.fromisoformat(str(arguments.get("as_of") or ""))
-        rows = await LedgerSubscriptionRepository(market_data_provider=market_data_provider).list(
-            as_of=as_of, active_only=active_only
+        repo = LedgerSubscriptionRepository(
+            market_data_provider=market_data_provider
         )
+        ledger_id = await repo.resolved_ledger_id()
+        rows = await repo.list(as_of=as_of, active_only=active_only)
         if query:
             rows = [
                 row
@@ -4810,7 +4803,21 @@ def create_ledger_proposal_tools(
                 if _subscription_text_matches_query(row.get("name"), query)
                 or _subscription_text_matches_query(row.get("source_url"), query)
             ]
-        return {"subscriptions": rows, "count": len(rows)}
+        query_scope = scope_payload_with_fingerprint({
+            "ledger_id": ledger_id,
+            "entity_scope": f"ledger:{ledger_id}",
+            "as_of": as_of.isoformat(),
+            "timezone": get_actor_timezone() or DEFAULT_LEDGER_TIMEZONE,
+            "active_only": active_only,
+            "query": query,
+        })
+        return {
+            "subscriptions": rows, "count": len(rows),
+            "active_only": active_only, "as_of": as_of.isoformat(),
+            "query_scope": query_scope,
+            "scope_fingerprint": query_scope["scope_fingerprint"],
+            "frequency_currency_totals": LedgerReadService.subscription_frequency_totals(rows),
+        }
 
     async def _validate_and_build_subscription_change_entry(
         change: dict[str, Any],
@@ -4890,7 +4897,9 @@ def create_ledger_proposal_tools(
                 "current_subscription": current_summary,
             }
             if action == "update" and patch_dict:
-                details["before"] = _augment({key: current.get(key) for key in patch_dict})
+                details["before"] = _augment(
+                    {key: current.get(key) for key in patch_dict}
+                )
                 details["after"] = _augment(patch_dict)
             if action == "delete":
                 details["before"] = current_summary
@@ -5023,7 +5032,12 @@ def create_ledger_proposal_tools(
             },
         }
 
-    async def propose_category_change(arguments: dict[str, Any], *, session_id: str | None = None, actor: str | None = None) -> dict[str, Any]:
+    async def propose_category_change(
+        arguments: dict[str, Any],
+        *,
+        session_id: str | None = None,
+        actor: str | None = None,
+    ) -> dict[str, Any]:
         context = ProposalRuntimeContext(
             session_id=session_id or _current_runtime_context().session_id,
             actor=actor or _current_runtime_context().actor,
@@ -5032,13 +5046,21 @@ def create_ledger_proposal_tools(
             validated = CategoryProposalArguments.model_validate(arguments)
         except ValidationError as exc:
             raise ToolInputContractError("propose_category_change", cause=exc) from exc
-        payload = await prepare_category_change(validated.change.model_dump(mode="json", exclude_unset=True))
+        payload = await prepare_category_change(
+            validated.change.model_dump(mode="json", exclude_unset=True)
+        )
         content = await category_revision_content(payload)
         return await _grouped_single_item_result(
-            context=context, action_type="category_change", kind="category_change",
-            title="Category change", group_summary="",
-            item_summary=content.summary, tool_summary="Prepared category change for approval",
-            payload=payload, details=content.details, impact_snapshot=content.impact_snapshot,
+            context=context,
+            action_type="category_change",
+            kind="category_change",
+            title="Category change",
+            group_summary="",
+            item_summary=content.summary,
+            tool_summary="Prepared category change for approval",
+            payload=payload,
+            details=content.details,
+            impact_snapshot=content.impact_snapshot,
         )
 
     async def propose_subscription_change(

@@ -155,7 +155,6 @@ auth_me_response="$(curl --fail --silent --show-error \
   "http://127.0.0.1:${smoke_port}/auth/me")"
 jq -e \
   '.authenticated == true
-   and .capabilities.curated_memory == true
    and .capabilities.dream_profile == true' \
   <<<"$auth_me_response" >/dev/null
 
@@ -168,14 +167,14 @@ jq -e \
   '.user_id | type == "string"' \
   <<<"$dream_profile_response" >/dev/null
 
-echo "==> GET /memory/curated"
-curated_memory_response="$(curl --fail --silent --show-error \
+echo "==> GET /memory/status"
+memory_status_response="$(curl --fail --silent --show-error \
   -b "$cookie_jar" \
   -b "vestry_desktop_startup=${startup_token}" \
-  "http://127.0.0.1:${smoke_port}/memory/curated")"
+  "http://127.0.0.1:${smoke_port}/memory/status")"
 jq -e \
-  '.memories | type == "array"' \
-  <<<"$curated_memory_response" >/dev/null
+  '(.v2_consolidated_threads | type == "number") and (.v2_ready | type == "boolean")' \
+  <<<"$memory_status_response" >/dev/null
 
 echo "==> GET /ledgers"
 ledger_response="$(curl --fail --silent --show-error \

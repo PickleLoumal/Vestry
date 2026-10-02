@@ -259,10 +259,7 @@ function CategoryTypeSection({
           onToggleSelectAll={onToggleSelectAll}
           onPatch={onPatch}
           onDelete={onDelete}
-          draft={null}
           roots={roots}
-          onCancelDraft={() => undefined}
-          onCreateDraft={async () => undefined}
         />
       </div>
     </section>

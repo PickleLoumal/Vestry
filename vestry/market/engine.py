@@ -337,25 +337,34 @@ class MarketDataEngine:
 
             task = self._price_history_inflight.get(cache_key)
             if task is None:
-                task = asyncio.create_task(
-                    asyncio.to_thread(
-                        self._fetch_price_history_yfinance,
-                        list(normalized),
-                        period,
-                    )
-                )
+
+                async def run() -> pd.DataFrame:
+                    try:
+                        frame = await asyncio.to_thread(
+                            self._fetch_price_history_yfinance,
+                            list(normalized),
+                            period,
+                        )
+                        if not frame.empty:
+                            async with self._price_history_lock:
+                                self._price_history_cache[cache_key] = (
+                                    datetime.now(),
+                                    frame.copy(),
+                                )
+                        return frame
+                    finally:
+                        current_task = asyncio.current_task()
+                        async with self._price_history_lock:
+                            if (
+                                self._price_history_inflight.get(cache_key)
+                                is current_task
+                            ):
+                                self._price_history_inflight.pop(cache_key, None)
+
+                task = asyncio.create_task(run())
                 self._price_history_inflight[cache_key] = task
 
-        try:
-            frame = await asyncio.shield(task)
-        finally:
-            async with self._price_history_lock:
-                if self._price_history_inflight.get(cache_key) is task and task.done():
-                    self._price_history_inflight.pop(cache_key, None)
-
-        if not frame.empty:
-            async with self._price_history_lock:
-                self._price_history_cache[cache_key] = (datetime.now(), frame.copy())
+        frame = await asyncio.shield(task)
         return frame.copy()
 
     async def get_quote_history(

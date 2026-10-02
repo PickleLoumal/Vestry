@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import uuid
 from datetime import date
 from decimal import Decimal
 
@@ -12,44 +11,11 @@ from vestry.application.services.credit_card_payment import (
     credit_card_payment_snapshot_fingerprint,
     validate_credit_card_payment_approval_snapshot,
 )
-from vestry.ledger.models import CreditCardStatementModel
 from vestry.ledger.services.credit_card_statements import (
     classify_payment,
     remaining_statement_due,
     resolve_payment_amount,
 )
-
-
-def test_payment_service_aggregates_statement_status() -> None:
-    assert (
-        CreditCardPaymentService._status_for_paid_amount(
-            paid_amount=Decimal("0.00"),
-            statement_balance=Decimal("2000.00"),
-        )
-        == "closed"
-    )
-    assert (
-        CreditCardPaymentService._status_for_paid_amount(
-            paid_amount=Decimal("500.00"),
-            statement_balance=Decimal("2000.00"),
-        )
-        == "partially_paid"
-    )
-    assert (
-        CreditCardPaymentService._status_for_paid_amount(
-            paid_amount=Decimal("2000.00"),
-            statement_balance=Decimal("2000.00"),
-        )
-        == "paid"
-    )
-    assert (
-        CreditCardPaymentService._status_for_paid_amount(
-            paid_amount=Decimal("500.00"),
-            statement_balance=Decimal("2000.00"),
-            is_open=True,
-        )
-        == "open"
-    )
 
 
 def test_payment_service_money_respects_iso_minor_units() -> None:
@@ -69,78 +35,6 @@ def test_payment_service_money_respects_iso_minor_units() -> None:
             currency="JPY",
             validate=True,
         )
-
-
-def test_payment_service_response_wraps_statement_and_transaction() -> None:
-    statement = CreditCardStatementModel(
-        id=uuid.uuid4(),
-        account_id=uuid.uuid4(),
-        ledger_id=uuid.uuid4(),
-        cycle_start_date=date(2026, 7, 1),
-        closing_date=date(2026, 8, 1),
-        due_date=date(2026, 8, 8),
-        previous_balance=Decimal("0.00"),
-        statement_balance=Decimal("2000.00"),
-        minimum_payment_due=Decimal("500.00"),
-        paid_amount=Decimal("500.00"),
-        cash_paid_amount=Decimal("500.00"),
-        statement_credit_amount=Decimal("25.00"),
-        status="partially_paid",
-        manual_close_date=date(2026, 7, 18),
-    )
-
-    response = CreditCardPaymentService._statement_payment_response(
-        statement,
-        {"id": "tx-1"},
-        as_of=date(2026, 7, 20),
-        currency="HKD",
-    )
-
-    assert response["statement"]["id"] == str(statement.id)
-    assert response["statement"]["paid_amount"] == 500.0
-    assert response["statement"]["cash_paid_amount"] == 500.0
-    assert response["statement"]["statement_credit_amount"] == 25.0
-    assert response["statement"]["remaining_due"] == 1500.0
-    assert response["statement"]["payment_progress_label"] == "25% paid"
-    assert response["statement"]["payment_progress_kind"] == "paid"
-    assert response["statement"]["payment_progress_paid_percent"] == 25
-    assert response["statement"]["payment_progress_overpaid_percent"] == 0
-    assert response["statement"]["status"] == "partially_paid"
-    assert response["statement"]["is_open"] is False
-    assert response["statement"]["manually_closed"] is True
-    assert response["statement"]["manual_close_actionable"] is True
-    assert response["transaction"]["id"] == "tx-1"
-
-
-def test_future_manual_close_does_not_finalize_statement_early() -> None:
-    statement = CreditCardStatementModel(
-        closing_date=date(2026, 8, 1),
-        manual_close_date=date(2026, 7, 25),
-    )
-
-    assert CreditCardPaymentService._statement_is_open(statement, date(2026, 7, 20))
-    assert not CreditCardPaymentService._statement_is_open(statement, date(2026, 7, 25))
-
-
-def test_targeted_cash_ownership_survives_manual_close() -> None:
-    statement = CreditCardStatementModel(
-        cycle_start_date=date(2026, 7, 1),
-        due_date=date(2026, 8, 8),
-        manual_close_date=date(2026, 7, 18),
-    )
-
-    assert CreditCardPaymentService._statement_owns_cash_payment(
-        statement,
-        date(2026, 7, 17),
-    )
-    assert CreditCardPaymentService._statement_owns_cash_payment(
-        statement,
-        date(2026, 7, 18),
-    )
-    assert not CreditCardPaymentService._statement_owns_cash_payment(
-        statement,
-        date(2026, 8, 9),
-    )
 
 
 def test_payment_snapshot_fingerprint_changes_with_fifo_settlement() -> None:
@@ -298,4 +192,19 @@ def test_cross_currency_payment_requires_funding_amount() -> None:
             card_currency="CNY",
             funding_amount=None,
             funding_currency="USD",
+        )
+
+
+def test_retired_reconciliation_decision_is_rejected_by_payment_api():
+    from pydantic import ValidationError
+
+    from vestry.presentation.schemas.accounts import CreditCardStatementPaymentRequest
+
+    with pytest.raises(ValidationError, match="over_under_decision"):
+        CreditCardStatementPaymentRequest(
+            mode="custom",
+            custom_amount="800",
+            funding_account_id="cash",
+            idempotency_key="retired-command",
+            over_under_decision="reconcile",
         )

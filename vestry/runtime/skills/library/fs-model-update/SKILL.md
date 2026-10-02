@@ -1,7 +1,7 @@
 ---
 name: fs-model-update
 display_name: Financial model update
-version: "2"
+version: "4"
 priority: 52
 description: "Update an evidenced financial-model analysis for new actuals, guidance, macro data, or assumptions while preserving prior-versus-current lineage."
 when_to_use: "Use after earnings, guidance changes, macro updates, transactions, or assumption revisions to refresh forecasts and valuation."
@@ -42,17 +42,8 @@ report artifact; never overwrite or directly operate the source workbook.
 
 ## Analysis contract
 
-Resolve searchable reads by exact name through tool_search and use_tool.
-Pass only needed current-turn {name, selection, evidence_ref} inputs to
-analysis_exec, choosing value, record, or result for one canonical
-quantity/literal, its complete evidence row, or the full immutable result.
-Inside Python read $VESTRY_DATA_DIR and inspect anchor. Publish each
-derived value and prior-versus-current bridge through publish a value in `$VESTRY_RESULTS_PATH` with unit,
-currency where applicable, precision, rounding, and
-scope_relation="comparison" for genuine cross-observation comparisons. The
-runtime automatically binds the complete inherited data manifest and execution receipt.
-
-Continue with analysis_write. Set terminate: true on analysis_write only to abandon an execution
-that is still running. Create files only through $VESTRY_OUTPUTS_DIR and expose them
-with `$VESTRY_RESULTS_PATH`. Never install packages, use external
-application, access private storage, or call providers from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

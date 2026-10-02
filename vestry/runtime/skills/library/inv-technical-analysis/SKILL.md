@@ -1,7 +1,7 @@
 ---
 name: inv-technical-analysis
 display_name: Technical analysis
-version: "2"
+version: "3"
 priority: 58
 description: "Analyze evidenced price and volume history with reproducible trend, momentum, volatility, level, and multi-timeframe calculations."
 when_to_use: "Use for technical trend, momentum, support/resistance, volatility, chart-pattern, volume-profile, or trade-setup analysis of a public security."
@@ -69,15 +69,8 @@ expose it with `$VESTRY_RESULTS_PATH`.
 
 ## Analysis contract
 
-Use only Vestry tools and current-turn evidence. Resolve searchable capabilities
-by exact `tool_search` and `use_tool`. Pass only needed inputs shaped as
-`{name, selection, evidence_ref}` to `analysis_exec`, choosing `value` for one
-canonical quantity or literal, `record` for its complete evidence row, or
-`result` for the full immutable tool result. Read selected JSON with
-`$VESTRY_DATA_DIR` and inspect `anchor` for canonical symbol, venue,
-currency, frequency, adjustment, and time semantics. Publish derived results
-with `$VESTRY_RESULTS_PATH`, including unit, currency when applicable, precision, rounding,
-window, parameters, and comparison scope. The runtime binds the complete
-complete inherited data manifest and execution receipt explicitly. Continue running work with `analysis_write`. Never
-install packages, read private storage, or call an
-external provider from Python. Missing required history remains unavailable.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

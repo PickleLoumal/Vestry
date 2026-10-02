@@ -674,7 +674,7 @@ $$;
 
 
 def build_local_automation_schema_sql(*, memory_table_schema: str) -> str:
-    """Bind MemoryService-owned tables to the active local database schema."""
+    """Bind RuntimeStore-owned tables to the active local database schema."""
     if not memory_table_schema or "\x00" in memory_table_schema:
         raise ValueError(
             "memory_table_schema must be a non-empty PostgreSQL identifier"

@@ -49,28 +49,43 @@ _SUMMARY_TEXT: dict[str, str] = {
     "quant_account_snapshot": "The selected account snapshot was retrieved.",
 }
 
+_BALANCE_CLAIM_CONSTRAINTS = [
+    "Balance fields are point-in-time observations.",
+    (
+        "Do not claim net-worth growth, decline, or income conversion into net "
+        "worth unless another dated net-worth observation with the same scope "
+        "is available."
+    ),
+    "Installment commitments cover all outstanding installments, not amounts due in a particular payment window.",
+    "Cash assets aggregate asset accounts classified as cash; this is not an inventory of physical notes and coins.",
+    "Liquid assets include positive asset accounts classified as cash, marketable, unclassified or unset; restricted and illiquid assets and credit-card credit balances are excluded.",
+    "Classification determines ledger inclusion, not actual withdrawal terms, fees or access. Unclassified means those liquidity properties are unknown; account names do not establish them.",
+]
+
+_CASH_FLOW_CLAIM_CONSTRAINTS = [
+    (
+        "Cash flow can establish income, expense, and net-saving changes; it "
+        "cannot by itself establish a change in net worth."
+    ),
+    "Recorded income is not a completeness assessment. Low or zero income does not establish missing records or an income interruption.",
+]
+_EXPENSE_CLAIM_CONSTRAINTS = [
+    (
+        "Expense patterns do not establish motives, relationship state, "
+        "psychological mechanisms, or future behavior; label any such "
+        "interpretation as a hypothesis."
+    ),
+    "Category totals do not identify fixed commitments, recurring charges, one-off purchases or cancellable spending. A category exclusion is a conditional scenario, not a verified sustainable spending level.",
+]
 _CLAIM_CONSTRAINTS: dict[str, list[str]] = {
-    "quant_get_balance": [
-        "This result is one point-in-time balance observation.",
-        (
-            "Do not claim net-worth growth, decline, or income conversion into net "
-            "worth unless another dated net-worth observation with the same scope "
-            "is available."
-        ),
+    "quant_get_balance": _BALANCE_CLAIM_CONSTRAINTS,
+    "quant_deep_scan": [
+        *_BALANCE_CLAIM_CONSTRAINTS,
+        *_CASH_FLOW_CLAIM_CONSTRAINTS,
+        *_EXPENSE_CLAIM_CONSTRAINTS,
     ],
-    "quant_get_cashflow": [
-        (
-            "Cash flow can establish income, expense, and net-saving changes; it "
-            "cannot by itself establish a change in net worth."
-        ),
-    ],
-    "quant_get_expenses": [
-        (
-            "Expense patterns do not establish motives, relationship state, "
-            "psychological mechanisms, or future behavior; label any such "
-            "interpretation as a hypothesis."
-        ),
-    ],
+    "quant_get_cashflow": _CASH_FLOW_CLAIM_CONSTRAINTS,
+    "quant_get_expenses": _EXPENSE_CLAIM_CONSTRAINTS,
     "quant_get_income": [
         (
             "Income changes do not establish their cause unless the returned source "
@@ -234,6 +249,7 @@ def contractualize_financial_tool_result(
         timedelta_mode="iso8601",
     )
 
+    analysis_scope = _nested_mapping(result, "report", "meta", "analysis_scope")
     cash_flow_window = result.get("cash_flow_window")
     if not isinstance(cash_flow_window, dict):
         budget_history = _nested_mapping(result, "budget_history")
@@ -243,7 +259,6 @@ def contractualize_financial_tool_result(
                 "end_date": budget_history.get("end_date"),
             }
     if not isinstance(cash_flow_window, dict):
-        analysis_scope = _nested_mapping(result, "report", "meta", "analysis_scope")
         cash_flow_window = analysis_scope.get("window")
     if not isinstance(cash_flow_window, dict):
         cash_flow_window = {}
@@ -274,6 +289,24 @@ def contractualize_financial_tool_result(
         arguments=canonical_arguments,
         breakdown=breakdown,
     )
+    if analysis_scope:
+        for key, expected in (
+            ("ledger_id", context.ledger_id),
+            ("reporting_currency", context.reporting_currency),
+            ("timezone", context.timezone),
+        ):
+            if analysis_scope.get(key) != expected:
+                raise ValueError(
+                    f"financial analysis scope {key} differs from execution context"
+                )
+        exclude_from_ei = analysis_scope["exclude_from_ei"]
+        if category_range is None:
+            category_range = {
+                "include": [],
+                "exclude": [],
+                "match": "exact",
+                "view": analysis_scope["category_view"],
+            }
     query_scope = make_financial_query_scope(
         ledger_id=context.ledger_id,
         tool_name=tool_name,
@@ -303,9 +336,16 @@ def contractualize_financial_tool_result(
         summary_text = f"{summary_text} Some required data is missing."
     elif availability == "empty":
         summary_text = (
-            "No ledger records were available for this analysis."
-            if tool_name in _LEDGER_RECORD_TOOL_NAMES
-            else "No records were available for this analysis."
+            "The ledger query succeeded with no recorded activity in the requested "
+            "scope. Returned totals describe recorded activity, not proof of the "
+            "user's complete real-world income or spending."
+            if tool_name
+            in {"quant_get_income", "quant_get_expenses", "quant_get_cashflow"}
+            else (
+                "No ledger records were available for this analysis."
+                if tool_name in _LEDGER_RECORD_TOOL_NAMES
+                else "No records were available for this analysis."
+            )
         )
     elif availability == "unavailable":
         summary_text = "Financial data is currently unavailable for this analysis."

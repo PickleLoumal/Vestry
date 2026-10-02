@@ -218,7 +218,8 @@ export function AccountsPage() {
     isLoading: reportingCurrencyLoading,
   } = useReportingCurrency()
 
-  const { data: accountsRes } = useListAccountsAccountsGet()
+  const accountsQuery = useListAccountsAccountsGet()
+  const { data: accountsRes } = accountsQuery
   const accounts = accountsRes?.data ?? []
   const archivedAccountsQuery = useQuery({
     queryKey: ['accounts', 'archived'],
@@ -361,6 +362,28 @@ export function AccountsPage() {
                   Refresh the page or sign in again to restore your canonical ledger.
                 </p>
               </div>
+            </div>
+          ) : accountsQuery.isError ? (
+            <div
+              className="flex flex-1 flex-col items-center justify-center gap-3 text-sm text-zinc-500"
+              role="alert"
+            >
+              <p>Could not load accounts. Please try again.</p>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={accountsQuery.isFetching}
+                onClick={() => void accountsQuery.refetch()}
+              >
+                Retry
+              </Button>
+            </div>
+          ) : accountsQuery.isPending ? (
+            <div
+              className="flex flex-1 items-center justify-center text-sm text-zinc-400"
+              role="status"
+            >
+              Loading accounts…
             </div>
           ) : accounts.length === 0 ? (
             <div
@@ -607,7 +630,7 @@ export function AccountsPage() {
           className={cn(
             'flex max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0',
             accountModal === 'create'
-              ? 'max-w-[384px] rounded-3xl border bg-card shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_12px_36px_-16px_rgba(0,0,0,0.22)]'
+              ? 'max-w-[384px] rounded-3xl border bg-card shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_12px_36px_-16px_rgba(0,0,0,0.22)] supports-[corner-shape:squircle]:rounded-[32.4px] supports-[corner-shape:squircle]:[corner-shape:squircle] sm:supports-[corner-shape:squircle]:rounded-[32.4px]'
               : 'max-w-[640px]'
           )}
           overlayClassName={WORKSPACE_FORM_OVERLAY_CLASS}
@@ -1560,7 +1583,6 @@ export function AccountForm({
             {moneyError}
           </p>
         ) : null}
-
 
         <div className="flex items-center gap-2">
           <Checkbox

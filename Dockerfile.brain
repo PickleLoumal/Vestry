@@ -18,13 +18,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/app/.venv/bin:$PATH" \
     PORT=8000 \
     UV_NO_CACHE=1 \
-    VESTRY_ANALYSIS_WORKSPACE_ROOT=/var/lib/vestry/analysis-workspaces
+    VESTRY_ANALYSIS_WORKSPACE_ROOT=/var/lib/vestry/analysis-workspaces \
+    VESTRY_MEMORY_ROOT=/var/lib/vestry/memory
 
 COPY --from=uv /uv /usr/local/bin/uv
 
 RUN apt-get update \
     && apt-get install --no-install-recommends --yes \
-      "bubblewrap=${BUBBLEWRAP_VERSION}" libstdc++6 \
+      "bubblewrap=${BUBBLEWRAP_VERSION}" libstdc++6 git \
     && test "$(dpkg-query -W -f='${Version}' bubblewrap)" = "${BUBBLEWRAP_VERSION}" \
     && bwrap --version \
     && rm -rf /var/lib/apt/lists/*
@@ -46,6 +47,6 @@ COPY --from=genui /build/frontend/node_modules/@json-render/core/LICENSE /app/li
 COPY --from=genui /build/frontend/node_modules/@json-render/react/LICENSE /app/licenses/json-render-react.txt
 COPY --from=genui /build/frontend/node_modules/zod/LICENSE /app/licenses/zod.txt
 
-VOLUME ["/var/lib/vestry/analysis-workspaces"]
+VOLUME ["/var/lib/vestry/analysis-workspaces", "/var/lib/vestry/memory"]
 
 CMD ["python", "-m", "vestry.presentation.server"]

@@ -6,7 +6,8 @@ import hashlib
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
-from decimal import Decimal
+from datetime import date
+from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Literal
 
 from markdown_it import MarkdownIt
@@ -56,6 +57,8 @@ from vestry.attribution.contracts import (
     ThematicBreakBlock,
 )
 from vestry.attribution.quantity_parser import (
+    ParsedVisibleQuantity,
+    normalize_visible_unit,
     parse_visible_quantities,
 )
 
@@ -72,18 +75,10 @@ _ATOMIC_BOUNDARY_RE = re.compile(
     r"(?<=[，,])(?=\s*(?:但|而|因此|所以|不过|然而|同时|其中|but\b|while\b|therefore\b|however\b|so\b))|(?<=——)",  # noqa: RUF001
     re.IGNORECASE,
 )
-_COMPARATIVE_RE = re.compile(
-    r"(?:more|less|higher|lower|increase|decrease|grew|fell|than|"
-    r"增加|减少|高于|低于|上升|下降|相比|比)",
-    re.IGNORECASE,
-)
-_RECOMMENDATION_RE = re.compile(
-    r"(?:should|recommend|consider|建议|应该|可以考虑|优先)",
-    re.IGNORECASE,
-)
 _CALENDAR_LABEL_RE = re.compile(
-    r"^\s*(?:(?:19|20)\d{2}\s*[年/-]\s*)?"
-    r"(?:1[0-2]|0?[1-9])\s*(?:月|月份)?\s*$"
+    r"^\s*(?:(?:19|20)\d{2}\s*[年/-]\s*"
+    r"(?:1[0-2]|0?[1-9])\s*(?:月|月份)?"
+    r"|(?:1[0-2]|0?[1-9])\s*(?:月|月份))\s*$"
 )
 
 
@@ -129,8 +124,6 @@ class _CompilationState:
     evidence_by_id: dict[str, EvidenceItem] = field(init=False)
     evidence_by_alias: dict[str, EvidenceItem] = field(init=False)
     formula_by_output: dict[str, FormulaRecord] = field(init=False)
-    claim_by_leaf: dict[str, str] = field(default_factory=dict)
-    structural_leaf_ids: set[str] = field(default_factory=set)
 
     def __post_init__(self) -> None:
         self.evidence_by_id = {
@@ -169,7 +162,6 @@ class AnswerAttributor:
             raise AttributionContractError("Answer markdown must not be blank")
         compiler = _MarkdownAttributionCompiler(evidence)
         blocks = compiler.compile_blocks(raw_markdown)
-        compiler.detect_bare_quantities(blocks)
         plain_text = _plain_text_for_blocks(blocks, compiler.state.evidence_by_id)
         resolved_document_id = document_id or evidence.run_id
         document = AnswerDocument.create(
@@ -205,7 +197,6 @@ class AnswerAttributor:
             issues=tuple(state.issues),
             metrics=metrics,
         )
-        _validate_document_mentions(document, graph)
         return AttributedAnswer(document=document, attribution=graph)
 
 
@@ -227,31 +218,6 @@ class _MarkdownAttributionCompiler:
                 "Markdown token stream did not close cleanly"
             )
         return tuple(blocks)
-
-    def detect_bare_quantities(
-        self,
-        blocks: tuple[AnswerBlock, ...],
-    ) -> None:
-        for inline in _iter_inlines(blocks):
-            if not isinstance(inline, TextInline | LinkInline):
-                continue
-            if "code" in inline.marks:
-                continue
-            if inline.node_id in self.state.structural_leaf_ids:
-                continue
-            for quantity in parse_visible_quantities(inline.text):
-                claim_id = self.state.claim_by_leaf.get(inline.node_id)
-                self.state.issues.append(
-                    AttributionIssue(
-                        code="BARE_QUANTITY",
-                        severity="warning",
-                        message=(
-                            f"Visible quantity {quantity.surface!r} is not owned by "
-                            "an evidence_value node."
-                        ),
-                        claim_id=claim_id,
-                    )
-                )
 
     def _parse_sequence(
         self,
@@ -415,6 +381,7 @@ class _MarkdownAttributionCompiler:
         current_row: list[TableCell] | None = None
         in_header = False
         structural_ordinal_columns: set[int] = set()
+        date_columns: set[int] = set()
         index += 1
         cell_seq = 0
         while index < len(tokens) and tokens[index].type != "table_close":
@@ -446,12 +413,32 @@ class _MarkdownAttributionCompiler:
                     self.state.evidence_by_id,
                 ):
                     structural_ordinal_columns.add(column_index)
+                if in_header and _raw_visible_text(
+                    raw, self.state.evidence_by_id
+                ).strip().casefold() in {
+                    "date",
+                    "transaction date",
+                    "日期",
+                    "交易日期",
+                }:
+                    date_columns.add(column_index)
                 current_row.append(
                     TableCell(
                         cell_id=cell_id,
                         inlines=(
                             self._materialize_structural(raw)
-                            if (in_header or column_index in structural_ordinal_columns)
+                            if (
+                                in_header
+                                or column_index in structural_ordinal_columns
+                                or (
+                                    column_index in date_columns
+                                    and _is_calendar_day(
+                                        _raw_visible_text(
+                                            raw, self.state.evidence_by_id
+                                        )
+                                    )
+                                )
+                            )
                             and not any(
                                 item.evidence_ids or item.issue_code for item in raw
                             )
@@ -528,7 +515,7 @@ class _MarkdownAttributionCompiler:
                         "UNKNOWN_EVIDENCE_ALIAS"
                         if evidence is None
                         else "VALUE_LABEL_MISMATCH"
-                        if label != evidence.display_value
+                        if not _value_label_matches(label, evidence)
                         else None
                     )
                     result.append(
@@ -586,7 +573,29 @@ class _MarkdownAttributionCompiler:
                     f"[{kind}:…] must be the only content in its Markdown block"
                 )
             if kind == "value":
-                # A legacy textless slot can cite, but cannot insert a number.
+                evidence = (
+                    self.state.evidence_by_alias.get(raw_ids[0])
+                    if len(raw_ids) == 1
+                    else None
+                )
+                result.append(
+                    _RawInline(
+                        type="evidence" if evidence is not None else "text",
+                        text=evidence.display_value
+                        if evidence is not None
+                        else "value unavailable",
+                        marks=marks,
+                        evidence_ids=(evidence.evidence_id,)
+                        if evidence is not None
+                        else (),
+                        issue_code=None
+                        if evidence is not None
+                        else "UNKNOWN_EVIDENCE_ALIAS"
+                        if len(raw_ids) == 1
+                        else "INVALID_VALUE_MARKER",
+                    )
+                )
+            else:
                 evidence_items = tuple(
                     item
                     for alias in raw_ids
@@ -595,18 +604,12 @@ class _MarkdownAttributionCompiler:
                 result.append(
                     _RawInline(
                         type="citation",
-                        issue_code="LEGACY_VALUE_MARKER",
                         evidence_ids=tuple(item.evidence_id for item in evidence_items),
-                    )
-                )
-            else:
-                evidence_items = tuple(self._resolve_alias(alias) for alias in raw_ids)
-                if not evidence_items:
-                    raise AttributionContractError("[cite:…] requires evidence aliases")
-                result.append(
-                    _RawInline(
-                        type="citation",
-                        evidence_ids=tuple(item.evidence_id for item in evidence_items),
+                        issue_code="INVALID_CITATION_MARKER"
+                        if not raw_ids
+                        else "UNKNOWN_EVIDENCE_ALIAS"
+                        if len(evidence_items) != len(raw_ids)
+                        else None,
                     )
                 )
             cursor = match.end()
@@ -614,12 +617,6 @@ class _MarkdownAttributionCompiler:
             suffix = text[cursor:]
             result.append(_RawInline(type="text", text=suffix, marks=marks))
         return result
-
-    def _resolve_alias(self, alias: str) -> EvidenceItem:
-        item = self.state.evidence_by_alias.get(alias)
-        if item is None:
-            raise AttributionContractError(f"Unknown evidence alias: {alias}")
-        return item
 
     def _bind_claims(
         self,
@@ -687,8 +684,6 @@ class _MarkdownAttributionCompiler:
                     claim_id=claim_id,
                     edge_id=edge_id,
                 )
-                for inline in typed:
-                    self.state.claim_by_leaf[inline.node_id] = claim_id
                 sentence_nodes.extend(typed)
                 sentence_claim_ids.append(claim_id)
 
@@ -764,15 +759,14 @@ class _MarkdownAttributionCompiler:
                         item.kind == "observation" and item.quantity is not None
                         for item in evidence_items
                     )
-                    exact_literal_cell = _is_exact_literal_cell(
+                    exact_value_cell = _is_exact_value_cell(
                         typed,
                         self.state.evidence_by_id,
                     )
-                    deterministic_support = (
-                        (claim_type in {"numeric", "derived"} or exact_literal_cell)
-                        and not opaque_derivation
-                        and bool(value_evidence_ids)
-                    )
+                    binding_checked = not opaque_derivation and bool(value_evidence_ids)
+                    # A typed value proves its value/unit/source (and an explicit
+                    # formula), not arbitrary prose attached to that value.
+                    deterministic_support = binding_checked and exact_value_cell
                     bindings = tuple(
                         EvidenceBinding(
                             evidence_id=evidence_id,
@@ -807,8 +801,8 @@ class _MarkdownAttributionCompiler:
                         else 0.0,
                         evaluator="deterministic-attributor-v2",
                         explanation=(
-                            "Visible evidence values are structurally bound "
-                            "to this atomic claim."
+                            "This exact evidence cell is deterministically bound "
+                            "to its canonical value and source."
                             if deterministic_support
                             else (
                                 "Semantic support has not been established "
@@ -824,7 +818,11 @@ class _MarkdownAttributionCompiler:
                         reason_codes = ("OPAQUE_DERIVATION",)
                     elif not deterministic_support:
                         status = "unverifiable"
-                        reason_codes = ("SEMANTIC_CHECK_PENDING",)
+                        reason_codes = (
+                            ("VALUE_BINDINGS_CHECKED", "SEMANTIC_CHECK_PENDING")
+                            if binding_checked
+                            else ("SEMANTIC_CHECK_PENDING",)
+                        )
                     elif formula is not None:
                         status = "verified_derived"
                         reason_codes = ()
@@ -851,9 +849,7 @@ class _MarkdownAttributionCompiler:
                     )
                 else:
                     status = (
-                        "interpretive"
-                        if verifiability == "normative"
-                        else "unverifiable"
+                        "unverifiable"
                         if verifiability == "interpretive"
                         else "unsupported"
                     )
@@ -865,7 +861,7 @@ class _MarkdownAttributionCompiler:
                             edge_ids=(),
                             confidence=0.0,
                             reason_codes=("SEMANTIC_CHECK_PENDING",)
-                            if status in {"interpretive", "unverifiable"}
+                            if status == "unverifiable"
                             else ("UNCITED_VERIFIABLE_CLAIM",),
                         )
                     )
@@ -898,11 +894,19 @@ class _MarkdownAttributionCompiler:
                         edge_ids=tuple(sentence_edge_ids),
                     )
                 )
-                sentence_nodes.append(
+                # Span anchors exclude trailing whitespace. Place the citation
+                # at that same boundary, before preserved spaces/line breaks.
+                end_index = next(
+                    i
+                    for i, node in enumerate(sentence_nodes)
+                    if node.node_id == end.leaf_id
+                )
+                sentence_nodes.insert(
+                    end_index + 1,
                     TerminalCitationInline(
                         node_id=self.state.next_id("leaf"),
                         citation_group_id=group_id,
-                    )
+                    ),
                 )
 
             output.extend(sentence_nodes)
@@ -943,18 +947,12 @@ class _MarkdownAttributionCompiler:
         if not any(item.evidence_ids or item.issue_code for item in raw):
             return self._materialize_structural(raw)
 
-        bound = self._bind_claims(
+        return self._bind_claims(
             block_id,
             raw,
             container_id=block_id,
             terminal_citations=False,
         )
-        self.state.structural_leaf_ids.update(
-            inline.node_id
-            for inline in bound
-            if isinstance(inline, TextInline | LinkInline)
-        )
-        return bound
 
     def _materialize_structural(
         self,
@@ -975,7 +973,6 @@ class _MarkdownAttributionCompiler:
             if item.type == "citation":
                 continue
             leaf_id = self.state.next_id("leaf")
-            self.state.structural_leaf_ids.add(leaf_id)
             if item.type == "text":
                 nodes.append(
                     TextInline(node_id=leaf_id, text=item.text, marks=item.marks)
@@ -1087,6 +1084,60 @@ class _MarkdownAttributionCompiler:
         return nodes, tuple(evidence_ids), dict(value_mentions)
 
 
+def _value_label_matches(label: str, evidence: EvidenceItem) -> bool:
+    """Resolve an explicit reference by its quantity, not typography."""
+    if label == evidence.display_value:
+        return True
+    quantity = evidence.quantity
+    visible = parse_visible_quantities(label)
+    canonical = parse_visible_quantities(evidence.display_value)
+    if quantity is None or len(visible) != 1 or len(canonical) != 1:
+        return False
+    authored, source = visible[0], canonical[0]
+    # The explicit reference owns the canonical unit. An omitted unit is not
+    # a conflicting unit; publication still renders the complete source value.
+    if authored.unit is not None and normalize_visible_unit(
+        authored.unit
+    ) != normalize_visible_unit(source.unit):
+        return False
+
+    # A frequency has the same unit aliases as a duration (month / 月).
+    # Normalize only the slash-delimited unit, leaving other prose intact.
+    def remainder(text: str, parsed: ParsedVisibleQuantity) -> tuple[str, str]:
+        suffix = text[parsed.end :].strip()
+        if suffix.startswith("/"):
+            suffix = "/" + str(normalize_visible_unit(suffix[1:].strip()))
+        return text[: parsed.start].strip(), suffix
+
+    authored_prefix, authored_suffix = remainder(label, authored)
+    source_prefix, source_suffix = remainder(evidence.display_value, source)
+    if (
+        not authored_suffix
+        and quantity.per_unit
+        and source_suffix == "/" + str(normalize_visible_unit(quantity.per_unit))
+    ):
+        authored_suffix = source_suffix
+    if (authored_prefix, authored_suffix) != (source_prefix, source_suffix):
+        return False
+    if authored.decimal_value == quantity.decimal_value:
+        return True
+    # A selected source owns the exact value; a display preset is not a second
+    # source of truth. Verify the author's rounding at its stated precision.
+    rounding = (
+        evidence.presentations[0].rounding_mode
+        if evidence.presentations
+        else ROUND_HALF_UP
+        if quantity.dimension == "currency"
+        else ROUND_HALF_EVEN
+    )
+    try:
+        return authored.decimal_value == quantity.decimal_value.quantize(
+            authored.granularity, rounding=rounding
+        )
+    except InvalidOperation:
+        return False
+
+
 def _require_inline(tokens: list[Token], index: int) -> Token:
     if index >= len(tokens) or tokens[index].type != "inline":
         raise AttributionContractError("Expected Markdown inline token")
@@ -1172,6 +1223,20 @@ def _raw_segment_has_claim_content(raw: list[_RawInline]) -> bool:
         if item.type in {"text", "link", "inline_math"} and item.text.strip():
             return True
     return False
+
+
+def _is_calendar_day(text: str) -> bool:
+    text = text.strip()
+    if re.fullmatch(r"\d{2}-\d{2}", text):
+        # A date axis may omit the year, including a valid leap day.
+        text = f"2000-{text}"
+    elif not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        return False
+    try:
+        date.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
 
 
 def _is_structural_table_cell(
@@ -1321,19 +1386,14 @@ def _classify_claim(
     text: str,
     evidence: list[EvidenceItem],
 ) -> tuple[
-    Literal["numeric", "qualitative", "comparative", "derived", "recommendation"],
-    Literal["verifiable", "interpretive", "normative"],
+    Literal["numeric", "qualitative", "derived"],
+    Literal["verifiable", "interpretive"],
 ]:
+    """Classify explicit quantities and bindings, without guessing prose meaning."""
+
     visible_quantities = parse_visible_quantities(text)
-    if _RECOMMENDATION_RE.search(text):
-        return (
-            "recommendation",
-            "verifiable" if visible_quantities else "normative",
-        )
     if evidence and any(item.kind == "calculation" for item in evidence):
         return "derived", "verifiable"
-    if _COMPARATIVE_RE.search(text):
-        return "comparative", "verifiable"
     if evidence and any(item.quantity is not None for item in evidence):
         return "numeric", "verifiable"
     if evidence:
@@ -1343,28 +1403,42 @@ def _classify_claim(
     return "qualitative", "interpretive"
 
 
-def _is_exact_literal_cell(
+def _is_exact_value_cell(
     inlines: list[InlineNode],
     evidence: dict[str, EvidenceItem],
 ) -> bool:
-    """Recognize a producer-realized literal cell without reading its wording."""
+    """Recognize a value-only cell, with no unverified prose predicate."""
 
-    found_literal = False
-    for inline in inlines:
-        if isinstance(inline, EvidenceValueInline):
-            item = evidence.get(inline.evidence_id)
-            if item is None or item.literal is None:
-                return False
-            found_literal = True
-            continue
-        if isinstance(inline, TextInline | LinkInline):
-            if inline.text.strip():
-                return False
-            continue
-        if isinstance(inline, SoftBreakInline | HardBreakInline):
-            continue
+    values = [
+        evidence.get(inline.evidence_id)
+        for inline in inlines
+        if isinstance(inline, EvidenceValueInline)
+    ]
+    if not values or any(
+        item is None or (item.literal is None and item.quantity is None)
+        for item in values
+    ):
         return False
-    return found_literal
+    text = "".join(
+        inline.text for inline in inlines if isinstance(inline, TextInline | LinkInline)
+    )
+    # A producer's exact field label and punctuation are a labelled cell, not
+    # an authored economic predicate. Never infer synonyms or causal wording.
+    if len(values) == 1:
+        text = text.replace(values[0].label, "", 1)
+    if text.strip(" \t\r\n.,:;!?。；，：！？()（）"):  # noqa: RUF001
+        return False
+    return all(
+        isinstance(
+            inline,
+            EvidenceValueInline
+            | TextInline
+            | LinkInline
+            | SoftBreakInline
+            | HardBreakInline,
+        )
+        for inline in inlines
+    )
 
 
 def _common_scope(evidence: list[EvidenceItem], field_name: str) -> str | None:
@@ -1403,45 +1477,6 @@ def _plain_text_for_blocks(
         elif isinstance(block, BlockquoteBlock):
             parts.append(_plain_text_for_blocks(block.blocks, evidence))
     return "\n\n".join(part for part in parts if part)
-
-
-def _iter_inlines(blocks: tuple[AnswerBlock, ...]):
-    for block in blocks:
-        if isinstance(block, ParagraphBlock | HeadingBlock):
-            yield from block.inlines
-        elif isinstance(block, TableBlock):
-            for cell in (*block.header, *(cell for row in block.rows for cell in row)):
-                yield from cell.inlines
-        elif isinstance(block, ListBlock):
-            for item in block.items:
-                yield from _iter_inlines(item.blocks)
-        elif isinstance(block, BlockquoteBlock):
-            yield from _iter_inlines(block.blocks)
-
-
-def _validate_document_mentions(
-    document: AnswerDocument,
-    graph: AttributionGraphSnapshot,
-) -> None:
-    evidence_ids = {item.evidence_id for item in graph.evidence}
-    edge_ids = {edge.edge_id for edge in graph.edges}
-    claim_ids = {claim.claim_id for claim in graph.claims}
-    mention_ids: set[str] = set()
-    for inline in _iter_inlines(document.blocks):
-        if not isinstance(inline, EvidenceValueInline):
-            continue
-        if inline.mention_id in mention_ids:
-            raise AttributionContractError(f"Duplicate mention id {inline.mention_id}")
-        mention_ids.add(inline.mention_id)
-        referenced = {inline.evidence_id}
-        if referenced - evidence_ids:
-            raise AttributionContractError(
-                f"Mention {inline.mention_id} has orphan evidence"
-            )
-        if inline.edge_id not in edge_ids or inline.claim_id not in claim_ids:
-            raise AttributionContractError(
-                f"Mention {inline.mention_id} has orphan graph links"
-            )
 
 
 def _build_metrics(

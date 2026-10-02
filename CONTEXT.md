@@ -71,6 +71,37 @@ An Attributed tool run owns tool calls, evidence aliases, formula derivations,
 and result projections for one actor-scoped analysis. Chat and the local tool
 playground are adapters over the same run semantics.
 
+## Analysis command
+
+Analysis commands select immutable evidence with `{name, selection, evidence_ref}`.
+The host exposes a per-command `VESTRY_INPUTS_JSON` map from each name to its
+projected file path; the file's `data` owns the selected scalar, row, or full
+result. Names never select data by display-label matching. Files persist across
+commands; the name map is rebuilt from each invocation's inputs and participates
+in the request hash. The default working directory is already the writable
+workspace; scratch files use the private `TMPDIR`.
+
+Execution semantics follow pinned Codex source, audited in
+`artifacts/analysis-command-ablation-20260928/REPORT.md`. Non-interactive commands
+receive EOF on stdin; interactive input requires `tty=true` with a controlling
+PTY. Public process handles are independent of OS PIDs. Polls drain pending
+output under one shared stream budget; completion retains a separate bounded
+transcript. Cancellation wins until the single completion commit, including
+during output validation. Persisted completion is not rewritten by late stops.
+The model sees a process handle only while running. Input files contain selected
+data and semantic anchors, not duplicate full evidence/receipts. Full provenance
+stays in host snapshots and bindings; the model can discover other persisted
+files through the workspace manifest rather than receiving it after every call.
+
+Program outputs declare numeric values with dimensions and calculation methods.
+The host binds their input manifests and execution receipts. A model-authored
+scope-relation enum does not establish comparability and is ignored at output
+ingestion. Its historical serialized field remains solely for receipt hash
+compatibility until old receipts are migrated. Command exit status and result
+validation are distinct: an exit code of zero does not publish invalid results.
+If process monitoring fails and cleanup also raises, the monitor still commits
+one failed result before signaling completion, retaining both diagnostic causes.
+
 ## Generation-time proof
 
 A Generation-time proof is the private, immutable `ToolResultSnapshot` bound to
@@ -88,8 +119,11 @@ dependencies, or Generation-time proof identity. A later Attributed tool run
 may expose a synthesis alias for that same evidence, but the alias is only a
 model-facing handle and does not create a new evidence record or proof.
 
-Tool projections share one evidence cell contract: `ref`, `value`, and
-`citation_marker`, plus `value_marker` and `formula_ref` for typed quantities.
+Tool projections share one evidence cell contract: a qualitative item has
+`ref`, `value`, and `citation_marker`; a typed quantity has `ref`, `value_marker`,
+`formula_value`, and its canonical quantity identity. Quantitative cells do not
+repeat a separate citation marker or formula alias. Published analysis outputs
+use these same references; command-local recipe keys do not become public aliases.
 This applies to full, analysis, evidence-only, and producer-specific views.
 There is no per-tool duplicate catalog message. The initial/compacted catalog
 projects only the selected working set; `ResponsesLoopState` v13 persists its
@@ -106,6 +140,28 @@ compaction capsule keeps its selected evidence even if its prose omits markers.
 A provisional summary from an interrupted run without a committed frontier
 cannot replace valid source history.
 
+Failed and interrupted turns retain committed inputs and complete tool pairs
+from the validated durable frontier, without publishing unfinished answer drafts.
+Retiring an execution lease preserves this frontier until canonical history can
+consume it. An active thread fork copies the same committed boundary into its
+child while the source continues. Provider context assembly imports the frontier
+and rebinds its references before replay; a raw message view is not sufficient.
+
+Successful income/expense aggregate queries and populated calendar cash-flow
+series remain available when recorded activity is zero. Transaction counts and
+query bounds describe what was observed; zero records do not trigger onboarding
+or prove that the ledger covers every real-world transaction. Unavailable sources
+and missing accounts still do not produce numeric facts. Empty historical flow
+results retain their explicit observed totals when reprojected.
+
+Currency evidence is formatted by the backend as grouped amount + ISO code
+(`31,701.46 HKD/月` for monthly amounts), using exact Decimal and currency
+minor-unit precision. `EvidenceItem.presentation` is a validated, derived UI
+projection: body, evidence details, streaming and copy use its strings without
+frontend monetary arithmetic. Original `display_value`, source spans and proof
+hashes remain immutable; history reads derive the current presentation without
+rewriting stored evidence. Derived presentation is excluded from graph hashes.
+
 ## Quantity formula
 
 A Quantity formula combines exact evidence values while preserving each input's
@@ -120,6 +176,20 @@ constants describe their provenance, not an observation period for the result.
 Income, expense, and net-flow observations may therefore have distinct metric
 IDs while sharing one cash-flow amount measure when a producer explicitly
 derives their difference.
+
+Source arithmetic retains exact Decimal values; formatting is applied only at
+presentation. Explicit value references are checked against the source at the
+authored decimal precision, not against an enumeration of display presets.
+Publication retains the source's canonical display and identity. This check never
+selects a reference for an unbound number or accepts conflicting units or signs.
+
+The shared formula inference uses exact calendar bounds to average complete
+period totals and exact rational scaling for year/month and week/day rates.
+Month/day conversion has no fixed factor. An output cadence or a compatible
+additive operand supplies the target cadence; the arithmetic must contain its
+actual conversion factor. Unspecified units in raw user text may be constrained
+by authored arithmetic and the output identity, including the output unit.
+Structured producer identities are complete and are not reinterpreted as text.
 
 Formula scope composition is deterministic and owned by the attribution Module.
 Callers provide evidence references and typed constants, with no model-authored
@@ -177,6 +247,10 @@ separately anchored claims remains valid and creates two distinct mentions.
 Deterministic quantity binding is the finalization step that resolves a Model
 evidence reference to one canonical evidence value marker. Reference resolution
 is the only live identity path, whether or not the draft contains markers.
+An explicit value link may omit its unit or frequency: its reference already
+selects that identity, and publication renders the complete canonical value.
+An authored conflicting unit, frequency, sign or number remains unbound; this
+does not permit binding ordinary unreferenced numbers by equality.
 Provider-written quantities remain visible and unbound with claim-local flags;
 the runtime never guesses a binding from an equal number. Narrative source
 citations select evidence but remain semantically unverified on the hot path.

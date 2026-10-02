@@ -157,7 +157,7 @@ describe('DesktopApiKeysCard', () => {
       })
     )
     render(<DesktopApiKeysCard appearance="onboarding" onContinue={vi.fn()} />)
-    await user.type(screen.getByLabelText('Voyage API key'), 'fake-voyage-key')
+    await user.type(screen.getByLabelText('GLM API key'), 'fake-glm-key')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
@@ -169,7 +169,7 @@ describe('DesktopApiKeysCard', () => {
       )
     )
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Voyage API key')).toHaveValue('fake-voyage-key')
+    expect(screen.getByLabelText('GLM API key')).toHaveValue('fake-glm-key')
   })
 
   it('verifies on blur and Continue awaits the same request without sending the key twice', async () => {
@@ -215,7 +215,6 @@ describe('DesktopApiKeysCard', () => {
         gemini: false,
         glm: false,
         deepseek: false,
-        voyage: false,
         qwen: false,
       },
     })
@@ -227,7 +226,7 @@ describe('DesktopApiKeysCard', () => {
     expect(screen.getByLabelText('Google Gemini API key')).toBeInTheDocument()
     expect(screen.getByLabelText('GLM API key')).toBeInTheDocument()
     expect(screen.getByLabelText('DeepSeek API key')).toBeInTheDocument()
-    expect(screen.getByLabelText('Voyage API key')).toBeInTheDocument()
+    expect(screen.getByLabelText('GLM API key')).toBeInTheDocument()
     expect(screen.getByLabelText('Qwen API key')).toBeInTheDocument()
     expect(screen.getByLabelText('TypeSafe API key (Jev)')).toBeInTheDocument()
     expect(screen.queryByLabelText('Z.ai API key')).not.toBeInTheDocument()

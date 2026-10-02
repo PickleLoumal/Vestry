@@ -31,7 +31,7 @@ import { unified } from 'unified'
 import { VestryAccountPill } from '@/components/accounts/VestryAccountPill'
 import { ConfidenceMeter, type MatchConfidence } from '@/components/common'
 import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
-import { MoneyParts } from '@/components/common/MoneyParts'
+import { MoneyDisplayParts } from '@/components/common/MoneyParts'
 import {
   DetailPropertyRow,
   MetaStaticPill,
@@ -56,7 +56,6 @@ import { cn } from '@/lib/utils'
 import { ArtifactIntegrityError, customFetchBlob } from '@/shared/api/fetcher'
 import type { PostHocVerificationResult } from '@/shared/api/posthocVerification'
 import type { ArtifactPayload } from '@/shared/api/streaming'
-import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import {
   type AnswerBlock,
   type AnswerDocument,
@@ -67,6 +66,9 @@ import {
   type InlineNode,
   type MaterializedToolEvidence,
   ProtocolViolation,
+  attributedAnswerDisplaySpans,
+  evidenceDisplayValue,
+  evidenceAmountDisplay,
   parseAttributedAnswer,
 } from '@vestry/runtime-contracts'
 import { answerPresentation } from './answerPresentation'
@@ -85,6 +87,7 @@ type EvidenceGraphContext = Pick<
 
 type RenderContext = {
   attribution: EvidenceGraphContext
+  displaySpans: Map<string, string>
   evidenceById: Map<string, EvidenceItem>
   assessmentByClaimId: Map<string, ClaimAssessment>
   verifiedConfidenceByEvidenceId: Map<string, 0 | 1>
@@ -315,11 +318,14 @@ const EvidenceOptionLabel = ({ item }: { item: EvidenceItem }) => {
 
   const currency = item.quantity?.currency
   const currencySuffix = currency ? new RegExp(`\\s*\\(${currency}\\)\\s*$`, 'i') : null
+  const metricLabel = currencySuffix
+    ? evidenceDisplayLabel(item).replace(currencySuffix, '')
+    : evidenceDisplayLabel(item)
   const label =
     description ??
-    (currencySuffix
-      ? evidenceDisplayLabel(item).replace(currencySuffix, '')
-      : evidenceDisplayLabel(item))
+    (!transactionDate && periodLabel
+      ? metricLabel.replace(`: ${periodLabel}`, '')
+      : metricLabel)
 
   return (
     <span className="flex min-w-0 items-center gap-1.5">
@@ -334,13 +340,9 @@ const EvidenceOptionLabel = ({ item }: { item: EvidenceItem }) => {
   )
 }
 
-const EvidenceOptionValue = ({ item }: { item: EvidenceItem }) => {
-  const amount = item.quantity ? Number(item.quantity.decimal_value) : Number.NaN
-  const currency = item.quantity?.currency
-  if (!Number.isFinite(amount) || !currency) return <>{item.display_value}</>
-
-  return <MoneyParts amount={amount} currency={currency} options={currencyMoneyOptions(currency)} />
-}
+const EvidenceOptionValue = ({ item }: { item: EvidenceItem }) => (
+  <MoneyDisplayParts value={evidenceDisplayValue(item)} />
+)
 
 const isSafeHref = (href: string): boolean =>
   href.startsWith('/') || href.startsWith('#') || /^(https?:|mailto:)/i.test(href)
@@ -382,7 +384,10 @@ const evidenceValueTextClass = (
 ): string => {
   if (wasPostHocVerified) return 'text-amber-600'
   if (assessment?.status === 'contradicted') return 'text-red-800'
-  if (assessment?.status === 'unsupported' || assessment?.status === 'unverifiable') {
+  if (
+    !valueBindingChecked(assessment) &&
+    (assessment?.status === 'unsupported' || assessment?.status === 'unverifiable')
+  ) {
     return 'text-amber-900'
   }
   return 'text-zinc-950'
@@ -392,7 +397,10 @@ const evidenceValueDecorationClass = (assessment: ClaimAssessment | undefined): 
   if (assessment?.status === 'contradicted') {
     return 'decoration-red-400 hover:decoration-red-700'
   }
-  if (assessment?.status === 'unsupported' || assessment?.status === 'unverifiable') {
+  if (
+    !valueBindingChecked(assessment) &&
+    (assessment?.status === 'unsupported' || assessment?.status === 'unverifiable')
+  ) {
     return 'decoration-amber-400 hover:decoration-amber-700'
   }
   return 'decoration-zinc-400 hover:decoration-zinc-900'
@@ -442,9 +450,6 @@ const TransactionEvidenceDetails = ({
   const account = accountIdentityFromEvidence(item)
   const transactionType = metadataString(item, 'transaction_type')
   const category = metadataString(item, 'category')
-  const amount = item.quantity ? Number(item.quantity.decimal_value) : Number.NaN
-  const currency = item.quantity?.currency
-  const canRenderMoney = Number.isFinite(amount) && Boolean(currency)
   const typeLabel = transactionType
     ? `${transactionType.charAt(0).toUpperCase()}${transactionType.slice(1)}`
     : null
@@ -457,18 +462,9 @@ const TransactionEvidenceDetails = ({
           icon={<HugeiconsIcon icon={Cash01Icon} size={14} strokeWidth={1.7} />}
           className="min-h-[30px]"
         >
-          {canRenderMoney && currency ? (
-            <MoneyParts
-              amount={Math.abs(amount)}
-              currency={currency}
-              sign={
-                transactionType === 'expense' ? '−' : transactionType === 'income' ? '+' : undefined
-              }
-              options={currencyMoneyOptions(currency)}
-            />
-          ) : (
-            <span className="tabular-nums">{item.display_value}</span>
-          )}
+          <MoneyDisplayParts
+            value={evidenceAmountDisplay(item, 'transaction_amount') ?? evidenceDisplayValue(item)}
+          />
         </DetailPropertyRow>
         {transactionDate ? (
           <DetailPropertyRow
@@ -540,25 +536,6 @@ const EVIDENCE_DETAIL_TYPE_LABEL: Partial<Record<EvidenceDetailKind, string>> = 
   installment: 'Installment',
   payment: 'Payment',
 }
-
-const EvidenceDetailValue = ({ item }: { item: EvidenceItem }) => {
-  const amount = item.quantity ? Number(item.quantity.decimal_value) : Number.NaN
-  const currency = item.quantity?.currency
-  if (Number.isFinite(amount) && currency) {
-    return (
-      <MoneyParts amount={amount} currency={currency} options={currencyMoneyOptions(currency)} />
-    )
-  }
-  return <span className="tabular-nums">{item.display_value}</span>
-}
-
-const EvidenceMetadataMoney = ({
-  amount,
-  currency,
-}: {
-  amount: number
-  currency: string
-}) => <MoneyParts amount={amount} currency={currency} options={currencyMoneyOptions(currency)} />
 
 const MethodPropertyRows = ({
   item,
@@ -702,7 +679,7 @@ const AccountEvidenceDetails = ({ item }: { item: EvidenceItem }) => {
           icon={<HugeiconsIcon icon={Cash01Icon} size={14} strokeWidth={1.7} />}
           className="min-h-[30px]"
         >
-          <EvidenceDetailValue item={item} />
+          <EvidenceOptionValue item={item} />
         </DetailPropertyRow>
         <DetailPropertyRow
           label="Account"
@@ -750,9 +727,9 @@ const AccountEvidenceDetails = ({ item }: { item: EvidenceItem }) => {
 const StatementSnapshotRows = ({ item }: { item: EvidenceItem }) => {
   const currency = item.quantity?.currency ?? metadataString(item, 'currency')
   const closingDate = metadataString(item, 'closing_date')
-  const statementBalance = metadataNumber(item, 'statement_balance')
-  const minimumPaymentDue = metadataNumber(item, 'minimum_payment_due')
-  const paidAmount = metadataNumber(item, 'paid_amount')
+  const statementBalance = evidenceAmountDisplay(item, 'statement_balance')
+  const minimumPaymentDue = evidenceAmountDisplay(item, 'minimum_payment_due')
+  const paidAmount = evidenceAmountDisplay(item, 'paid_amount')
 
   return (
     <>
@@ -771,7 +748,7 @@ const StatementSnapshotRows = ({ item }: { item: EvidenceItem }) => {
           icon={<HugeiconsIcon icon={Cash01Icon} size={14} strokeWidth={1.7} />}
           className="min-h-[30px]"
         >
-          <EvidenceMetadataMoney amount={statementBalance} currency={currency} />
+          <MoneyDisplayParts value={statementBalance} />
         </DetailPropertyRow>
       ) : null}
       {minimumPaymentDue !== null && currency ? (
@@ -780,7 +757,7 @@ const StatementSnapshotRows = ({ item }: { item: EvidenceItem }) => {
           icon={<HugeiconsIcon icon={CalculatorIcon} size={14} strokeWidth={1.7} />}
           className="min-h-[30px]"
         >
-          <EvidenceMetadataMoney amount={minimumPaymentDue} currency={currency} />
+          <MoneyDisplayParts value={minimumPaymentDue} />
         </DetailPropertyRow>
       ) : null}
       {paidAmount !== null && currency ? (
@@ -789,7 +766,7 @@ const StatementSnapshotRows = ({ item }: { item: EvidenceItem }) => {
           icon={<HugeiconsIcon icon={SecurityCheckIcon} size={14} strokeWidth={1.7} />}
           className="min-h-[30px]"
         >
-          <EvidenceMetadataMoney amount={paidAmount} currency={currency} />
+          <MoneyDisplayParts value={paidAmount} />
         </DetailPropertyRow>
       ) : null}
     </>
@@ -817,7 +794,7 @@ const StatementEvidenceDetails = ({ item }: { item: EvidenceItem }) => {
           icon={<HugeiconsIcon icon={Cash01Icon} size={14} strokeWidth={1.7} />}
           className="min-h-[30px]"
         >
-          <EvidenceDetailValue item={item} />
+          <EvidenceOptionValue item={item} />
         </DetailPropertyRow>
         {dueDate ? (
           <DetailPropertyRow
@@ -888,16 +865,16 @@ const paymentObligationSnapshot = (item: EvidenceItem) => {
     category: metadataString(item, 'category'),
     currency,
     dueDate: metadataString(item, 'due_date'),
-    feePerPeriod: metadataNumber(item, 'fee_per_period'),
+    feePerPeriod: evidenceAmountDisplay(item, 'fee_per_period'),
     frequency: metadataString(item, 'frequency'),
-    originalAmount: metadataNumber(item, 'original_amount'),
+    originalAmount: evidenceAmountDisplay(item, 'original_amount'),
     progress,
     sourceType: metadataString(item, 'source_type'),
     sourceStatus: metadataString(item, 'source_status'),
     sourceUrl: metadataString(item, 'source_url'),
     status,
     tags: metadataStrings(item, 'tags'),
-    totalAmount: metadataNumber(item, 'total_amount'),
+    totalAmount: evidenceAmountDisplay(item, 'total_amount'),
   }
 }
 
@@ -961,7 +938,7 @@ const InstallmentFinancialRows = ({ snapshot }: { snapshot: PaymentObligationSna
         icon={<HugeiconsIcon icon={Cash01Icon} size={14} strokeWidth={1.7} />}
         className="min-h-[30px]"
       >
-        <EvidenceMetadataMoney amount={snapshot.totalAmount} currency={snapshot.currency} />
+        <MoneyDisplayParts value={snapshot.totalAmount} />
       </DetailPropertyRow>
     ) : null}
     {snapshot.originalAmount !== null && snapshot.currency ? (
@@ -970,7 +947,7 @@ const InstallmentFinancialRows = ({ snapshot }: { snapshot: PaymentObligationSna
         icon={<HugeiconsIcon icon={Cash01Icon} size={14} strokeWidth={1.7} />}
         className="min-h-[30px]"
       >
-        <EvidenceMetadataMoney amount={snapshot.originalAmount} currency={snapshot.currency} />
+        <MoneyDisplayParts value={snapshot.originalAmount} />
       </DetailPropertyRow>
     ) : null}
     {snapshot.feePerPeriod !== null && snapshot.currency ? (
@@ -979,7 +956,7 @@ const InstallmentFinancialRows = ({ snapshot }: { snapshot: PaymentObligationSna
         icon={<HugeiconsIcon icon={CalculatorIcon} size={14} strokeWidth={1.7} />}
         className="min-h-[30px]"
       >
-        <EvidenceMetadataMoney amount={snapshot.feePerPeriod} currency={snapshot.currency} />
+        <MoneyDisplayParts value={snapshot.feePerPeriod} />
       </DetailPropertyRow>
     ) : null}
   </>
@@ -1100,7 +1077,7 @@ const PaymentObligationEvidenceDetails = ({
           icon={<HugeiconsIcon icon={Cash01Icon} size={14} strokeWidth={1.7} />}
           className="min-h-[30px]"
         >
-          <EvidenceDetailValue item={item} />
+          <EvidenceOptionValue item={item} />
         </DetailPropertyRow>
         <PaymentScheduleRows snapshot={snapshot} />
         {kind === 'installment' ? <InstallmentFinancialRows snapshot={snapshot} /> : null}
@@ -1131,7 +1108,7 @@ const CalculationEvidenceDetails = ({
           icon={<HugeiconsIcon icon={Cash01Icon} size={14} strokeWidth={1.7} />}
           className="min-h-[30px]"
         >
-          <EvidenceDetailValue item={item} />
+          <EvidenceOptionValue item={item} />
         </DetailPropertyRow>
         {formula ? (
           <DetailPropertyRow
@@ -1168,7 +1145,9 @@ const CalculationEvidenceDetails = ({
                 className="flex min-h-[30px] items-center justify-between gap-3 text-[12px]"
               >
                 <span className="min-w-0 truncate text-zinc-600">{input.label}</span>
-                <span className="shrink-0 tabular-nums text-zinc-900">{input.display_value}</span>
+                <span className="shrink-0 tabular-nums text-zinc-900">
+                  {evidenceDisplayValue(input)}
+                </span>
               </div>
             ))}
           </div>
@@ -1196,7 +1175,7 @@ const AggregateEvidenceDetails = ({ item }: { item: EvidenceItem }) => {
           icon={<HugeiconsIcon icon={Cash01Icon} size={14} strokeWidth={1.7} />}
           className="min-h-[30px]"
         >
-          <EvidenceDetailValue item={item} />
+          <EvidenceOptionValue item={item} />
         </DetailPropertyRow>
         {period ? (
           <DetailPropertyRow
@@ -1254,7 +1233,7 @@ const ExternalEvidenceDetails = ({
           icon={<HugeiconsIcon icon={Cash01Icon} size={14} strokeWidth={1.7} />}
           className="min-h-[30px]"
         >
-          <EvidenceDetailValue item={item} />
+          <EvidenceOptionValue item={item} />
         </DetailPropertyRow>
         {source?.title ? (
           <DetailPropertyRow
@@ -1306,7 +1285,9 @@ const QuoteEvidenceDetails = ({
           {textSpan.quote}
         </blockquote>
       ) : (
-        <p className="mb-2 text-[12px] leading-[18px] text-zinc-700">{item.display_value}</p>
+        <p className="mb-2 text-[12px] leading-[18px] text-zinc-700">
+          {evidenceDisplayValue(item)}
+        </p>
       )}
       <dl>
         {source?.title ? (
@@ -1362,19 +1343,13 @@ const EvidenceDetails = ({
   )
 }
 
-const assessedConfidenceForEvidence = (
-  item: EvidenceItem,
-  context: RenderContext
-): number | null => {
-  const claimIds = context.attribution.edges.flatMap((edge) =>
-    edge.bindings.some((binding) => binding.evidence_id === item.evidence_id) ? [edge.claim_id] : []
+const valueBindingChecked = (assessment: ClaimAssessment | undefined): boolean =>
+  Boolean(
+    assessment?.reason_codes.includes('VALUE_BINDINGS_CHECKED') &&
+      assessment.reason_codes.every((code) =>
+        ['VALUE_BINDINGS_CHECKED', 'SEMANTIC_CHECK_PENDING'].includes(code)
+      )
   )
-  const confidences = claimIds.flatMap((claimId) => {
-    const confidence = context.assessmentByClaimId.get(claimId)?.confidence
-    return confidence === undefined ? [] : [confidence]
-  })
-  return confidences.length > 0 ? Math.min(...confidences) : null
-}
 
 const VerifyingNumber = ({
   active,
@@ -1480,11 +1455,13 @@ const EvidenceInspector = ({
   context,
   sentence,
   title,
+  claimIds,
 }: {
   evidence: EvidenceItem[]
   context: RenderContext
   sentence: string
   title: string
+  claimIds?: readonly string[]
 }) => {
   const sentenceNeedsMask = sentence.length > 96
   const [selectedDetail, setSelectedDetail] = useState<{
@@ -1508,28 +1485,70 @@ const EvidenceInspector = ({
           const verifiedConfidence = context.verifiedConfidenceByEvidenceId.get(item.evidence_id)
           const wasPostHocChecked = context.postHocCheckedEvidenceIds.has(item.evidence_id)
           const hasDetails = evidenceDetailKind(item, context) !== null
-          const assessedConfidence = assessedConfidenceForEvidence(item, context)
-          const itemConfidence = verifiedConfidence ?? assessedConfidence ?? item.confidence ?? 0
-          const itemConfidencePercent = Math.round(itemConfidence * 100)
+          const assessments = context.attribution.edges
+            .filter(
+              (edge) =>
+                (!claimIds || claimIds.includes(edge.claim_id)) &&
+                edge.bindings.some((binding) => binding.evidence_id === item.evidence_id)
+            )
+            .flatMap((edge) => {
+              const assessment = context.assessmentByClaimId.get(edge.claim_id)
+              return assessment ? [assessment] : []
+            })
+          const assessedConfidence = assessments.length
+            ? Math.min(...assessments.map((assessment) => assessment.confidence))
+            : undefined
+          const sourceValueConfidence =
+            item.metadata.confidence_basis === 'source_value_match' ||
+            item.metadata.confidence_basis === 'source_calculation_match'
+              ? item.confidence
+              : undefined
+          const itemConfidence =
+            verifiedConfidence ?? sourceValueConfidence ?? assessedConfidence ?? item.confidence
+          const itemConfidencePercent =
+            itemConfidence == null ? null : Math.round(itemConfidence * 100)
+          const hasUncheckedInterpretation = assessments.some((assessment) =>
+            assessment.reason_codes.includes('SEMANTIC_CHECK_PENDING')
+          )
           const confidenceSource =
             verifiedConfidence !== undefined
               ? 'Verified'
               : wasPostHocChecked
                 ? 'Post-hoc checked; generated confidence preserved'
                 : 'Generated'
-          const confidenceLabel = `${confidenceSource} confidence: ${itemConfidencePercent}%`
+          const confidenceLabel =
+            itemConfidencePercent === null
+              ? 'Source confidence not provided'
+              : sourceValueConfidence != null && verifiedConfidence === undefined
+                ? `${item.metadata.confidence_basis === 'source_calculation_match' ? 'Source calculation match' : 'Source value match'}: ${itemConfidencePercent}%`
+                : `${confidenceSource} confidence: ${itemConfidencePercent}%`
           return (
             <VestrySelectionMenuOption
               key={item.evidence_id}
               icon={
                 wasPostHocChecked ? (
-                  <PostHocConfidenceShield label={confidenceLabel} title={confidenceLabel} />
+                  <PostHocConfidenceShield
+                    label={confidenceLabel}
+                    title={
+                      hasUncheckedInterpretation
+                        ? `${confidenceLabel}. Interpretation has not been checked.`
+                        : confidenceLabel
+                    }
+                  />
+                ) : itemConfidence == null || itemConfidencePercent === null ? (
+                  <span title={confidenceLabel} aria-label={confidenceLabel}>
+                    —
+                  </span>
                 ) : (
                   <ConfidenceMeter
                     level={confidenceLevel(itemConfidence)}
                     percent={itemConfidencePercent}
                     showPercent={false}
-                    title={confidenceLabel}
+                    title={
+                      hasUncheckedInterpretation
+                        ? `${confidenceLabel}. Interpretation has not been checked.`
+                        : confidenceLabel
+                    }
                     aria-label={`Confidence: ${itemConfidencePercent}%`}
                   />
                 )
@@ -1583,6 +1602,7 @@ const EvidencePopover = ({
   title,
   triggerClassName,
   allowInitialOpen = true,
+  claimIds,
 }: {
   children: ReactNode
   evidence: EvidenceItem[]
@@ -1592,6 +1612,7 @@ const EvidencePopover = ({
   title: string
   triggerClassName?: string
   allowInitialOpen?: boolean
+  claimIds?: readonly string[]
 }) => (
   <Popover
     defaultOpen={
@@ -1618,7 +1639,13 @@ const EvidencePopover = ({
       sideOffset={7}
       className="w-[min(26rem,calc(100vw-2rem))] overflow-visible"
     >
-      <EvidenceInspector evidence={evidence} context={context} sentence={sentence} title={title} />
+      <EvidenceInspector
+        evidence={evidence}
+        context={context}
+        sentence={sentence}
+        title={title}
+        claimIds={claimIds}
+      />
     </VestrySelectionMenuContent>
   </Popover>
 )
@@ -1645,6 +1672,7 @@ export const LiveEvidenceInline = memo(function LiveEvidenceInline({
         formulas: [],
       },
       evidenceById: new Map(evidence.map((item) => [item.evidence_id, item])),
+      displaySpans: new Map(),
       assessmentByClaimId: new Map(),
       verifiedConfidenceByEvidenceId: new Map(),
       postHocCheckedEvidenceIds: new Set(),
@@ -1676,7 +1704,7 @@ export const LiveEvidenceInline = memo(function LiveEvidenceInline({
         allowInitialOpen={false}
       >
         <span data-evidence-id={item.evidence_id} data-claim-status="pending">
-          {text}
+          {evidenceDisplayValue(item)}
         </span>
       </EvidencePopover>
     )
@@ -1810,7 +1838,8 @@ const renderPreviewText = (
         references.length > 0 ? (
           <LiveEvidenceInline
             key={`${path}.evidence.${ordinal}`}
-            kind="cite"
+            kind={kind}
+            text={kind === 'value' ? references[0]?.item.display_value : undefined}
             references={references}
           />
         ) : null
@@ -1934,7 +1963,8 @@ const previewTextVisibleValue = (
       const evidence = evidenceByReference.get(reference.trim())
       return evidence ? [evidence] : []
     })
-    visible += references.length === 0 ? '' : String(references.length)
+    visible += references.length === 0 ? '' : match[1]?.toLowerCase() === 'value'
+      ? references[0].item.display_value : String(references.length)
     cursor = start + match[0].length
   }
   return visible + value.slice(cursor)
@@ -1945,7 +1975,9 @@ const previewInlineVisibleText = (
   evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>
 ): string => {
   if (node.type === 'link' && node.url?.toLowerCase().startsWith('value:')) {
-    return valueAnnotationText(node)
+    const text = valueAnnotationText(node)
+    const item = evidenceByReference.get(node.url.slice(6))?.item
+    return item && text === item.display_value ? evidenceDisplayValue(item) : text
   }
   if (node.type === 'text') {
     return previewTextVisibleValue(node.value ?? '', evidenceByReference)
@@ -2004,7 +2036,7 @@ const canonicalInlineVisibleText = (
   if (inline.type === 'soft_break') return ' '
   if (inline.type === 'hard_break') return ''
   if (inline.type === 'evidence_value') {
-    return evidenceById.get(inline.evidence_id)?.display_value ?? ''
+    return evidenceDisplayValue(evidenceById.get(inline.evidence_id))
   }
   return String(citationSizeById.get(inline.citation_group_id) ?? 0)
 }
@@ -2102,7 +2134,8 @@ const clipPreviewText = (
       const evidence = evidenceByReference.get(reference.trim())
       return evidence ? [evidence] : []
     })
-    const visible = references.length === 0 ? '' : String(references.length)
+    const visible = references.length === 0 ? '' : match[1]?.toLowerCase() === 'value'
+      ? references[0].item.display_value : String(references.length)
     if (visible.length <= budget.remaining) {
       clipped += match[0]
       budget.remaining -= visible.length
@@ -2121,8 +2154,13 @@ const clipPreviewInline = (
   budget: RevealBudget
 ): MarkdownNode | null => {
   if (node.type === 'link' && node.url?.toLowerCase().startsWith('value:')) {
-    const value = takeVisible(valueAnnotationText(node), budget)
-    return value ? { ...node, children: [{ type: 'text', value }] } : null
+    const visible = previewInlineVisibleText(node, evidenceByReference)
+    if (visible.length <= budget.remaining) {
+      budget.remaining -= visible.length
+      return node
+    }
+    const value = takeVisible(visible, budget)
+    return value ? { type: 'text', value } : null
   }
   if (node.type === 'text') {
     const value = clipPreviewText(node.value ?? '', evidenceByReference, budget)
@@ -2230,7 +2268,7 @@ const clipCanonicalInline = (
   }
   if (inline.type === 'hard_break') return budget.remaining > 0 ? inline : null
   if (inline.type === 'evidence_value') {
-    const visible = evidenceById.get(inline.evidence_id)?.display_value ?? ''
+    const visible = evidenceDisplayValue(evidenceById.get(inline.evidence_id))
     if (visible.length <= budget.remaining) {
       budget.remaining -= visible.length
       return inline
@@ -2486,9 +2524,12 @@ const renderInline = (inline: InlineNode, context: RenderContext, path: string):
         <EvidencePopover
           evidence={[evidence]}
           context={context}
+          claimIds={[inline.claim_id]}
           sentence={
-            context.attribution.claims.find((claim) => claim.claim_id === inline.claim_id)
-              ?.claim_text ?? displayLabel
+            context.displaySpans.get(
+              context.attribution.claims.find((claim) => claim.claim_id === inline.claim_id)
+                ?.answer_span_id ?? ''
+            ) ?? displayLabel
           }
           label={`Inspect evidence for ${displayLabel}`}
           title={`Evidence for ${displayLabel}`}
@@ -2508,7 +2549,7 @@ const renderInline = (inline: InlineNode, context: RenderContext, path: string):
             <VerifyingNumber
               active={isVerifying}
               decorationClass={evidenceValueDecorationClass(assessment)}
-              value={evidence.display_value}
+              value={evidenceDisplayValue(evidence)}
             />
           </span>
         </EvidencePopover>
@@ -2536,7 +2577,10 @@ const renderInline = (inline: InlineNode, context: RenderContext, path: string):
       key={path}
       evidence={evidence}
       context={context}
-      sentence={sentenceSpan.quote}
+      claimIds={context.attribution.edges
+        .filter((edge) => group.edge_ids.includes(edge.edge_id))
+        .map((edge) => edge.claim_id)}
+      sentence={context.displaySpans.get(sentenceSpan.span_id) ?? sentenceSpan.quote}
       label={`Inspect ${evidence.length} ${evidence.length === 1 ? 'evidence item' : 'evidence items'}`}
       title="Evidence for this sentence"
       allowInitialOpen={false}
@@ -3047,8 +3091,17 @@ const renderBlock = (
           renderEvidence={(id, value) => {
             const evidence = context.evidenceById.get(id)
             if (!evidence) throw new ProtocolViolation(`Unknown chart evidence "${id}"`)
-            return <EvidencePopover evidence={[evidence]} context={context} sentence={evidence.label}
-              label={`View source: ${evidence.label}`} title={evidence.label}>{value}</EvidencePopover>
+            return (
+              <EvidencePopover
+                evidence={[evidence]}
+                context={context}
+                sentence={evidence.label}
+                label={`View source: ${evidence.label}`}
+                title={evidence.label}
+              >
+                {value}
+              </EvidencePopover>
+            )
           }}
         />
       )
@@ -3141,6 +3194,7 @@ export const AttributedAnswerRenderer = memo(function AttributedAnswerRenderer({
     if (!resolved.parsed) return null
     return {
       attribution: resolved.parsed.attribution,
+      displaySpans: attributedAnswerDisplaySpans(resolved.parsed),
       evidenceById: new Map(
         resolved.parsed.attribution.evidence.map((item) => [item.evidence_id, item])
       ),
@@ -3237,10 +3291,7 @@ export const AttributedAnswerRenderer = memo(function AttributedAnswerRenderer({
       {content}
       {!renderCanonical &&
         liveCharts.map((artifact) => (
-          <GenUiArtifact
-            key={artifact.artifact_id}
-            artifact={artifact}
-          />
+          <GenUiArtifact key={artifact.artifact_id} artifact={artifact} />
         ))}
     </article>
   )

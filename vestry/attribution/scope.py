@@ -199,7 +199,9 @@ def formula_evidence_scope_payload(
     parameters: set[str] = set()
     untrusted_unscoped_input = False
     for item in inputs:
-        role = str(item.get("semantic_role") or "observation").strip().lower()
+        role = str(
+            item.get("quantity", {}).get("semantic_role") or "observation"
+        ).strip().lower()
         if role not in QUANTITY_SEMANTIC_ROLES:
             raise ValueError("formula input semantic role is invalid")
         payload = item.get("scope_payload")

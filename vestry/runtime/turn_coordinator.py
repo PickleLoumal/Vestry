@@ -20,7 +20,7 @@ from vestry.attribution.source_snapshot import (
     persist_tool_result_snapshot_with_retry,
 )
 from vestry.automation.session_identity import automation_attempt_title
-from vestry.infrastructure.rag import Interaction, MemoryService
+from vestry.infrastructure.runtime_store import Interaction, RuntimeStore
 from vestry.logging import get_logger
 from vestry.orchestrator.ask_user_question import (
     ASK_USER_QUESTION_TOOL_NAME,
@@ -71,7 +71,6 @@ from vestry.orchestrator.tool_scheduler import (
     ToolSchedulerV2,
 )
 from vestry.runtime import (
-    AnswerDocumentEvent,
     ArtifactEvent,
     ArtifactPayload,
     ProviderAttemptSummary,
@@ -135,14 +134,9 @@ from vestry.runtime.run_usage import run_usage_registry
 
 if TYPE_CHECKING:
     from vestry.runtime.model_routing import ModelPreferencesRepository
-    from vestry.runtime.post_turn.memory_extractor import PostTurnMemoryExtractor
 
 logger = get_logger(__name__)
-# Tool name the agent calls to curate a memory inline (PR3). Kept as a
-# string constant here so this module does not pull in tools_remember
-# (which would create an import cycle at startup since tools.py also
-# imports it). Must match ``REMEMBER_TOOL_NAME`` over there.
-_REMEMBER_TOOL_NAME = "remember"
+
 
 
 @dataclass(frozen=True, slots=True)
@@ -615,7 +609,7 @@ def _admission_route_from_events(
         if not (
             isinstance(event, WorkActivityEvent)
             and event.activity_key == "matching_capabilities"
-            and event.status == "completed"
+            and event.status in {"completed", "failed"}
         ):
             continue
         route = thaw_json_object(event.metadata).get("route")
@@ -650,12 +644,12 @@ class TurnCoordinator:
         self,
         *,
         loop: VestryLoop,
-        memory_service: MemoryService | None = None,
+        memory_service: RuntimeStore | None = None,
         tool_permission_store: InMemoryToolPermissionStore | None = None,
         tool_result_store: FileToolResultStore | None = None,
         tool_registry_factory: Callable[[ToolPoolRequest], ToolExecutionSnapshot]
         | None = None,
-        memory_extractor: PostTurnMemoryExtractor | None = None,
+        memories=None,
         session_title_service: SessionTitleService | None = None,
         background_tasks: set[asyncio.Task[Any]] | None = None,
         model_preferences_repository: ModelPreferencesRepository,
@@ -676,7 +670,7 @@ class TurnCoordinator:
         )
         self._tool_result_store = tool_result_store
         self._tool_registry_factory = tool_registry_factory
-        self._memory_extractor = memory_extractor
+        self._memories = memories
         self._session_title_service = session_title_service
         self._model_preferences_repository = model_preferences_repository
         self._accounting_barrier_store = accounting_barrier_store or (
@@ -798,6 +792,12 @@ class TurnCoordinator:
                         preferences_scope(model_preferences),
                         provider_credentials_scope(provider_credentials),
                     ):
+                        if self._memories is not None and session_id and data_user_id:
+                            self._memories.start(
+                                data_user_id, session_id,
+                                ephemeral=bool(fallback_context.extra_metadata.get("ephemeral")),
+                                is_root=not bool(fallback_context.extra_metadata.get("automation_id")),
+                            )
                         await self._schedule_session_title_generation(
                             run_id=trace_run_id,
                             session_id=session_id,
@@ -954,7 +954,6 @@ class TurnCoordinator:
             if request is None or turn_context is None:
                 raise RuntimeError("Turn producer ended without canonical context")
             stream_events = _public_runtime_events(public_events)
-            admission_route = _admission_route_from_events(stream_events)
             interaction_persistence = await self._persist_interaction(
                 request,
                 final_result,
@@ -973,26 +972,10 @@ class TurnCoordinator:
                     actor=actor,
                 )
             post_terminal_jobs: list[_PostTerminalJobPlan] = []
-            interaction_index_plan = self._interaction_index_job_plan(
-                interaction_persistence.interaction
-            )
-            if interaction_index_plan is not None:
-                post_terminal_jobs.append(interaction_index_plan)
             if (
                 final_result.status is TurnStatus.COMPLETED
                 and interaction_persistence.persisted
             ):
-                if admission_route is TurnRoute.AGENTIC:
-                    memory_plan = self._memory_extraction_job_plan(
-                        run_id=request.run_id,
-                        user_id=actor,
-                        session_id=session_id,
-                        query=query,
-                        events=stream_events,
-                        automation_id=turn_context.extra_metadata.get("automation_id"),
-                    )
-                    if memory_plan is not None:
-                        post_terminal_jobs.append(memory_plan)
                 if self._loop.has_shadow_evaluation(final_result):
                     post_terminal_jobs.append(
                         _PostTerminalJobPlan(
@@ -1019,7 +1002,11 @@ class TurnCoordinator:
                         user_id=actor,
                         session_id=session_id,
                         run_id=request.run_id,
-                        terminal_event="run_completed",
+                        terminal_event=(
+                            "run_completed"
+                            if final_result.status is TurnStatus.COMPLETED
+                            else "run_failed"
+                        ),
                         plans=post_terminal_jobs,
                     )
             else:
@@ -1148,10 +1135,14 @@ class TurnCoordinator:
         emitter = RunEventEmitter(run_id=run_id, start_sequence=_sequence_start)
         prepared_outputs = [dict(output) for output in pending.prepared_outputs]
 
-        restored_tool_runtime_state = await self._restore_tool_runtime_state(
-            session_id,
-            user_id=data_user_id,
+        restored_tool_runtime_state = (pending.runtime_metadata or {}).get(
+            "tool_runtime_state"
         )
+        if not isinstance(restored_tool_runtime_state, dict):
+            restored_tool_runtime_state = await self._restore_tool_runtime_state(
+                session_id,
+                user_id=data_user_id,
+            )
         tool_runtime_state = ToolRuntimeState.from_dict(restored_tool_runtime_state)
         resume_metadata = {
             **(pending.runtime_metadata or {}),
@@ -1526,28 +1517,10 @@ class TurnCoordinator:
                 user_id=data_user_id,
             )
             post_terminal_jobs: list[_PostTerminalJobPlan] = []
-            interaction_index_plan = self._interaction_index_job_plan(
-                interaction_persistence.interaction
-            )
-            if interaction_index_plan is not None:
-                post_terminal_jobs.append(interaction_index_plan)
             if (
                 final_result.status is TurnStatus.COMPLETED
                 and interaction_persistence.persisted
             ):
-                if _admission_route_from_events(stream_events) is TurnRoute.AGENTIC:
-                    memory_plan = self._memory_extraction_job_plan(
-                        run_id=request.run_id,
-                        user_id=actor,
-                        session_id=session_id,
-                        query=query,
-                        events=stream_events,
-                        automation_id=resumed_context.extra_metadata.get(
-                            "automation_id"
-                        ),
-                    )
-                    if memory_plan is not None:
-                        post_terminal_jobs.append(memory_plan)
                 if self._loop.has_shadow_evaluation(final_result):
                     post_terminal_jobs.append(
                         _PostTerminalJobPlan(
@@ -1953,91 +1926,8 @@ class TurnCoordinator:
     # Post-terminal job planning and execution
     # ------------------------------------------------------------------
 
-    def _interaction_index_job_plan(
-        self,
-        interaction: Interaction | None,
-    ) -> _PostTerminalJobPlan | None:
-        memory = self._memory_service
-        if interaction is None or memory is None:
-            return None
-        if not callable(getattr(type(memory), "index_interaction", None)):
-            return None
-        return _PostTerminalJobPlan(
-            job_kind="interaction_index",
-            task_name=f"interaction-index-{interaction.interaction_id}",
-            operation=lambda: memory.index_interaction(interaction),
-        )
 
-    def _memory_extraction_job_plan(
-        self,
-        *,
-        run_id: str,
-        user_id: str,
-        session_id: str,
-        query: str,
-        events: Iterable[RuntimeStreamEvent],
-        automation_id: object = None,
-    ) -> _PostTerminalJobPlan | None:
-        """Build the memory job before the accounting manifest is frozen."""
 
-        extractor = self._memory_extractor
-        if extractor is None or not user_id or automation_id:
-            return None
-
-        events_seq = tuple(events)
-        remember_called = self._remember_called_in_events(events_seq)
-        skip_reason = "agent_already_remembered" if remember_called else None
-        messages = self._collect_turn_messages(events_seq, query=query)
-        return _PostTerminalJobPlan(
-            job_kind="memory_extractor",
-            task_name=f"memory-extract-{session_id}",
-            operation=lambda: self._run_memory_extraction(
-                extractor=extractor,
-                run_id=run_id,
-                user_id=user_id,
-                session_id=session_id,
-                messages=messages,
-                skip_reason=skip_reason,
-            ),
-        )
-
-    async def _run_memory_extraction(
-        self,
-        *,
-        extractor: PostTurnMemoryExtractor,
-        run_id: str,
-        user_id: str,
-        session_id: str,
-        messages: list[dict[str, Any]],
-        skip_reason: str | None,
-    ) -> None:
-        from vestry.infrastructure.ai_usage import ai_usage_scope
-
-        with ai_usage_scope(
-            user_id=user_id,
-            scenario="memory_extractor",
-            run_id=run_id,
-            session_id=session_id,
-        ):
-            result = await extractor.run(
-                user_id=user_id,
-                session_id=session_id,
-                messages_since_cursor=messages,
-                skip_reason=skip_reason,
-            )
-        logger.info(
-            "memory_extractor_completed",
-            user_id=user_id,
-            session_id=session_id,
-            status=result.status,
-            reason=result.reason,
-            ops_applied=result.ops_applied,
-            ops_proposed=result.ops_proposed,
-        )
-        if result.status == "error":
-            raise RuntimeError(
-                result.error or result.reason or "memory extraction failed"
-            )
 
     async def _dispatch_post_terminal_jobs(
         self,
@@ -2110,45 +2000,7 @@ class TurnCoordinator:
                 exception_type=type(exc).__name__,
             )
 
-    @staticmethod
-    def _remember_called_in_events(events: Iterable[RuntimeStreamEvent]) -> bool:
-        for event in events:
-            if (
-                isinstance(event, (ToolCallEvent, ToolResultEvent))
-                and event.tool_name == _REMEMBER_TOOL_NAME
-            ):
-                return True
-        return False
 
-    @staticmethod
-    def _collect_turn_messages(
-        events: Iterable[RuntimeStreamEvent],
-        *,
-        query: str,
-    ) -> list[dict[str, Any]]:
-        """Build the post-turn transcript fed to the memory extractor.
-
-        Format: a list of ``{"role": "user"|"assistant", "content": str}``
-        dicts. Tool calls are collapsed to a single ``[tool: name]`` line
-        so the extractor sees what happened without paging through raw
-        JSON. The user's original query is always the first entry.
-        """
-        messages: list[dict[str, Any]] = [{"role": "user", "content": query}]
-        tool_markers: list[str] = []
-        answer_text: str | None = None
-        for event in events:
-            if isinstance(event, AnswerDocumentEvent):
-                answer_text = event.document.plain_text
-            elif isinstance(event, ToolCallEvent):
-                tool_name = getattr(event, "tool_name", "")
-                if tool_name:
-                    tool_markers.append(f"[tool: {tool_name}]")
-        assistant_content = "\n".join(
-            [*tool_markers, *(item for item in (answer_text,) if item)]
-        ).strip()
-        if assistant_content:
-            messages.append({"role": "assistant", "content": assistant_content})
-        return messages
 
     async def _restore_tool_runtime_state(
         self,
@@ -2158,29 +2010,6 @@ class TurnCoordinator:
     ) -> dict[str, Any] | None:
         if self._memory_service is None:
             return None
-        raw_states: list[dict[str, Any] | None] = []
-        retrieve_latest_digest = getattr(
-            self._memory_service,
-            "retrieve_latest_digest_for_session",
-            None,
-        )
-        if callable(retrieve_latest_digest):
-            try:
-                latest_digest = await retrieve_latest_digest(
-                    session_id=session_id,
-                    user_id=user_id,
-                )
-            except Exception as exc:
-                logger.warning(
-                    "turn_restore_tool_runtime_state_from_digest_failed",
-                    error=str(exc),
-                    session_id=session_id,
-                )
-            else:
-                digest_state = getattr(latest_digest, "tool_runtime_state", None)
-                raw_states.append(
-                    digest_state if isinstance(digest_state, dict) else None
-                )
         retrieve_session_history = getattr(
             self._memory_service,
             "retrieve_session_history",
@@ -2201,8 +2030,7 @@ class TurnCoordinator:
                 session_id=session_id,
             )
             interactions = []
-        raw_states.append(_tool_runtime_state_from_history(interactions))
-        return merge_tool_runtime_state_payloads(raw_states)
+        return _tool_runtime_state_from_history(interactions)
 
     async def _persist_pending_interaction(
         self,
@@ -2292,15 +2120,7 @@ class TurnCoordinator:
         )
 
         try:
-            store_history = getattr(
-                type(self._memory_service),
-                "store_interaction_history",
-                None,
-            )
-            if callable(store_history):
-                await self._memory_service.store_interaction_history(interaction)
-            else:
-                await self._memory_service.store_interaction(interaction)
+            await self._memory_service.store_interaction_history(interaction)
         except Exception as exc:
             logger.warning("turn_interaction_persist_failed", error=str(exc))
             return _InteractionPersistenceResult(persisted=False)

@@ -74,7 +74,7 @@ class MetricAvailability(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class SavingsRate:
-    """Savings rate represented explicitly as both ratio and percentage points."""
+    """Savings rate represented explicitly as both a ratio and a percentage."""
 
     state: MetricAvailability
     ratio: Decimal | None
@@ -205,7 +205,7 @@ class LiquidityCoverage:
                 float(self.liquid_assets) if self.liquid_assets is not None else None
             ),
             "average_monthly_expense": (
-                float(self.average_monthly_expense)
+                str(self.average_monthly_expense)
                 if self.average_monthly_expense is not None
                 else None
             ),
@@ -239,7 +239,7 @@ class RunwayMetric(BaseModel):
         description="Finite depletion time; null when assets are not depleting.",
     )
     state: RunwayState
-    monthly_net_burn: _JsonDecimal | None = Field(..., ge=0)
+    monthly_net_burn: Decimal | None = Field(..., ge=0)
 
     @field_validator("months", "monthly_net_burn", mode="before")
     @classmethod

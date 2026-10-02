@@ -25,14 +25,13 @@ from vestry.ledger.db import session_scope
 from vestry.ledger.models import ProviderCredentialModel
 from vestry.ledger.tenancy import ledger_owner_scope
 
-ProviderName = Literal["xai", "gemini", "deepseek", "qwen", "glm", "voyage", "typesafe"]
+ProviderName = Literal["xai", "gemini", "deepseek", "qwen", "glm", "typesafe"]
 SUPPORTED_PROVIDERS: tuple[ProviderName, ...] = (
     "xai",
     "gemini",
     "deepseek",
     "qwen",
     "glm",
-    "voyage",
     "typesafe",
 )
 UserManagedProviderName = ProviderName
@@ -42,10 +41,9 @@ USER_MANAGED_PROVIDERS: tuple[UserManagedProviderName, ...] = (
     "deepseek",
     "qwen",
     "glm",
-    "voyage",
     "typesafe",
 )
-MeteredProviderName = Literal["deepseek", "glm", "voyage"]
+MeteredProviderName = Literal["deepseek", "glm"]
 
 _UNBOUND = object()
 _credentials_var: ContextVar[Mapping[str, str] | object] = ContextVar(
@@ -186,6 +184,7 @@ async def load_actor_provider_credentials(owner_user_id: str) -> dict[str, str]:
         async with session_scope() as session:
             result = await session.execute(
                 select(ProviderCredentialModel).where(
+                    ProviderCredentialModel.provider.in_(SUPPORTED_PROVIDERS),
                     ProviderCredentialModel.owner_user_id == owner_user_id
                 )
             )

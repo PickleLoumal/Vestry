@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import type { SessionSummary, SessionTitleStatus } from '@/shared/api/generated/model'
+import { setActiveProfileTimezone } from '@/shared/profileTimezone'
 import { CHAT_SESSION_TAG_FILTERS, ChatSessionSidebar } from '../ChatSessionSidebar'
 import { ChatTranscriptStore } from '../chatTranscriptStore'
 
@@ -88,11 +89,15 @@ describe('ChatSessionSidebar', () => {
     toastMocks.error.mockReset()
     toastMocks.dismiss.mockReset()
     chatStreamMocks.current = null
+    setActiveProfileTimezone('Asia/Hong_Kong')
+    window.localStorage.clear()
+    window.sessionStorage.clear()
     vi.useRealTimers()
   })
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.restoreAllMocks()
     Reflect.deleteProperty(window, 'vestryDesktop')
   })
 
@@ -148,7 +153,10 @@ describe('ChatSessionSidebar', () => {
   })
 
   it('shows at most five chats per group until that group is expanded', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.useFakeTimers({
+      toFake: ['Date', 'setTimeout', 'clearTimeout'],
+      shouldAdvanceTime: true,
+    })
     vi.setSystemTime(new Date('2026-07-14T12:00:00.000Z'))
     apiMocks.customFetch.mockResolvedValue([
       ...Array.from({ length: 6 }, (_, index) =>
@@ -188,7 +196,7 @@ describe('ChatSessionSidebar', () => {
     expect(screen.queryByText('Pinned chat 6')).not.toBeInTheDocument()
     expect(screen.queryByText('Today chat 6')).not.toBeInTheDocument()
     expect(screen.queryByText('Yesterday chat 6')).not.toBeInTheDocument()
-    expect(screen.getAllByText('Show more')).toHaveLength(3)
+    expect(screen.getAllByText('Show 1 more')).toHaveLength(3)
 
     fireEvent.click(screen.getByRole('button', { name: 'Show more chats in Today' }))
 
@@ -198,7 +206,10 @@ describe('ChatSessionSidebar', () => {
     expect(
       screen.queryByRole('button', { name: 'Show more chats in Today' })
     ).not.toBeInTheDocument()
-    expect(screen.getAllByText('Show more')).toHaveLength(2)
+    expect(screen.getAllByText('Show 1 more')).toHaveLength(2)
+    fireEvent.click(screen.getByRole('button', { name: 'Show fewer chats in Today' }))
+    expect(screen.queryByRole('button', { name: 'Today chat 6' })).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('Today chat 6')).not.toBeInTheDocument())
   })
 
   it('shows a progress ring only for running sessions', async () => {
@@ -309,14 +320,7 @@ describe('ChatSessionSidebar', () => {
     expect(input).toHaveFocus()
     expect(input).toHaveProperty('selectionStart', 0)
     expect(input).toHaveProperty('selectionEnd', 'Original title'.length)
-    expect(input).toHaveClass(
-      'border-0',
-      'bg-transparent',
-      'p-0',
-      'text-[13px]',
-      'font-medium',
-      'focus:ring-0'
-    )
+    expect(input).toHaveClass('border-0', 'bg-transparent', 'p-0', 'text-[13px]', 'focus:ring-0')
 
     fireEvent.change(input, { target: { value: 'Renamed inline' } })
     fireEvent.keyDown(input, { key: 'Enter' })
@@ -431,7 +435,8 @@ describe('ChatSessionSidebar', () => {
     })
     expect(onSessionArchived).toHaveBeenCalledWith('archive-session')
     expect(confirmSpy).not.toHaveBeenCalled()
-    expect(screen.queryByText('Archive this plan')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Archive this plan' })).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('Archive this plan')).not.toBeInTheDocument())
     expect(toastMocks.success).toHaveBeenCalledWith(
       'Chat archived',
       expect.objectContaining({ duration: 5_000 })
@@ -528,7 +533,99 @@ describe('ChatSessionSidebar', () => {
     }
   )
 
-  it('pins a chat from the inline session action', async () => {
+  it.each(['pin', 'archive'] as const)(
+    'keeps a chat available until %s succeeds and restores keyboard focus',
+    async (action) => {
+      let complete!: (response: unknown) => void
+      apiMocks.customFetch.mockImplementation((url: string) => {
+        if (url === '/agents/sessions?limit=2000')
+          return Promise.resolve([
+            sessionSummary({ id: 'focus-target', title: 'Focus target' }),
+            sessionSummary({ id: 'focus-neighbor', title: 'Focus neighbor' }),
+          ])
+        return new Promise((resolve) => {
+          complete = resolve
+        })
+      })
+      render(
+        <ChatSessionSidebar currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} />
+      )
+      const target = await screen.findByRole('button', { name: 'Focus target' })
+      act(() => target.focus())
+      fireEvent.click(
+        within(target.closest('.sidebar-row') as HTMLElement).getByRole('button', {
+          name: action === 'pin' ? 'Pin session' : 'Archive session',
+        })
+      )
+      expect(target).toHaveFocus()
+      expect(target.closest('[inert]')).toBeNull()
+      await act(async () =>
+        complete({
+          session_id: 'focus-target',
+          is_pinned: action === 'pin',
+          is_archived: action === 'archive',
+        })
+      )
+      await waitFor(() =>
+        expect(
+          screen.getByRole('button', { name: action === 'pin' ? 'Focus target' : 'Focus neighbor' })
+        ).toHaveFocus()
+      )
+    }
+  )
+
+  it('keeps a chat visible and focused when archiving fails', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    apiMocks.customFetch
+      .mockResolvedValueOnce([sessionSummary({ id: 'failure-target', title: 'Retained chat' })])
+      .mockRejectedValueOnce(new Error('Archive unavailable'))
+    render(
+      <ChatSessionSidebar currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} />
+    )
+    const target = await screen.findByRole('button', { name: 'Retained chat' })
+    act(() => target.focus())
+    fireEvent.click(screen.getByRole('button', { name: 'Archive session' }))
+    await waitFor(() =>
+      expect(toastMocks.error).toHaveBeenCalledWith('Could not archive chat', expect.anything())
+    )
+    expect(target).toHaveFocus()
+    expect(target.closest('[inert]')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Retained chat' })).toBe(target)
+    log.mockRestore()
+  })
+
+  it('lets long titles scroll on pointer hover and retains their keyboard preview', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => 100)
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(() => 240)
+    apiMocks.customFetch.mockResolvedValue([
+      sessionSummary({ id: 'long-title', title: 'A complete longer title to read' }),
+    ])
+    render(
+      <ChatSessionSidebar
+        variant="embedded"
+        currentSessionId=""
+        onSessionSelect={vi.fn()}
+        onNewSession={vi.fn()}
+      />
+    )
+    const button = await screen.findByRole('button', { name: 'A complete longer title to read' })
+    fireEvent.pointerEnter(button.closest('.sidebar-row') as HTMLElement)
+    act(() => vi.advanceTimersByTime(500))
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+    act(() => {
+      button.focus()
+      vi.advanceTimersByTime(450)
+    })
+    expect(
+      within(screen.getByRole('tooltip')).getByText('A complete longer title to read')
+    ).toBeInTheDocument()
+    fireEvent.scroll(button.closest('[data-sidebar-chat-scroll]') as HTMLElement)
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument()
+  })
+
+  it('pins a chat from the hover action without opening the chat', async () => {
+    const onSessionSelect = vi.fn()
     apiMocks.customFetch.mockImplementation((url: string) => {
       if (url === '/agents/sessions?limit=2000') {
         return Promise.resolve([
@@ -552,7 +649,7 @@ describe('ChatSessionSidebar', () => {
       <ChatSessionSidebar
         variant="embedded"
         currentSessionId=""
-        onSessionSelect={vi.fn()}
+        onSessionSelect={onSessionSelect}
         onNewSession={vi.fn()}
       />
     )
@@ -561,11 +658,8 @@ describe('ChatSessionSidebar', () => {
     const sessionButton = screen.getByRole('button', { name: /Pin inline/ })
     expect(sessionButton).not.toHaveClass('group-hover:pr-[68px]')
     expect(screen.getByRole('img', { name: 'Automation session' })).toBeInTheDocument()
-    const pinButton = screen.getByRole('button', { name: 'Pin session' })
-    expect(pinButton.parentElement).toHaveClass('bg-gradient-to-l')
-    expect(pinButton.parentElement).toHaveClass('pl-12')
-    expect(pinButton.parentElement).not.toHaveClass('bg-transparent')
-    fireEvent.click(pinButton)
+    expect(screen.queryByRole('button', { name: 'More session actions' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Pin session' }))
 
     await waitFor(() => {
       expect(apiMocks.customFetch).toHaveBeenCalledWith(
@@ -577,9 +671,8 @@ describe('ChatSessionSidebar', () => {
       )
     })
     expect(screen.getByText('Pinned')).toBeInTheDocument()
-    const unpinButton = screen.getByRole('button', { name: 'Unpin session' })
-    expect(unpinButton).toBeInTheDocument()
-    expect(unpinButton.querySelector('svg')).toHaveAttribute('data-pin-state', 'pinned')
+    expect(screen.getByRole('button', { name: 'Unpin session' })).toBeInTheDocument()
+    expect(onSessionSelect).not.toHaveBeenCalled()
   })
 
   it('dismisses hover-only session UI while the context menu is open', async () => {
@@ -617,7 +710,10 @@ describe('ChatSessionSidebar', () => {
   })
 
   it('delays the first session preview and switches an engaged preview immediately', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.useFakeTimers({
+      toFake: ['Date', 'setTimeout', 'clearTimeout'],
+      shouldAdvanceTime: true,
+    })
     apiMocks.customFetch.mockResolvedValue([
       sessionSummary({ id: 'hover-first', title: 'First hover target' }),
       sessionSummary({ id: 'hover-second', title: 'Second hover target' }),
@@ -882,7 +978,7 @@ describe('ChatSessionSidebar', () => {
     expect(screen.queryByText('Archive race')).not.toBeInTheDocument()
   })
 
-  it('shows Needs approve only for sessions with live pending approval', async () => {
+  it('shows approval status only for sessions with live pending approval', async () => {
     apiMocks.customFetch.mockImplementation((url: string) => {
       if (url === '/agents/sessions?limit=2000') {
         return Promise.resolve([
@@ -907,16 +1003,14 @@ describe('ChatSessionSidebar', () => {
     await waitFor(() => {
       expect(screen.getByText('Delete saving feature')).toBeInTheDocument()
     })
-    expect(screen.getByText('Needs approve')).toHaveClass(
-      'border-0',
-      'bg-orange-50',
-      'text-orange-700'
-    )
-    expect(screen.getAllByText('Needs approve')).toHaveLength(1)
+    expect(screen.getAllByRole('status', { name: 'Needs approval' })).toHaveLength(1)
   })
 
   it('renders session summaries from the sessions endpoint without title lookup', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.useFakeTimers({
+      toFake: ['Date', 'setTimeout', 'clearTimeout'],
+      shouldAdvanceTime: true,
+    })
     vi.setSystemTime(new Date('2026-06-06T13:30:00.000Z'))
     apiMocks.customFetch.mockImplementation((url: string) => {
       if (url === '/agents/sessions?limit=2000') {
@@ -1071,13 +1165,12 @@ describe('ChatSessionSidebar', () => {
 
     const goalGroup = screen.getByRole('button', { name: 'Collapse Goal group' })
     expect(goalGroup).toHaveAttribute('aria-expanded', 'true')
-    expect(goalGroup.querySelector('[data-folder-state="open"]')).not.toBeNull()
     fireEvent.click(goalGroup)
-    expect(screen.queryByText('Goal setup')).not.toBeInTheDocument()
-    expect(screen.queryByText('Goal release')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Goal setup' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Goal release' })).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('Goal setup')).not.toBeInTheDocument())
     const collapsedGoalGroup = screen.getByRole('button', { name: 'Expand Goal group' })
     expect(collapsedGoalGroup).toHaveAttribute('aria-expanded', 'false')
-    expect(collapsedGoalGroup.querySelector('[data-folder-state="closed"]')).not.toBeNull()
   })
 
   it('links live Automation sources and labels deleted definitions', async () => {
@@ -1134,7 +1227,10 @@ describe('ChatSessionSidebar', () => {
   })
 
   it('shows Automation source and chat tags when an embedded session is hovered', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.useFakeTimers({
+      toFake: ['Date', 'setTimeout', 'clearTimeout'],
+      shouldAdvanceTime: true,
+    })
     apiMocks.customFetch.mockResolvedValue([
       sessionSummary({
         id: 'automation-chat',
@@ -1228,7 +1324,10 @@ describe('ChatSessionSidebar', () => {
   })
 
   it('does not show relative time inline beside the session title', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.useFakeTimers({
+      toFake: ['Date', 'setTimeout', 'clearTimeout'],
+      shouldAdvanceTime: true,
+    })
     vi.setSystemTime(new Date('2026-06-06T12:00:00.000Z'))
     apiMocks.customFetch.mockImplementation((url: string) => {
       if (url === '/agents/sessions?limit=2000') {
@@ -1301,7 +1400,7 @@ describe('ChatSessionSidebar', () => {
       />
     )
 
-    expect(screen.getByText('No sessions found')).toBeInTheDocument()
+    expect(screen.getByText('No chats match these filters')).toBeInTheDocument()
 
     rerender(
       <ChatSessionSidebar
@@ -1316,7 +1415,10 @@ describe('ChatSessionSidebar', () => {
   })
 
   it('refreshes pending session titles without reloading the page', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
+    vi.useFakeTimers({
+      toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+      shouldAdvanceTime: true,
+    })
     let titleLookupCount = 0
     apiMocks.customFetch.mockImplementation((url: string) => {
       if (url === '/agents/sessions?limit=2000') {

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import calendar
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Literal
@@ -40,6 +40,11 @@ class DraftStatement:
     cash_payments: Money = Decimal("0.00")
     statement_credits: Money = Decimal("0.00")
     balance_correction_amount: Money = Decimal("0.00")
+    charge_transaction_ids: tuple[str, ...] = ()
+    credit_transaction_ids: tuple[str, ...] = ()
+    correction_transaction_ids: tuple[str, ...] = ()
+    activity_amounts: dict[str, Decimal] = field(default_factory=dict)
+    correction_activity_total: Decimal = Decimal("0")
 
 
 @dataclass(frozen=True)
@@ -198,14 +203,6 @@ def compute_minimum_payment(
     return _money(balance, currency=currency)
 
 
-def validate_funding_currency(*, card_currency: str, funding_currency: str) -> None:
-    """A statement payment is a same-currency transfer until FX is explicit."""
-    if card_currency.strip().upper() != funding_currency.strip().upper():
-        raise ValueError(
-            "Funding account must use the same currency as the credit card"
-        )
-
-
 def remaining_statement_due(
     *,
     statement_balance: Decimal,
@@ -331,8 +328,8 @@ def payment_progress_label(
 
 def build_statement_drafts(
     *,
-    statement_day: int,
-    payment_due_day: int,
+    statement_day: int | None,
+    payment_due_day: int | None,
     opening_owed: Decimal,
     minimum_payment_fixed_amount: Decimal | None,
     as_of: date,
@@ -341,29 +338,42 @@ def build_statement_drafts(
     minimum_payment_rule: str | None = None,
     carry_forward_disabled_closing_dates: set[date] | None = None,
     manual_close_dates_by_closing_date: dict[date, date] | None = None,
+    confirmed_balances_by_closing_date: dict[date, Decimal] | None = None,
+    confirmed_minimums_by_closing_date: dict[date, Decimal] | None = None,
+    preserved_cycles: list[CardCycle] | None = None,
     currency: str,
 ) -> list[DraftStatement]:
-    closed_cycles = enumerate_closed_cycles(
-        statement_day=statement_day,
-        payment_due_day=payment_due_day,
-        first_cycle_start=first_cycle_start,
-        as_of=as_of,
-    )
-    open_cycle_start = (
-        closed_cycles[-1].closing_date if closed_cycles else first_cycle_start
-    )
-    open_closing_date = _next_closing_after(open_cycle_start, statement_day)
-    cycles = [
-        *closed_cycles,
-        CardCycle(
-            cycle_start=open_cycle_start,
-            closing_date=open_closing_date,
-            due_date=compute_due_date(open_closing_date, payment_due_day),
-        ),
-    ]
+    preserved = preserved_cycles or []
+    if statement_day is None or payment_due_day is None:
+        cycles = preserved
+    else:
+        closed_cycles = enumerate_closed_cycles(
+            statement_day=statement_day,
+            payment_due_day=payment_due_day,
+            first_cycle_start=preserved[-1].closing_date
+            if preserved
+            else first_cycle_start,
+            as_of=as_of,
+        )
+        open_cycle_start = (
+            closed_cycles[-1].closing_date
+            if closed_cycles
+            else (preserved[-1].closing_date if preserved else first_cycle_start)
+        )
+        open_closing_date = _next_closing_after(open_cycle_start, statement_day)
+        cycles = [
+            *preserved,
+            *closed_cycles,
+            CardCycle(
+                cycle_start=open_cycle_start,
+                closing_date=open_closing_date,
+                due_date=compute_due_date(open_closing_date, payment_due_day),
+            ),
+        ]
     carried_balance = _money(opening_owed, currency=currency)
     no_carry_closings = carry_forward_disabled_closing_dates or set()
     manual_close_dates = manual_close_dates_by_closing_date or {}
+    confirmed_balances = confirmed_balances_by_closing_date or {}
     drafts: list[DraftStatement] = []
 
     def manual_close_date(cycle: CardCycle) -> date | None:
@@ -377,7 +387,7 @@ def build_statement_drafts(
             due_date=compute_due_date(closing_date, payment_due_day),
         )
 
-    while True:
+    while cycles and statement_day is not None and payment_due_day is not None:
         last_cycle = cycles[-1]
         closed_on = manual_close_date(last_cycle)
         if (
@@ -416,8 +426,7 @@ def build_statement_drafts(
         """Cash settlement is narrower than a positive card adjustment.
 
         Merchant refunds and rewards reduce debt but must not be reported as
-        money paid from a funding account. Reconciliation is not issuer
-        activity at all and is excluded from statement calculations below.
+        money paid from a funding account. Corrections have a separate bucket.
         """
         entry_kind = str(flow.get("entry_kind") or "").lower()
         source_type = str(flow.get("source_type") or "").lower()
@@ -437,14 +446,11 @@ def build_statement_drafts(
         return None
 
     def credit_cycle(flow_date: date, flow: dict[str, Any]) -> CardCycle | None:
-        # A targeted payment keeps its original cash window across manual close.
-        # Payments after the due date retain the later-cycle/FIFO contract.
+        # Explicit settlement owns its statement, including late payments.
+        # The transaction retains its real posting date for the cash audit.
         if is_cash_payment(flow):
             for candidate in cycles:
-                if (
-                    candidate.closing_date == flow.get("payment_closing_date")
-                    and candidate.cycle_start <= flow_date <= candidate.due_date
-                ):
+                if candidate.closing_date == flow.get("payment_closing_date"):
                     return candidate
         for candidate in cycles:
             if candidate.closing_date <= flow_date <= candidate.due_date:
@@ -464,6 +470,10 @@ def build_statement_drafts(
         cash_payments = Decimal("0.00")
         statement_credits = Decimal("0.00")
         balance_correction_amount = Decimal("0.00")
+        targeted_correction_amount = Decimal("0.00")
+        charge_ids: list[str] = []
+        credit_ids: list[str] = []
+        correction_ids: list[str] = []
         for flow in flows:
             flow_date = flow.get("date")
             if flow_date is None:
@@ -482,11 +492,25 @@ def build_statement_drafts(
             # Corrections adjust the balance on their posting date. Keep both
             # signs separate from purchases, issuer credits, and actual cash.
             if str(flow.get("entry_kind") or "").lower() == "reconciliation":
-                if charge_cycle(flow_date) == cycle:
+                target = flow.get("correction_closing_date")
+                owner = (
+                    next((c for c in cycles if c.closing_date == target), None)
+                    if target
+                    else charge_cycle(flow_date)
+                )
+                if owner == cycle:
                     balance_correction_amount += amount_signed
+                    if target:
+                        targeted_correction_amount += amount_signed
+                    if flow.get("transaction_id"):
+                        correction_ids.append(str(flow["transaction_id"]))
             elif amount_signed < 0 and charge_cycle(flow_date) == cycle:
                 new_charges += amount
+                if flow.get("transaction_id"):
+                    charge_ids.append(str(flow["transaction_id"]))
             elif amount_signed > 0 and credit_cycle(flow_date, flow) == cycle:
+                if flow.get("transaction_id"):
+                    credit_ids.append(str(flow["transaction_id"]))
                 if is_cash_payment(flow):
                     cash_payments += amount
                 else:
@@ -497,6 +521,13 @@ def build_statement_drafts(
             billed_balance - statement_credits - balance_correction_amount,
             currency=currency,
         )
+        if cycle.closing_date in confirmed_balances:
+            # An explicitly confirmed amount is independent of an incomplete
+            # transaction import. Only corrections targeting it amend it.
+            credited_balance = _money(
+                confirmed_balances[cycle.closing_date] - targeted_correction_amount,
+                currency=currency,
+            )
         statement_balance = _money(
             max(credited_balance, Decimal("0")),
             currency=currency,
@@ -505,6 +536,7 @@ def build_statement_drafts(
             credited_balance - cash_payments,
             currency=currency,
         )
+        activity_ids = set(charge_ids + credit_ids + correction_ids)
         draft = DraftStatement(
             cycle=cycle,
             previous_balance=_money(carried_balance, currency=currency),
@@ -514,11 +546,17 @@ def build_statement_drafts(
                 currency=currency,
             ),
             statement_balance=statement_balance,
-            minimum_payment_due=compute_minimum_payment(
-                max(remaining_balance, Decimal("0.00")),
-                minimum_payment_fixed_amount,
-                minimum_payment_rule,
-                currency=currency,
+            minimum_payment_due=min(
+                statement_balance,
+                (confirmed_minimums_by_closing_date or {}).get(
+                    cycle.closing_date,
+                    compute_minimum_payment(
+                        statement_balance,
+                        minimum_payment_fixed_amount,
+                        minimum_payment_rule,
+                        currency=currency,
+                    ),
+                ),
             ),
             is_open=cycle.closing_date > as_of
             and (manual_close_date(cycle) is None or manual_close_date(cycle) > as_of),
@@ -526,6 +564,22 @@ def build_statement_drafts(
             cash_payments=_money(cash_payments, currency=currency),
             statement_credits=_money(statement_credits, currency=currency),
             balance_correction_amount=_money(
+                targeted_correction_amount
+                if cycle.closing_date in confirmed_balances
+                else balance_correction_amount,
+                currency=currency,
+            ),
+            charge_transaction_ids=tuple(charge_ids),
+            credit_transaction_ids=tuple(credit_ids),
+            correction_transaction_ids=tuple(correction_ids),
+            activity_amounts={
+                str(flow["transaction_id"]): _money(
+                    flow["card_amount_signed"], currency=currency
+                )
+                for flow in flows
+                if str(flow.get("transaction_id")) in activity_ids
+            },
+            correction_activity_total=_money(
                 balance_correction_amount, currency=currency
             ),
         )

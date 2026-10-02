@@ -267,6 +267,7 @@ def test_guardian_evaluates_formula_with_exact_decimal_arithmetic() -> None:
             "kind": "calculation",
             "quantity": _quantity("15.01"),
             "display_value": "HKD 15.01",
+            "presentation": None,
         }
     )
     mismatched = _replace_graph(
@@ -341,6 +342,7 @@ def test_guardian_quantizes_formula_result_to_canonical_display_precision() -> N
         update={
             "quantity": _quantity("194.62"),
             "display_value": "HKD 194.62",
+            "presentation": None,
         }
     )
     wrong = _replace_graph(

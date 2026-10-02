@@ -1,7 +1,7 @@
 ---
 name: mkt-saas-valuation-compression
 display_name: SaaS valuation compression
-version: "2"
+version: "3"
 priority: 50
 description: "Analyze changes in SaaS valuation multiples across dated financing or market observations using cited inputs."
 when_to_use: "Use for ARR-multiple compression or expansion, round-to-round SaaS valuation comparisons, and evidence-based attribution of multiple changes."
@@ -46,10 +46,8 @@ with rates or narrative changes is not causal proof.
 
 ## Analysis contract
 
-Resolve searchable reads with exact `tool_search` + `use_tool`. Pass only
-needed current-turn `{name, selection, evidence_ref}` inputs (choose `value` for one canonical quantity or literal, `record` for its complete evidence row, or `result` for the full immutable tool result) to `analysis_exec`, read
-typed values with `$VESTRY_DATA_DIR`, and publish results with
-`$VESTRY_RESULTS_PATH` including unit, currency, precision, rounding, and comparison
-scope. The runtime binds the complete inherited data manifest and execution receipt explicitly. Continue
-running work with `analysis_write`. Do not depend on runtime package installation or use
-a private provider, or make network calls from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

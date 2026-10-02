@@ -65,6 +65,8 @@ class LedgerTransactionQuerySelection:
 class LedgerTransactionQueryPage:
     ledger_id: str
     rows: tuple[Transaction, ...]
+    reporting_currency: str
+    reporting_amounts: tuple[Decimal, ...]
     record_keys: tuple[str, ...]
     record_dates: tuple[str, ...]
     source_revision: str

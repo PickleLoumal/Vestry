@@ -18,12 +18,7 @@
 
 ## Analysis runtime
 
-- [ ] Every input is `{name, selection, evidence_ref}` with `value`, `record`, or
-      `result` selected for the required evidence shape.
-- [ ] Code reads selected JSON from `$VESTRY_DATA_DIR`.
-- [ ] `$VESTRY_RESULTS_PATH` includes unit, currency when applicable, precision, rounding,
-      and comparison scope.
-- [ ] Files use `$VESTRY_OUTPUTS_DIR` and `$VESTRY_RESULTS_PATH`.
+- [ ] Analysis inputs, derived results, and artifacts follow the `analysis_exec` tool contract.
 
 ## Publication
 

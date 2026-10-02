@@ -24,7 +24,7 @@ LEDGER_CONTAINER="${LEDGER_CONTAINER:-vestry-ledger-db}"
 LEDGER_DB="${LEDGER_DB:-vestry_ledger}"
 LEDGER_USER="${LEDGER_USER:-vestry}"
 
-RAG_CONTAINER="${RAG_CONTAINER:-vestry-pgvector}"
+RAG_CONTAINER="${RAG_CONTAINER:-vestry-runtime-db}"
 RAG_DB="${RAG_DB:-vestry_rag}"
 RAG_USER="${RAG_USER:-vestry}"
 
@@ -60,7 +60,7 @@ require_container_running() {
   local name="$1"
   if ! docker inspect -f '{{.State.Running}}' "${name}" 2>/dev/null | grep -q '^true$'; then
     red "ERROR: container '${name}' is not running."
-    red "Run: docker compose up -d ledger_db pgvector_db"
+    red "Run: docker compose up -d ledger_db runtime_db"
     exit 1
   fi
 }
@@ -110,10 +110,6 @@ collect_counts_prefix() {
   printf '%s_RAG_CONVERSATIONS=%s\n' "${prefix}" "$(count_table "${RAG_CONTAINER}" "${RAG_USER}" "${RAG_DB}" "rag_conversations")"
   printf '%s_CHAT_RUN_EVENTS=%s\n' "${prefix}" "$(count_table "${RAG_CONTAINER}" "${RAG_USER}" "${RAG_DB}" "chat_run_events")"
   printf '%s_RAG_SESSION_META=%s\n' "${prefix}" "$(count_table "${RAG_CONTAINER}" "${RAG_USER}" "${RAG_DB}" "rag_session_meta")"
-  printf '%s_RAG_MEMORY_SHORT=%s\n' "${prefix}" "$(count_table "${RAG_CONTAINER}" "${RAG_USER}" "${RAG_DB}" "rag_memory_short")"
-  printf '%s_RAG_MEMORY_LONG=%s\n' "${prefix}" "$(count_table "${RAG_CONTAINER}" "${RAG_USER}" "${RAG_DB}" "rag_memory_long")"
-  printf '%s_RAG_MEMORY_ENTITY=%s\n' "${prefix}" "$(count_table "${RAG_CONTAINER}" "${RAG_USER}" "${RAG_DB}" "rag_memory_entity")"
-  printf '%s_RAG_MEMORY_CURATED=%s\n' "${prefix}" "$(count_table "${RAG_CONTAINER}" "${RAG_USER}" "${RAG_DB}" "rag_memory_curated")"
   printf '%s_RAG_USER_SKILL_PREFERENCES=%s\n' "${prefix}" "$(count_table "${RAG_CONTAINER}" "${RAG_USER}" "${RAG_DB}" "rag_user_skill_preferences")"
 }
 
@@ -154,7 +150,6 @@ compare_counts() {
   local keys=(
     LEDGER_TABLES LEDGERS ACCOUNTS TRANSACTIONS JOURNAL_ENTRIES
     RAG_TABLES RAG_CONVERSATIONS CHAT_RUN_EVENTS RAG_SESSION_META
-    RAG_MEMORY_SHORT RAG_MEMORY_LONG RAG_MEMORY_ENTITY RAG_MEMORY_CURATED
     RAG_USER_SKILL_PREFERENCES
   )
 
@@ -247,10 +242,6 @@ RAG_TABLES=${BEFORE_RAG_TABLES}
 RAG_CONVERSATIONS=${BEFORE_RAG_CONVERSATIONS}
 CHAT_RUN_EVENTS=${BEFORE_CHAT_RUN_EVENTS}
 RAG_SESSION_META=${BEFORE_RAG_SESSION_META}
-RAG_MEMORY_SHORT=${BEFORE_RAG_MEMORY_SHORT}
-RAG_MEMORY_LONG=${BEFORE_RAG_MEMORY_LONG}
-RAG_MEMORY_ENTITY=${BEFORE_RAG_MEMORY_ENTITY}
-RAG_MEMORY_CURATED=${BEFORE_RAG_MEMORY_CURATED}
 RAG_USER_SKILL_PREFERENCES=${BEFORE_RAG_USER_SKILL_PREFERENCES}
 EOF
 
@@ -267,15 +258,11 @@ Ledger counts:
 - transactions: ${BEFORE_TRANSACTIONS}
 - journal_entries: ${BEFORE_JOURNAL_ENTRIES}
 
-RAG/session/memory counts:
+Runtime/session counts:
 - tables: ${BEFORE_RAG_TABLES}
 - rag_conversations: ${BEFORE_RAG_CONVERSATIONS}
 - chat_run_events: ${BEFORE_CHAT_RUN_EVENTS}
 - rag_session_meta: ${BEFORE_RAG_SESSION_META}
-- rag_memory_short: ${BEFORE_RAG_MEMORY_SHORT}
-- rag_memory_long: ${BEFORE_RAG_MEMORY_LONG}
-- rag_memory_entity: ${BEFORE_RAG_MEMORY_ENTITY}
-- rag_memory_curated: ${BEFORE_RAG_MEMORY_CURATED}
 - rag_user_skill_preferences: ${BEFORE_RAG_USER_SKILL_PREFERENCES}
 
 Backup integrity:
@@ -366,10 +353,6 @@ EXPECTED_RAG_TABLES=${RAG_TABLES}
 EXPECTED_RAG_CONVERSATIONS=${RAG_CONVERSATIONS}
 EXPECTED_CHAT_RUN_EVENTS=${CHAT_RUN_EVENTS}
 EXPECTED_RAG_SESSION_META=${RAG_SESSION_META}
-EXPECTED_RAG_MEMORY_SHORT=${RAG_MEMORY_SHORT}
-EXPECTED_RAG_MEMORY_LONG=${RAG_MEMORY_LONG}
-EXPECTED_RAG_MEMORY_ENTITY=${RAG_MEMORY_ENTITY}
-EXPECTED_RAG_MEMORY_CURATED=${RAG_MEMORY_CURATED}
 EXPECTED_RAG_USER_SKILL_PREFERENCES=${RAG_USER_SKILL_PREFERENCES}
 EOF
   compare_counts "${expected_counts}" "EXPECTED" "${actual_counts}" "RESTORED"
@@ -407,7 +390,7 @@ restore() {
   tar -xzf "${snapshot_dir}/vestry_local_data.tgz" -C "${REPO_ROOT}"
 
   blue "starting database containers"
-  docker compose -f "${REPO_ROOT}/docker-compose.yml" up -d ledger_db pgvector_db
+  docker compose -f "${REPO_ROOT}/docker-compose.yml" up -d ledger_db runtime_db
   wait_for_db "${LEDGER_CONTAINER}" "${LEDGER_USER}" "${LEDGER_DB}"
   wait_for_db "${RAG_CONTAINER}" "${RAG_USER}" "${RAG_DB}"
 

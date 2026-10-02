@@ -1,0 +1,38 @@
+{
+  "repository": "https://github.com/openai/codex",
+  "commit": "1cc7e2361237ce7244430ee1d581c77f95c57ac8",
+  "date": "2026-09-28",
+  "memory_version": "v2",
+  "templates": {
+    "stage_one_system.md": {
+      "source": "memories/write/templates/memories/stage_one_system_v2.md",
+      "sha256": "334c0d51a2c63bd317dac074155fb3ecf0a56af8b00657736bab9c74222372b4"
+    },
+    "stage_one_input.md": {
+      "source": "memories/write/templates/memories/stage_one_input_v2.md",
+      "sha256": "8fd4bb25fe6bd746b2d46ad841ac3a195d220c3da0cb9230615e2347c6ef853e"
+    },
+    "consolidation.md": {
+      "source": "memories/write/templates/memories/consolidation_v2.md",
+      "sha256": "7334fdb4aa5d958bcff54568a375d0b0145c19a611a1a22faa6bf251a46a5f0e"
+    },
+    "read_path.md": {
+      "source": "ext/memories/templates/memories/read_path_v2.md",
+      "sha256": "2f81fa2e89f341a1b7b3cf11ee7b855087c4ab84ddad920980475465ef28ff27"
+    },
+    "ad_hoc_instructions.md": {
+      "source": "memories/write/templates/extensions/ad_hoc/instructions.md",
+      "sha256": "d36a36083d92f9d44efbd95e0e4b6e81d7d149e812f2bca2009b6dd4b8aa93e7"
+    },
+    "extensions_folder_structure.md": {
+      "source": "memories/write/src/lib.rs",
+      "constant": "EXTENSIONS_FOLDER_STRUCTURE",
+      "sha256": "fb89c0fd6ebcd82154479826bec6e71399fd29c40d3ad7b381bdc26305c41a4c"
+    },
+    "extensions_primary_inputs.md": {
+      "source": "memories/write/src/lib.rs",
+      "constant": "EXTENSIONS_PRIMARY_INPUTS",
+      "sha256": "c09dfe0c976b421ae93f52db1c36023ced6e5bbc2d69bd4b11eb45ea6f2885eb"
+    }
+  }
+}

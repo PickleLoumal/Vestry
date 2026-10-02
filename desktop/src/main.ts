@@ -168,6 +168,7 @@ function initializeDesktopSentry(): void {
     dsn: appConfig.sentry.desktopDsn,
     environment: appConfig.sentry.environment ?? 'beta',
     release: `com.vestry.desktop@${app.getVersion()}`,
+    sampleRate: 1,
     enableLogs: false,
     maxBreadcrumbs: 100,
     maxValueLength: 16384,
@@ -959,11 +960,19 @@ async function boot(): Promise<void> {
   const preferredApiPort = app.isPackaged
     ? await resolvePackagedApiPort(dataHome, backendLogFile)
     : undefined
+  let previousBackendState = 'stopped'
   sidecar = new SidecarManager(
     runtimePaths,
     dataHome,
     {
       onStateChange: (status) => {
+        if (status.state === 'failed' && previousBackendState !== 'failed' && !shuttingDown) {
+          Sentry.captureException(new Error(status.lastError ?? 'Backend failed'), {
+            tags: { stage: 'desktop_backend', error_code: 'backend_failed' },
+            contexts: { backend: { ...status, previous_state: previousBackendState } },
+          })
+        }
+        previousBackendState = status.state
         const win = getLiveMainWindow()
         if (win) {
           win.webContents.send('backend:event', status)

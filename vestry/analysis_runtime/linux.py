@@ -166,6 +166,7 @@ def _read_only_roots(
         shell,
         *(Path(value) for value in site.getsitepackages()),
         layout.data_dir,
+        *layout.read_only_roots,
     ]
     existing = tuple(path.resolve(strict=True) for path in candidates if path.exists())
     return _compact_roots(existing)

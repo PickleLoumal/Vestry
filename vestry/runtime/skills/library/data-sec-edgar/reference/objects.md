@@ -17,7 +17,4 @@ For every extracted observation also preserve:
 - reported versus management-defined non-GAAP status;
 - comparative period and any restatement or taxonomy mismatch.
 
-Pass only current-turn `{name, selection, evidence_ref}` inputs for observations, choosing `value` for one canonical quantity or literal, `record` for its complete evidence row, or `result` for the full immutable tool result, required by the requested
-calculation to `analysis_exec`. `$VESTRY_DATA_DIR` exposes the typed
-value. Use `$VESTRY_RESULTS_PATH` for derived outputs; the runtime binds the complete
-complete inherited data manifest and execution receipt explicitly.
+Follow the `analysis_exec` tool contract for source selection and result publication.

@@ -30,7 +30,7 @@ vi.mock('@/components/transactions/TransactionEditorDialog', () => ({
   TransactionEditorDialog: () => null,
 }))
 
-vi.mock('@/hooks/useCuratedMemory', () => ({
+vi.mock('@/hooks/useDreamProfile', () => ({
   useDreamProfileStatus: () => ({ data: null }),
 }))
 
@@ -286,7 +286,7 @@ describe('AppLayout sidebar resize', () => {
     expect(screen.getByTestId('app-layout-spend-toolbar')).not.toHaveClass('electron-no-drag')
   })
 
-  it('keeps new chat tabs distinct, switchable, and closable', () => {
+  it('keeps new chat tabs distinct, switchable, and closable', async () => {
     const { container } = render(
       <MemoryRouter initialEntries={['/quant']}>
         <Routes>
@@ -338,6 +338,6 @@ describe('AppLayout sidebar resize', () => {
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/quant')
     expect(screen.getAllByRole('tab')).toHaveLength(1)
     expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true')
-    expect(container.querySelectorAll('[data-workspace-tab]')).toHaveLength(1)
+    await waitFor(() => expect(container.querySelectorAll('[data-workspace-tab]')).toHaveLength(1))
   })
 })

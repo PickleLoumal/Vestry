@@ -12,17 +12,11 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 
 import type { InstallmentPreviewData, InstallmentPreviewInput } from './api'
-import { currencyMinorUnits } from './installmentPolicy'
+import { formatCurrency } from '@/lib/utils'
+import { currencyMoneyOptions } from '@/shared/currencyMoney'
 
-function formatMoney(amount: number, currency: string): string {
-  const digits = currencyMinorUnits(currency)
-  return new Intl.NumberFormat('en-HK', {
-    style: 'currency',
-    currency,
-    currencyDisplay: 'narrowSymbol',
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  }).format(amount)
+function formatMoney(amount: number | string, currency: string): string {
+  return formatCurrency(amount, currency, currencyMoneyOptions(currency))
 }
 
 function formatDate(value?: string | null): string {
@@ -145,7 +139,7 @@ export function InstallmentConfirmationSheet({
                 <div key={String(label)} className="rounded-2xl border border-zinc-100 p-4">
                   <p className="text-[11px] font-medium text-zinc-500">{label}</p>
                   <p className="mt-2 text-xl font-semibold text-zinc-900 tabular-nums">
-                    {formatMoney(Number(amount), summary.currency)}
+                    {formatMoney(amount, summary.currency)}
                   </p>
                 </div>
               ))}

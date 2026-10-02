@@ -19,10 +19,18 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Literal, cast
 
 import httpx
+import sentry_sdk
+from sentry_sdk.tracing import Span
 
 from vestry.attribution.anchors import BLOCK_ANCHOR_SEPARATOR
 from vestry.attribution.contracts import AttributionRunSnapshot
-from vestry.attribution.references import MODEL_EVIDENCE_REFERENCE_RE
+from vestry.attribution.references import (
+    MODEL_EVIDENCE_REFERENCE_RE,
+    ModelEvidenceReferenceIndex,
+    model_evidence_cell,
+    model_references_in,
+    rebind_model_references,
+)
 from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDelta,
     ResponseAssistantMessageDone,
@@ -35,6 +43,7 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseWebSearchActivity,
     ResponseWebSearchSource,
 )
+from vestry.memories.citations import MemoryCitation, split_citation, visible_stream_text
 from vestry.logging import get_logger
 from vestry.orchestrator.ask_user_question import (
     ASK_USER_QUESTION_TOOL_NAME,
@@ -178,9 +187,90 @@ def _provider_input_items(value: Any) -> list[dict[str, Any]]:
     return [{"role": "user", "content": str(value)}]
 
 
+def _semantic_frontier_value(
+    value: Any, snapshot: AttributionRunSnapshot | None
+) -> Any:
+    """Compare business observations, independently of proof hashes and vN aliases.
+
+    Only canonical evidence cells may discard their redundant presentation. Raw
+    tool output, unknown refs, source revisions, periods, entities and quote
+    timestamps keep their meaning. Integrity fingerprints are never changed.
+    """
+    index = ModelEvidenceReferenceIndex.from_snapshot(snapshot) if snapshot else None
+    evidence = index.evidence_by_reference if index else {}
+    identities = {}
+    for ref, item in evidence.items():
+        raw = item.model_dump(mode="json")
+        semantic = {
+            key: raw[key]
+            for key in (
+                "tool_name",
+                "source",
+                "kind",
+                "label",
+                "quantity",
+                "literal",
+                "source_revision",
+                "locator",
+                "confidence",
+                "source_authority",
+                "metadata",
+            )
+        }
+        if item.source in {"market", "web", "user"}:
+            semantic["captured_at"] = raw["captured_at"]
+        identities[ref] = (
+            "evidence:"
+            + hashlib.sha256(
+                json.dumps(
+                    semantic,
+                    sort_keys=True,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                ).encode()
+            ).hexdigest()
+        )
+
+    def normalize(current: Any) -> Any:
+        if isinstance(current, Mapping):
+            ref = current.get("ref")
+            if isinstance(ref, str) and ref in evidence:
+                cell = model_evidence_cell(ref, evidence[ref].model_dump(mode="json"))
+                if all(
+                    current[key] == expected
+                    for key, expected in cell.items()
+                    if key in current
+                ):
+                    return {
+                        "evidence": identities[ref],
+                        **{
+                            key: normalize(item)
+                            for key, item in current.items()
+                            if key not in cell
+                        },
+                    }
+            return {key: normalize(item) for key, item in current.items()}
+        if isinstance(current, (list, tuple)):
+            return [normalize(item) for item in current]
+        if isinstance(current, str) and current.lstrip().startswith(("{", "[")):
+            try:
+                return normalize(json.loads(current))
+            except json.JSONDecodeError:
+                pass
+        return current
+
+    normalized = normalize(value)
+    refs = model_references_in(normalized)
+    return rebind_model_references(
+        normalized, {ref: identities.get(ref, ref) for ref in refs}
+    )
+
+
 def _tool_frontier_fingerprint(
     calls: Sequence[BufferedToolCall],
     outputs: Sequence[Mapping[str, Any]],
+    *,
+    snapshot: AttributionRunSnapshot | None = None,
 ) -> str:
     """Hash semantic tool work while excluding provider-generated identities."""
 
@@ -202,18 +292,26 @@ def _tool_frontier_fingerprint(
         recovery = recovery if isinstance(recovery, dict) else {}
         rejected_inputs[str(output.get("call_id"))] = {
             "error_code": payload["error_code"],
-            "code": recovery.get("code"),
+            "code": (
+                "invalid_arguments"
+                if recovery.get("code")
+                in {"invalid_arguments_json", "invalid_arguments_envelope"}
+                else recovery.get("code")
+            ),
             "validation_path": recovery.get("validation_path"),
             "validation_keyword": recovery.get("validation_keyword"),
         }
     semantic_outputs = [
         rejected_inputs[str(output.get("call_id"))]
         if str(output.get("call_id")) in rejected_inputs
-        else {
-            key: value
-            for key, value in output.items()
-            if key not in _VOLATILE_FRONTIER_OUTPUT_FIELDS
-        }
+        else _semantic_frontier_value(
+            {
+                key: value
+                for key, value in output.items()
+                if key not in _VOLATILE_FRONTIER_OUTPUT_FIELDS
+            },
+            snapshot,
+        )
         for output in outputs
     ]
     return hashlib.sha256(
@@ -225,7 +323,10 @@ def _tool_frontier_fingerprint(
                         # Rephrasing prose or moving a JSON syntax error does
                         # not repair the same invalid field. Successful work
                         # still fingerprints its actual arguments and results.
-                        "arguments": rejected_inputs.get(call.call_id, call.arguments),
+                        "arguments": rejected_inputs.get(
+                            call.call_id,
+                            _semantic_frontier_value(call.arguments, snapshot),
+                        ),
                     }
                     for call in calls
                 ],
@@ -445,6 +546,7 @@ class RuntimeAssistantMessage:
     text: str
     output_index: int = 0
     status: Literal["completed", "retracted"] = "completed"
+    memory_citation: MemoryCitation | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -478,8 +580,12 @@ class _AssistantItemState:
     control_prefix_buffer: str = ""
 
     @property
-    def text(self) -> str:
+    def raw_text(self) -> str:
         return "".join(self.chunks)
+
+    @property
+    def text(self) -> str:
+        return visible_stream_text(self.raw_text, completed=self.completed)
 
 
 def _assistant_preview_retractions(
@@ -677,6 +783,8 @@ def _response_terminal_disposition(
     finish_status = _reasoning_finish_status(completed.finish_reason)
     if finish_status == "error":
         return "error"
+    if finish_status == "truncated":
+        return "incomplete"
     return completed.terminal_status
 
 
@@ -970,8 +1078,12 @@ class ModelToolLoop:
         initial_visible_evidence_ids: Collection[str] = (),
         provider_retry_policy: ProviderRetryPolicy | None = None,
         progress_policy: LoopProgressPolicy | None = None,
+        memory_usage_recorder: Callable[[MemoryCitation], Awaitable[None]] | None = None,
+        memory_external_context_recorder: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self._client = client
+        self._memory_usage_recorder = memory_usage_recorder
+        self._memory_external_context_recorder = memory_external_context_recorder
         self._execution_snapshot = tool_registry or compile_tool_execution_snapshot(
             ToolRegistry(tool_defs=())
         )
@@ -1039,31 +1151,6 @@ class ModelToolLoop:
             if grant is None:
                 continue
             self._tool_runtime_state.grant_capability(grant)
-
-    def _refresh_runtime_state_from_tool_result(
-        self,
-        *,
-        planning_gate_binding: (
-            Callable[[], FinancialMissionBinding | None] | None
-        ) = None,
-    ) -> None:
-        request = self._execution_snapshot.request
-        if (
-            request.mode != "financial_mission_planning"
-            or planning_gate_binding is None
-        ):
-            return
-        binding = planning_gate_binding()
-        if binding is None:
-            return
-        self._tool_runtime_state.bind_financial_mission(binding)
-        self._execution_snapshot = self._execution_snapshot.recompile(
-            replace(
-                request,
-                mode="financial_mission",
-                enabled_tool_names=frozenset(),
-            )
-        )
 
     def _resolve_handler(
         self,
@@ -1965,14 +2052,9 @@ class ModelToolLoop:
             )
             resolved_parallel_tool_calls = (
                 (
-                    False
-                    if self._execution_snapshot.request.mode
-                    == "financial_mission_planning"
-                    else (
-                        parallel_tool_calls
-                        if parallel_tool_calls is not None
-                        else (True if resolved_tools else None)
-                    )
+                    parallel_tool_calls
+                    if parallel_tool_calls is not None
+                    else (True if resolved_tools else None)
                 )
                 if execution_allowed
                 else None
@@ -2100,6 +2182,7 @@ class ModelToolLoop:
             selected_final_item: _AssistantItemState | None = None
             final_candidate_item_id: str | None = None
             active_web_searches: dict[str, ResponseWebSearchActivity] = {}
+            native_search_spans: dict[str, Span] = {}
             terminal_web_searches: dict[str, ResponseWebSearchActivity] = {}
             last_completed: ResponseCompleted | None = None
 
@@ -2185,7 +2268,9 @@ class ModelToolLoop:
                     raise RuntimeError(
                         "Provider emitted assistant text after completing the item"
                     )
+                prior_visible = state.text
                 state.chunks.append(text)
+                text = state.text[len(prior_visible):]
                 if not state.published or state.retracted or not text:
                     return None
                 if state.phase is None:
@@ -2243,7 +2328,7 @@ class ModelToolLoop:
                 state: _AssistantItemState,
                 authoritative_text: str,
             ) -> RuntimeAssistantMessageDelta | None:
-                streamed_text = state.text
+                streamed_text = state.raw_text
                 if authoritative_text == streamed_text:
                     return None
                 if not authoritative_text.startswith(streamed_text):
@@ -2270,6 +2355,7 @@ class ModelToolLoop:
                     phase="commentary",
                     text=state.text,
                     output_index=state.output_index,
+                    memory_citation=split_citation(state.raw_text)[1],
                 )
 
             def _register_final_candidate(
@@ -2293,7 +2379,48 @@ class ModelToolLoop:
                 status: Literal["started", "completed", "failed"] | None = None,
                 error: str | None = None,
                 _provider_turn: int = turn_index,
+                _native_spans: dict[str, Span] = native_search_spans,
             ) -> RuntimeWebSearchActivity:
+                terminal_status = status or activity.status
+                span = _native_spans.get(activity.item_id)
+                if span is None:
+                    span = sentry_sdk.start_span(
+                        op="gen_ai.execute_tool", name="execute_tool web_search"
+                    )
+                    for key, value in {
+                        "gen_ai.operation.name": "execute_tool",
+                        "gen_ai.tool.name": "web_search",
+                        "gen_ai.tool.call.id": activity.item_id,
+                        "call_id": activity.item_id,
+                        "provider_turn": _provider_turn,
+                        "tool.source": "provider_native",
+                        "gen_ai.agent.name": "Vestry",
+                    }.items():
+                        span.set_data(key, value)
+                    _native_spans[activity.item_id] = span
+                if terminal_status != "started":
+                    failed = terminal_status == "failed"
+                    span.set_status("internal_error" if failed else "ok")
+                    span.set_data("tool.outcome", terminal_status)
+                    if failed:
+                        span.set_data("error.type", "native_web_search_failed")
+                    with sentry_sdk.new_scope() as scope:
+                        scope.span = span
+                        log = logger.error if failed else logger.info
+                        log(
+                            "tool_invocation_completed",
+                            tool_name="web_search",
+                            call_id=activity.item_id,
+                            provider_turn=_provider_turn,
+                            stage="native_tool_execution",
+                            kind=terminal_status,
+                            error_code="native_web_search_failed" if failed else None,
+                            error_message=(
+                                error if error is not None else activity.error
+                            ),
+                        )
+                    span.finish()
+                    _native_spans.pop(activity.item_id, None)
                 return RuntimeWebSearchActivity(
                     provider_item_id=activity.item_id,
                     provider_turn=_provider_turn,
@@ -2424,6 +2551,7 @@ class ModelToolLoop:
                 try:
                     while True:
                         attempt_id: int | None = None
+                        provider_span: Span | None = None
                         completed_receipt: ResponseCompleted | None = None
                         try:
                             candidate_model = candidate_models[candidate_index]
@@ -2437,71 +2565,110 @@ class ModelToolLoop:
                                     retry_of_attempt_id=retry_of_attempt_id,
                                 )
                             retry_of_attempt_id = None
-                            provider_stream = await self._client.create(
-                                **request_kwargs
-                            )
-                            async for provider_item in coalesce_response_stream(
-                                provider_stream
+                            with (
+                                sentry_sdk.new_scope(),
+                                sentry_sdk.start_span(
+                                    op="gen_ai.chat", name=f"chat {candidate_model}"
+                                ) as provider_span,
                             ):
-                                if isinstance(provider_item, ResponseToolCall):
-                                    provider_tool_observed = True
-                                if isinstance(provider_item, ResponseCompleted):
-                                    completed_receipt = provider_item
-                                if not provider_event_observed:
-                                    provider_event_observed = True
-                                    active_model = candidate_model
-                                    if latency_run_id_for_turn is not None:
-                                        run_latency_registry.mark(
-                                            latency_run_id_for_turn,
-                                            "first_provider_byte",
-                                            attributes={
-                                                "provider": (
-                                                    request_provider_for_turn
-                                                    or "unknown"
-                                                ),
-                                                "model": candidate_model,
-                                                "provider_byte_source": (
-                                                    "first_normalized_event"
-                                                ),
-                                            },
-                                        )
-                                await event_queue.put(("provider", provider_item))
-                            if completed_receipt is not None:
-                                disposition = _response_terminal_disposition(
-                                    completed_receipt
+                                for key, value in {
+                                    "gen_ai.operation.name": "chat",
+                                    "gen_ai.agent.name": "Vestry",
+                                    "gen_ai.response.streaming": True,
+                                    "gen_ai.provider.name": (
+                                        request_provider_for_turn or "unknown"
+                                    ),
+                                    "gen_ai.request.model": candidate_model,
+                                    "provider_turn": provider_turn_for_turn,
+                                    "retry_attempt": attempt,
+                                }.items():
+                                    provider_span.set_data(key, value)
+                                provider_stream = await self._client.create(
+                                    **request_kwargs
                                 )
-                                if disposition != "completed":
-                                    raise ProviderGenerationError(
-                                        completed_receipt.finish_reason or "unknown",
-                                        terminal_status=disposition,
+                                async for provider_item in coalesce_response_stream(
+                                    provider_stream
+                                ):
+                                    if isinstance(provider_item, ResponseToolCall):
+                                        provider_tool_observed = True
+                                    if isinstance(provider_item, ResponseCompleted):
+                                        completed_receipt = provider_item
+                                    if not provider_event_observed:
+                                        provider_event_observed = True
+                                        active_model = candidate_model
+                                        if latency_run_id_for_turn is not None:
+                                            run_latency_registry.mark(
+                                                latency_run_id_for_turn,
+                                                "first_provider_byte",
+                                                attributes={
+                                                    "provider": (
+                                                        request_provider_for_turn
+                                                        or "unknown"
+                                                    ),
+                                                    "model": candidate_model,
+                                                    "provider_byte_source": (
+                                                        "first_normalized_event"
+                                                    ),
+                                                },
+                                            )
+                                    await event_queue.put(("provider", provider_item))
+                                if completed_receipt is not None:
+                                    disposition = _response_terminal_disposition(
+                                        completed_receipt
                                     )
-                            if attempt_id is not None:
-                                run_usage_registry.finish_provider_attempt(
-                                    attempt_run_id_for_turn or "",
-                                    attempt_id,
-                                    status=(
-                                        "completed"
-                                        if completed_receipt is not None
-                                        else "failed"
-                                    ),
-                                    usage_reported=bool(
-                                        completed_receipt is not None
-                                        and completed_receipt.usage_reported
-                                    ),
-                                    usage=(
-                                        completed_receipt.usage
-                                        if completed_receipt is not None
-                                        and completed_receipt.usage_reported
-                                        else None
-                                    ),
+                                    if disposition != "completed":
+                                        raise ProviderGenerationError(
+                                            completed_receipt.finish_reason
+                                            or "unknown",
+                                            terminal_status=disposition,
+                                        )
+                                if attempt_id is not None:
+                                    run_usage_registry.finish_provider_attempt(
+                                        attempt_run_id_for_turn or "",
+                                        attempt_id,
+                                        status=(
+                                            "completed"
+                                            if completed_receipt is not None
+                                            else "failed"
+                                        ),
+                                        usage_reported=bool(
+                                            completed_receipt is not None
+                                            and completed_receipt.usage_reported
+                                        ),
+                                        usage=(
+                                            completed_receipt.usage
+                                            if completed_receipt is not None
+                                            and completed_receipt.usage_reported
+                                            else None
+                                        ),
+                                    )
+                                if completed_receipt is None:
+                                    raise RuntimeError(
+                                        "Provider stream ended without a terminal "
+                                        "ResponseCompleted receipt"
+                                    )
+                                provider_span.set_status("ok")
+                                provider_span.set_data(
+                                    "gen_ai.response.id", completed_receipt.response_id
                                 )
-                            if completed_receipt is None:
-                                raise RuntimeError(
-                                    "Provider stream ended without a terminal "
-                                    "ResponseCompleted receipt"
-                                )
+                                if completed_receipt.usage_reported:
+                                    for source, target in {
+                                        "input_tokens": "gen_ai.usage.input_tokens",
+                                        "output_tokens": "gen_ai.usage.output_tokens",
+                                        "cached_input_tokens": (
+                                            "gen_ai.usage.cache_read.input_tokens"
+                                        ),
+                                        "reasoning_tokens": (
+                                            "gen_ai.usage.reasoning.output_tokens"
+                                        ),
+                                    }.items():
+                                        value = completed_receipt.usage.get(source)
+                                        if value is not None:
+                                            provider_span.set_data(target, value)
                             return
                         except BaseException as exc:
+                            if provider_span is not None:
+                                provider_span.set_data("error.type", type(exc).__name__)
                             if attempt_id is not None:
                                 run_usage_registry.finish_provider_attempt(
                                     attempt_run_id_for_turn or "",
@@ -2700,6 +2867,8 @@ class ModelToolLoop:
                         and item.item_id not in terminal_web_searches
                     )
                     if first_search_observation:
+                        if self._memory_external_context_recorder is not None:
+                            await self._memory_external_context_recorder()
                         for state in assistant_items.values():
                             if state.phase is not None or not state.text.strip():
                                 continue
@@ -2807,7 +2976,7 @@ class ModelToolLoop:
                     publish_phase = item.phase or (
                         "final_answer" if unphased_stream_is_final else None
                     )
-                    authoritative_text = item.text or state.text
+                    authoritative_text = item.text or state.raw_text
                     reconciled: RuntimeAssistantMessageDelta | None = None
                     if state.phase != "commentary":
                         if state.control_prefix_status == "pending":
@@ -2883,6 +3052,7 @@ class ModelToolLoop:
                             phase="commentary",
                             text=state.text,
                             output_index=state.output_index,
+                            memory_citation=split_citation(state.raw_text)[1],
                         )
                     continue
 
@@ -2926,6 +3096,8 @@ class ModelToolLoop:
                         for event in _attempt_failure_cleanup(error=error):
                             yield event
                         raise RuntimeError(error)
+                    if item.tool_name == "tool_search" and self._memory_external_context_recorder is not None:
+                        await self._memory_external_context_recorder()
                     for state in assistant_items.values():
                         if state.phase is None and state.text.strip():
                             for event in _publish_assistant_item(
@@ -3135,13 +3307,20 @@ class ModelToolLoop:
                                 raise RuntimeError(error)
                             selected_final_item = state
 
+            for state in assistant_items.values():
+                _, citation = split_citation(state.raw_text)
+                if citation is not None and self._memory_usage_recorder is not None:
+                    await self._memory_usage_recorder(citation)
+
             if selected_final_item is not None:
+                _, citation = split_citation(selected_final_item.raw_text)
                 final_response_identity = {
                     "response_id": last_completed.response_id,
                     "item_id": selected_final_item.item_id,
                     "output_index": selected_final_item.output_index,
                     "provider_turn": turn_index,
                     "phase": "final_answer",
+                    **({"memory_citation": citation.model_dump(mode="json")} if citation else {}),
                 }
 
             provider_output_items: list[
@@ -3165,6 +3344,7 @@ class ModelToolLoop:
                         response_item_from_message(
                             role="assistant",
                             content=state.text,
+                            memory_citation=split_citation(state.raw_text)[1],
                             run_id=rollout_scope,
                             response_id=last_completed.response_id,
                             phase="commentary",
@@ -3336,13 +3516,6 @@ class ModelToolLoop:
                         completed_turn_results.append(sealed_result)
                         turn_result = sealed_result
 
-            if turn_result is not None:
-                for event in turn_result.events:
-                    if isinstance(event, SchedulerToolResult):
-                        self._refresh_runtime_state_from_tool_result(
-                            planning_gate_binding=planning_gate_binding,
-                        )
-
             active_turn_result = turn_result
             while pending_permission_requests:
                 session_id = turn_runtime_metadata.get("session_id")
@@ -3377,6 +3550,9 @@ class ModelToolLoop:
                 _record_visible_evidence(prepared_output_items)
                 prepared_outputs = tuple(prepared_output_items)
                 pending_runtime_metadata = dict(turn_runtime_metadata)
+                pending_runtime_metadata["tool_runtime_state"] = (
+                    self._tool_runtime_state.to_dict()
+                )
                 request = self._execution_snapshot.request
                 if request.automation_id is not None:
                     pending_runtime_metadata["automation_id"] = request.automation_id
@@ -3551,11 +3727,6 @@ class ModelToolLoop:
                         active_turn_result.pending_permission_requests
                     )
                     completed_turn_results.append(active_turn_result)
-                    for event in active_turn_result.events:
-                        if isinstance(event, SchedulerToolResult):
-                            self._refresh_runtime_state_from_tool_result(
-                                planning_gate_binding=planning_gate_binding,
-                            )
                 if (
                     resolution.approved
                     and pending_call.effective_tool_name == ASK_USER_QUESTION_TOOL_NAME
@@ -3588,6 +3759,11 @@ class ModelToolLoop:
                 frontier_fingerprint = _tool_frontier_fingerprint(
                     buffered_tool_calls,
                     pending_tool_outputs,
+                    snapshot=(
+                        self._attribution_snapshot_provider()
+                        if self._attribution_snapshot_provider
+                        else None
+                    ),
                 )
                 if frontier_fingerprint == last_frontier_fingerprint:
                     repeated_frontier_count += 1
@@ -3796,8 +3972,7 @@ class ModelToolLoop:
                     contextual_user_message(
                         source="runtime_financial_mission_planning_gate",
                         content=(
-                            "The Financial Mission plan is not attached yet. Do not "
-                            "answer the financial request. Call "
+                            "The selected Financial Mission is not attached yet. Call "
                             "financial_mission_query with action=by_session; if no "
                             "matching Mission is attached, "
                             "create the complete Mission graph with "

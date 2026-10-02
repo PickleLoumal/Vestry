@@ -27,11 +27,15 @@ from vestry.attribution.contracts import (
     EvidenceDraft,
     EvidenceHandle,
     EvidenceItem,
+    EvidenceSource,
     QuantityPresentationTransform,
     QuantitySemanticKey,
     QuantitySemanticRole,
 )
-from vestry.attribution.quantity_parser import parse_visible_quantities
+from vestry.attribution.quantity_parser import (
+    normalize_visible_unit,
+    parse_visible_quantities,
+)
 
 _CURRENCY_UNITS = frozenset({"currency", "money"})
 _DURATION_UNITS = {
@@ -57,6 +61,48 @@ _NON_SOURCE_RESULT_KEYS = frozenset(
         "tool_name",
     }
 )
+
+
+def _decimal_from_raw(value: Any) -> Decimal:
+    if isinstance(value, bool):
+        raise InvalidOperation
+    if isinstance(value, Mapping):
+        for key in ("amount", "value", "decimal_value"):
+            if key in value:
+                return _decimal_from_raw(value[key])
+        raise InvalidOperation
+    try:
+        candidate = Decimal(str(value))
+    except InvalidOperation:
+        if not isinstance(value, str):
+            raise
+        quantities = parse_visible_quantities(value)
+        if len(quantities) != 1:
+            raise
+        candidate = quantities[0].decimal_value
+    if not candidate.is_finite():
+        raise InvalidOperation
+    return candidate
+
+
+def source_value_matches(raw_value: Any, item: EvidenceDraft | EvidenceItem) -> bool:
+    if item.literal is not None:
+        if isinstance(raw_value, bool):
+            candidate = "true" if raw_value else "false"
+        else:
+            candidate = str(raw_value).strip()
+        return candidate == item.literal.lexical_value
+    if item.quantity is None:
+        if isinstance(raw_value, bool):
+            expected = "yes" if raw_value else "no"
+        else:
+            expected = str(raw_value).strip().casefold()
+        return expected == item.display_value.strip().casefold()
+    try:
+        raw_decimal = _decimal_from_raw(raw_value)
+        return raw_decimal == item.quantity.decimal_value
+    except (InvalidOperation, TypeError, ValueError):
+        return False
 
 
 class MaterializedToolEvidence(AttributionModel):
@@ -108,7 +154,7 @@ class UnresolvedDerivationObservation(AttributionModel):
 class EvidenceObservation(AttributionModel):
     """Strict tool-engine observation before run-scoped evidence materialization."""
 
-    source: Literal["quant", "calc", "market", "ledger", "web", "user"]
+    source: EvidenceSource
     source_revision: str | None = Field(default=None, min_length=1)
     kind: Literal[
         "metric",
@@ -271,9 +317,6 @@ def observation_to_evidence(
     locator = value.locator
 
     source = source_override or value.source
-    if source not in {"quant", "calc", "market", "ledger", "web", "user"}:
-        raise ValueError(f"unsupported evidence source: {source!r}")
-
     # A computed value becomes calculation evidence only when the extractor
     # supplies a complete machine-readable recipe. AttributionRun still owns
     # the decisive locator -> immutable evidence ID resolution.
@@ -484,7 +527,7 @@ def _canonical_quantity(value: EvidenceObservation) -> CanonicalQuantity | None:
     if raw_number is None:
         return None
     decimal_value = _to_decimal(raw_number)
-    unit = str(value.unit or "").strip().lower()
+    unit = normalize_visible_unit(value.unit) or ""
     currency = str(value.currency or "").strip().upper() or None
 
     if unit in _CURRENCY_UNITS or currency is not None:
@@ -495,9 +538,9 @@ def _canonical_quantity(value: EvidenceObservation) -> CanonicalQuantity | None:
     elif unit in _DURATION_UNITS:
         dimension = "duration"
         canonical_unit = _DURATION_UNITS[unit]
-    elif unit in _PERCENT_UNITS:
+    elif unit in _PERCENT_UNITS or unit == "percentage_point":
         dimension = "percentage"
-        canonical_unit = "percent"
+        canonical_unit = unit if unit == "percentage_point" else "percent"
     elif unit in _COUNT_UNITS:
         dimension = "count"
         canonical_unit = "count"
@@ -512,7 +555,7 @@ def _canonical_quantity(value: EvidenceObservation) -> CanonicalQuantity | None:
         canonical_unit = unit
     else:
         dimension = "scalar"
-        canonical_unit = unit or "1"
+        canonical_unit = normalize_visible_unit(unit) or "1"
 
     metadata = value.metadata
     metadata_map = metadata if isinstance(metadata, Mapping) else {}
@@ -523,15 +566,27 @@ def _canonical_quantity(value: EvidenceObservation) -> CanonicalQuantity | None:
         or metadata_map.get("temporal_scope")
         or metadata_map.get("period")
         or metadata_map.get("period_end_date")
-        or _temporal_scope_from_query_scope(scope_payload)
+        or (
+            _temporal_scope_from_query_scope(scope_payload)
+            if value.derivation is None
+            else None
+        )
     )
+    # A formula's source ledger identifies ownership, not the subject of its
+    # result (for example a category average or a cross-account difference).
     entity_scope = (
         value.entity_scope
         or metadata_map.get("entity_scope")
-        or scope_payload.get("entity_scope")
         or (
-            f"ledger:{scope_payload['ledger_id']}"
-            if scope_payload.get("ledger_id") not in (None, "")
+            (
+                scope_payload.get("entity_scope")
+                or (
+                    f"ledger:{scope_payload['ledger_id']}"
+                    if scope_payload.get("ledger_id") not in (None, "")
+                    else None
+                )
+            )
+            if value.derivation is None
             else None
         )
     )

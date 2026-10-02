@@ -1,8 +1,43 @@
-import { BrowserClient, Scope, defaultStackParser } from '@sentry/react'
+import { BrowserClient, Scope, defaultStackParser, dedupeIntegration } from '@sentry/react'
 import { describe, expect, it } from 'vitest'
 import { scrubSentryEvent } from '../../../packages/telemetry/sentry'
 
 describe('real Sentry envelopes', () => {
+  it.each([
+    [true, 1],
+    [false, 2],
+  ] as const)(
+    'dedup ablation: enabled=%s retains %s separate failures',
+    async (dedupe, expected) => {
+      const events: unknown[] = []
+      const client = new BrowserClient({
+        dsn: 'https://public@example.com/1',
+        stackParser: defaultStackParser,
+        integrations: dedupe ? [dedupeIntegration()] : [],
+        transport: () => ({
+          send: async (envelope) => {
+            events.push(envelope)
+            return { statusCode: 200 }
+          },
+          flush: async () => true,
+        }),
+        sendClientReports: false,
+      })
+      client.init()
+      const scope = new Scope()
+      scope.setClient(client)
+      for (const requestId of ['first', 'second']) {
+        scope.setContext('operation', { request_id: requestId })
+        const error = new Error('Same failure, distinct invocation')
+        error.stack =
+          'Error: Same failure, distinct invocation\n    at invoke (http://localhost/app.js:10:2)'
+        scope.captureException(error)
+      }
+      await client.flush()
+      expect(events).toHaveLength(expected)
+      await client.close()
+    }
+  )
   it('preserves identity, cause, breadcrumbs and component context after SDK processing', async () => {
     const envelopes: unknown[] = []
     const client = new BrowserClient({

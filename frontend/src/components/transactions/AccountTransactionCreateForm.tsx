@@ -1,7 +1,6 @@
 import { formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
 import { AccountIdentityMenuContent } from '@/components/accounts/AccountIdentityPicker'
-import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
-import { VESTRY_ACCOUNT_PILL_ICON_SIZE } from '@/components/accounts/VestryAccountPill'
+import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { AnimatedAmountInput } from '@/components/common/AnimatedAmountInput'
 import { AttributeChip } from '@/components/common/AttributeChip'
@@ -645,7 +644,6 @@ export function AccountPicker({
         />
       </PopoverTrigger>
       <AccountIdentityMenuContent
-        open={open}
         value={value}
         accounts={accounts}
         disabledAccountId={disabledAccountId}
@@ -671,8 +669,6 @@ type AccountPickerTriggerProps = Omit<
   open?: boolean
 }
 
-const ACCOUNT_MARK_SIZE = VESTRY_ACCOUNT_PILL_ICON_SIZE.inline * 0.9
-
 function AccountPillIdentity({
   account,
   expanded = false,
@@ -681,7 +677,7 @@ function AccountPillIdentity({
   const maskedLast4 = formatMaskedCardLast4(account.card_last4)
   return (
     <>
-      <AccountNetworkMark account={account} iconSize={ACCOUNT_MARK_SIZE} />
+      <AccountCardThumbnail account={account} width={20} />
       {previousValue ? (
         <del title={previousValue} className="min-w-0 truncate text-zinc-400 decoration-zinc-300">
           {previousValue}
@@ -964,11 +960,11 @@ export function TagPicker({
               <VestrySelectionMenuOption
                 key={tag || '__none__'}
                 icon={
-                  <span
-                    className={cn(
-                      'size-2 rounded-full',
-                      tag ? 'bg-zinc-400' : 'border border-zinc-300'
-                    )}
+                  <HugeiconsIcon
+                    icon={HashtagIcon}
+                    size={14}
+                    strokeWidth={1.7}
+                    className="text-zinc-400"
                     aria-hidden
                   />
                 }
@@ -1996,7 +1992,7 @@ export function AccountTransactionCreateForm({
           'flex min-h-0 flex-1 flex-col',
           // Dialog host is overflow-visible (so the status pill can sit below the
           // card); the form itself re-clips content to the card radius.
-          !isPanel && 'overflow-hidden rounded-[18px]'
+          !isPanel && 'overflow-hidden rounded-[inherit] [corner-shape:inherit]'
         )}
         data-testid={isEdit ? 'transaction-edit-form' : 'transaction-create-form'}
         data-mode={isEdit ? 'edit' : 'create'}

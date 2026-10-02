@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
+from decimal import DecimalException
 from typing import Any
 
+from vestry.attribution.formula_semantics import evaluate_decimal_expression
 from vestry.attribution.scope import canonical_scope_payload, scope_fingerprint
 from vestry.attribution.source_locator import resolve_source_locator
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
     observations_to_evidence,
     source_revision_for_tool_result,
+    source_value_matches,
     tool_result_payload_hash,
 )
 from vestry.logging import get_logger
@@ -53,7 +57,6 @@ def attach_tool_evidence(
                     display_value=health_status.title(),
                     locator="health.status",
                     scope="user_financial",
-                    confidence=1.0,
                     captured_at=enriched.get("retrieved_at"),
                     metadata={
                         "health_status": health_status,
@@ -70,7 +73,6 @@ def attach_tool_evidence(
             ).strip()
             expected_query_fingerprint = scope_fingerprint(
                 query_scope_payload,
-
             )
             if query_fingerprint and query_fingerprint != expected_query_fingerprint:
                 raise ValueError(
@@ -215,18 +217,69 @@ def attach_tool_evidence(
                 source_revision=source_revision,
                 source_override=spec.source_override,
             )
-            drafts = tuple(
-                draft.model_copy(
-                    update={
-                        "metadata": {
-                            **draft.metadata,
-                            "source_content_hash": source_content_hash,
-                            "source_canonicalization_version": "tool-result-json-v1",
+            matched_quantities = {}
+            source_matches = []
+            for draft in extracted_drafts:
+                source_match = False
+                if draft.source_authority != "parametric_unattributed":
+                    with suppress(IndexError, KeyError, TypeError):
+                        source_match = source_value_matches(
+                            resolve_source_locator(enriched, draft.locator)[0], draft
+                        )
+                source_matches.append(source_match)
+                if source_match and draft.quantity is not None:
+                    matched_quantities[draft.locator] = draft.quantity.decimal_value
+            drafts = []
+            for draft, source_match in zip(
+                extracted_drafts, source_matches, strict=True
+            ):
+                # This score reports exact agreement with the source field,
+                # not confidence in the model's interpretation of that value.
+                confidence_basis = None
+                if (
+                    draft.confidence is None
+                    and draft.source_authority != "parametric_unattributed"
+                ):
+                    if source_match:
+                        confidence_basis = "source_value_match"
+                    # Producer formulas need not duplicate their result as a
+                    # raw payload field. Compare the existing expression with
+                    # its independently matched source operands instead.
+                    derivation = draft.derivation
+                    if confidence_basis is None and derivation is not None:
+                        with suppress(KeyError, ValueError, DecimalException):
+                            result, used, _ = evaluate_decimal_expression(
+                                derivation.expression,
+                                tuple(
+                                    matched_quantities[item.locator]
+                                    for item in derivation.inputs
+                                ),
+                                precision=derivation.precision,
+                                rounding_mode=derivation.rounding_mode,
+                            )
+                            if used == set(range(len(derivation.inputs))) and (
+                                source_value_matches(result, draft)
+                            ):
+                                confidence_basis = "source_calculation_match"
+                drafts.append(
+                    draft.model_copy(
+                        update={
+                            "confidence": 1.0 if confidence_basis else draft.confidence,
+                            "metadata": {
+                                **draft.metadata,
+                                **(
+                                    {"confidence_basis": confidence_basis}
+                                    if confidence_basis
+                                    else {}
+                                ),
+                                "source_content_hash": source_content_hash,
+                                "source_canonicalization_version": (
+                                    "tool-result-json-v1"
+                                ),
+                            },
                         }
-                    }
+                    )
                 )
-                for draft in extracted_drafts
-            )
             enriched["evidence"] = [draft.model_dump(mode="json") for draft in drafts]
     if spec.default_summary and not enriched.get("summary"):
         enriched["summary"] = spec.default_summary

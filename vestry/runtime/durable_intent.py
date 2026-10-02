@@ -133,6 +133,15 @@ class IntentFrontierCheckpoint(RuntimeModel):
             and self.contract_snapshot.active_user_request != self.query
         ):
             raise ValueError("intent checkpoint request differs from contract")
+        if self.attribution_snapshot is not None:
+            from vestry.attribution.contracts import AttributionRunSnapshot
+            from vestry.runtime.json_types import thaw_json_object
+
+            snapshot = AttributionRunSnapshot.model_validate_json(
+                json.dumps(thaw_json_object(self.attribution_snapshot))
+            )
+            if snapshot.run_id != self.run_id or snapshot.session_id != self.session_id:
+                raise ValueError("intent attribution frontier identity mismatch")
         if self.phase == "admitted":
             if self.frontier_index != 0 or self.loop_state is not None:
                 raise ValueError(
@@ -1393,6 +1402,70 @@ class DurableIntentCheckpointStore:
             return False
         return True
 
+    def _validate_checkpoint_row(
+        self,
+        row: Mapping[str, Any],
+        *,
+        user_id: str,
+        session_id: str,
+        run_id: str,
+    ) -> IntentFrontierCheckpoint:
+        raw = self._memory._parse_jsonb(row.get("checkpoint"))
+        if not isinstance(raw, Mapping):
+            raise DurableIntentCorruption(
+                "Stored durable intent checkpoint is not a JSON object"
+            )
+        expected_hash = row.get("checkpoint_hash")
+        if (
+            not isinstance(expected_hash, str)
+            or stable_payload_sha256(raw) != expected_hash
+        ):
+            raise DurableIntentCorruption(
+                "Stored durable intent checkpoint hash is invalid"
+            )
+        try:
+            checkpoint = IntentFrontierCheckpoint.model_validate(raw)
+        except Exception as exc:
+            raise DurableIntentCorruption(
+                "Stored durable intent checkpoint schema is invalid"
+            ) from exc
+        if (checkpoint.user_id, checkpoint.session_id, checkpoint.run_id) != (
+            user_id,
+            session_id,
+            run_id,
+        ):
+            raise DurableIntentCorruption(
+                "Stored durable intent checkpoint identity does not match its row"
+            )
+        return checkpoint
+
+    async def read_checkpoint(
+        self,
+        *,
+        user_id: str,
+        session_id: str,
+        run_id: str,
+    ) -> IntentFrontierCheckpoint | None:
+        """Read the last committed frontier without claiming or executing it."""
+        async with self._memory._connection() as conn:
+            row = await conn.fetchrow(
+                "SELECT checkpoint, checkpoint_hash FROM rag_intent_checkpoints "
+                "WHERE user_id = $1 AND session_id = $2 AND run_id = $3",
+                user_id,
+                session_id,
+                run_id,
+            )
+        return (
+            self._validate_checkpoint_row(
+                row,
+                user_id=user_id,
+                session_id=session_id,
+                run_id=run_id,
+            )
+            if row is not None
+            else None
+        )
+
     async def _validated_claim(
         self,
         row: Mapping[str, Any],
@@ -1403,58 +1476,18 @@ class DurableIntentCheckpointStore:
         lease_id: str,
     ) -> DurableIntentClaim:
         """Validate a newly fenced checkpoint before any provider/tool work."""
-
-        raw = self._memory._parse_jsonb(row.get("checkpoint"))
-        if not isinstance(raw, Mapping):
-            await self.abandon(
-                user_id=user_id,
-                session_id=session_id,
-                run_id=run_id,
-                lease_id=lease_id,
-            )
-            raise DurableIntentCorruption(
-                "Stored durable intent checkpoint is not a JSON object"
-            )
-        expected_hash = row.get("checkpoint_hash")
-        if (
-            not isinstance(expected_hash, str)
-            or stable_payload_sha256(raw) != expected_hash
-        ):
-            await self.abandon(
-                user_id=user_id,
-                session_id=session_id,
-                run_id=run_id,
-                lease_id=lease_id,
-            )
-            raise DurableIntentCorruption(
-                "Stored durable intent checkpoint hash is invalid"
-            )
         try:
-            checkpoint = IntentFrontierCheckpoint.model_validate(raw)
-        except Exception as exc:
-            await self.abandon(
+            checkpoint = self._validate_checkpoint_row(
+                row,
                 user_id=user_id,
                 session_id=session_id,
                 run_id=run_id,
-                lease_id=lease_id,
             )
-            raise DurableIntentCorruption(
-                "Stored durable intent checkpoint schema is invalid"
-            ) from exc
-        if (
-            checkpoint.user_id != user_id
-            or checkpoint.session_id != session_id
-            or checkpoint.run_id != run_id
-        ):
+        except DurableIntentCorruption:
             await self.abandon(
-                user_id=user_id,
-                session_id=session_id,
-                run_id=run_id,
-                lease_id=lease_id,
+                user_id=user_id, session_id=session_id, run_id=run_id, lease_id=lease_id
             )
-            raise DurableIntentCorruption(
-                "Stored durable intent checkpoint identity does not match its row"
-            )
+            raise
         return DurableIntentClaim(checkpoint=checkpoint, lease_id=lease_id)
 
     async def complete(
@@ -1595,7 +1628,7 @@ class DurableIntentCheckpointStore:
             result = await conn.execute(
                 """
                 UPDATE rag_intent_checkpoints
-                SET status = 'abandoned', checkpoint = '{}'::jsonb,
+                SET status = 'abandoned',
                     lease_id = NULL, lease_expires_at = NULL,
                     version = version + 1, updated_at = NOW()
                 WHERE user_id = $1 AND session_id = $2 AND run_id = $3
@@ -1648,7 +1681,11 @@ class DurableIntentCheckpointStore:
             result = await conn.execute(
                 """
                 UPDATE rag_intent_checkpoints
-                SET status = $4, checkpoint = '{}'::jsonb,
+                SET status = $4,
+                    checkpoint = CASE WHEN $4 = 'completed'
+                        THEN '{}'::jsonb ELSE checkpoint END,
+                    checkpoint_hash = CASE WHEN $4 = 'completed'
+                        THEN $6 ELSE checkpoint_hash END,
                     lease_id = NULL, lease_expires_at = NULL,
                     version = version + 1, updated_at = NOW()
                 WHERE user_id = $1 AND session_id = $2 AND run_id = $3
@@ -1660,12 +1697,16 @@ class DurableIntentCheckpointStore:
                 run_id,
                 status,
                 lease_id,
+                stable_payload_sha256({}),
             )
         return result.endswith(" 1")
 
 
 class NullDurableIntentCheckpointStore:
     """Adapter for runtimes/tests without the durable memory database."""
+
+    async def read_checkpoint(self, **_kwargs: Any) -> IntentFrontierCheckpoint | None:
+        return None
 
     async def admit(self, *_args: Any, **_kwargs: Any) -> bool:
         return True

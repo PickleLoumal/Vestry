@@ -9,13 +9,13 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from vestry.application.services.session_read_state import SessionReadStateStore
 from vestry.application.services.proposals import ProposalService
 from vestry.application.services.session_history import (
     SessionHistoryBackend,
     SessionHistoryUnavailable,
     _artifact_payloads_for_history,
 )
+from vestry.application.services.session_read_state import SessionReadStateStore
 from vestry.attribution.contracts import (
     AnswerDocument,
     AttributedAnswer,
@@ -215,6 +215,8 @@ class AnalysisService:
         )
 
         rows = [dict(row) for row in raw_rows]
+        if user_id and self._session_read_store is None:
+            raise SessionHistoryUnavailable("session read state unavailable")
         for row in rows:
             row["needs_input"] = bool(row.get("needs_input", False))
             row["is_unread"] = False
@@ -232,6 +234,8 @@ class AnalysisService:
 
         if not user_id:
             return rows
+        if self._proposal_service is None:
+            raise SessionHistoryUnavailable("session proposal state unavailable")
         pending_session_ids = await self._proposal_service.get_pending_session_ids(
             session_ids,
             actor=user_id,

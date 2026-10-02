@@ -144,7 +144,7 @@ GOAL_FACTOR_CATALOG: dict[str, GoalFactorDefinition] = {
         historical_resolver="ledger_cashflow",
         partial_period_policy="current_month_actual",
         evaluator_version=GOAL_ASSESSMENT_EVALUATOR_VERSION,
-        description="Net cash flow divided by income, expressed as percentage points.",
+        description="Net cash flow divided by income, expressed as a percentage.",
     ),
     "liquidity_coverage_months": GoalFactorDefinition(
         key="liquidity_coverage_months",
@@ -173,7 +173,10 @@ GOAL_FACTOR_CATALOG: dict[str, GoalFactorDefinition] = {
         partial_period_policy="current_month_actual",
         evaluator_version=GOAL_ASSESSMENT_EVALUATOR_VERSION,
         description=(
-            "Liquid assets divided by positive average monthly net burn; "
+            "Liquid assets divided by average monthly expense minus average "
+            "monthly income, assuming both observed flow averages continue. "
+            "This is not a zero-income scenario (liquidity coverage divides by "
+            "expense alone). A finite runway implies continuing depletion; "
             "non-depleting cash flow is represented as a typed state."
         ),
     ),

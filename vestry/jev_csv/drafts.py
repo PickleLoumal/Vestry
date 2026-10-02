@@ -1,6 +1,6 @@
 """Lossless projection into pending Vestry field names, never a posting API."""
 
-from .validation import MISSING, valid_date
+from .validation import MISSING, normalize_date
 
 
 def build_drafts(rows, plans, source_sha256, as_of):
@@ -15,7 +15,7 @@ def build_drafts(rows, plans, source_sha256, as_of):
             else None,
             "amount": row["amount"],
             "currency": known(row["currency"]),
-            "date": row["date"][:10] if valid_date(row["date"]) else None,
+            "date": normalize_date(row["date"]),
             "description": row["description"],
             "source_account_id": None,
             "destination_account_id": None,

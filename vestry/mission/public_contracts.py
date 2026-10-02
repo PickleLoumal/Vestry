@@ -29,7 +29,6 @@ class FinancialMissionDefinitionChanges(BaseModel):
         default=None,
         min_length=1,
     )
-    outcome_evaluation_plan: FinancialMissionOutcomeEvaluationPlan | None = None
     token_budget: int | None = Field(default=None, gt=0)
     clear_token_budget: bool = False
     deadline_at: datetime | None = None
@@ -45,7 +44,6 @@ class FinancialMissionDefinitionChanges(BaseModel):
             (
                 self.objective is not None,
                 self.acceptance_clauses is not None,
-                self.outcome_evaluation_plan is not None,
                 self.token_budget is not None,
                 self.clear_token_budget,
                 self.deadline_at is not None,
@@ -55,36 +53,37 @@ class FinancialMissionDefinitionChanges(BaseModel):
             raise ValueError(
                 "a Mission definition command must change at least one field"
             )
-        if (self.acceptance_clauses is None) != (self.outcome_evaluation_plan is None):
-            raise ValueError(
-                "acceptance clauses and outcome evaluation plan must change together"
-            )
         if self.acceptance_clauses is not None:
-            validate_public_acceptance_contract(
-                self.acceptance_clauses,
-                self.outcome_evaluation_plan,
-            )
+            validate_public_acceptance_contract(self.acceptance_clauses)
         return self
 
     def to_domain(self) -> UpdateFinancialMissionDefinition:
-        return UpdateFinancialMissionDefinition(**self.model_dump(mode="python"))
+        return UpdateFinancialMissionDefinition(
+            **self.model_dump(mode="python"),
+            outcome_evaluation_plan=(
+                FinancialMissionOutcomeEvaluationPlan(
+                    clause_ids=tuple(
+                        clause.clause_id for clause in self.acceptance_clauses
+                    )
+                )
+                if self.acceptance_clauses is not None
+                else None
+            ),
+        )
 
 
 def validate_public_acceptance_contract(
     clauses: tuple[FinancialMissionAcceptanceClause, ...],
-    plan: FinancialMissionOutcomeEvaluationPlan | None,
 ) -> None:
-    """Require a complete, explicitly evaluable public acceptance contract."""
+    """Validate caller-authored clauses; the server evaluates all of them.
 
-    if not clauses:
-        raise ValueError("a Financial Mission requires at least one acceptance clause")
+    Ordinary progress steps need no additional resource acceptance contract.
+    When clauses are supplied, existing producer/resource validation still applies.
+    """
+
     clause_ids = [item.clause_id for item in clauses]
     if len(clause_ids) != len(set(clause_ids)):
         raise ValueError("acceptance clause ids must be unique")
-    if plan is None or set(plan.clause_ids) != set(clause_ids):
-        raise ValueError(
-            "outcome evaluation plan must reference every acceptance clause"
-        )
 
 
 __all__ = [

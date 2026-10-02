@@ -12,8 +12,8 @@ from vestry.attribution.observability import (
     AttributionEvaluationPage,
     AttributionEvaluationRecord,
 )
-from vestry.infrastructure.rag.attribution_evaluations import (
-    RagAttributionEvaluationStore,
+from vestry.infrastructure.runtime_store.attribution_evaluations import (
+    AttributionEvaluationStore,
 )
 from vestry.presentation.dependencies import (
     CurrentUser,
@@ -28,15 +28,15 @@ router = APIRouter(
 )
 
 EvaluationStore = Annotated[
-    RagAttributionEvaluationStore | None,
+    AttributionEvaluationStore | None,
     Depends(get_attribution_evaluation_store),
 ]
 AuthenticatedUser = Annotated[CurrentUser, Depends(get_current_user)]
 
 
 def _require_store(
-    store: RagAttributionEvaluationStore | None,
-) -> RagAttributionEvaluationStore:
+    store: AttributionEvaluationStore | None,
+) -> AttributionEvaluationStore:
     if store is None:
         raise HTTPException(
             status_code=503,

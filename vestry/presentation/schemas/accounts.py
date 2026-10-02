@@ -28,7 +28,6 @@ MinimumPaymentRule = Literal[
     "fixed_amount",
 ]
 PaymentMode = Literal["minimum", "full", "custom"]
-OverUnderDecision = Literal["carry", "overpay", "reconcile"]
 TimelineSegmentState = Literal["pending", "active", "inactive"]
 PaymentProgressKind = Literal["paid", "overpaid"]
 CreditCardCycleState = Literal["open", "naturally_closed", "manually_closed"]
@@ -166,25 +165,33 @@ class CreditCardStatementResponse(BaseModel):
     closing_date: date
     due_date: date
     previous_balance: float
+    confirmed_balance: float | None = None
     new_charges: float
+    new_charges_display: float
     payments_credits: float
     statement_balance: float
     minimum_payment_due: float
     paid_amount: float
-    cash_payment_transaction_ids: list[str] = Field(
-        default_factory=list,
-        description=(
-            "Explicit payments owned by this statement's original cash window, "
-            "unaffected by manual close"
-        ),
-    )
-    cash_paid_amount: float = 0
-    effective_paid_amount: float = 0
-    statement_credit_amount: float = 0
-    balance_correction_amount: float = 0
-    signed_remainder: float = 0
-    remaining_due: float = 0
-    settlement_remaining_due: float = 0
+    minimum_remaining_due: float
+    full_payment_available: bool
+    minimum_payment_available: bool
+    later_applied_amount: float
+    previous_balance_display: float
+    carry_forward_balance: float
+    carry_forward_kind: Literal["owing", "overpaid", "settled"]
+    activity_amounts: dict[str, float]
+    credit_activity_total: float
+    correction_activity_total: float
+    charge_transaction_ids: list[str] = Field(default_factory=list)
+    credit_transaction_ids: list[str] = Field(default_factory=list)
+    correction_transaction_ids: list[str] = Field(default_factory=list)
+    cash_paid_amount: float
+    effective_paid_amount: float
+    statement_credit_amount: float
+    balance_correction_amount: float
+    signed_remainder: float
+    remaining_due: float
+    settlement_remaining_due: float
     payment_progress_label: str
     payment_progress_kind: PaymentProgressKind
     payment_progress_paid_percent: int = Field(..., ge=0, le=100)
@@ -231,8 +238,8 @@ class CreditCardStatementManualCloseRequest(BaseModel):
     note: str | None = Field(None, max_length=1000)
 
 
-class CreditCardStatementPaymentRequest(BaseModel):
-    model_config = ConfigDict(strict=False)
+class CreditCardStatementPaymentPreviewRequest(BaseModel):
+    model_config = ConfigDict(strict=False, extra="forbid")
 
     mode: PaymentMode
     custom_amount: Decimal | None = Field(None, ge=0, allow_inf_nan=False, strict=False)
@@ -244,14 +251,26 @@ class CreditCardStatementPaymentRequest(BaseModel):
         strict=False,
         description="Amount debited from the funding account in its own currency",
     )
-    over_under_decision: OverUnderDecision | None = Field(None)
-    idempotency_key: str = Field(..., min_length=8, max_length=255)
 
     @model_validator(mode="after")
     def validate_custom_amount(self) -> CreditCardStatementPaymentRequest:
         if self.mode == "custom" and self.custom_amount is None:
             raise ValueError("custom_amount is required when mode='custom'")
         return self
+
+
+class CreditCardStatementPaymentRequest(CreditCardStatementPaymentPreviewRequest):
+    idempotency_key: str = Field(..., min_length=8, max_length=255)
+    expected_snapshot_fingerprint: str | None = None
+    approved_payment_amount: Decimal | None = Field(None, gt=0, allow_inf_nan=False)
+
+
+class CreditCardStatementPaymentPreviewResponse(BaseModel):
+    payment_amount: str
+    funding_amount: str
+    remaining_due: str
+    card_credit: str
+    snapshot_fingerprint: str
 
 
 class CreditCardStatementPaymentResponse(BaseModel):
@@ -591,3 +610,9 @@ class AccountArchiveResponse(BaseModel):
     success: bool = Field(..., description="Whether the operation succeeded")
     account: AccountResponse = Field(..., description="Updated account data")
     message: str = Field(..., description="Status message")
+
+
+class AccountActivitySummaryResponse(BaseModel):
+    inflow: float
+    outflow: float
+    month_change_percent: float | None

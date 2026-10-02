@@ -79,7 +79,7 @@ async def readiness(request: Request, response: Response) -> dict[str, Any]:
     """Report whether every required local runtime dependency is usable."""
     checks = {
         "ledger_db": await health_check_ledger_db(),
-        "rag_schema": bool(getattr(request.app.state, "rag_schema_ok", False)),
+        "rag_schema": bool(getattr(request.app.state, "runtime_schema_ok", False)),
         "runtime_resources": _runtime_resources_ok(),
         "startup_complete": bool(
             getattr(request.app.state, "startup_complete", False)

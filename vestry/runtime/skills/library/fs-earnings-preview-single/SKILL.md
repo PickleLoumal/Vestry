@@ -1,7 +1,7 @@
 ---
 name: fs-earnings-preview-single
 display_name: Earnings preview
-version: "2"
+version: "3"
 priority: 64
 description: "Prepare a sourced pre-earnings briefing for one public company using filings, investor materials, consensus evidence, and canonical price history."
 when_to_use: "Use for an upcoming earnings preview, expectations check, KPI watchlist, guidance bridge, or pre-results risk brief."
@@ -45,12 +45,8 @@ evidence appendix. A requested chart or report file is created through
 
 ## Analysis contract
 
-Use only Vestry tools for facts. Resolve searchable reads with exact
-`tool_search` + `use_tool`. Pass only needed current-turn
-`{name, selection, evidence_ref}` inputs (choose `value` for one canonical quantity or literal, `record` for its complete evidence row, or `result` for the full immutable tool result) to `analysis_exec`, load typed values with
-`$VESTRY_DATA_DIR`, and publish derived values with `$VESTRY_RESULTS_PATH`, including
-unit, currency, precision, rounding, and comparison scope. The runtime binds the
-complete inherited data manifest and execution receipt explicitly. Continue running work with
-`analysis_write`. Never install packages,
-write to arbitrary paths, or call external providers from
-Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

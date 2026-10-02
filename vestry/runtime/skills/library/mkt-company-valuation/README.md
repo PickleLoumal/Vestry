@@ -14,11 +14,7 @@ assumptions and omits methods whose required inputs are unavailable.
 - Use structured `analysis_exec` for normalization, DCF, comparable multiples,
   enterprise-to-equity bridges, SOTP, sensitivities, and blended ranges.
 
-Searchable reads are resolved by exact name through `tool_search` and executed
-through `use_tool`. Analysis receives only current-turn `{name, selection, evidence_ref}`
-inputs, reads each value with `$VESTRY_DATA_DIR`, and publishes answerable outputs with
-`$VESTRY_RESULTS_PATH`. Every output declares unit, currency when applicable, precision,
-rounding, and comparison scope; the runtime binds the complete inherited data manifest and execution receipt.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring contract for inputs, calculations, results, and citations.
 
 ## Method references
 

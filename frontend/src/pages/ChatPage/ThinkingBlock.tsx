@@ -101,12 +101,14 @@ type GoalPortfolioDisplayRow = {
 type StandardToolTableCell = {
   value: number | string | null
   currency?: string | null
-  format?: 'money' | 'state' | 'percent'
+  format?: 'money' | 'state' | 'percent' | 'text'
   href?: string
 }
 
 type StandardToolTableData = {
   ariaLabel: string
+  caption?: string
+  emptyMessage?: string
   columns: Array<{ key: string; label: string; align?: 'left' | 'right' }>
   rows: Array<{ key: string; cells: Record<string, StandardToolTableCell> }>
 }
@@ -327,6 +329,11 @@ const renderExpenseAmount = (
 
 const renderStandardToolTable = (table: StandardToolTableData): ReactNode => (
   <VestryDataTable aria-label={table.ariaLabel} className="min-w-[640px]">
+    {table.caption ? (
+      <caption className="px-4 py-2.5 text-left text-zinc-500 [overflow-wrap:anywhere]">
+        {table.caption}
+      </caption>
+    ) : null}
     <thead>
       <tr>
         {table.columns.map((column) => (
@@ -341,13 +348,18 @@ const renderStandardToolTable = (table: StandardToolTableData): ReactNode => (
       </tr>
     </thead>
     <tbody>
+      {table.rows.length === 0 && table.emptyMessage ? (
+        <tr>
+          <td colSpan={table.columns.length}>{table.emptyMessage}</td>
+        </tr>
+      ) : null}
       {table.rows.map((row) => (
         <tr key={row.key}>
           {table.columns.map((column, index) => {
             const cell = row.cells[column.key] ?? { value: null }
             const className = `${column.align === 'right' ? 'text-right tabular-nums' : ''}${
               index > 0 && cell.format !== 'money' ? ' text-zinc-500' : ''
-            }`.trim()
+            }${cell.format === 'text' ? ' whitespace-pre-wrap [overflow-wrap:anywhere]' : ''}`.trim()
             const content =
               cell.format === 'money'
                 ? renderExpenseAmount(cell.value, cell.currency)
@@ -964,6 +976,89 @@ const standardToolTablesFromMetadata = (
 
   if (name === 'bookkeeping_suggest_defaults') {
     return bookkeepingTablesFromMetadata(metadata)
+  }
+
+  if (name === 'memories_list' && Array.isArray(metadata.entries)) {
+    return [
+      {
+        ariaLabel: 'Memory files',
+        caption: `${toStringValue(metadata.path) ?? '.'}${metadata.truncated ? ' · More files available' : ''}`,
+        columns: [
+          { key: 'path', label: 'File' },
+          { key: 'type', label: 'Type' },
+        ],
+        emptyMessage: 'No files found.',
+        rows: toRecordArray(metadata.entries).map((entry, index) => ({
+          key: `${index}-${entry.path}`,
+          cells: {
+            path: { value: toStringValue(entry.path), format: 'text' },
+            type: textCell(entry.entry_type, 'state'),
+          },
+        })),
+      },
+    ]
+  }
+
+  if (name === 'memories_search' && Array.isArray(metadata.matches)) {
+    const mode = asRecord(metadata.match_mode)
+    const modeLabel =
+      mode?.type === 'all_on_same_line'
+        ? 'All terms on the same line'
+        : mode?.type === 'all_within_lines'
+          ? `All terms within ${mode.line_count} lines`
+          : 'Any term'
+    return [
+      {
+        ariaLabel: 'Memory search matches',
+        caption: `${toStringArray(metadata.queries).join(' · ')} · ${modeLabel} · ${toStringValue(metadata.path) ?? 'All memory files'}${metadata.truncated ? ' · More matches available' : ''}`,
+        columns: [
+          { key: 'path', label: 'File' },
+          { key: 'line', label: 'Match line' },
+          { key: 'content', label: 'Content' },
+        ],
+        emptyMessage: 'No matches found.',
+        rows: toRecordArray(metadata.matches).map((match, index) => ({
+          key: `${index}-${match.path}-${match.match_line_number}`,
+          cells: {
+            path: { value: toStringValue(match.path), format: 'text' },
+            line: textCell(match.match_line_number),
+            content: { value: toStringValue(match.content), format: 'text' },
+          },
+        })),
+      },
+    ]
+  }
+
+  if (name === 'memories_read' && typeof metadata.content === 'string') {
+    return [
+      {
+        ariaLabel: 'Memory content',
+        caption: `${metadata.path} · From line ${metadata.start_line_number}${metadata.truncated ? ' · Content truncated' : ''}`,
+        columns: [{ key: 'content', label: 'Content' }],
+        rows: [
+          {
+            key: String(metadata.path),
+            cells: {
+              content: { value: metadata.content || 'No content in this range.', format: 'text' },
+            },
+          },
+        ],
+      },
+    ]
+  }
+
+  if (name === 'memories_add_ad_hoc_note' && metadata.status === 'success') {
+    const args = asRecord(metadata.arguments)
+    if (typeof args?.note === 'string') {
+      return [
+        {
+          ariaLabel: 'Saved memory',
+          caption: toStringValue(args.filename) ?? undefined,
+          columns: [{ key: 'content', label: 'Saved content' }],
+          rows: [{ key: 'note', cells: { content: { value: args.note, format: 'text' } } }],
+        },
+      ]
+    }
   }
 
   if (name === 'web_search') {
@@ -1797,6 +1892,7 @@ type AnalysisCommandDisplay = {
   output: string
   status: 'running' | 'succeeded' | 'failed' | 'cancelled'
   exitCode: number | null
+  resultInvalid: boolean
 }
 
 const appendAnalysisLog = (current: string, addition: string): string => {
@@ -1836,9 +1932,13 @@ const analysisCommandDisplayFromMetadata = (
 
   return {
     command,
-    output: appendAnalysisLog(stdout, stderr),
+    output: appendAnalysisLog(
+      appendAnalysisLog(stdout, stderr),
+      toStringValue(metadata.error_message) ?? ''
+    ),
     status,
     exitCode: toNumberValue(metadata.exit_code),
+    resultInvalid: metadata.error_code === 'analysis_result_invalid',
   }
 }
 

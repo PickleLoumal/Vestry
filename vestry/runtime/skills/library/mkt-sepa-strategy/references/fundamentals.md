@@ -30,10 +30,7 @@ margin_change_points = current_margin_percent - prior_margin_percent
 acceleration = current_growth_percent - prior_growth_percent
 ```
 
-Pass only current-turn `{name, selection, evidence_ref}` inputs, read them
-through `$VESTRY_DATA_DIR`, and publish values with `$VESTRY_RESULTS_PATH`
-including unit, currency, fiscal period, precision, rounding, and comparison
-scope.
+Use `analysis_exec` under its tool contract, preserving units, currency, fiscal period, and comparison scope.
 
 ## Assessment
 

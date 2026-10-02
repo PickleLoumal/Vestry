@@ -257,6 +257,7 @@ def _most_actionable_schema_error(
         key=lambda candidate: (
             validator_priority.get(str(candidate.validator), 4),
             -len(candidate.absolute_path),
+            len(candidate.absolute_schema_path),
         ),
     )
 
@@ -297,7 +298,9 @@ def _schema_error_summary(
     elif validator == "additionalProperties":
         reason = "contains undeclared fields"
     elif validator == "enum":
-        reason = "value is not one of the declared choices"
+        reason = "expected one of " + json.dumps(
+            error.validator_value, ensure_ascii=False
+        )
     else:
         reason = f"violates the declared {validator!r} constraint"
     return (

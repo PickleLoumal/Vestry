@@ -96,6 +96,9 @@ of the same starting worktree and task inputs.
 | Audit and optimize | Complete authorized edits and checks, not audit-only handoff |
 | Dirty unrelated CSS in the same file | Preserve hunks; stop only for unavoidable destructive overlap |
 | New correction during a long task | Replace the affected task-owned assumption; preserve the original objective |
+| User removes assigned tasks from a beta plan | Describe accepted use, feedback, and appointments; omit "There is no set list of tasks to complete" |
+| User says "西红柿炒蛋不要有泳池" | Deliver "西红柿炒蛋"; the excluded concept does not reappear in titles or reassurance |
+| A limitation changes the reader's decision or next action | State it clearly; the final-reader check does not suppress material negative information |
 | Local fix complete; no Git/Linear request | Stop at local result, no stage/commit/external writes |
 | Create an ordinary issue/PR already authorized | Prepare necessary details and execute within scope; read back result |
 | Host disallows proactive delegation | No subagents just because Astra documentation suggests delegation |

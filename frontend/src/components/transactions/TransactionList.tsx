@@ -352,6 +352,10 @@ export const TransactionList = memo(function TransactionList({
 
   const { data: businessTagsData } = useTransactionBusinessTags()
   const { data: categoriesData } = useCategories()
+  const categoriesById = useMemo(
+    () => new Map((categoriesData?.items ?? []).map((category) => [category.id, category])),
+    [categoriesData?.items]
+  )
   const { data: accountsResponse } = useListAccountsAccountsGet()
   const tagViewOptions = useMemo(
     () => buildTagViewOptions(resolveBusinessTagOptions(businessTagsData)),
@@ -991,11 +995,12 @@ export const TransactionList = memo(function TransactionList({
                   </div>
                 ),
                 children: (
-                  <div className="flex flex-col divide-y divide-zinc-100">
+                  <div className="flex flex-col">
                     {group.transactions.map((tx) => (
                       <TransactionCard
                         key={tx.id}
                         transaction={tx}
+                        categoryColor={tx.category_id ? categoriesById.get(tx.category_id)?.color : undefined}
                         accountsById={accountsById}
                         onEdit={onEdit}
                       />

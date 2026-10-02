@@ -1,7 +1,7 @@
 ---
 name: fs-ic-memo
 display_name: Investment committee memo
-version: "2"
+version: "4"
 priority: 52
 description: "Draft a balanced, evidence-backed private-equity investment committee memo with traceable deal economics, returns, risks, and decision conditions."
 when_to_use: "Use for PE deal write-ups, investment committee materials, approval recommendations, or updates that synthesize diligence and returns work."
@@ -41,18 +41,8 @@ artifact; do not control an external application or overwrite an existing file.
 
 ## Analysis contract
 
-Resolve searchable reads by exact name using `tool_search` and `use_tool`.
-Pass only needed current-turn `{name, selection, evidence_ref}` inputs to
-`analysis_exec`, selecting `value` for one canonical quantity or literal,
-`record` for its complete evidence row, or `result` for the full immutable tool
-result. Read the files listed in `$VESTRY_DATA_DIR/_manifest.json` and inspect `anchor` in Python. Publish
-derived amounts, ratios, multiples, IRRs, and scenario differences through
-`$VESTRY_RESULTS_PATH` with unit, currency when applicable, precision, rounding, and
-`scope_relation="comparison"` for genuine cross-observation comparisons. The
-runtime binds the complete inherited data manifest and execution receipt explicitly.
-
-Continue with `analysis_write`. Use `analysis_write` with `terminate: true` only to abandon an
-execution that is still running. Create files only through `$VESTRY_OUTPUTS_DIR` and
-expose them with `$VESTRY_RESULTS_PATH`. Never install packages, use external network access or
-external application, access private storage, or call an external provider
-from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

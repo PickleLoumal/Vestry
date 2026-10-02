@@ -19,7 +19,7 @@ import pytest
 import vestry.presentation.routers.agents as agents_module
 from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
 from vestry.config import get_settings
-from vestry.infrastructure.rag.memory import MemoryService
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.runtime.chat_protocol import ChatProtocolProjector
 from vestry.runtime.chat_run_events import ChatRunEventStore
 from vestry.runtime.chat_turn_control import ChatProtocolRecord
@@ -106,7 +106,7 @@ async def test_ws_live_tail_delivers_work_activity_as_an_explicit_sidecar() -> N
 
 
 async def _rag_connect_or_skip() -> str:
-    dsn = get_settings().rag_dsn
+    dsn = get_settings().runtime_dsn
     try:
         conn = await asyncpg.connect(dsn, timeout=3.0)
         await conn.close()
@@ -118,10 +118,8 @@ async def _rag_connect_or_skip() -> str:
 @pytest.fixture
 async def memory_service():
     dsn = await _rag_connect_or_skip()
-    svc = MemoryService(
+    svc = RuntimeStore(
         dsn=dsn,
-        use_voyage_embeddings=False,
-        use_tiered_memory=False,
     )
     await svc.initialize()
     async with svc._connection():
@@ -138,7 +136,7 @@ _BASE_TIME = datetime(2026, 5, 30, 12, 0, tzinfo=UTC)
 
 
 async def _insert_conversation(
-    memory: MemoryService,
+    memory: RuntimeStore,
     *,
     conv_id: str,
     session_id: str,
@@ -257,7 +255,7 @@ def _failed(run_id: str, seq: int) -> RunFailedEvent:
 
 @pytest.mark.asyncio
 async def test_get_interaction_requires_matching_user(
-    memory_service: MemoryService,
+    memory_service: RuntimeStore,
 ) -> None:
     pfx = uuid.uuid4().hex
     session_id = f"sess-{pfx}"
@@ -294,7 +292,7 @@ async def test_get_interaction_requires_matching_user(
 
 @pytest.mark.asyncio
 async def test_list_events_run_ids_filters_and_preserves_order(
-    memory_service: MemoryService,
+    memory_service: RuntimeStore,
 ) -> None:
     store = ChatRunEventStore(memory=memory_service)
     session_id = f"sess-{uuid.uuid4().hex}"
@@ -324,7 +322,7 @@ async def test_list_events_run_ids_filters_and_preserves_order(
 
 @pytest.mark.asyncio
 async def test_list_events_filters_by_user_id(
-    memory_service: MemoryService,
+    memory_service: RuntimeStore,
 ) -> None:
     store = ChatRunEventStore(memory=memory_service)
     session_id = f"sess-{uuid.uuid4().hex}"
@@ -356,7 +354,7 @@ async def test_list_events_filters_by_user_id(
 
 @pytest.mark.asyncio
 async def test_list_events_empty_run_ids_matches_nothing(
-    memory_service: MemoryService,
+    memory_service: RuntimeStore,
 ) -> None:
     store = ChatRunEventStore(memory=memory_service)
     session_id = f"sess-{uuid.uuid4().hex}"
@@ -374,7 +372,7 @@ async def test_list_events_empty_run_ids_matches_nothing(
 
 @pytest.mark.asyncio
 async def test_running_run_ids_excludes_terminal_runs(
-    memory_service: MemoryService,
+    memory_service: RuntimeStore,
 ) -> None:
     """Terminal == an event row with ``event`` in {run_completed, run_failed}.
     Only runs lacking such a row are 'running'."""
@@ -415,7 +413,7 @@ async def test_running_run_ids_excludes_terminal_runs(
 
 
 def _actor(
-    memory: MemoryService,
+    memory: RuntimeStore,
     session_id: str,
     *,
     owner_user_id: str = "dev-token",
@@ -485,7 +483,7 @@ def _replay_actor(
 
 @pytest.mark.asyncio
 async def test_session_manager_separates_same_session_id_by_owner(
-    memory_service: MemoryService,
+    memory_service: RuntimeStore,
 ) -> None:
     store = ChatRunEventStore(memory=memory_service)
     manager = SessionManager(

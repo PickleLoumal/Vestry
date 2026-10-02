@@ -1,7 +1,7 @@
 ---
 name: fs-tear-sheet
 display_name: Company tear sheet
-version: "2"
+version: "3"
 priority: 64
 description: "Create an audience-specific company one-pager or tear sheet from cited public sources and canonical market data."
 when_to_use: "Use for company profiles, one-pagers, tear sheets, fact sheets, sales briefs, transaction profiles, or corporate-development snapshots."
@@ -49,15 +49,8 @@ promise a Word/Node workflow the runtime does not own.
 
 ## Analysis contract
 
-Use only Vestry tools for facts. Resolve searchable reads by exact name with
-`tool_search` and invoke them through `use_tool`. Pass only required
-current-turn `{name, selection, evidence_ref}` inputs to `analysis_exec`:
-choose `value` for one canonical quantity or literal, `record` for its complete
-evidence row, or `result` for the full immutable tool result. Read selected JSON
-with `$VESTRY_DATA_DIR` and inspect `anchor` for canonical semantics.
-Publish derived values with `$VESTRY_RESULTS_PATH`, including unit, currency when
-applicable, precision, rounding, and comparison scope. The runtime binds the
-complete inherited data manifest and execution receipt explicitly. Continue running work with
-`analysis_write`. Create files only through `$VESTRY_OUTPUTS_DIR` and expose them
-with `$VESTRY_RESULTS_PATH`. Never install packages, use Office
-runtime, access private storage, or call external providers from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

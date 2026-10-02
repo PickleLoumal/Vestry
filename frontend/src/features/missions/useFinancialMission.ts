@@ -64,7 +64,11 @@ function preferNewerMission(
 ): FinancialMissionQueryData {
   if (!candidate?.mission) return current ?? { mission: null, missionRunId: null }
   if (!current?.mission) return candidate
-  return compareMissionSelection(candidate.mission, current.mission) > 0 ? candidate : current
+  const order = compareMissionSelection(candidate.mission, current.mission)
+  // REST has no run identity. A same-version stream/replay event supplies it;
+  // dropping that event hides the active step pill after opening a running chat.
+  if (order > 0 || (order === 0 && candidate.missionRunId !== null)) return candidate
+  return current
 }
 
 function applyProjectionToClient(

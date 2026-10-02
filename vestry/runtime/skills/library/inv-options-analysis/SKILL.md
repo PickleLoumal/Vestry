@@ -1,7 +1,7 @@
 ---
 name: inv-options-analysis
 display_name: Options analysis
-version: "2"
+version: "3"
 priority: 58
 description: "Analyze options payoff, Greeks, volatility, structures, and risk from explicit contract observations and reproducible Python calculations."
 when_to_use: "Use for options payoff, break-even, max gain/loss, Greeks, implied-volatility scenarios, earnings structures, hedges, or strategy comparisons."
@@ -82,15 +82,8 @@ with `$VESTRY_RESULTS_PATH`.
 
 ## Analysis contract
 
-Use only Vestry tools and current-turn evidence. Resolve searchable reads by
-exact `tool_search` and `use_tool`. Pass only required inputs shaped as
-`{name, selection, evidence_ref}` to `analysis_exec`, choosing `value` for one
-canonical quantity or literal, `record` for its complete evidence row, or
-`result` for the full immutable tool result. Read each selected value with
-`$VESTRY_DATA_DIR` and inspect `anchor` for symbol, venue, currency,
-contract, and time semantics. Publish every derived result with `$VESTRY_RESULTS_PATH`,
-including unit, currency when applicable, precision, rounding, leg/scenario,
-model assumptions, and comparison scope. The runtime binds the complete workspace
-source lineage automatically. Continue running work with `analysis_write`. Never
-install packages, read private storage, or call an
-external provider from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

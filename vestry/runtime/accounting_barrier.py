@@ -560,7 +560,7 @@ class RunAccountingBarrierStore:
             if self._schema_ensured:
                 return
             # Managed/cloud deployments run checked-in migrations and must not
-            # grant the application role DDL authority.  Local MemoryService
+            # grant the application role DDL authority.  Local RuntimeStore
             # keeps its established first-use bootstrap behaviour.
             if not getattr(self._memory, "_schema_bootstrap_enabled", True):
                 self._schema_ensured = True
@@ -1162,7 +1162,7 @@ async def open_accounting_manifest(
 
 @lru_cache(maxsize=8)
 def accounting_barrier_store_for(memory: Any) -> RunAccountingBarrierStore:
-    """Reuse one schema lock/store per process-local MemoryService instance."""
+    """Reuse one schema lock/store per process-local RuntimeStore instance."""
 
     return RunAccountingBarrierStore(memory=memory)
 

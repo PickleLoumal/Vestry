@@ -1,13 +1,10 @@
--- Supabase memory schema bootstrap for Vestry.
+-- Supabase runtime persistence schema bootstrap for Vestry.
 --
 -- Run after 001_project_bootstrap.sql with a migration/maintenance role.
--- Required psql variable:
---   embedding_dim  -- usually the same value as RAG_EMBEDDING_DIM
 
 set search_path = memory, public;
 
 create extension if not exists pgcrypto with schema public;
-create extension if not exists vector with schema public;
 
 create or replace function current_memory_user_id()
 returns text
@@ -136,12 +133,6 @@ begin
             jsonb_build_object(
                 'interaction_id', row_data->'interaction_id'
             )
-        when 'rag_memory_short' then
-            jsonb_build_object('id', row_data->'id')
-        when 'rag_memory_long' then
-            jsonb_build_object('id', row_data->'id')
-        when 'rag_memory_entity' then
-            jsonb_build_object('id', row_data->'id')
         when 'rag_attribution_evaluations' then
             jsonb_build_object('result_id', row_data->'result_id')
         when 'rag_tool_result_snapshots' then
@@ -295,28 +286,7 @@ begin
 end;
 $archive_runtime_revoke$;
 
-create table if not exists rag_documents (
-    id text primary key,
-    collection text not null,
-    document text not null,
-    metadata jsonb default '{}'::jsonb,
-    embedding vector(:embedding_dim),
-    created_at timestamptz default now(),
-    updated_at timestamptz default now()
-);
 
-create table if not exists rag_knowledge (
-    id text primary key,
-    category text not null,
-    source text not null,
-    title text not null,
-    content text not null,
-    tags text[] default '{}',
-    metadata jsonb default '{}'::jsonb,
-    embedding vector(:embedding_dim),
-    created_at timestamptz default now(),
-    updated_at timestamptz default now()
-);
 
 create table if not exists rag_conversations (
     id text primary key,
@@ -335,7 +305,6 @@ create table if not exists rag_conversations (
     tool_permissions jsonb,
     document jsonb,
     attribution jsonb,
-    embedding vector(:embedding_dim),
     success boolean default true,
     created_at timestamptz default now(),
     constraint rag_conversations_attribution_pair check (
@@ -358,6 +327,7 @@ create table if not exists rag_conversations (
 );
 
 create table if not exists rag_session_meta (
+    memory_mode text not null default 'enabled' check (memory_mode in ('enabled', 'disabled', 'polluted')),
     session_id text primary key,
     user_id text,
     title text not null,
@@ -1279,103 +1249,10 @@ create table if not exists rag_run_accounting_events (
     )
 );
 
-create table if not exists rag_memory_short (
-    id text primary key,
-    session_id text not null,
-    query text not null,
-    response_summary text not null,
-    tools_used text[] default '{}',
-    output_schema text,
-    answer_plain_text text,
-    thinking_steps jsonb,
-    thinking_start_ms bigint,
-    reasoning_text text,
-    interaction_kind text,
-    interaction_metadata jsonb,
-    tool_permissions jsonb,
-    document jsonb,
-    attribution jsonb,
-    embedding vector(:embedding_dim),
-    success boolean default true,
-    importance_weight real default 1.0,
-    created_at timestamptz default now(),
-    expires_at timestamptz default (now() + interval '7 days'),
-    constraint rag_memory_short_attribution_pair check (
-        (document is null) = (attribution is null)
-        and (
-            document is null
-            or (
-                document @> '{"schema_version": 2}'::jsonb
-                and attribution @> '{"schema_version": 3}'::jsonb
-                and document->>'document_id' = attribution->>'document_id'
-                and document->>'revision' = attribution->>'revision'
-            )
-        )
-    ),
-    constraint rag_memory_short_successful_answer check (
-        success is not true
-        or coalesce(interaction_kind, 'chat_turn') <> 'chat_turn'
-        or (document is not null and attribution is not null)
-    )
-);
 
-create table if not exists rag_memory_long (
-    id text primary key,
-    session_id text not null,
-    summary text not null,
-    key_insights text[] default '{}',
-    tools_used text[] default '{}',
-    entities_extracted text[] default '{}',
-    emotional_tone text,
-    interaction_count integer default 0,
-    query_themes text[] default '{}',
-    tool_runtime_state jsonb,
-    embedding vector(:embedding_dim),
-    importance_weight real default 1.0,
-    created_at timestamptz default now(),
-    session_start timestamptz,
-    session_end timestamptz
-);
 
-create table if not exists rag_memory_entity (
-    id text primary key,
-    entity_name text not null,
-    entity_type text not null,
-    entity_value text,
-    entity_value_numeric double precision,
-    source_type text not null,
-    source_session_id text,
-    source_interaction_id text,
-    confidence real not null default 0.5,
-    corroboration_count integer default 1,
-    tags text[] default '{}',
-    metadata jsonb default '{}',
-    embedding vector(:embedding_dim),
-    first_seen_at timestamptz default now(),
-    last_seen_at timestamptz default now(),
-    superseded_by text
-);
 
-create table if not exists rag_memory_curated (
-    id uuid primary key default gen_random_uuid(),
-    user_id text not null,
-    memory_type text not null,
-    title text not null,
-    body text not null,
-    embedding vector(:embedding_dim),
-    source text not null,
-    source_session_id text,
-    confidence real not null default 0.8,
-    superseded_by uuid references rag_memory_curated(id) on delete set null,
-    last_referenced_at timestamptz,
-    created_at timestamptz not null default now(),
-    updated_at timestamptz not null default now()
-);
 
-create index if not exists idx_rag_documents_collection on rag_documents (collection);
-create index if not exists idx_knowledge_category on rag_knowledge (category);
-create index if not exists idx_knowledge_source on rag_knowledge (source);
-create index if not exists idx_knowledge_tags on rag_knowledge using gin (tags);
 create index if not exists idx_conversations_session on rag_conversations (session_id);
 create index if not exists idx_conversations_user_session on rag_conversations (user_id, session_id);
 create index if not exists idx_conversations_created on rag_conversations (created_at desc);
@@ -1443,49 +1320,8 @@ create unique index if not exists idx_automation_runs_one_active on automation_r
 create index if not exists idx_automation_attempts_run on automation_run_attempts (run_id, attempt_no desc);
 create index if not exists idx_automation_attempts_expired_lease on automation_run_attempts (lease_expires_at) where status = 'running';
 create index if not exists idx_automation_events_owner_type_time on automation_events (user_id, event_type, occurred_at desc);
-create index if not exists idx_short_session on rag_memory_short (session_id);
-create index if not exists idx_short_session_created on rag_memory_short (session_id, created_at desc);
-create index if not exists idx_short_created on rag_memory_short (created_at desc);
-create index if not exists idx_short_expires on rag_memory_short (expires_at);
-create index if not exists idx_long_session on rag_memory_long (session_id);
-create index if not exists idx_long_created on rag_memory_long (created_at desc);
-create index if not exists idx_long_themes on rag_memory_long using gin (query_themes);
-create index if not exists idx_entity_name on rag_memory_entity (entity_name);
-create index if not exists idx_entity_type on rag_memory_entity (entity_type);
-create index if not exists idx_entity_source on rag_memory_entity (source_type);
-create index if not exists idx_entity_confidence on rag_memory_entity (confidence desc);
-create index if not exists idx_entity_last_seen on rag_memory_entity (last_seen_at desc);
-create index if not exists idx_entity_name_type on rag_memory_entity (entity_name, entity_type);
-create index if not exists idx_entity_tags on rag_memory_entity using gin (tags);
-create index if not exists idx_curated_user_type on rag_memory_curated (user_id, memory_type);
-create index if not exists idx_curated_user_active on rag_memory_curated (user_id) where superseded_by is null;
-do $$
-begin
-    create index if not exists idx_rag_documents_embedding
-    on rag_documents using ivfflat (embedding vector_cosine_ops) with (lists = 100);
-exception when others then
-    null;
-end
-$$;
 
-do $$
-begin
-    create index if not exists idx_knowledge_embedding
-    on rag_knowledge using ivfflat (embedding vector_cosine_ops) with (lists = 50);
-exception when others then
-    null;
-end
-$$;
 
-do $$
-begin
-    create index if not exists idx_curated_embedding
-    on rag_memory_curated using hnsw (embedding vector_cosine_ops);
-exception when others then
-    create index if not exists idx_curated_embedding
-    on rag_memory_curated using ivfflat (embedding vector_cosine_ops);
-end
-$$;
 
 create or replace function current_user_owns_memory_session(target_session_id text)
 returns boolean
@@ -1639,8 +1475,6 @@ declare
     table_name text;
 begin
     foreach table_name in array array[
-        'rag_documents',
-        'rag_knowledge',
         'rag_conversations',
         'rag_session_meta',
         'rag_tool_continuations',
@@ -1669,8 +1503,7 @@ begin
         'chat_session_read_state',
         'rag_run_accounting_barriers',
         'rag_run_accounting_jobs',
-        'rag_run_accounting_events',
-        'rag_memory_curated'
+        'rag_run_accounting_events'
     ] loop
         execute format('alter table %I enable row level security', table_name);
         execute format('drop policy if exists %I on %I', table_name || '_owner_all', table_name);
@@ -1678,13 +1511,7 @@ begin
 end
 $$;
 
-create policy rag_documents_owner_all on rag_documents
-for all using (current_memory_user_id() is not null)
-with check (current_memory_user_id() is not null);
 
-create policy rag_knowledge_owner_all on rag_knowledge
-for all using (current_memory_user_id() is not null)
-with check (current_memory_user_id() is not null);
 
 create policy rag_conversations_owner_all on rag_conversations
 for all using (user_id = current_memory_user_id())
@@ -1902,9 +1729,6 @@ grant select, insert on rag_run_accounting_events to vestry_memory;
 grant usage, select on sequence rag_run_accounting_events_event_seq_seq
 to vestry_memory;
 
-create policy rag_memory_curated_owner_all on rag_memory_curated
-for all using (user_id = current_memory_user_id())
-with check (user_id = current_memory_user_id());
 
 alter table rag_user_model_preferences enable row level security;
 drop policy if exists rag_user_model_preferences_owner_all on rag_user_model_preferences;
@@ -1913,23 +1737,8 @@ for all using (actor = current_memory_user_id())
 with check (actor = current_memory_user_id());
 grant select, insert, update, delete on rag_user_model_preferences to vestry_memory;
 
-alter table rag_memory_short enable row level security;
-drop policy if exists rag_memory_short_owner_all on rag_memory_short;
-create policy rag_memory_short_owner_all on rag_memory_short
-for all using (current_user_owns_memory_session(session_id))
-with check (current_user_owns_memory_session(session_id));
 
-alter table rag_memory_long enable row level security;
-drop policy if exists rag_memory_long_owner_all on rag_memory_long;
-create policy rag_memory_long_owner_all on rag_memory_long
-for all using (current_user_owns_memory_session(session_id))
-with check (current_user_owns_memory_session(session_id));
 
-alter table rag_memory_entity enable row level security;
-drop policy if exists rag_memory_entity_owner_all on rag_memory_entity;
-create policy rag_memory_entity_owner_all on rag_memory_entity
-for all using (current_user_owns_memory_session(source_session_id))
-with check (current_user_owns_memory_session(source_session_id));
 
 create table if not exists rag_attribution_evaluations (
     result_id text primary key,

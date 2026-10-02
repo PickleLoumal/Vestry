@@ -18,7 +18,6 @@ from vestry.runtime.loop.context_assembly import (
     CanonicalChatTranscriptStore,
     ContextAssembler,
     ContextBudget,
-    ConversationTurn,
     TranscriptReplayPolicy,
     approximate_token_count,
 )
@@ -33,11 +32,23 @@ from vestry.runtime.transcript_items import (
 )
 
 
+def _conversation_messages(store):
+    return [
+        {"role": item["role"], "content": item["content"]}
+        for item in store.history_messages()
+        if item.get("role") == "user"
+        or (
+            item.get("role") == "assistant"
+            and item.get("phase") in (None, "final_answer")
+        )
+    ]
+
+
 class _FakeStore:
     def __init__(self, turns):
         self._turns = turns
 
-    def history_pairs(self):
+    def history_messages(self):
         return list(self._turns)
 
 
@@ -48,9 +59,6 @@ class _FakeMessageStore:
     def history_messages(self):
         return list(self._messages)
 
-    def history_pairs(self):
-        return []
-
 
 def test_context_assembler_assembles_system_history_query() -> None:
     assembler = ContextAssembler(
@@ -58,8 +66,14 @@ def test_context_assembler_assembles_system_history_query() -> None:
         query="Q",
         transcript_store=_FakeStore(
             [
-                ConversationTurn(user="u1", assistant="a1"),
-                ConversationTurn(user="u2", assistant="a2"),
+                *(
+                    {"role": "user", "content": "u1"},
+                    {"role": "assistant", "content": "a1"},
+                ),
+                *(
+                    {"role": "user", "content": "u2"},
+                    {"role": "assistant", "content": "a2"},
+                ),
             ]
         ),
     )
@@ -73,6 +87,76 @@ def test_context_assembler_assembles_system_history_query() -> None:
         {"role": "assistant", "content": "a2"},
         {"role": "user", "content": "Q"},
     ]
+
+
+def test_history_keeps_adjacent_complete_tool_batches():
+    from vestry.runtime.loop.context_assembly import _provider_safe_tool_item_indexes
+
+    items = [
+        item
+        for call_id in ("one", "two")
+        for item in (
+            {
+                "type": "function_call",
+                "call_id": call_id,
+                "name": "read",
+                "arguments": "{}",
+            },
+            {"type": "function_call_output", "call_id": call_id, "output": "100"},
+        )
+    ]
+    assert _provider_safe_tool_item_indexes(items) == frozenset(range(4))
+    assert _provider_safe_tool_item_indexes(items[:-1]) == frozenset((0, 1))
+
+
+@pytest.mark.parametrize("client_id", ["accepted", None])
+def test_committed_user_steer_is_part_of_the_same_turn_history(client_id):
+    records = list(_committed("r", "Original", "Answer"))
+    correction = _response_item("r", "user", "Correction")
+    if client_id is not None:
+        correction.event["client_user_message_id"] = client_id
+    records.insert(2, correction)
+    messages = CanonicalChatTranscriptStore(records=tuple(records)).history_messages()
+    assert [m["content"] for m in messages] == ["Original", "Correction", "Answer"]
+
+
+@pytest.mark.parametrize("tamper", [None, "checkpoint_prefix", "final_answer"])
+def test_checkpoint_replay_requires_exact_prefix_and_canonical_answer(tamper):
+    replacement = [
+        response_item_from_message(
+            role="user", content="Earlier condition", run_id="earlier"
+        ),
+        response_item_from_message(
+            role="user", content=f"{SUMMARY_PREFIX}\nSummary", run_id="current"
+        ),
+    ]
+    rows = [
+        _checkpoint("current", replacement),
+        _response_item("current", "user", "Current question"),
+    ]
+    for item in replacement:
+        payload = item.model_dump(mode="json", exclude_none=True)
+        if tamper == "checkpoint_prefix" and item.run_id == "earlier":
+            payload["content"] = "Forged condition"
+        rows.append(_rec("current", ITEM_KIND_RESPONSE_ITEM, payload))
+    rows.extend(
+        [
+            _response_item(
+                "current",
+                "assistant",
+                "Forged answer" if tamper == "final_answer" else "Answer",
+            ),
+            _completed("current", "Answer"),
+        ]
+    )
+    contents = [
+        m.get("content")
+        for m in CanonicalChatTranscriptStore(records=tuple(rows)).history_messages()
+    ]
+    assert ("Answer" in contents) is (tamper is None)
+    assert "Forged answer" not in contents
+    assert "Forged condition" not in contents
+    assert contents.count("Earlier condition") == 1
 
 
 def test_context_assembler_rebuilds_canonical_context_after_compaction() -> None:
@@ -233,9 +317,9 @@ def test_chat_run_events_store_pairs_runs_in_order():
             *_committed("r2", "u2", "a2"),
         )
     )
-    assert store.history_pairs() == [
-        ConversationTurn(user="u1", assistant="a1"),
-        ConversationTurn(user="u2", assistant="a2"),
+    assert _conversation_messages(store) == [
+        *({"role": "user", "content": "u1"}, {"role": "assistant", "content": "a1"}),
+        *({"role": "user", "content": "u2"}, {"role": "assistant", "content": "a2"}),
     ]
 
 
@@ -298,7 +382,9 @@ def test_chat_run_events_store_drops_incomplete_and_transient():
             _started("r3", "u3"),
         )
     )
-    assert store.history_pairs() == [ConversationTurn(user="u1", assistant="a1")]
+    assert _conversation_messages(store) == [
+        *({"role": "user", "content": "u1"}, {"role": "assistant", "content": "a1"})
+    ]
 
 
 def test_chat_run_events_store_reverse_scans_checkpoint():
@@ -331,9 +417,12 @@ def test_chat_run_events_store_reverse_scans_checkpoint():
             *_committed("r1", "u1", "a1"),
         )
     )
-    assert store.history_pairs() == [
-        ConversationTurn(user="kept-u", assistant="kept-a"),
-        ConversationTurn(user="u1", assistant="a1"),
+    assert _conversation_messages(store) == [
+        *(
+            {"role": "user", "content": "kept-u"},
+            {"role": "assistant", "content": "kept-a"},
+        ),
+        *({"role": "user", "content": "u1"}, {"role": "assistant", "content": "a1"}),
     ]
     assert store.latest_context_checkpoint() is not None
     assert store.latest_context_checkpoint().capsule == capsule
@@ -358,9 +447,15 @@ def test_chat_run_events_store_skips_checkpoint_owned_by_different_run():
         )
     )
 
-    assert store.history_pairs() == [
-        ConversationTurn(user="kept-u", assistant="kept-a"),
-        ConversationTurn(user="suffix-u", assistant="suffix-a"),
+    assert _conversation_messages(store) == [
+        *(
+            {"role": "user", "content": "kept-u"},
+            {"role": "assistant", "content": "kept-a"},
+        ),
+        *(
+            {"role": "user", "content": "suffix-u"},
+            {"role": "assistant", "content": "suffix-a"},
+        ),
     ]
 
 
@@ -373,8 +468,11 @@ def test_chat_run_events_store_prefers_response_item_rollout():
             _completed("r1", "response-a"),
         )
     )
-    assert store.history_pairs() == [
-        ConversationTurn(user="response-u", assistant="response-a")
+    assert _conversation_messages(store) == [
+        *(
+            {"role": "user", "content": "response-u"},
+            {"role": "assistant", "content": "response-a"},
+        )
     ]
 
 
@@ -386,7 +484,7 @@ def test_chat_run_events_store_ignores_uncommitted_response_items():
         )
     )
 
-    assert store.history_pairs() == []
+    assert _conversation_messages(store) == []
 
 
 def test_chat_run_events_store_drops_legacy_runs_without_typed_items():
@@ -405,8 +503,11 @@ def test_chat_run_events_store_drops_legacy_runs_without_typed_items():
         )
     )
 
-    assert store.history_pairs() == [
-        ConversationTurn(user="response-u", assistant="response-a"),
+    assert _conversation_messages(store) == [
+        *(
+            {"role": "user", "content": "response-u"},
+            {"role": "assistant", "content": "response-a"},
+        ),
     ]
 
 
@@ -890,7 +991,9 @@ def test_chat_run_events_store_dedups_when_completion_precedes_start():
             _response_item("r1", "assistant", "a1"),
         )
     )
-    assert store.history_pairs() == [ConversationTurn(user="u1", assistant="a1")]
+    assert _conversation_messages(store) == [
+        *({"role": "user", "content": "u1"}, {"role": "assistant", "content": "a1"})
+    ]
 
 
 def test_chat_run_events_store_replays_typed_run_without_emitted_start():
@@ -901,12 +1004,14 @@ def test_chat_run_events_store_replays_typed_run_without_emitted_start():
             _completed("r1", "a1"),
         )
     )
-    assert store.history_pairs() == [ConversationTurn(user="u1", assistant="a1")]
+    assert _conversation_messages(store) == [
+        *({"role": "user", "content": "u1"}, {"role": "assistant", "content": "a1"})
+    ]
 
 
 def test_chat_run_events_store_drops_completion_without_typed_items():
     store = CanonicalChatTranscriptStore(records=(_completed("r1", "a1"),))
-    assert store.history_pairs() == []
+    assert _conversation_messages(store) == []
 
 
 def test_chat_run_events_store_empty_and_malformed_are_safe():
@@ -917,8 +1022,8 @@ def test_chat_run_events_store_empty_and_malformed_are_safe():
             _rec("", ITEM_KIND_EMITTED_EVENT, {"event": "run_started", "input": "x"}),
         )
     )
-    assert store.history_pairs() == []
-    assert CanonicalChatTranscriptStore().history_pairs() == []
+    assert _conversation_messages(store) == []
+    assert _conversation_messages(CanonicalChatTranscriptStore()) == []
 
 
 class _FakeTurnControl:
@@ -1003,7 +1108,9 @@ async def test_from_canonical_records_excludes_in_flight_run():
             "after_sequence": 0,
         }
     ]
-    assert store.history_pairs() == [ConversationTurn(user="u1", assistant="a1")]
+    assert _conversation_messages(store) == [
+        *({"role": "user", "content": "u1"}, {"role": "assistant", "content": "a1"})
+    ]
 
 
 @pytest.mark.asyncio
@@ -1113,4 +1220,4 @@ async def test_from_canonical_records_no_thread_returns_empty():
         user_id=None,
     )
     assert fake.calls == []
-    assert store.history_pairs() == []
+    assert _conversation_messages(store) == []

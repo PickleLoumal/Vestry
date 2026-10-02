@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { cn } from '@/lib/utils'
 import { ApiError, customFetch } from '@/shared/api'
+import type { ToolResultMetadataEvidenceSourceOverride } from '@/shared/api/generated/model'
 import {
   Alert02Icon,
   CheckmarkCircle02Icon,
@@ -44,7 +45,7 @@ type ToolResultMetadata = {
   referenceKind: 'json_ref' | 'text_ref'
   fetchToolName: string | null
   emitsEvidence: boolean
-  evidenceSourceOverride: 'quant' | 'calc' | 'scout' | 'ledger' | 'web' | 'user' | null
+  evidenceSourceOverride: ToolResultMetadataEvidenceSourceOverride | null
   defaultSummary: string
 }
 

@@ -1,7 +1,6 @@
 import { Input } from '@/components/ui/Input'
 import deepseekIconUrl from '@/assets/icons/deepseek.svg'
 import qwenIconUrl from '@/assets/icons/qwen.svg'
-import voyageIconUrl from '@/assets/icons/voyage.svg'
 import zaiIconUrl from '@/assets/icons/zai.svg'
 import { Button } from '@/components/ui/Button'
 import { ArrowLeft01Icon } from '@/components/common/sharpArrowIcons'
@@ -34,10 +33,6 @@ const KEY_FIELDS = [
     label: 'DeepSeek API key',
   },
   {
-    name: 'voyage',
-    label: 'Voyage API key',
-  },
-  {
     name: 'qwen',
     label: 'Qwen API key',
   },
@@ -46,7 +41,6 @@ const KEY_FIELDS = [
 const PROVIDER_LOGOS: Partial<Record<(typeof KEY_FIELDS)[number]['name'], string>> = {
   glm: zaiIconUrl,
   deepseek: deepseekIconUrl,
-  voyage: voyageIconUrl,
   qwen: qwenIconUrl,
 }
 

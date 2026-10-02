@@ -13,11 +13,11 @@ import asyncpg
 import pytest
 
 from vestry.config import get_settings
-from vestry.infrastructure.rag.chat_hardcut_migration import (
+from vestry.infrastructure.runtime_store.chat_hardcut_migration import (
     AssistantPhaseHardcutReport,
     migrate_assistant_phase_hardcut,
 )
-from vestry.infrastructure.rag.memory import MemoryService
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "supabase/migrations/20260816030000_assistant_phase_hardcut_v2.sql"
@@ -47,7 +47,7 @@ def test_phase_hardcut_v2_is_one_archive_based_cloud_local_contract() -> None:
         .lower()
     )
     local = (
-        (ROOT / "vestry/infrastructure/rag/chat_hardcut_migration.py")
+        (ROOT / "vestry/infrastructure/runtime_store/chat_hardcut_migration.py")
         .read_text(encoding="utf-8")
         .lower()
     )
@@ -76,16 +76,17 @@ def test_phase_hardcut_v2_is_one_archive_based_cloud_local_contract() -> None:
 async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.infrastructure.rag import (
+    from vestry.infrastructure.runtime_store import (
         automation_model_mode_migration,
         chat_hardcut_migration,
         deepseek_flash_vision_migration,
         deepseek_reasoning_migration,
         goal_automation_capability_migration,
         responses_loop_state_migration,
+        memory_v2_migration,
     )
 
-    memory = MemoryService(use_voyage_embeddings=False)
+    memory = RuntimeStore()
     memory._schema_bootstrap_enabled = True
     calls: list[str] = []
 
@@ -93,43 +94,35 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
     async def use_connection() -> AsyncIterator[object]:
         yield object()
 
-    async def legacy(_memory: MemoryService) -> bool:
+    async def legacy(_memory: RuntimeStore) -> bool:
         calls.append("legacy")
         return False
 
-    async def replay(_memory: MemoryService) -> bool:
+    async def replay(_memory: RuntimeStore) -> bool:
         calls.append("replay")
         return False
 
-    async def phase(_memory: MemoryService) -> AssistantPhaseHardcutReport:
+    async def phase(_memory: RuntimeStore) -> AssistantPhaseHardcutReport:
         calls.append("phase")
         return AssistantPhaseHardcutReport(applied=False)
 
-    async def deepseek(_memory: MemoryService) -> bool:
+    async def deepseek(_memory: RuntimeStore) -> bool:
         calls.append("deepseek")
         return True
 
-    async def automation(_memory: MemoryService) -> bool:
+    async def automation(_memory: RuntimeStore) -> bool:
         calls.append("automation")
         return True
 
-    async def deepseek_flash_vision(_memory: MemoryService) -> bool:
+    async def deepseek_flash_vision(_memory: RuntimeStore) -> bool:
         calls.append("deepseek_flash_vision")
         return True
 
-    async def loop_state(_memory: MemoryService) -> bool:
+    async def loop_state(_memory: RuntimeStore) -> bool:
         calls.append("loop_state_v10")
         return True
 
-    async def loop_state_v11(_memory: MemoryService) -> bool:
-        calls.append("loop_state_v11")
-        return True
-
-    async def goal_automation(_memory: MemoryService) -> bool:
-        calls.append("goal_automation")
-        return True
-
-    async def goal_automation(_memory: MemoryService) -> bool:
+    async def goal_automation(_memory: RuntimeStore) -> bool:
         calls.append("goal_automation")
         return True
 
@@ -171,6 +164,15 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
         goal_automation,
     )
 
+    for version in (11, 12, 13):
+        async def migrate(_memory, version=version):
+            calls.append(f"loop_state_v{version}")
+            return True
+        monkeypatch.setattr(responses_loop_state_migration, f"migrate_responses_loop_state_v{version}", migrate)
+    async def native_memory(_memory):
+        calls.append("memory_v2")
+    monkeypatch.setattr(memory_v2_migration, "migrate_memory_v2", native_memory)
+
     await memory.initialize()
 
     assert calls == [
@@ -180,13 +182,17 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
         "deepseek",
         "automation",
         "deepseek_flash_vision",
-        "loop_state",
+        "loop_state_v10",
+        "loop_state_v11",
+        "loop_state_v12",
+        "loop_state_v13",
         "goal_automation",
+        "memory_v2",
     ]
 
 
 async def _postgres_connection_or_skip() -> asyncpg.Connection:
-    dsn = os.environ.get("VESTRY_TEST_RAG_POSTGRES_DSN", get_settings().rag_dsn)
+    dsn = os.environ.get("VESTRY_TEST_RAG_POSTGRES_DSN", get_settings().runtime_dsn)
     try:
         return await asyncpg.connect(dsn, timeout=3.0)
     except Exception:
@@ -1189,10 +1195,8 @@ async def _seed_side_state(
 def _memory_using(
     conn: asyncpg.Connection,
     monkeypatch: pytest.MonkeyPatch,
-) -> MemoryService:
-    memory = MemoryService(
-        use_voyage_embeddings=False,
-        use_tiered_memory=False,
+) -> RuntimeStore:
+    memory = RuntimeStore(
         default_user_id="user-1",
     )
 

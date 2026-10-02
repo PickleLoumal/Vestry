@@ -55,13 +55,7 @@ a signed scenario applies a documented or hypothetical customer/dealer
 position convention. Never present a signed aggregate as observed dealer
 inventory without evidence.
 
-Use current-turn `{name, selection, evidence_ref}` inputs. Choose `value` for
-one canonical quantity or literal, `record` for its complete evidence row, or
-`result` for the full immutable tool result. Run them in `analysis_exec` and
-load each
-typed value with `$VESTRY_DATA_DIR`, and publish answerable components through
-`$VESTRY_RESULTS_PATH` with currency, unit, precision, rounding, expiry, and scenario
-scope. The runtime binds the complete inherited data manifest and execution receipt.
+Use `analysis_exec` under its tool contract. Preserve currency, units, expiry, and scenario scope for the published components.
 
 ## Interpretation gates
 

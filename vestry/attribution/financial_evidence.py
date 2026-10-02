@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from decimal import Decimal, InvalidOperation
-from typing import Any
+from decimal import Decimal, InvalidOperation, localcontext
+from typing import TYPE_CHECKING, Any
 
 from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.attribution.tool_evidence import (
     materialize_observations as _base_materialize_observations,
 )
 from vestry.ledger.currencies import currency_minor_units, quantize_currency_amount
+
+if TYPE_CHECKING:
+    from vestry.attribution.contracts import EvidenceItem, EvidencePresentation
 
 
 def coerce_finite_decimal(value: Any) -> Decimal | None:
@@ -32,17 +35,46 @@ def coerce_finite_decimal(value: Any) -> Decimal | None:
 def format_currency(
     amount: Decimal | int | float | str,
     currency: str,
+    *,
+    per_unit: str | None = None,
 ) -> str:
     """Render one amount at the ISO 4217 minor-unit precision."""
 
     code = currency.strip().upper()
     digits = currency_minor_units(code)
-    quantized = quantize_currency_amount(Decimal(str(amount)), code)
-    return f"{code} {quantized:,.{digits}f}"
+    decimal = Decimal(str(amount))
+    if not decimal.is_finite():
+        raise ValueError("Money display requires a finite amount")
+    with localcontext() as context:
+        context.prec = max(
+            context.prec,
+            len(decimal.as_tuple().digits),
+            decimal.adjusted() + digits + 2,
+        )
+        quantized = quantize_currency_amount(decimal, code)
+    if quantized.is_zero():
+        quantized = abs(quantized)
+    value = f"{quantized:,.{digits}f} {code}"
+    if per_unit:
+        value += f"/{per_unit}"
+    return value
 
 
 def format_percent(value: Decimal) -> str:
     return f"{value:.2f}%"
+
+
+def format_decimal(value: Decimal) -> str:
+    """Display two decimal places, retaining two significant digits below 0.01."""
+    if not value.is_finite():
+        raise ValueError("Number display requires a finite value")
+    if value.is_zero():
+        return "0"
+    digits = max(2, 1 - value.adjusted())
+    with localcontext() as context:
+        context.prec = max(context.prec, value.adjusted() + digits + 2)
+        rounded = value.quantize(Decimal(1).scaleb(-digits))
+    return f"{rounded:,.{digits}f}".rstrip("0").rstrip(".")
 
 
 def materialize_financial_observations(
@@ -81,8 +113,8 @@ def _financial_observation_contract(value: Mapping[str, Any]) -> dict[str, Any]:
         row.get("period_id")
         or row.get("temporal_scope")
         or metadata.get("period_id")
-        or metadata.get("period")
         or _period_id_from_metadata(metadata)
+        or metadata.get("period")
     )
     if period_id:
         row["period_id"] = str(period_id)
@@ -121,6 +153,55 @@ def _period_id_from_metadata(metadata: Mapping[str, Any]) -> str | None:
 __all__ = [
     "coerce_finite_decimal",
     "format_currency",
+    "format_decimal",
     "format_percent",
     "materialize_financial_observations",
 ]
+
+
+def evidence_presentation(item: EvidenceItem) -> EvidencePresentation:
+    """Derive UI-only strings from exact evidence; never modify source proof."""
+    from vestry.attribution.contracts import EvidencePresentation
+
+    quantity = item.quantity
+    value = item.display_value
+    if quantity is not None and quantity.dimension == "currency":
+        value = format_currency(
+            quantity.decimal_value,
+            quantity.currency,
+            per_unit=quantity.per_unit,
+        )
+    detail = item.metadata.get("detail")
+    metadata = {**(detail if isinstance(detail, dict) else {}), **item.metadata}
+    currency = (quantity.currency if quantity else None) or metadata.get("currency")
+    amounts: dict[str, str] = {}
+    if currency:
+        for key in (
+            "statement_balance",
+            "minimum_payment_due",
+            "paid_amount",
+            "total_amount",
+            "original_amount",
+            "fee_per_period",
+        ):
+            amount = coerce_finite_decimal(metadata.get(key))
+            if amount is not None:
+                code = (
+                    metadata.get("original_currency")
+                    if key == "original_amount"
+                    else None
+                )
+                amounts[key] = format_currency(amount, code or currency)
+        transaction_type = metadata.get("transaction_type")
+        if (
+            quantity is not None
+            and quantity.dimension == "currency"
+            and transaction_type in {"expense", "income"}
+        ):
+            amount = quantity.decimal_value.copy_abs()
+            amounts["transaction_amount"] = (
+                format_currency(amount.copy_negate(), currency)
+                if transaction_type == "expense"
+                else "+" + format_currency(amount, currency)
+            )
+    return EvidencePresentation(value=value, amounts=amounts)

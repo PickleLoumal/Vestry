@@ -1,25 +1,26 @@
-"""Current-user curated memory and Dream profile routes."""
+"""Current-user memory lifecycle and Dream profile routes."""
 
 from __future__ import annotations
 
+import asyncio
+import json
+from datetime import datetime
+from pathlib import PurePosixPath
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict
+from typing import Literal
 
-from vestry.application.services.memory_dream import CuratedMemoryPolicyError
 from vestry.application.services.use_case_context import UseCaseContext
-from vestry.infrastructure.rag.dream_profile import DreamProfileConflictError
+from vestry.infrastructure.runtime_store.dream_profile import DreamProfileConflictError
+from vestry.memories.contracts import ListArguments, ListOutput, ReadArguments, ReadOutput
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.dependencies.auth import require_user_write_header
 from vestry.presentation.dependencies.memory import (
-    curated_to_item,
-    get_memory_dream_facade,
-    require_curated_enabled,
+    get_dream_profile_facade,
 )
 from vestry.presentation.schemas.admin import (
-    CreateCuratedRequest,
-    CreateCuratedResponse,
-    CuratedMemoryListResponse,
     DreamProfileComparisonResponse,
     DreamProfileEvaluationResponse,
     DreamProfileReadStateUpdate,
@@ -27,11 +28,142 @@ from vestry.presentation.schemas.admin import (
     DreamProfileSnapshotResponse,
     DreamProfileStatusResponse,
     DreamProfileWriteRequest,
-    EditCuratedRequest,
-    EditCuratedResponse,
 )
 
 router = APIRouter(prefix="/memory", tags=["Memory"])
+
+
+class MemoryModeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["enabled", "disabled"]
+
+
+class MemoryFileSource(BaseModel):
+    thread_id: str
+    title: str
+    request: str
+    created_at: datetime
+
+
+class MemoryFileResponse(ReadOutput):
+    source: MemoryFileSource | None = None
+
+
+async def _memory_file_source(service, user_id: str, path: str) -> MemoryFileSource | None:
+    """Read provenance from committed chat history; never infer it from a slug."""
+    if not path.startswith(("rollout_summaries/", "extensions/ad_hoc/notes/")):
+        return None
+    thread_id = turn_id = None
+    async with service.runtime._connection() as connection:
+        if path.startswith("rollout_summaries/"):
+            header = await asyncio.to_thread(service.files(user_id).read,
+                ReadArguments(path=path, max_lines=1))
+            if header["content"].startswith("thread_id: "):
+                thread_id = header["content"].split(": ", 1)[1].strip()
+        elif path.startswith("extensions/ad_hoc/notes/"):
+            filename = PurePosixPath(path).name
+            rows = await connection.fetch("""SELECT call.thread_id, call.turn_id, call.payload
+                FROM chat_protocol_records call WHERE call.user_id=$1 AND call.record_kind='context_marker'
+                AND call.payload->'item'->>'effective_tool_name'='memories_add_ad_hoc_note'
+                AND strpos(call.payload->'item'->>'arguments', $2)>0
+                AND EXISTS (SELECT 1 FROM chat_protocol_records result
+                    WHERE result.user_id=call.user_id AND result.thread_id=call.thread_id
+                    AND result.turn_id=call.turn_id AND result.record_kind='sidecar'
+                    AND result.payload->>'method'='vestry/tool/result'
+                    AND result.payload->'params'->>'status'='success'
+                    AND result.payload->'params'->>'call_id'=call.payload->'item'->>'call_id')
+                ORDER BY call.created_at DESC""",
+                user_id, filename)
+            for row in rows:
+                item = json.loads(row["payload"])["item"]
+                try:
+                    arguments = json.loads(item["arguments"])
+                except ValueError:
+                    continue
+                if arguments.get("filename") == filename:
+                    thread_id, turn_id = row["thread_id"], row["turn_id"]
+                    break
+        if thread_id is None:
+            return None
+        row = await connection.fetchrow("""SELECT meta.title, record.payload, record.created_at
+            FROM chat_protocol_records record JOIN rag_session_meta meta
+            ON meta.user_id=record.user_id AND meta.session_id=record.thread_id
+            WHERE record.user_id=$1 AND record.thread_id=$2
+            AND ($3::text IS NULL OR record.turn_id=$3)
+            AND record.record_kind='context_marker' AND record.payload->'item'->>'role'='user'
+            ORDER BY record.sequence LIMIT 1""", user_id, thread_id, turn_id)
+    if row is None:
+        return None
+    from vestry.runtime.transcript_items import model_message_text
+    request = model_message_text(json.loads(row["payload"])["item"]["content"])
+    return MemoryFileSource(thread_id=thread_id, title=row["title"] or request,
+                            request=request, created_at=row["created_at"])
+
+
+@router.get("/files", response_model=ListOutput)
+def list_memory_files(
+    current_user: CurrentUser = Depends(get_current_user),
+    path: str | None = None,
+    cursor: str | None = None,
+    max_results: int = Query(default=20, ge=1, le=2000),
+) -> dict:
+    from vestry.presentation.dependencies.providers import get_memories
+
+    try:
+        return get_memories().files(str(current_user.id)).list(
+            ListArguments(path=path, cursor=cursor, max_results=max_results)
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/file", response_model=MemoryFileResponse)
+async def read_memory_file(
+    path: str,
+    current_user: CurrentUser = Depends(get_current_user),
+    line_offset: int | None = Query(default=None, ge=1),
+    max_lines: int | None = Query(default=None, ge=1),
+) -> dict:
+    from vestry.presentation.dependencies.providers import get_memories
+
+    try:
+        service = get_memories()
+        result = await asyncio.to_thread(service.files(str(current_user.id)).read,
+            ReadArguments(path=path, line_offset=line_offset, max_lines=max_lines)
+        )
+        source = await _memory_file_source(service, str(current_user.id), path)
+        return {**result, "source": source}
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.get("/status")
+async def memory_status(
+    current_user: CurrentUser = Depends(get_current_user),
+    min_consolidated_threads: int = Query(default=20, ge=1, le=4096),
+) -> dict:
+    from vestry.presentation.dependencies.providers import get_memories
+    return await get_memories().readiness(str(current_user.id), min_consolidated_threads)
+
+
+@router.put("/threads/{thread_id}/mode", dependencies=[Depends(require_user_write_header)])
+async def set_memory_mode(thread_id: UUID, body: MemoryModeRequest,
+                          current_user: CurrentUser = Depends(get_current_user)) -> dict:
+    from vestry.presentation.dependencies.providers import get_memories
+    if not await get_memories().history(str(current_user.id)).set_mode(str(thread_id), body.mode):
+        raise HTTPException(status_code=404, detail="Thread not found")
+    return {}
+
+
+@router.post("/reset", dependencies=[Depends(require_user_write_header)])
+async def reset_memories(current_user: CurrentUser = Depends(get_current_user)) -> dict:
+    from vestry.presentation.dependencies.providers import get_memories
+    await get_memories().reset(str(current_user.id))
+    return {}
 
 
 def _ctx(current_user: CurrentUser) -> UseCaseContext:
@@ -104,33 +236,13 @@ def _dream_evaluation_to_response(evaluation) -> DreamProfileEvaluationResponse:
     )
 
 
-@router.get("/curated", response_model=CuratedMemoryListResponse)
-async def list_curated_memory(
-    current_user: CurrentUser = Depends(get_current_user),
-    memory_type: str | None = Query(default=None),
-    limit: int = Query(default=200, ge=1, le=500),
-) -> CuratedMemoryListResponse:
-    require_curated_enabled()
-    facade = get_memory_dream_facade()
-    rows = await facade.list_curated(
-        _ctx(current_user),
-        memory_type=memory_type,
-        limit=limit,
-    )
-    return CuratedMemoryListResponse(
-        user_id=current_user.actor,
-        memory_type=memory_type,
-        count=len(rows),
-        memories=[curated_to_item(row) for row in rows],
-    )
 
 
 @router.get("/dream/profile", response_model=DreamProfileResponse)
 async def get_dream_profile(
     current_user: CurrentUser = Depends(get_current_user),
 ) -> DreamProfileResponse:
-    require_curated_enabled()
-    profile = await get_memory_dream_facade().get_dream_profile(_ctx(current_user))
+    profile = await get_dream_profile_facade().get_dream_profile(_ctx(current_user))
     return _dream_profile_to_response(profile)
 
 
@@ -138,8 +250,7 @@ async def get_dream_profile(
 async def get_dream_profile_status(
     current_user: CurrentUser = Depends(get_current_user),
 ) -> DreamProfileStatusResponse:
-    require_curated_enabled()
-    status = await get_memory_dream_facade().get_dream_profile_status(
+    status = await get_dream_profile_facade().get_dream_profile_status(
         _ctx(current_user)
     )
     return _dream_status_to_response(status)
@@ -150,8 +261,7 @@ async def update_dream_profile_read_state(
     body: DreamProfileReadStateUpdate,
     current_user: CurrentUser = Depends(get_current_user),
 ) -> DreamProfileStatusResponse:
-    require_curated_enabled()
-    status = await get_memory_dream_facade().mark_dream_profile_seen(
+    status = await get_dream_profile_facade().mark_dream_profile_seen(
         _ctx(current_user),
         revision_id=body.through_revision_id,
     )
@@ -166,8 +276,7 @@ async def compare_dream_profile(
     base_revision_id: UUID | None = None,
     current_user: CurrentUser = Depends(get_current_user),
 ) -> DreamProfileComparisonResponse:
-    require_curated_enabled()
-    comparison = await get_memory_dream_facade().compare_dream_profile(
+    comparison = await get_dream_profile_facade().compare_dream_profile(
         _ctx(current_user),
         head_revision_id=head_revision_id,
         base_revision_id=base_revision_id,
@@ -191,8 +300,7 @@ async def get_dream_profile_evaluation(
     evaluation_id: UUID,
     current_user: CurrentUser = Depends(get_current_user),
 ) -> DreamProfileEvaluationResponse:
-    require_curated_enabled()
-    evaluation = await get_memory_dream_facade().get_dream_profile_evaluation(
+    evaluation = await get_dream_profile_facade().get_dream_profile_evaluation(
         _ctx(current_user),
         evaluation_id=evaluation_id,
     )
@@ -213,9 +321,8 @@ async def patch_dream_profile(
     body: DreamProfileWriteRequest,
     current_user: CurrentUser = Depends(get_current_user),
 ) -> DreamProfileResponse:
-    require_curated_enabled()
     try:
-        profile = await get_memory_dream_facade().write_dream_profile(
+        profile = await get_dream_profile_facade().write_dream_profile(
             _ctx(current_user),
             title=body.title,
             base_revision_id=body.base_revision_id,
@@ -226,72 +333,3 @@ async def patch_dream_profile(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return _dream_profile_to_response(profile)
-
-
-@router.post(
-    "/curated",
-    response_model=CreateCuratedResponse,
-    dependencies=[Depends(require_user_write_header)],
-)
-async def create_curated_memory(
-    body: CreateCuratedRequest,
-    current_user: CurrentUser = Depends(get_current_user),
-) -> CreateCuratedResponse:
-    require_curated_enabled()
-    try:
-        memory = await get_memory_dream_facade().create_curated(
-            _ctx(current_user),
-            memory_type=body.memory_type,
-            title=body.title,
-            body=body.body,
-            source_session_id=body.source_session_id,
-            confidence=body.confidence,
-            force=body.force,
-        )
-    except CuratedMemoryPolicyError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    return CreateCuratedResponse(memory=curated_to_item(memory))
-
-
-@router.patch(
-    "/curated/{memory_id}",
-    response_model=EditCuratedResponse,
-    dependencies=[Depends(require_user_write_header)],
-)
-async def edit_curated_memory(
-    memory_id: UUID,
-    body: EditCuratedRequest,
-    current_user: CurrentUser = Depends(get_current_user),
-) -> EditCuratedResponse:
-    require_curated_enabled()
-    try:
-        memory = await get_memory_dream_facade().edit_curated(
-            _ctx(current_user),
-            memory_id=memory_id,
-            new_title=body.new_title,
-            new_body=body.new_body,
-            confidence=(
-                body.confidence if body.confidence is not None else 0.8
-            ),
-        )
-    except (LookupError, ValueError) as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return EditCuratedResponse(old_id=memory_id, new=curated_to_item(memory))
-
-
-@router.delete(
-    "/curated/{memory_id}",
-    dependencies=[Depends(require_user_write_header)],
-)
-async def delete_curated_memory(
-    memory_id: UUID,
-    current_user: CurrentUser = Depends(get_current_user),
-    force: bool = Query(default=False),
-) -> dict[str, object]:
-    require_curated_enabled()
-    del force  # user-owned deletes currently have no protected-force path
-    deleted = await get_memory_dream_facade().delete_curated(
-        _ctx(current_user),
-        memory_id=memory_id,
-    )
-    return {"deleted": deleted, "memory_id": str(memory_id)}

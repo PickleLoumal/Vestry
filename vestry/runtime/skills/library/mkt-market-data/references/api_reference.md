@@ -24,13 +24,7 @@ Do not apply one current rate across a historical return window. Align
 securities by actual trading dates and declare the missing-observation policy;
 never silently forward-fill a return.
 
-Pass only required current-turn `{name, selection, evidence_ref}` inputs to
-`analysis_exec`, choosing `value`, `record`, or `result` for the required
-evidence shape. Read selected JSON with `$VESTRY_DATA_DIR` and inspect
-`anchor` for unit and scope. Declare price basis, return type, sampling
-frequency, annualization, observation count, window, currency, and missing-data
-policy. Publish each answerable output through `$VESTRY_RESULTS_PATH`; the runtime binds
-the complete inherited data manifest and execution receipt explicitly.
+Use `analysis_exec` under its tool contract. Declare price basis, return type, sampling frequency, annualization, observation count, window, currency, and missing-data policy.
 
 Use aligned return series rather than price levels for covariance or
 correlation. If a required observation is missing, report it unavailable rather

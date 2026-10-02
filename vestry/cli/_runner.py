@@ -99,13 +99,16 @@ def fail(message: str, *, details: Any | None = None, code: int = 1) -> NoReturn
 
 
 def parse_decimal(value: str | None, *, field_name: str) -> Decimal | None:
-    """Parse a string into Decimal, failing fast for invalid values."""
+    """Parse a finite Decimal, failing fast for invalid monetary values."""
     if value is None:
         return None
     try:
-        return Decimal(value)
+        parsed = Decimal(value)
     except (InvalidOperation, ValueError):
         fail(f"Invalid decimal value for {field_name}: {value}")
+    if not parsed.is_finite():
+        fail(f"Invalid decimal value for {field_name}: {value}")
+    return parsed
 
 
 def require_confirmation(*, yes: bool, action: str) -> None:

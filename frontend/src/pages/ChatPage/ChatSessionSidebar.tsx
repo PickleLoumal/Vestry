@@ -1,21 +1,32 @@
 import { useOptionalChatStream } from '@/components/chat/ChatStreamProvider'
 import { UnreadIndicator } from '@/components/common/UnreadIndicator'
+import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
+import { SidebarDisclosure } from '@/components/layout/SidebarDisclosure'
+import { SidebarTitle } from '@/components/layout/SidebarTitle'
+import { handleSidebarNavigationKey } from '@/components/layout/sidebarKeyboardNavigation'
+import { useSidebarPreferences } from '@/components/layout/useSidebarPreferences'
+import '@/components/layout/AppSidebar.css'
 import { Button } from '@/components/ui/Button'
 import { VestryStatusPill } from '@/components/ui/VestryStatusPill'
-import { Badge } from '@/components/ui/badge'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
+  VestrySelectionMenuSeparator,
+  vestrySelectionMenuOptionClassName,
+  vestrySelectionMenuShellClassName,
+} from '@/components/ui/vestry-selection-menu'
+import {
   CHAT_SESSION_LIST_INVALIDATED_EVENT,
   invalidateChatSessionList,
 } from '@/features/chat/sessionListLifecycle'
+import { useLocalDateKey } from '@/hooks/useLocalDateKey'
+import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { cn } from '@/lib/utils'
 import { customFetch } from '@/shared/api'
 import type {
@@ -27,16 +38,15 @@ import { getActiveProfileTimezone } from '@/shared/profileTimezone'
 import {
   Alert02Icon,
   Archive03Icon,
-  Folder01Icon,
-  Folder02Icon,
   HashtagIcon,
   PinIcon,
   PinOffIcon,
   WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { AnimatePresence, motion, useIsPresent } from 'motion/react'
 import type { ReactNode } from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 const formatRelativeTime = (dateString: string | undefined): string => {
@@ -117,10 +127,8 @@ type SessionDateGroup = {
 export type ChatSessionDateFilter = 'all' | 'today' | '7d' | '30d'
 export type ChatSessionGroupMode = 'date' | 'tag' | 'none'
 
-function sessionDateGroupKey(session: SessionInfo): string {
-  const date = getSessionDate(session)
-  if (!date) return 'older'
-  const diffDays = Math.floor((Date.now() - date.getTime()) / 86400000)
+function sessionDateGroupKey(diffDays: number | undefined): string {
+  if (diffDays === undefined) return 'older'
   if (diffDays < 1) return 'today'
   if (diffDays < 2) return 'yesterday'
   if (diffDays < 7) return 'previous-7-days'
@@ -138,7 +146,11 @@ const SESSION_DATE_GROUP_LABELS: Record<string, string> = {
 
 export const CHAT_SESSION_TAG_FILTERS = [
   { value: 'automation', label: 'Automation', kinds: [] as string[] },
-  { value: 'transaction', label: 'Transaction', kinds: ['transaction_batch', 'transaction_change'] },
+  {
+    value: 'transaction',
+    label: 'Transaction',
+    kinds: ['transaction_batch', 'transaction_change'],
+  },
   { value: 'budget', label: 'Budget', kinds: ['budget_plan'] },
   { value: 'goal', label: 'Goal', kinds: ['goal', 'goal_funds'] },
   {
@@ -197,10 +209,13 @@ function groupSessionsByTag(sessions: SessionInfo[]): SessionDateGroup[] {
     .filter((group) => group.sessions.length > 0)
 }
 
-function groupSessionsByDate(sessions: SessionInfo[]): SessionDateGroup[] {
+function groupSessionsByDate(
+  sessions: SessionInfo[],
+  calendarAges: ReadonlyMap<string, number>
+): SessionDateGroup[] {
   const groups = new Map<string, SessionInfo[]>()
   for (const session of sessions) {
-    const key = sessionDateGroupKey(session)
+    const key = sessionDateGroupKey(calendarAges.get(session.id))
     groups.set(key, [...(groups.get(key) ?? []), session])
   }
   return Object.entries(SESSION_DATE_GROUP_LABELS)
@@ -210,12 +225,15 @@ function groupSessionsByDate(sessions: SessionInfo[]): SessionDateGroup[] {
 
 function groupSessions(
   sessions: SessionInfo[],
-  groupMode: ChatSessionGroupMode
+  groupMode: ChatSessionGroupMode,
+  calendarAges: ReadonlyMap<string, number>
 ): SessionDateGroup[] {
   if (groupMode === 'none') {
     return sessions.length > 0 ? [{ key: 'all', label: '', sessions }] : []
   }
-  return groupMode === 'tag' ? groupSessionsByTag(sessions) : groupSessionsByDate(sessions)
+  return groupMode === 'tag'
+    ? groupSessionsByTag(sessions)
+    : groupSessionsByDate(sessions, calendarAges)
 }
 
 function CollapsibleSessionGroup({
@@ -223,24 +241,28 @@ function CollapsibleSessionGroup({
   index,
   embedded,
   collapsed,
+  expanded,
   onToggle,
+  onExpandToggle,
   renderSessionRow,
 }: {
   group: SessionDateGroup
   index: number
   embedded: boolean
   collapsed: boolean
+  expanded: boolean
   onToggle: () => void
+  onExpandToggle: () => void
   renderSessionRow: (session: SessionInfo) => ReactNode
 }) {
-  const [expanded, setExpanded] = useState(false)
+  const contentId = useId()
 
-  if (!group.label) return <>{group.sessions.map(renderSessionRow)}</>
+  if (!group.label)
+    return <AnimatePresence initial={false}>{group.sessions.map(renderSessionRow)}</AnimatePresence>
 
-  const visibleSessions = expanded
-    ? group.sessions
-    : group.sessions.slice(0, MAX_VISIBLE_SESSIONS_PER_GROUP)
-  const hasMore = !expanded && group.sessions.length > MAX_VISIBLE_SESSIONS_PER_GROUP
+  const visibleSessions = group.sessions.slice(0, MAX_VISIBLE_SESSIONS_PER_GROUP)
+  const extraSessions = group.sessions.slice(MAX_VISIBLE_SESSIONS_PER_GROUP)
+  const remaining = group.sessions.length - MAX_VISIBLE_SESSIONS_PER_GROUP
 
   return (
     <div className="flex flex-col">
@@ -248,36 +270,38 @@ function CollapsibleSessionGroup({
         type="button"
         aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${group.label} group`}
         aria-expanded={!collapsed}
+        aria-controls={contentId}
         onClick={onToggle}
         className={cn(
-          'flex h-8 w-full items-center gap-1.5 rounded-[8px] text-left text-[13px] font-medium tracking-[-0.01em] text-zinc-500 transition-colors hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400',
+          'sidebar-section-title sidebar-section-toggle flex h-7 w-full items-center gap-1.5 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-zinc-400',
           embedded ? 'px-2.5' : 'px-6',
           index > 0 ? 'mt-2' : embedded ? 'mt-0' : 'mt-2.5'
         )}
       >
+        <span className="min-w-0 flex-1 truncate">{group.label}</span>
         <HugeiconsIcon
-          icon={collapsed ? Folder01Icon : Folder02Icon}
-          size={16}
-          strokeWidth={1.5}
-          data-folder-state={collapsed ? 'closed' : 'open'}
-          className="size-4 shrink-0"
+          icon={ArrowDown01Icon}
+          size={12}
+          strokeWidth={1.8}
+          className="sidebar-section-chevron shrink-0"
           aria-hidden
         />
-        <span className="min-w-0 truncate">{group.label}</span>
       </button>
-      {collapsed ? null : (
-        <>
-          {visibleSessions.map(renderSessionRow)}
-          {hasMore ? (
-            <SessionGroupShowMore
-              groupLabel={group.label}
-              embedded={embedded}
-              indented
-              onClick={() => setExpanded(true)}
-            />
-          ) : null}
-        </>
-      )}
+      <SidebarDisclosure id={contentId} open={!collapsed}>
+        <AnimatePresence initial={false}>{visibleSessions.map(renderSessionRow)}</AnimatePresence>
+        <SidebarDisclosure open={expanded}>
+          <AnimatePresence initial={false}>{extraSessions.map(renderSessionRow)}</AnimatePresence>
+        </SidebarDisclosure>
+        {remaining > 0 ? (
+          <SessionGroupShowMore
+            groupLabel={group.label}
+            embedded={embedded}
+            expanded={expanded}
+            remaining={remaining}
+            onClick={onExpandToggle}
+          />
+        ) : null}
+      </SidebarDisclosure>
     </div>
   )
 }
@@ -285,78 +309,37 @@ function CollapsibleSessionGroup({
 function SessionGroupShowMore({
   groupLabel,
   embedded,
-  indented,
+  expanded,
+  remaining,
   onClick,
 }: {
   groupLabel: string
   embedded: boolean
-  indented: boolean
+  expanded: boolean
+  remaining: number
   onClick: () => void
 }) {
   return (
     <button
       type="button"
-      aria-label={`Show more chats in ${groupLabel}`}
+      aria-label={`Show ${expanded ? 'fewer' : 'more'} chats in ${groupLabel}`}
       onClick={onClick}
       className={cn(
-        'flex h-8 w-full items-center text-left text-[13px] font-medium tracking-[-0.01em] text-zinc-400 transition-colors hover:text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400',
-        sessionRowPaddingClass(embedded, indented ? 'date' : 'none')
+        'sidebar-group-more flex h-7 w-full items-center rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-zinc-400',
+        sessionRowPaddingClass(embedded)
       )}
     >
-      Show more
+      {expanded ? 'Show less' : `Show ${remaining} more`}
     </button>
   )
 }
 
-function PinnedSessionGroup({
-  sessions,
-  embedded,
-  renderSessionRow,
-}: {
-  sessions: SessionInfo[]
-  embedded: boolean
-  renderSessionRow: (session: SessionInfo) => ReactNode
-}) {
-  const [expanded, setExpanded] = useState(false)
-
-  if (sessions.length === 0) return null
-
-  const visibleSessions = expanded ? sessions : sessions.slice(0, MAX_VISIBLE_SESSIONS_PER_GROUP)
-  const hasMore = !expanded && sessions.length > MAX_VISIBLE_SESSIONS_PER_GROUP
-
-  return (
-    <div className="flex flex-col">
-      <div
-        className={cn(
-          'flex h-8 items-center text-[13px] font-medium tracking-[-0.01em] text-zinc-400',
-          embedded ? 'px-2.5' : 'px-6'
-        )}
-      >
-        Pinned
-      </div>
-      {visibleSessions.map(renderSessionRow)}
-      {hasMore ? (
-        <SessionGroupShowMore
-          groupLabel="Pinned"
-          embedded={embedded}
-          indented={false}
-          onClick={() => setExpanded(true)}
-        />
-      ) : null}
-    </div>
-  )
+function toggleGroup(current: string[], value: string): string[] {
+  return current.includes(value) ? current.filter((key) => key !== value) : [...current, value]
 }
 
-function toggleSetValue(current: ReadonlySet<string>, value: string): Set<string> {
-  const next = new Set(current)
-  if (next.has(value)) next.delete(value)
-  else next.add(value)
-  return next
-}
-
-function sessionRowPaddingClass(embedded: boolean, groupMode: ChatSessionGroupMode): string {
-  if (embedded) return groupMode === 'none' ? 'px-2.5' : 'pl-8 pr-2.5'
-  return groupMode === 'none' ? 'px-6' : 'pl-12 pr-6'
+function sessionRowPaddingClass(embedded: boolean): string {
+  return embedded ? 'px-2.5' : 'px-6'
 }
 
 function SessionMetadataHoverContent({ session }: { session: SessionInfo }) {
@@ -374,7 +357,7 @@ function SessionMetadataHoverContent({ session }: { session: SessionInfo }) {
       onCloseAutoFocus={(event) => event.preventDefault()}
     >
       <div className="flex items-start justify-between gap-3">
-        <p className="min-w-0 flex-1 truncate text-[13px] font-medium leading-snug tracking-[-0.01em]">
+        <p className="min-w-0 flex-1 break-words text-[13px] font-normal leading-5 tracking-normal">
           {displayLabel(session)}
         </p>
         {relativeTime ? (
@@ -432,12 +415,13 @@ function SessionMetadataHoverContent({ session }: { session: SessionInfo }) {
   )
 }
 
-function sessionMatchesDateFilter(session: SessionInfo, filter: ChatSessionDateFilter): boolean {
+function sessionMatchesDateFilter(
+  diffDays: number | undefined,
+  filter: ChatSessionDateFilter
+): boolean {
   if (filter === 'all') return true
-  const date = getSessionDate(session)
-  if (!date) return false
-  const diffDays = Math.floor((Date.now() - date.getTime()) / 86400000)
-  if (filter === 'today') return diffDays < 1
+  if (diffDays === undefined) return false
+  if (filter === 'today') return diffDays <= 0
   if (filter === '7d') return diffDays < 7
   return diffDays < 30
 }
@@ -471,9 +455,11 @@ interface SessionInfo {
 }
 
 interface SessionContextMenuState {
+  open: boolean
   session: SessionInfo
   x: number
   y: number
+  returnFocus?: HTMLElement | null
 }
 
 function normalizeSessionSummary(session: SessionSummary): SessionInfo {
@@ -528,6 +514,103 @@ function AutomationSessionIndicator({
   )
 }
 
+function SessionStatusGlyph({ children }: { children: ReactNode }) {
+  const isPresent = useIsPresent()
+  const reduceMotion = usePrefersReducedMotion()
+  return (
+    <motion.span
+      aria-hidden={!isPresent || undefined}
+      className="absolute inset-0 flex items-center justify-center"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: reduceMotion ? 0 : 0.1 }}
+    >
+      {children}
+    </motion.span>
+  )
+}
+
+function AnimatedSessionRow({ children, sessionId }: { children: ReactNode; sessionId: string }) {
+  const isPresent = useIsPresent()
+  const reduceMotion = usePrefersReducedMotion()
+  return (
+    <motion.div
+      data-session-row={sessionId}
+      aria-hidden={!isPresent || undefined}
+      inert={!isPresent}
+      initial={{ height: 0, opacity: 0 }}
+      animate={{ height: 30, opacity: 1 }}
+      exit={{ height: 0, opacity: 0 }}
+      transition={{ duration: reduceMotion ? 0 : 0.18, ease: [0.2, 0, 0, 1] }}
+      className="shrink-0 overflow-hidden"
+    >
+      {children}
+    </motion.div>
+  )
+}
+
+function AnimatedSessionGroup({
+  children,
+  className,
+}: { children: ReactNode; className?: string }) {
+  const isPresent = useIsPresent()
+  const reduceMotion = usePrefersReducedMotion()
+  return (
+    <motion.div
+      aria-hidden={!isPresent || undefined}
+      inert={!isPresent}
+      initial={{ height: 0, opacity: 0 }}
+      animate={{ height: 'auto', opacity: 1 }}
+      exit={{ height: 0, opacity: 0 }}
+      transition={{ duration: reduceMotion ? 0 : 0.18, ease: [0.2, 0, 0, 1] }}
+      className={cn('overflow-hidden', className)}
+    >
+      {children}
+    </motion.div>
+  )
+}
+
+function SessionStatus({ session, isRunning }: { session: SessionInfo; isRunning: boolean }) {
+  const status = session.needsInput
+    ? 'approval'
+    : isRunning
+      ? 'running'
+      : session.isUnread
+        ? 'unread'
+        : session.automationId
+          ? 'automation'
+          : 'idle'
+  return (
+    <span className="relative flex size-5 shrink-0 items-center justify-center">
+      <AnimatePresence initial={false}>
+        <SessionStatusGlyph key={status}>
+          {session.needsInput ? (
+            <output
+              aria-label="Needs approval"
+              title="Needs approval"
+              className="flex items-center text-amber-600"
+            >
+              <HugeiconsIcon icon={Alert02Icon} size={13} strokeWidth={1.6} aria-hidden />
+            </output>
+          ) : isRunning ? (
+            <span
+              role="status"
+              aria-label="Session running"
+              title="Session running"
+              className="size-3 animate-spin rounded-full border-[1.5px] border-zinc-300 border-t-zinc-600 motion-reduce:animate-none"
+            />
+          ) : session.isUnread ? (
+            <UnreadIndicator isUnread label="Unread session" />
+          ) : (
+            <AutomationSessionIndicator session={session} embedded />
+          )}
+        </SessionStatusGlyph>
+      </AnimatePresence>
+    </span>
+  )
+}
+
 interface ChatSessionSidebarProps {
   currentSessionId: string
   onSessionSelect: (sessionId: string) => void | Promise<void>
@@ -548,6 +631,8 @@ interface ChatSessionSidebarProps {
   headerClassName?: string
   ordinaryHeader?: ReactNode
   ordinaryListCollapsed?: boolean
+  preferenceScope?: string
+  onPopupOpenChange?: (open: boolean) => void
   /** Test/story override; production derives running sessions from the resident transcript store. */
   runningSessionIds?: ReadonlySet<string>
 }
@@ -570,6 +655,8 @@ export function ChatSessionSidebar({
   headerClassName,
   ordinaryHeader,
   ordinaryListCollapsed = false,
+  preferenceScope,
+  onPopupOpenChange,
   runningSessionIds: runningSessionIdsOverride,
 }: ChatSessionSidebarProps) {
   const chatStream = useOptionalChatStream()
@@ -591,11 +678,86 @@ export function ChatSessionSidebar({
   const sessionMutationVersionRef = useRef(0)
   const [webContextMenu, setWebContextMenu] = useState<SessionContextMenuState | null>(null)
   const [nativeContextSessionId, setNativeContextSessionId] = useState<string | null>(null)
-  const [collapsedGroupKeys, setCollapsedGroupKeys] = useState<Set<string>>(() => new Set())
+  const [preferences, updatePreferences] = useSidebarPreferences(preferenceScope)
+  const { collapsedGroups: collapsedGroupKeys, expandedGroups: expandedGroupKeys } = preferences
+  const timezone = getActiveProfileTimezone()
+  const todayKey = useLocalDateKey(timezone)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const restoredScrollKeyRef = useRef<string | null>(null)
+  const titleOverflowRef = useRef(new Map<string, boolean>())
+  const focusAfterMutationRef = useRef<{ sessionId: string; neighborId?: string } | null>(null)
+  const scrollStorageKey =
+    preferenceScope && !searchQuery
+      ? `vestry_sidebar_scroll:${preferenceScope}:${variant}:${groupMode}:${dateFilter}:${tagFilter}`
+      : null
   const [storeRevision, setStoreRevision] = useState(0)
+
+  const calendarAges = useMemo(() => {
+    const formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone,
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+    })
+    const [year, month, day] = todayKey.split('-').map(Number)
+    const todayOrdinal = Date.UTC(year, month - 1, day) / 86400000
+    const ages = new Map<string, number>()
+    for (const session of sessions) {
+      const date = getSessionDate(session)
+      if (!date) continue
+      const parts = formatter.formatToParts(date)
+      const value = (type: Intl.DateTimeFormatPartTypes) =>
+        Number(parts.find((part) => part.type === type)?.value)
+      ages.set(
+        session.id,
+        todayOrdinal - Date.UTC(value('year'), value('month') - 1, value('day')) / 86400000
+      )
+    }
+    return ages
+  }, [sessions, timezone, todayKey])
+
+  useLayoutEffect(() => {
+    if (isLoading || !scrollStorageKey || restoredScrollKeyRef.current === scrollStorageKey) return
+    restoredScrollKeyRef.current = scrollStorageKey
+    try {
+      const saved = Number(window.sessionStorage.getItem(scrollStorageKey) ?? '0')
+      if (scrollRef.current && Number.isFinite(saved))
+        scrollRef.current.scrollTop = Math.max(0, saved)
+    } catch {
+      /* Scroll restoration is optional when storage is blocked. */
+    }
+  }, [isLoading, scrollStorageKey])
+
+  useLayoutEffect(() => {
+    const pending = focusAfterMutationRef.current
+    if (!pending) return
+    focusAfterMutationRef.current = null
+    const buttons = Array.from(
+      scrollRef.current?.querySelectorAll<HTMLButtonElement>('[data-sidebar-destination]') ?? []
+    ).filter((button) => !button.closest('[inert], [aria-hidden="true"]'))
+    const button =
+      buttons.find(
+        (candidate) =>
+          candidate.closest<HTMLElement>('[data-session-row]')?.dataset.sessionRow ===
+          pending.sessionId
+      ) ??
+      buttons.find(
+        (candidate) =>
+          candidate.closest<HTMLElement>('[data-session-row]')?.dataset.sessionRow ===
+          pending.neighborId
+      ) ??
+      buttons[0]
+    button?.focus()
+  }, [sessions])
+
+  useEffect(() => {
+    onPopupOpenChange?.(Boolean(webContextMenu?.open || nativeContextSessionId))
+    return () => onPopupOpenChange?.(false)
+  }, [webContextMenu, nativeContextSessionId, onPopupOpenChange])
 
   const dismissHoverForScroll = useCallback(() => {
     scrollHoverSuppressedRef.current = true
+    if (scrollRef.current) scrollRef.current.dataset.scrolling = 'true'
     hoverPreviewEngagedRef.current = false
     hoverIntentSessionIdRef.current = null
     if (hoverIntentTimerRef.current !== null) {
@@ -612,6 +774,7 @@ export function ChatSessionSidebar({
     }
     scrollHoverReleaseTimerRef.current = window.setTimeout(() => {
       scrollHoverSuppressedRef.current = false
+      if (scrollRef.current) delete scrollRef.current.dataset.scrolling
       scrollHoverReleaseTimerRef.current = null
     }, SCROLL_HOVER_RELEASE_DELAY_MS)
   }, [])
@@ -848,6 +1011,16 @@ export function ChatSessionSidebar({
             body: change,
           }
         )
+        const rows = Array.from(
+          scrollRef.current?.querySelectorAll<HTMLElement>('[data-session-row]') ?? []
+        ).filter((row) => !row.closest('[inert], [aria-hidden="true"]'))
+        const index = rows.findIndex((row) => row.dataset.sessionRow === session.id)
+        if (index >= 0 && rows[index].contains(document.activeElement)) {
+          focusAfterMutationRef.current = {
+            sessionId: session.id,
+            neighborId: (rows[index + 1] ?? rows[index - 1])?.dataset.sessionRow,
+          }
+        }
         sessionMutationVersionRef.current += 1
         if (state.is_archived) {
           setSessions((current) => current.filter((candidate) => candidate.id !== session.id))
@@ -930,7 +1103,13 @@ export function ChatSessionSidebar({
 
       const showNativeMenu = window.vestryDesktop?.showSessionContextMenu
       if (!showNativeMenu) {
-        setWebContextMenu({ session, x: event.clientX, y: event.clientY })
+        setWebContextMenu({
+          open: true,
+          session,
+          x: event.clientX,
+          y: event.clientY,
+          returnFocus: event.currentTarget.querySelector('button'),
+        })
         return
       }
 
@@ -960,18 +1139,22 @@ export function ChatSessionSidebar({
     [beginRename, editingSessionId, onSessionSelect, removeSession, updateSessionOrganization]
   )
 
-  const filteredSessions = sessions.filter((s) => {
-    const q = searchQuery.toLowerCase()
-    const matchesQuery =
-      s.customTitle?.toLowerCase().includes(q) ||
-      s.preview?.toLowerCase().includes(q) ||
-      s.id.toLowerCase().includes(q)
-    return (
-      matchesQuery &&
-      sessionMatchesDateFilter(s, dateFilter) &&
-      sessionMatchesTagFilter(s, tagFilter)
-    )
-  })
+  const filteredSessions = useMemo(
+    () =>
+      sessions.filter((s) => {
+        const q = searchQuery.toLowerCase()
+        const matchesQuery =
+          s.customTitle?.toLowerCase().includes(q) ||
+          s.preview?.toLowerCase().includes(q) ||
+          s.id.toLowerCase().includes(q)
+        return (
+          matchesQuery &&
+          sessionMatchesDateFilter(calendarAges.get(s.id), dateFilter) &&
+          sessionMatchesTagFilter(s, tagFilter)
+        )
+      }),
+    [sessions, searchQuery, calendarAges, dateFilter, tagFilter]
+  )
 
   const pinnedSessions = useMemo(
     () => filteredSessions.filter((session) => session.isPinned),
@@ -982,27 +1165,40 @@ export function ChatSessionSidebar({
     [filteredSessions]
   )
   const sessionGroups = useMemo(
-    () => groupSessions(ordinarySessions, groupMode),
-    [ordinarySessions, groupMode]
+    () => groupSessions(ordinarySessions, groupMode, calendarAges),
+    [ordinarySessions, groupMode, calendarAges]
   )
 
-  const toggleSessionGroup = useCallback((groupKey: string) => {
-    setCollapsedGroupKeys((current) => toggleSetValue(current, groupKey))
-  }, [])
+  const toggleSessionGroup = useCallback(
+    (groupKey: string) => {
+      updatePreferences((current) => ({
+        collapsedGroups: toggleGroup(current.collapsedGroups, groupKey),
+      }))
+    },
+    [updatePreferences]
+  )
+
+  const toggleGroupExpansion = (groupKey: string) =>
+    updatePreferences((current) => ({
+      expandedGroups: toggleGroup(current.expandedGroups, groupKey),
+    }))
 
   const embedded = variant === 'embedded'
-  const activeContextSessionId = nativeContextSessionId ?? webContextMenu?.session.id ?? null
+  const activeContextSessionId =
+    nativeContextSessionId ?? (webContextMenu?.open ? webContextMenu.session.id : null)
   // The embedded list already sits inside the app sidebar's horizontal gutter.
   // Match primary navigation rows instead of adding a second horizontal inset.
-  const rowInsetClass = embedded ? '-left-0.5 right-0' : 'inset-x-4'
-  const rowPadClass = sessionRowPaddingClass(embedded, groupMode)
+  const rowPadClass = sessionRowPaddingClass(embedded)
   const actionPadClass = embedded ? 'right-0' : 'right-4'
-  const hoverFromActive = 'bg-gradient-to-l from-[#ebebeb] via-[#ebebeb]/95 via-60% to-transparent'
-  const hoverFromIdle =
-    'bg-gradient-to-l from-[#FCFCFC] via-[#FCFCFC]/95 via-60% to-transparent group-hover:from-[#eeeeee] group-hover:via-[#eeeeee]/95'
 
-  const beginSessionHover = (sessionId: string) => {
+  const beginSessionHover = (sessionId: string, keyboard = false) => {
     if (!embedded || scrollHoverSuppressedRef.current) return
+
+    // Pointer users read long titles in place; keyboard users retain the complete preview.
+    if (titleOverflowRef.current.get(sessionId) && !keyboard) {
+      endSessionHover(sessionId)
+      return
+    }
 
     if (hoverSwitchGraceTimerRef.current !== null) {
       window.clearTimeout(hoverSwitchGraceTimerRef.current)
@@ -1052,42 +1248,31 @@ export function ChatSessionSidebar({
     }, SESSION_HOVER_SWITCH_GRACE_MS)
   }
 
-  const renderSessionRow = (session: SessionInfo, pinnedRow = false) => {
+  const renderSessionRow = (session: SessionInfo) => {
     const isEditing = editingSessionId === session.id
     const isActive = session.id === currentSessionId
     const pendingTitle = isPendingTitle(session)
     const isRunning = runningSessionIds.has(session.id)
-    const showUnread = Boolean(session.isUnread)
-    const effectiveRowPadClass = pinnedRow ? (embedded ? 'px-2.5' : 'px-6') : rowPadClass
 
     const row = (
       <div
-        className="group relative flex h-8 items-stretch"
+        className="sidebar-row group relative flex items-stretch"
+        data-active={isActive}
         onContextMenu={(event) => openSessionContextMenu(event, session, isRunning)}
         onPointerEnter={() => beginSessionHover(session.id)}
         onPointerMove={() => beginSessionHover(session.id)}
         onPointerLeave={() => endSessionHover(session.id)}
+        onFocus={() => beginSessionHover(session.id, true)}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) endSessionHover(session.id)
+        }}
       >
-        <div
-          aria-hidden
-          className={cn(
-            'pointer-events-none absolute inset-y-0 rounded-[10px] transition-colors',
-            rowInsetClass,
-            pendingTitle
-              ? 'bg-transparent'
-              : isActive
-                ? 'bg-zinc-200/50'
-                : 'bg-transparent group-hover:bg-zinc-200/30'
-          )}
-        />
         {isEditing ? (
-          <div
-            className={cn('relative z-10 flex min-w-0 flex-1 items-center', effectiveRowPadClass)}
-          >
+          <div className={cn('relative z-10 flex min-w-0 flex-1 items-center', rowPadClass)}>
             <input
               ref={renameInputRef}
               type="text"
-              className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] font-medium leading-snug tracking-[-0.01em] text-zinc-900 outline-none [font-family:inherit] focus:outline-none focus:ring-0"
+              className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] font-[450] leading-5 tracking-normal text-zinc-900 outline-none [font-family:inherit] focus:outline-none focus:ring-0"
               value={renameDraft}
               maxLength={200}
               aria-label="Session name"
@@ -1107,54 +1292,38 @@ export function ChatSessionSidebar({
         ) : (
           <button
             type="button"
+            aria-label={pendingTitle ? 'Chat title is being generated' : displayLabel(session)}
+            aria-current={isActive ? 'page' : undefined}
+            data-sidebar-destination
+            title={!embedded ? displayLabel(session) : undefined}
             onClick={() => {
               void onSessionSelect(session.id)
             }}
             className={cn(
-              'relative z-10 flex min-w-0 flex-1 select-none items-center text-left transition-colors duration-200',
-              effectiveRowPadClass
+              'relative z-10 flex min-w-0 flex-1 select-none items-center rounded-[10px] text-left outline-none',
+              rowPadClass
             )}
           >
             {pendingTitle ? (
               <div
-                aria-hidden
                 data-testid={`session-title-shimmer-${session.id}`}
-                className="flex w-full items-center"
+                className="flex w-full items-center gap-1"
               >
-                <span className="h-2.5 w-[58%] max-w-40 animate-pulse rounded-full bg-zinc-200/70 motion-reduce:animate-none" />
+                <span className="flex-1" aria-hidden>
+                  <span className="block h-2.5 w-[58%] max-w-40 animate-pulse rounded-full bg-zinc-200/70 motion-reduce:animate-none" />
+                </span>
+                <SessionStatus session={session} isRunning={isRunning} />
               </div>
             ) : (
-              <div className="flex w-full items-center justify-between gap-2">
-                <p
-                  className={cn(
-                    'min-w-0 flex-1 truncate text-[13px] font-medium leading-snug tracking-[-0.01em] transition-colors',
-                    isActive ? 'text-zinc-900' : 'text-zinc-600 group-hover:text-zinc-900'
-                  )}
+              <div className="flex min-w-0 w-full items-center justify-between gap-1">
+                <SidebarTitle
+                  animate={hoveredSessionId !== session.id && activeContextSessionId !== session.id}
+                  onOverflowChange={(overflowing) =>
+                    titleOverflowRef.current.set(session.id, overflowing)
+                  }
                 >
                   {displayLabel(session)}
-                </p>
-
-                <UnreadIndicator isUnread={showUnread} label="Unread session" />
-
-                <AutomationSessionIndicator session={session} embedded={embedded} />
-
-                {isRunning ? (
-                  <span
-                    role="status"
-                    aria-label="Session running"
-                    className="size-3 shrink-0 animate-spin rounded-full border-[1.5px] border-zinc-300 border-t-zinc-600 motion-reduce:animate-none"
-                  />
-                ) : null}
-
-                {session.needsInput ? (
-                  <Badge
-                    variant="warning"
-                    size="sm"
-                    className="shrink-0 border-0 bg-orange-50 px-1.5 py-px text-[10px] font-medium text-orange-700 hover:bg-orange-50/90"
-                  >
-                    Needs approve
-                  </Badge>
-                ) : null}
+                </SidebarTitle>
 
                 {!embedded
                   ? (session.proposalKinds ?? []).slice(0, 2).map((kind) => (
@@ -1199,6 +1368,7 @@ export function ChatSessionSidebar({
                     {session.automationDeleted ? 'Source deleted' : 'Automation'}
                   </span>
                 ) : null}
+                <SessionStatus session={session} isRunning={isRunning} />
               </div>
             )}
           </button>
@@ -1206,10 +1376,9 @@ export function ChatSessionSidebar({
         {!isEditing && !isRunning && activeContextSessionId !== session.id ? (
           <div
             className={cn(
-              'absolute inset-y-0 z-20 flex items-center gap-0.5 rounded-r-[10px] pl-12 pr-1',
+              'sidebar-row-actions absolute inset-y-0 z-20 flex items-center gap-0.5 rounded-r-[10px] pr-1',
               actionPadClass,
-              'opacity-0 transition-opacity duration-150 group-hover:opacity-100 focus-within:opacity-100',
-              isActive ? hoverFromActive : hoverFromIdle
+              'opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100'
             )}
           >
             <Button
@@ -1218,6 +1387,7 @@ export function ChatSessionSidebar({
               size="icon-xs"
               className="text-muted-foreground hover:bg-transparent hover:text-foreground active:bg-transparent dark:hover:bg-transparent"
               aria-label={session.isPinned ? 'Unpin session' : 'Pin session'}
+              title={session.isPinned ? 'Unpin chat' : 'Pin chat'}
               onMouseDown={(e) => e.preventDefault()}
               onClick={(e) => {
                 e.preventDefault()
@@ -1241,6 +1411,7 @@ export function ChatSessionSidebar({
               size="icon-xs"
               className="text-muted-foreground hover:bg-transparent hover:text-foreground active:bg-transparent dark:hover:bg-transparent"
               aria-label="Archive session"
+              title="Archive chat"
               onMouseDown={(e) => e.preventDefault()}
               onClick={(e) => {
                 e.preventDefault()
@@ -1262,28 +1433,35 @@ export function ChatSessionSidebar({
       </div>
     )
 
-    if (!embedded) return <div key={session.id}>{row}</div>
+    if (!embedded)
+      return (
+        <AnimatedSessionRow key={session.id} sessionId={session.id}>
+          {row}
+        </AnimatedSessionRow>
+      )
 
     const hoverOpen =
       activeContextSessionId === null && hoveredSessionId === session.id && !isEditing
     return (
-      <Popover
-        key={session.id}
-        open={hoverOpen}
-        onOpenChange={(open) => {
-          if (!open) setHoveredSessionId((current) => (current === session.id ? null : current))
-        }}
-      >
-        <PopoverAnchor asChild>{row}</PopoverAnchor>
-        {hoverOpen ? <SessionMetadataHoverContent session={session} /> : null}
-      </Popover>
+      <AnimatedSessionRow key={session.id} sessionId={session.id}>
+        <Popover
+          open={hoverOpen}
+          onOpenChange={(open) => {
+            if (!open) setHoveredSessionId((current) => (current === session.id ? null : current))
+          }}
+        >
+          <PopoverAnchor asChild>{row}</PopoverAnchor>
+          {hoverOpen ? <SessionMetadataHoverContent session={session} /> : null}
+        </Popover>
+      </AnimatedSessionRow>
     )
   }
 
   return (
     <div
+      onKeyDown={embedded ? undefined : handleSidebarNavigationKey}
       className={cn(
-        'flex min-h-0 flex-col',
+        'vestry-sidebar flex min-h-0 flex-col',
         embedded ? 'flex-1 bg-transparent' : 'h-full bg-white'
       )}
     >
@@ -1303,37 +1481,51 @@ export function ChatSessionSidebar({
         </div>
       ) : null}
 
-      {!isLoading && pinnedSessions.length > 0 ? (
-        <div className="shrink-0 pt-1">
-          <PinnedSessionGroup
-            sessions={pinnedSessions}
-            embedded={embedded}
-            renderSessionRow={(session) => renderSessionRow(session, true)}
-          />
-        </div>
-      ) : null}
-
-      {ordinaryHeader ? (
-        <div className={cn('shrink-0', pinnedSessions.length > 0 ? 'mt-2' : 'pt-1')}>
-          {ordinaryHeader}
-        </div>
-      ) : null}
-
       <div
+        ref={scrollRef}
+        data-sidebar-chat-scroll
         className="min-h-0 flex-1 overflow-y-auto scrollbar-hide"
         onWheelCapture={dismissHoverForScroll}
-        onScroll={dismissHoverForScroll}
+        onScroll={(event) => {
+          dismissHoverForScroll()
+          if (!scrollStorageKey) return
+          try {
+            window.sessionStorage.setItem(scrollStorageKey, String(event.currentTarget.scrollTop))
+          } catch {
+            /* Optional scroll restoration. */
+          }
+        }}
       >
+        <AnimatePresence initial={false}>
+          {!isLoading && pinnedSessions.length > 0 ? (
+            <AnimatedSessionGroup key="pinned" className="pt-1">
+              <CollapsibleSessionGroup
+                group={{ key: 'pinned', label: 'Pinned', sessions: pinnedSessions }}
+                index={0}
+                embedded={embedded}
+                collapsed={collapsedGroupKeys.includes('pinned')}
+                expanded={expandedGroupKeys.includes('pinned')}
+                onToggle={() => toggleSessionGroup('pinned')}
+                onExpandToggle={() => toggleGroupExpansion('pinned')}
+                renderSessionRow={renderSessionRow}
+              />
+            </AnimatedSessionGroup>
+          ) : null}
+        </AnimatePresence>
+        {ordinaryHeader ? (
+          <div className={cn('shrink-0', pinnedSessions.length > 0 ? 'mt-3' : 'pt-2')}>
+            {ordinaryHeader}
+          </div>
+        ) : null}
         <div
           className={cn(
             'flex flex-col gap-0',
             !ordinaryHeader && pinnedSessions.length === 0 && 'pt-1'
           )}
         >
-          <div
+          <SidebarDisclosure
             id={ordinaryHeader ? 'app-sidebar-chat-list' : undefined}
-            hidden={ordinaryListCollapsed}
-            className={cn('flex flex-col', ordinaryListCollapsed && 'hidden')}
+            open={!ordinaryListCollapsed}
           >
             {isLoading ? (
               ['w-[68%]', 'w-[52%]', 'w-[61%]', 'w-[44%]', 'w-[57%]'].map((width) => (
@@ -1375,33 +1567,41 @@ export function ChatSessionSidebar({
               </div>
             ) : filteredSessions.length === 0 ? (
               <div className={cn('py-8 text-center', embedded ? 'px-2.5' : 'px-6 py-12')}>
-                <p className="text-[12px] font-light text-zinc-300">No sessions found</p>
+                <p className="text-[12px] font-normal text-zinc-500">
+                  {searchQuery || dateFilter !== 'all' || tagFilter !== 'all'
+                    ? 'No chats match these filters'
+                    : 'No sessions found'}
+                </p>
               </div>
-            ) : (
-              <div className="flex flex-col">
-                {sessionGroups.map((group, index) => (
-                  <CollapsibleSessionGroup
-                    key={group.key}
-                    group={group}
-                    index={index}
-                    embedded={embedded}
-                    collapsed={collapsedGroupKeys.has(group.key)}
-                    onToggle={() => toggleSessionGroup(group.key)}
-                    renderSessionRow={(session) => renderSessionRow(session)}
-                  />
+            ) : null}
+            <div className="flex flex-col">
+              <AnimatePresence initial={false}>
+                {(!isLoading ? sessionGroups : []).map((group, index) => (
+                  <AnimatedSessionGroup key={group.key}>
+                    <CollapsibleSessionGroup
+                      group={group}
+                      index={index}
+                      embedded={embedded}
+                      collapsed={collapsedGroupKeys.includes(group.key)}
+                      expanded={expandedGroupKeys.includes(group.key)}
+                      onToggle={() => toggleSessionGroup(group.key)}
+                      onExpandToggle={() => toggleGroupExpansion(group.key)}
+                      renderSessionRow={(session) => renderSessionRow(session)}
+                    />
+                  </AnimatedSessionGroup>
                 ))}
-              </div>
-            )}
-          </div>
+              </AnimatePresence>
+            </div>
+          </SidebarDisclosure>
         </div>
       </div>
 
       {webContextMenu ? (
         <DropdownMenu
-          open
+          open={webContextMenu.open}
           modal={false}
           onOpenChange={(open) => {
-            if (!open) setWebContextMenu(null)
+            setWebContextMenu((current) => (current ? { ...current, open } : null))
           }}
         >
           <DropdownMenuTrigger asChild>
@@ -1413,24 +1613,52 @@ export function ChatSessionSidebar({
             />
           </DropdownMenuTrigger>
           <DropdownMenuContent
+            className={cn(
+              'sidebar-context-menu w-[174px] p-0 data-[state=open]:animate-none data-[state=closed]:animate-none',
+              vestrySelectionMenuShellClassName,
+              'pt-1 pb-1'
+            )}
             aria-label="Session actions"
+            aria-hidden={!webContextMenu.open || undefined}
+            inert={!webContextMenu.open}
             side="right"
             align="start"
             sideOffset={3}
             collisionPadding={8}
-            onCloseAutoFocus={(event) => event.preventDefault()}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault()
+              if (editingSessionId === webContextMenu.session.id) return
+              const rows = Array.from(
+                scrollRef.current?.querySelectorAll<HTMLElement>('[data-session-row]') ?? []
+              )
+              const row = rows.find(
+                (candidate) =>
+                  candidate.dataset.sessionRow === webContextMenu.session.id &&
+                  !candidate.closest('[inert], [aria-hidden="true"]')
+              )
+              const target =
+                row?.querySelector<HTMLButtonElement>('[data-sidebar-destination]') ??
+                webContextMenu.returnFocus
+              if (target?.isConnected && !target.closest('[inert], [aria-hidden="true"]'))
+                target.focus()
+            }}
           >
-            <DropdownMenuItem onSelect={() => void onSessionSelect(webContextMenu.session.id)}>
+            <DropdownMenuItem
+              className={cn(vestrySelectionMenuOptionClassName, 'py-0 focus:bg-zinc-100/90')}
+              onSelect={() => void onSessionSelect(webContextMenu.session.id)}
+            >
               Open chat
             </DropdownMenuItem>
             <DropdownMenuItem
+              className={cn(vestrySelectionMenuOptionClassName, 'py-0 focus:bg-zinc-100/90')}
               disabled={runningSessionIds.has(webContextMenu.session.id)}
               onSelect={() => beginRename(webContextMenu.session)}
             >
               Rename
             </DropdownMenuItem>
-            <DropdownMenuSeparator />
+            <VestrySelectionMenuSeparator />
             <DropdownMenuItem
+              className={cn(vestrySelectionMenuOptionClassName, 'py-0 focus:bg-zinc-100/90')}
               disabled={runningSessionIds.has(webContextMenu.session.id)}
               onSelect={() =>
                 void updateSessionOrganization(webContextMenu.session, {
@@ -1441,6 +1669,7 @@ export function ChatSessionSidebar({
               {webContextMenu.session.isPinned ? 'Unpin' : 'Pin'}
             </DropdownMenuItem>
             <DropdownMenuItem
+              className={cn(vestrySelectionMenuOptionClassName, 'py-0 focus:bg-zinc-100/90')}
               disabled={runningSessionIds.has(webContextMenu.session.id)}
               onSelect={() =>
                 void updateSessionOrganization(webContextMenu.session, { is_archived: true })
@@ -1448,8 +1677,9 @@ export function ChatSessionSidebar({
             >
               Archive
             </DropdownMenuItem>
-            <DropdownMenuSeparator />
+            <VestrySelectionMenuSeparator />
             <DropdownMenuItem
+              className={cn(vestrySelectionMenuOptionClassName, 'py-0 focus:bg-zinc-100/90')}
               disabled={runningSessionIds.has(webContextMenu.session.id)}
               onSelect={() => void removeSession(webContextMenu.session.id)}
             >

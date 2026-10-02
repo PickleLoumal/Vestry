@@ -93,7 +93,16 @@ export const CanonicalLiteralSchema = z
 
 const CanonicalQuantityShape = {
   decimal_value: DecimalString,
-  dimension: z.enum(['currency', 'duration', 'percentage', 'ratio', 'rate', 'count', 'scalar', 'shares']),
+  dimension: z.enum([
+    'currency',
+    'duration',
+    'percentage',
+    'ratio',
+    'rate',
+    'count',
+    'scalar',
+    'shares',
+  ]),
   canonical_unit: Id,
   currency: z
     .string()
@@ -109,7 +118,16 @@ const CanonicalQuantityShape = {
   aggregation: OptionalNullableId,
   scenario_id: OptionalNullableId,
   semantic_key: QuantitySemanticKeySchema.nullable().optional().default(null),
-  semantic_role: z.enum(['observation', 'goal_threshold', 'policy_threshold', 'formula_constant', 'conversion_factor']).optional().default('observation'),
+  semantic_role: z
+    .enum([
+      'observation',
+      'goal_threshold',
+      'policy_threshold',
+      'formula_constant',
+      'conversion_factor',
+    ])
+    .optional()
+    .default('observation'),
 } satisfies Record<keyof GeneratedCanonicalQuantity, z.ZodTypeAny>
 
 export const CanonicalQuantitySchema = z
@@ -135,7 +153,7 @@ export const CanonicalQuantitySchema = z
 export const SourceRecordSchema = z
   .object({
     source_id: Id,
-    source_kind: z.enum(['quant', 'calc', 'market', 'ledger', 'web', 'user']),
+    source_kind: z.enum(['quant', 'calc', 'market', 'ledger', 'web', 'user', 'document']),
     title: Id,
     source_revision: Id,
     captured_at: OptionalNullableString,
@@ -150,10 +168,15 @@ const EvidenceItemShape = {
   origin_run_id: Id,
   origin_call_id: Id,
   tool_name: Id,
-  source: z.enum(['quant', 'calc', 'market', 'ledger', 'web', 'user']),
+  source: z.enum(['quant', 'calc', 'market', 'ledger', 'web', 'user', 'document']),
   kind: z.enum(['fact', 'quote', 'observation', 'calculation']),
   label: Id,
   display_value: Id,
+  presentation: z
+    .object({ value: Id, amounts: z.record(z.string()) })
+    .strict()
+    .nullable()
+    .optional(),
   quantity: CanonicalQuantitySchema.nullable().optional().default(null),
   literal: CanonicalLiteralSchema.nullable().optional().default(null),
   source_revision: Id,
@@ -626,6 +649,13 @@ export type LiteralSemanticKey = z.infer<typeof LiteralSemanticKeySchema>
 export type CanonicalLiteral = z.infer<typeof CanonicalLiteralSchema>
 export type SourceRecord = z.infer<typeof SourceRecordSchema>
 export type EvidenceItem = z.infer<typeof EvidenceItemSchema>
+
+/** Read server-authored presentation; never parse, round or convert money here. */
+export const evidenceDisplayValue = (item: EvidenceItem | undefined): string =>
+  item?.presentation?.value ?? item?.display_value ?? ''
+
+export const evidenceAmountDisplay = (item: EvidenceItem, key: string): string | null =>
+  item.presentation?.amounts[key] ?? null
 export type EvidenceSpan = z.infer<typeof EvidenceSpanSchema>
 export type AnswerDocument = z.infer<typeof AnswerDocumentSchema>
 export type AtomicClaim = z.infer<typeof AtomicClaimSchema>
@@ -660,6 +690,69 @@ export const parseAttributedAnswer = (value: unknown): AttributedAnswer => {
     throw new ProtocolViolation('Invalid attributed answer contract', parsed.error.issues)
   }
   return parsed.data
+}
+
+/** Copy the same server-formatted values as the renderer, keeping proof text intact. */
+export const attributedAnswerDisplayText = (answer: AttributedAnswer): string => {
+  const evidence = new Map(answer.attribution.evidence.map((item) => [item.evidence_id, item]))
+  const inlines = (nodes: InlineNode[]): string =>
+    nodes
+      .map((node) =>
+        node.type === 'evidence_value'
+          ? evidenceDisplayValue(evidence.get(node.evidence_id))
+          : inlineText(node, evidence)
+      )
+      .join('')
+  const blocks = (items: AnswerBlock[]): string =>
+    items
+      .map((block): string => {
+        if (block.type === 'paragraph' || block.type === 'heading' || block.type === 'notice')
+          return inlines(block.inlines)
+        if (block.type === 'table')
+          return [block.header, ...block.rows]
+            .map((row) => row.map((cell) => inlines(cell.inlines)).join('\t'))
+            .join('\n')
+        if (block.type === 'list') return block.items.map((item) => blocks(item.blocks)).join('\n')
+        if (block.type === 'blockquote') return blocks(block.blocks)
+        if (block.type === 'code_block' || block.type === 'math_block') return block.value
+        return ''
+      })
+      .filter(Boolean)
+      .join('\n\n')
+  return blocks(answer.document.blocks) || answer.document.plain_text
+}
+
+/** Project only bound value leaves; raw quotations and proof offsets stay unchanged. */
+export const attributedAnswerDisplaySpans = (answer: AttributedAnswer): Map<string, string> => {
+  const evidence = new Map(answer.attribution.evidence.map((item) => [item.evidence_id, item]))
+  const containers = new Map<string, InlineNode[]>()
+  walkBlocks(answer.document.blocks, (block) => {
+    for (const container of blockInlineContainers(block))
+      containers.set(container.containerId, container.inlines)
+  })
+  const spans = [...answer.attribution.answer_spans, ...answer.attribution.sentence_spans]
+  return new Map(
+    spans.map((span) => {
+      const leaves = containers.get(span.start.container_id) ?? []
+      const first = leaves.findIndex((leaf) => leaf.node_id === span.start.leaf_id)
+      const last = leaves.findIndex((leaf) => leaf.node_id === span.end.leaf_id)
+      if (first < 0 || last < first)
+        throw new ProtocolViolation(`Invalid display span ${span.span_id}`)
+      const text = leaves
+        .slice(first, last + 1)
+        .map((leaf, index) => {
+          const source = inlineText(leaf, evidence)
+          const size = new TextEncoder().encode(source).length
+          const start = index === 0 ? span.start.utf8_offset : 0
+          const end = index === last - first ? span.end.utf8_offset : size
+          if (leaf.type === 'evidence_value' && start === 0 && end === size)
+            return evidenceDisplayValue(evidence.get(leaf.evidence_id))
+          return sliceUtf8(source, start, end) ?? ''
+        })
+        .join('')
+      return [span.span_id, text]
+    })
+  )
 }
 
 /**

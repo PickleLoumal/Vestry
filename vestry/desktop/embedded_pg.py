@@ -1,6 +1,6 @@
 """Embedded PostgreSQL lifecycle for the desktop app.
 
-Runs a private PostgreSQL instance (with pgvector, pg_trgm, and pgcrypto)
+Runs a private PostgreSQL instance (with pg_trgm and pgcrypto)
 out of the user's application-support directory. Binaries are resolved from, in
 order: the ``VESTRY_PG_BIN`` env var (packaged app ships them in
 Resources/pgbin), the ``pgembed`` wheel, or a system/Homebrew install as a

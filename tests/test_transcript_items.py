@@ -334,7 +334,7 @@ def test_context_checkpoint_round_trips_replacement_history() -> None:
 
 def test_response_items_reject_unknown_fields_and_roles() -> None:
     with pytest.raises(ValidationError):
-        ModelResponseItem(role="developer", content="x")
+        ModelResponseItem(role="tool", content="x")
 
     with pytest.raises(ValidationError):
         ModelResponseItem(role="user", content="x", unexpected=True)

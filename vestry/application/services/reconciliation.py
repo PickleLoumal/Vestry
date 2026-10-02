@@ -225,6 +225,22 @@ class AccountReconciliationService(LedgerRepositoryBase):
         )
         return locked.get(account.id)
 
+    async def preview_target_balance(
+        self, *, account_id: str, target_balance: str
+    ) -> dict[str, str]:
+        snapshot = await self.get_target_balance_snapshot(account_id=account_id)
+        target = self._parse_currency_amount(
+            target_balance, currency=snapshot.currency, field_name="target_balance"
+        )
+        difference = quantize_currency_amount(
+            target - Decimal(snapshot.current_balance), snapshot.currency
+        )
+        return {
+            "amount": format(abs(difference), "f"),
+            "direction": "increase" if difference >= 0 else "decrease",
+            "current_balance": snapshot.current_balance,
+        }
+
     async def get_target_balance_snapshot(
         self,
         *,

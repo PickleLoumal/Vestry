@@ -1074,7 +1074,7 @@ describe('CsvImportReviewWorkspace', () => {
     })
 
     render(<CsvImportReviewWorkspace session={makeSession()} onSessionChange={vi.fn()} />)
-    await screen.findByRole('button', { name: 'Apply 1 fix' })
+    await screen.findByRole('button', { name: 'Apply 1 row' })
     fireEvent.click(screen.getByRole('button', { name: 'Review row 1: Coffee' }))
     fireEvent.click(await screen.findByLabelText('Reject AI category Dining'))
 
@@ -1158,7 +1158,7 @@ describe('CsvImportReviewWorkspace', () => {
     })
     expect(getCsvImport).not.toHaveBeenCalled()
     expect(getCsvImportRows).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole('button', { name: 'Apply 1 fix' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Apply 1 row' })).toBeEnabled()
     expect(
       screen.getByLabelText('Accept AI category Dining for this review scope')
     ).toBeInTheDocument()
@@ -1703,7 +1703,7 @@ describe('CsvImportReviewWorkspace', () => {
 
     render(<CsvImportReviewWorkspace session={makeSession()} onSessionChange={vi.fn()} />)
 
-    expect(await screen.findByRole('button', { name: 'Apply 1 fix' })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: 'Apply 1 row' })).toBeEnabled()
     expect(screen.getByLabelText('Select row 1: Coffee')).toHaveAttribute('aria-checked', 'true')
     fireEvent.click(screen.getByRole('button', { name: 'Review row 1: Coffee' }))
     expect(
@@ -1738,7 +1738,7 @@ describe('CsvImportReviewWorkspace', () => {
       />
     )
 
-    expect(await screen.findByRole('button', { name: 'Apply 1 fix' })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: 'Apply 1 row' })).toBeEnabled()
     rerender(
       <CsvImportReviewWorkspace
         session={makeSession({ version: 5 })}
@@ -1804,33 +1804,46 @@ describe('CsvImportReviewWorkspace', () => {
       updated_at: '2026-07-18T10:00:01Z',
     }
     const updatedSession = makeSession({ version: 5 })
-    vi.mocked(getCsvImportRows).mockResolvedValue(page([readyRow, needsUserRow]))
+    let applied = false
+    const appliedRow = {
+      ...readyRow,
+      ai_resolution_status: 'accepted' as const,
+      suggestions: [],
+      category: { id: 'category-1', name: 'Dining', path: ['Dining'], type: 'expense' as const },
+    }
+    vi.mocked(getCsvImportRows).mockImplementation(async () =>
+      page([applied ? appliedRow : readyRow, needsUserRow])
+    )
+    vi.mocked(getCsvImportRowsBatch).mockResolvedValue([appliedRow, needsUserRow])
     vi.mocked(startCsvReviewResolution).mockResolvedValue(run)
     const acceptedResult = acceptedResolutionResult({
       runId: run.id,
       items: [suggestion],
       rowStatuses: { [readyRow.id]: 'accepted' },
     })
-    vi.mocked(acceptCsvReviewResolutionItems).mockResolvedValue({
-      session: updatedSession,
-      receipt: {
-        id: 'receipt-mixed',
-        session_id: 'import-1',
-        idempotency_key: 'csv-review-test-batch',
-        requested_item_ids: [suggestion.id],
-        before_version: 4,
-        after_version: 5,
-        units: [
-          {
-            key: suggestion.id,
-            item_ids: [suggestion.id],
-            status: 'accepted',
-            result: acceptedResult,
-            detail: null,
-          },
-        ],
-        created_at: '2026-08-08T10:00:00Z',
-      },
+    vi.mocked(acceptCsvReviewResolutionItems).mockImplementation(async () => {
+      applied = true
+      return {
+        session: updatedSession,
+        receipt: {
+          id: 'receipt-mixed',
+          session_id: 'import-1',
+          idempotency_key: 'csv-review-test-batch',
+          requested_item_ids: [suggestion.id],
+          before_version: 4,
+          after_version: 5,
+          units: [
+            {
+              key: suggestion.id,
+              item_ids: [suggestion.id],
+              status: 'accepted',
+              result: acceptedResult,
+              detail: null,
+            },
+          ],
+          created_at: '2026-08-08T10:00:00Z',
+        },
+      }
     })
 
     render(<CsvImportReviewWorkspace session={makeSession()} onSessionChange={vi.fn()} />)
@@ -1839,7 +1852,7 @@ describe('CsvImportReviewWorkspace', () => {
     fireEvent.click(screen.getByLabelText('Select row 2: Needs a manual category'))
     fireEvent.click(screen.getByRole('button', { name: 'Intelligence Resolve' }))
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Apply 1 fix' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply 1 row' }))
 
     await waitFor(() =>
       expect(acceptCsvReviewResolutionItems).toHaveBeenCalledWith(
@@ -1852,9 +1865,70 @@ describe('CsvImportReviewWorkspace', () => {
       )
     )
     await waitFor(() => {
-      expect(screen.getByLabelText('Select row 1: Coffee')).not.toBeChecked()
+      expect(screen.getByLabelText('Select row 1: Coffee')).toBeChecked()
       expect(screen.getByLabelText('Select row 2: Needs a manual category')).toBeChecked()
+      expect(screen.getByLabelText('AI fixes applied')).toBeInTheDocument()
     })
+  })
+
+  it('counts selected rows and clears rejected overlays even without a version change', async () => {
+    const row = makeRow({ id: 'row-stale-batch', category: null })
+    const category = categoryResolutionItem({
+      id: 'category-fix',
+      runId: 'run-stale-batch',
+      rowId: row.id,
+    })
+    const currency: CsvReviewResolutionItem = {
+      ...category,
+      id: 'currency-fix',
+      capability_id: 'source_account_currency',
+      action: { kind: 'set_currency', currency: 'HKD' },
+    }
+    const items = [category, currency]
+    const run = readyResolutionRun({ id: 'run-stale-batch', rowIds: [row.id], items })
+    const stale = { ...row, ai_resolution_status: 'stale' as const, suggestions: [] }
+    let applied = false
+    vi.mocked(getCsvImportRows).mockImplementation(async () => page([applied ? stale : row]))
+    vi.mocked(getCsvImportRowsBatch).mockResolvedValue([stale])
+    vi.mocked(startCsvReviewResolution).mockResolvedValue(run)
+    vi.mocked(acceptCsvReviewResolutionItems).mockImplementation(async () => {
+      applied = true
+      return {
+        session: makeSession(),
+        receipt: {
+          id: 'stale-receipt',
+          session_id: 'import-1',
+          idempotency_key: 'test',
+          requested_item_ids: items.map((item) => item.id),
+          before_version: 4,
+          after_version: 4,
+          units: items.map((item) => ({
+            key: item.id,
+            item_ids: [item.id],
+            status: 'stale' as const,
+            result: null,
+            detail: 'Source changed',
+          })),
+          created_at: '2026-09-29T10:00:00Z',
+        },
+      }
+    })
+    render(<CsvImportReviewWorkspace session={makeSession()} onSessionChange={vi.fn()} />)
+    fireEvent.click(await screen.findByLabelText('Select row 1: Coffee'))
+    fireEvent.click(screen.getByRole('button', { name: 'Intelligence Resolve' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply 1 row' }))
+    await waitFor(() =>
+      expect(acceptCsvReviewResolutionItems).toHaveBeenCalledWith(
+        'import-1',
+        expect.objectContaining({ item_ids: ['category-fix', 'currency-fix'] })
+      )
+    )
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Intelligence Resolve' })).toBeEnabled()
+    )
+    expect(getCsvImportRowsBatch).toHaveBeenCalledWith('import-1', [row.id])
+    expect(screen.queryByText('Changed')).not.toBeInTheDocument()
+    expect(screen.queryByText(/fixes need another review/)).not.toBeInTheDocument()
   })
 
   it('keeps selected rows visible and dimmed after they leave the active filter', async () => {

@@ -6,7 +6,7 @@ Run by the Electron main process as the single backend sidecar:
 
 Boot sequence:
 
-1. Provision/start embedded PostgreSQL (pgvector) under ``<home>/pgdata``.
+1. Provision/start embedded PostgreSQL under ``<home>/pgdata``.
 2. Create ``vestry_ledger`` / ``vestry_rag`` databases + extensions.
 3. Export the environment expected by ``vestry.config.Settings``
    (``VESTRY_RUNTIME_MODE=local_app``, local DSNs, session secret, ...).
@@ -46,13 +46,13 @@ from vestry.desktop.embedded_pg import (
     EmbeddedPostgres,
     EmbeddedPostgresError,
 )
-from vestry.desktop.sentry import scrub_sentry_event
+from vestry.desktop.sentry import scrub_sentry_breadcrumb, scrub_sentry_event
 
 _STARTUP_MONOTONIC_ENV = "VESTRY_DESKTOP_STARTED_AT_MONOTONIC"
 DEFAULT_API_PORT = 8642
 DEFAULT_PG_PORT = 5842
 LEDGER_DB_NAME = "vestry_ledger"
-RAG_DB_NAME = "vestry_rag"
+RUNTIME_DB_NAME = "vestry_rag"
 _STATIC_ROOT_ENV = "VESTRY_DESKTOP_STATIC_ROOT"
 _NO_SPA_ENV = "VESTRY_DESKTOP_NO_SPA"
 _PARENT_PIPE_ENV = "VESTRY_DESKTOP_PARENT_PIPE"
@@ -63,23 +63,39 @@ def _init_sentry() -> None:
     dsn = os.environ.get("SENTRY_DSN", "").strip()
     if not dsn:
         return
+    import logging
+
     import sentry_sdk
+    from sentry_sdk.integrations.logging import LoggingIntegration
+
+    from vestry.infrastructure.sentry_telemetry import (
+        sample_runtime_trace,
+        scrub_sentry_log,
+    )
 
     sentry_sdk.init(
         dsn=dsn,
         environment=os.environ.get("SENTRY_ENVIRONMENT", "beta"),
         release=os.environ.get("SENTRY_RELEASE") or None,
+        # Recovered provider failures and runtime degradations are warnings.
+        integrations=[LoggingIntegration(event_level=logging.WARNING, sentry_logs_level=None)],
+        sample_rate=1.0,
         auto_session_tracking=False,
-        enable_logs=False,
+        enable_logs=True,
         profiles_sample_rate=0,
         send_client_reports=False,
         send_default_pii=False,
-        traces_sample_rate=0,
+        traces_sampler=sample_runtime_trace,
+        trace_propagation_targets=[],
         include_local_variables=False,
+        attach_stacktrace=True,
         max_request_body_size="never",
         max_breadcrumbs=100,
         max_value_length=16384,
         before_send=scrub_sentry_event,
+        before_breadcrumb=scrub_sentry_breadcrumb,
+        before_send_transaction=scrub_sentry_event,
+        before_send_log=scrub_sentry_log,
     )
 
 
@@ -163,13 +179,14 @@ def _ensure_provider_credential_key(home: Path) -> str:
 def _export_environment(
     home: Path,
     ledger_dsn: str | None,
-    rag_dsn: str | None,
+    runtime_dsn: str | None,
 ) -> None:
     env = os.environ
     cache_root = home / "cache"
     runtime_directories = {
         "VESTRY_USER_UPLOAD_ROOT": home / "uploads",
         "VESTRY_AUTOMATION_ROOT": home / "automations",
+        "VESTRY_MEMORY_ROOT": home / "memory",
         "MPLCONFIGDIR": cache_root / "matplotlib",
         "XDG_CACHE_HOME": cache_root / "xdg",
         "NUMBA_CACHE_DIR": cache_root / "numba",
@@ -182,8 +199,8 @@ def _export_environment(
     env.setdefault("VESTRY_DATA_HOME", str(home))
     if ledger_dsn:
         env["LEDGER_DB_LOCAL_DSN"] = ledger_dsn
-    if rag_dsn:
-        env["RAG_DB_LOCAL_DSN"] = rag_dsn
+    if runtime_dsn:
+        env["RUNTIME_DB_LOCAL_DSN"] = runtime_dsn
     env.setdefault("VESTRY_SESSION_SECRET", _ensure_session_secret(home))
     env.setdefault(
         "VESTRY_PROVIDER_CREDENTIAL_KEY",
@@ -344,7 +361,7 @@ def main(argv: list[str] | None = None) -> int:
     _init_sentry()
 
     ledger_dsn: str | None = None
-    rag_dsn: str | None = None
+    runtime_dsn: str | None = None
     postgres: EmbeddedPostgres | None = None
     existing_installation = (home / "pgdata" / "PG_VERSION").exists()
 
@@ -359,9 +376,8 @@ def main(argv: list[str] | None = None) -> int:
         atexit.register(postgres.stop)
 
         postgres.ensure_database(runtime, LEDGER_DB_NAME)
-        postgres.ensure_database(runtime, RAG_DB_NAME)
-        postgres.ensure_extension(runtime, RAG_DB_NAME, "vector")
-        if not postgres.ensure_extension(runtime, RAG_DB_NAME, "pgcrypto"):
+        postgres.ensure_database(runtime, RUNTIME_DB_NAME)
+        if not postgres.ensure_extension(runtime, RUNTIME_DB_NAME, "pgcrypto"):
             print(
                 "VESTRY_DESKTOP_FATAL stage=postgres "
                 "error=required extension pgcrypto is unavailable in vestry_rag",
@@ -375,7 +391,7 @@ def main(argv: list[str] | None = None) -> int:
                 flush=True,
             )
             return 1
-        if not postgres.ensure_extension(runtime, RAG_DB_NAME, "pg_trgm"):
+        if not postgres.ensure_extension(runtime, RUNTIME_DB_NAME, "pg_trgm"):
             print(
                 "VESTRY_DESKTOP_FATAL stage=postgres "
                 "error=required extension pg_trgm is unavailable in vestry_rag",
@@ -384,7 +400,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
 
         ledger_dsn = runtime.dsn(LEDGER_DB_NAME)
-        rag_dsn = runtime.dsn(RAG_DB_NAME)
+        runtime_dsn = runtime.dsn(RUNTIME_DB_NAME)
         _announce(
             "VESTRY_DESKTOP_PG_READY",
             port=runtime.port,
@@ -403,7 +419,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
-    _export_environment(home, ledger_dsn, rag_dsn)
+    _export_environment(home, ledger_dsn, runtime_dsn)
 
     snapshot: Path | None = None
     if postgres is not None:

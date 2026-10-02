@@ -17,7 +17,6 @@ from vestry.ledger.models import (
 from vestry.ledger.repositories.account import (
     LedgerAccountRepository,
     _normalize_credit_card_payload,
-    compute_credit_card_statement_summary,
     current_credit_card_statement_window,
 )
 from vestry.ledger.services.account_balance_view import AccountBalanceView
@@ -65,7 +64,8 @@ async def test_account_create_router_forwards_opening_balance_date() -> None:
                 "opening_balance_as_of": kwargs["opening_balance_as_of"],
                 "account_role": kwargs["account_type"],
                 "include_net_worth": kwargs["include_net_worth"],
-                "is_liquid": kwargs["is_liquid"],
+                "liquidity_class": kwargs["liquidity_class"],
+                "debt_class": kwargs["debt_class"],
                 "notes": kwargs["notes"],
                 "card_network": kwargs["card_network"],
                 "card_last4": kwargs["card_last4"],
@@ -269,7 +269,9 @@ async def test_account_deletion_blocks_confirmed_but_not_derived_card_statements
     )
 
     assert session.statement is not None
-    assert "credit_card_statements.is_confirmed IS true" in str(session.statement)
+    assert "credit_card_statements.confirmed_balance IS NOT NULL" in str(
+        session.statement
+    )
     assert "postings.account_id =" in str(session.statement)
 
 
@@ -442,10 +444,28 @@ def test_credit_card_statement_api_schemas() -> None:
         due_date=date(2026, 6, 8),
         previous_balance=0,
         new_charges=2000,
+        new_charges_display=-2000,
         payments_credits=0,
         statement_balance=2000,
         minimum_payment_due=500,
         paid_amount=0,
+        minimum_remaining_due=500,
+        full_payment_available=True,
+        minimum_payment_available=True,
+        later_applied_amount=0,
+        previous_balance_display=0,
+        carry_forward_balance=-2000,
+        carry_forward_kind="owing",
+        activity_amounts={},
+        credit_activity_total=0,
+        correction_activity_total=0,
+        cash_paid_amount=0,
+        effective_paid_amount=0,
+        statement_credit_amount=0,
+        balance_correction_amount=0,
+        signed_remainder=2000,
+        remaining_due=2000,
+        settlement_remaining_due=2000,
         payment_progress_label="0% paid",
         payment_progress_kind="paid",
         payment_progress_paid_percent=0,
@@ -476,7 +496,6 @@ def test_credit_card_statement_api_schemas() -> None:
         custom_amount=1500,
         funding_account_id="account-2",
         funding_amount=200,
-        over_under_decision="carry",
         idempotency_key="statement-payment-0001",
     )
 
@@ -490,7 +509,6 @@ def test_credit_card_statement_api_schemas() -> None:
     assert carry_request.disabled is True
     assert payment.mode == "custom"
     assert payment.funding_amount == 200
-    assert payment.over_under_decision == "carry"
     assert payment.idempotency_key == "statement-payment-0001"
 
 
@@ -887,93 +905,6 @@ def test_account_repo_counts_remaining_installments_in_credit_exposure() -> None
     assert payload["credit_card"]["total_exposure_amount"] == pytest.approx(6046.69)
     assert payload["credit_card"]["available_credit"] == pytest.approx(3953.31)
     assert payload["credit_card"]["utilization_pct"] == pytest.approx(60.4669)
-
-
-def test_credit_card_statement_summary_applies_correction_without_changing_spend() -> (
-    None
-):
-    summary = compute_credit_card_statement_summary(
-        currency="USD",
-        statement_day=16,
-        payment_due_day=8,
-        as_of=date(2026, 4, 28),
-        flows=[
-            {
-                "date": date(2026, 4, 16),
-                "card_amount_signed": Decimal("-1249.57"),
-                "card_currency": "USD",
-                "entry_kind": "expense",
-            },
-            {
-                "date": date(2026, 4, 22),
-                "card_amount_signed": Decimal("374.30"),
-                "card_currency": "USD",
-                "entry_kind": "reconciliation",
-            },
-            {
-                "date": date(2026, 4, 22),
-                "card_amount_signed": Decimal("-475.00"),
-                "card_currency": "USD",
-                "entry_kind": "subscription_charge",
-            },
-            {
-                "date": date(2026, 4, 27),
-                "card_amount_signed": Decimal("-237.50"),
-                "card_currency": "USD",
-                "entry_kind": "expense",
-            },
-        ],
-        opening_owed=Decimal("0.00"),
-        first_cycle_start=date(2026, 4, 16),
-    )
-
-    assert summary is not None
-    assert summary["next_statement_cycle_start"] == "2026-04-16"
-    assert summary["next_statement_cycle_end"] == "2026-05-16"
-    assert summary["next_statement_amount"] == pytest.approx(1587.77)
-    assert summary["next_statement_new_charges"] == pytest.approx(1962.07)
-
-
-def test_credit_card_statement_summary_includes_carryover_in_headline() -> None:
-    # Prior unpaid balance carries into the open-cycle headline (B / current
-    # balance), but "this cycle new" reflects only the open cycle's net charges.
-    summary = compute_credit_card_statement_summary(
-        currency="USD",
-        statement_day=16,
-        payment_due_day=8,
-        as_of=date(2026, 3, 1),
-        flows=[
-            {
-                "date": date(2026, 2, 20),
-                "card_amount_signed": Decimal("-150.00"),
-                "card_currency": "USD",
-                "entry_kind": "expense",
-            },
-        ],
-        opening_owed=Decimal("1000.00"),
-        first_cycle_start=date(2026, 1, 16),
-    )
-
-    assert summary is not None
-    assert summary["next_statement_cycle_start"] == "2026-02-16"
-    assert summary["next_statement_cycle_end"] == "2026-03-16"
-    assert summary["next_statement_amount"] == pytest.approx(1150.0)
-    assert summary["next_statement_new_charges"] == pytest.approx(150.0)
-
-
-def test_credit_card_statement_summary_returns_none_without_due_day() -> None:
-    assert (
-        compute_credit_card_statement_summary(
-            currency="USD",
-            statement_day=16,
-            payment_due_day=None,
-            as_of=date(2026, 4, 28),
-            flows=[],
-            opening_owed=Decimal("0.00"),
-            first_cycle_start=date(2026, 4, 16),
-        )
-        is None
-    )
 
 
 def test_credit_card_statement_window_advances_on_exact_closing_date() -> None:

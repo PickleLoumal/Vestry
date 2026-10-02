@@ -507,7 +507,7 @@ export function buildExpenseKpiBlock(
   const expense =
     typeof curMtd === 'number' && Number.isFinite(curMtd)
       ? curMtd
-      : (last?.expense ?? metrics?.avg_monthly_expense ?? 0)
+      : (last?.expense ?? Number(metrics?.avg_monthly_expense ?? 0))
   const prevExpense = typeof priMtd === 'number' && Number.isFinite(priMtd) ? priMtd : prev?.expense
   /** Prefer ledger MTD vs same calendar span last month (Quant SQL). `cash_flow` pairs latest period (partial month) with prior period (often full month) — not comparable for MoM %. */
   const momExpense =

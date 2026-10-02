@@ -100,28 +100,28 @@ check_docker_status() {
     fi
     
     # ============================================================
-    # 确保 RAG PostgreSQL (pgvector) 运行 (Memory/RAG 依赖)
+    # 确保运行时 PostgreSQL 运行（会话、用户及审批持久化）
     # ============================================================
     local RAG_PORT=5433
     if pg_isready -h localhost -p $RAG_PORT -q 2>/dev/null; then
-        echo -e "${GREEN}[RAG DB]${NC} PostgreSQL+pgvector is running on port $RAG_PORT ✓"
+        echo -e "${GREEN}[Runtime DB]${NC} PostgreSQL is running on port $RAG_PORT ✓"
     else
-        echo -e "${YELLOW}[RAG DB]${NC} Starting PostgreSQL+pgvector..."
-        if docker-compose up -d pgvector_db >/dev/null 2>&1; then
-            echo -e "${YELLOW}[RAG DB]${NC} Waiting for PostgreSQL+pgvector to be ready (up to 30s)..."
+        echo -e "${YELLOW}[Runtime DB]${NC} Starting PostgreSQL..."
+        if docker-compose up -d runtime_db >/dev/null 2>&1; then
+            echo -e "${YELLOW}[Runtime DB]${NC} Waiting for PostgreSQL to be ready (up to 30s)..."
             for i in {1..30}; do
-                if docker exec vestry-pgvector pg_isready -U vestry -d vestry_rag >/dev/null 2>&1; then
-                    echo -e "${GREEN}[RAG DB]${NC} PostgreSQL+pgvector is ready ✓"
+                if docker exec vestry-runtime-db pg_isready -U vestry -d vestry_rag >/dev/null 2>&1; then
+                    echo -e "${GREEN}[Runtime DB]${NC} PostgreSQL is ready ✓"
                     break
                 fi
                 sleep 1
             done
         else
             echo ""
-            echo -e "${RED}[RAG DB]${NC} Failed to start PostgreSQL+pgvector"
-            echo -e "${YELLOW}[RAG DB]${NC} Session history, CFO knowledge, and success-case learning will be disabled."
-            echo -e "${YELLOW}[RAG DB]${NC} To fix manually, run:"
-            echo -e "${YELLOW}         ${NC} docker-compose up -d pgvector_db"
+            echo -e "${RED}[Runtime DB]${NC} Failed to start PostgreSQL"
+            echo -e "${YELLOW}[Runtime DB]${NC} Backend startup requires the runtime database; no memory fallback is available."
+            echo -e "${YELLOW}[Runtime DB]${NC} To fix manually, run:"
+            echo -e "${YELLOW}         ${NC} docker-compose up -d runtime_db"
             echo ""
         fi
     fi

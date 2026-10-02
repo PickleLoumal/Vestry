@@ -23,6 +23,7 @@ class SandboxLayout:
     home_dir: Path
     tmp_dir: Path
     results_path: Path
+    read_only_roots: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

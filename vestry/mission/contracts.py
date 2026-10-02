@@ -61,15 +61,8 @@ class FinancialMissionStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
-class FinancialMissionNodeKind(StrEnum):
-    RESEARCH = "research"
-    COMPUTE = "compute"
-    COMPARE = "compare"
-    VERIFY = "verify"
-    SYNTHESIZE = "synthesize"
-    EVALUATE = "evaluate"
-    PUBLISH = "publish"
-    MONITOR = "monitor"
+# Descriptive step labels do not select executors, permissions or state changes.
+type FinancialMissionNodeKind = str
 
 
 class FinancialMissionNodeStatus(StrEnum):
@@ -160,10 +153,15 @@ class FinancialMissionOutcomeEvaluationPlan(_Contract):
 
 class FinancialMissionNodeDefinition(_Contract):
     node_key: str = Field(min_length=1, max_length=191)
-    kind: FinancialMissionNodeKind
-    executor: str = Field(min_length=1, max_length=191)
+    kind: FinancialMissionNodeKind = "research"
+    executor: str = Field(default="vestry", min_length=1, max_length=191)
     title: str = Field(min_length=1, max_length=500)
-    instruction: str = Field(min_length=1, max_length=12_000)
+    instruction: str = Field(
+        default_factory=lambda data: data.get("title", ""),
+        validate_default=True,
+        min_length=1,
+        max_length=12_000,
+    )
     spec: dict[str, JsonValue] = Field(
         default_factory=dict,
         description=(

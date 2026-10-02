@@ -1,7 +1,7 @@
 ---
 name: pf-tax-strategist
 display_name: Tax strategist
-version: "2"
+version: "3"
 priority: 80
 description: "Compare tax-efficient entity, compensation, deduction, investment, and timing strategies using current official rules and reproducible scenarios."
 when_to_use: "Use for entity structure, owner compensation, quarterly estimates, deduction strategy, capital gains and losses, retirement contributions, year-end planning, or audit-readiness decisions."
@@ -59,23 +59,8 @@ schedules, CSVs, or spreadsheets are sourced analysis artifacts.
 
 ## Analysis contract
 
-Use only Vestry tools for facts. Resolve searchable reads by exact name with
-`tool_search` and invoke them through `use_tool`. Every `analysis_exec` input
-must be `{name, selection, evidence_ref}`: choose `value` for one canonical
-quantity or literal, `record` for its complete evidence row, or `result` for
-the full immutable tool result. User tax facts, lots, and assumptions require
-current-turn evidence references.
-
-Each projected JSON file listed in `$VESTRY_DATA_DIR/_manifest.json` contains `{schema_version, selection, data, anchor}`. Read the files listed in `$VESTRY_DATA_DIR/_manifest.json` and inspect `anchor` for source, authority, tax year,
-currency, unit, period, and scope semantics. Publish derived values with
-`$VESTRY_RESULTS_PATH`, including unit, currency when applicable, precision, rounding,
-and comparison scope. The runtime binds the complete inherited data manifest
-and execution receipt automatically. Use any installed language or CLI that
-preserves the required numerical semantics; Python `decimal` is a suitable
-default for exact arithmetic.
-
-Continue a `running` execution with `analysis_write`; use `analysis_write` with `terminate: true` only
-when its result is no longer needed. Create files with `$VESTRY_OUTPUTS_DIR` and
-expose requested files with `$VESTRY_RESULTS_PATH`. Never install packages, invoke
-a shell or external application, access private storage, or call providers
-from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

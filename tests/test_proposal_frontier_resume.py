@@ -20,7 +20,6 @@ from tests.test_vestry_loop_lifecycle import (
     _Agent,
     _agentic_request,
     _loop,
-    _Retrieval,
     _Verifier,
 )
 from vestry.application.services.proposal_models import (
@@ -33,7 +32,7 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
     ResponseToolCall,
 )
-from vestry.infrastructure.rag.responses_loop_state_migration import (
+from vestry.infrastructure.runtime_store.responses_loop_state_migration import (
     _upgrade_proposal_completion,
 )
 from vestry.orchestrator.tool_contract import (
@@ -291,7 +290,6 @@ async def test_resume_publishes_canonical_card_without_provider_or_duplicate_wri
         if isinstance(e, RuntimeToolEnd)
     )
     result = await _loop(
-        retrieval=_Retrieval(),
         agent=_Agent(markdown=text, tool_results=records),
         verification=_Verifier(),
     ).invoke(_agentic_request("reconciled-resume"))
@@ -476,7 +474,6 @@ async def test_compaction_keeps_receipt_visible_to_provider_and_final_card(recei
         if isinstance(e, RuntimeToolEnd)
     )
     result = await _loop(
-        retrieval=_Retrieval(),
         agent=_Agent(markdown="Checked the account.", tool_results=records),
         verification=_Verifier(),
     ).invoke(_agentic_request("compacted-resume"))

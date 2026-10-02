@@ -16,7 +16,7 @@ from tests.support.model_preferences import EMPTY_MODEL_PREFERENCES_REPOSITORY
 from tests.support.responses import assistant_message_events
 from vestry.application.services.analysis import AnalysisService
 from vestry.application.services.session_history import (
-    MemorySessionHistoryBackend,
+    RuntimeSessionHistoryBackend,
     SessionHistoryUnavailable,
 )
 from vestry.application.services.session_read_state import SessionReadState
@@ -26,8 +26,9 @@ from vestry.application.services.session_titles import (
     SessionTitleService,
 )
 from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
-from vestry.infrastructure.rag.memory import MemoryService
-from vestry.infrastructure.rag.models import Interaction
+from vestry.infrastructure.clients.responses_types import ResponseCompleted
+from vestry.infrastructure.runtime_store.store import RuntimeStore
+from vestry.infrastructure.runtime_store.models import Interaction
 from vestry.presentation.dependencies import (
     CurrentUser,
     get_analysis_service,
@@ -180,6 +181,7 @@ async def test_qwen_session_title_uses_streaming_with_saved_mode(
             async def events():
                 for event in assistant_message_events("财务", "焦虑支持"):
                     yield event
+                yield ResponseCompleted(response_id="title", usage={})
 
             return events()
 
@@ -207,6 +209,7 @@ async def test_qwen_session_title_uses_streaming_with_saved_mode(
 
     assert title == "财务焦虑支持"
     assert requests[0]["stream"] is True
+    assert "max_output_tokens" not in requests[0]
     assert requests[0]["extra_body"]["provider_options"]["thinking"] is False
     assert requests[0]["model"] == "Qwen3.6-27B"
 
@@ -266,7 +269,7 @@ async def test_memory_session_history_backend_marks_manual_patch_titles_ready() 
             )
 
     memory = Memory()
-    backend = MemorySessionHistoryBackend(memory)  # type: ignore[arg-type]
+    backend = RuntimeSessionHistoryBackend(memory)  # type: ignore[arg-type]
 
     await backend.set_session_title("session-1", "Manual title", user_id="user-1")
 
@@ -291,7 +294,7 @@ async def test_session_summary_failure_raises_canonical_history_error() -> None:
     )
 
     with pytest.raises(SessionHistoryUnavailable):
-        await MemorySessionHistoryBackend(memory).get_session_summaries(  # type: ignore[arg-type]
+        await RuntimeSessionHistoryBackend(memory).get_session_summaries(  # type: ignore[arg-type]
             user_id="user-1"
         )
     memory.get_session_summaries.assert_awaited_once_with(
@@ -308,7 +311,7 @@ async def test_archived_session_summary_failure_is_not_reported_as_empty() -> No
             raise RuntimeError("summary schema unavailable")
 
     with pytest.raises(SessionHistoryUnavailable):
-        await MemorySessionHistoryBackend(Memory()).get_session_summaries(  # type: ignore[arg-type]
+        await RuntimeSessionHistoryBackend(Memory()).get_session_summaries(  # type: ignore[arg-type]
             user_id="user-1",
             archived=True,
         )
@@ -340,7 +343,7 @@ async def test_posthoc_sidecar_failure_fails_turn_history() -> None:
             raise RuntimeError("posthoc store unavailable")
 
     with pytest.raises(SessionHistoryUnavailable, match="turn history unavailable"):
-        await MemorySessionHistoryBackend(Memory()).get_turn_history(  # type: ignore[arg-type]
+        await RuntimeSessionHistoryBackend(Memory()).get_turn_history(  # type: ignore[arg-type]
             ["turn-1"],
             user_id="user-1",
         )
@@ -348,7 +351,7 @@ async def test_posthoc_sidecar_failure_fails_turn_history() -> None:
 
 @pytest.mark.asyncio
 async def test_session_metadata_requires_authoritative_store() -> None:
-    backend = MemorySessionHistoryBackend(None)
+    backend = RuntimeSessionHistoryBackend(None)
 
     with pytest.raises(SessionHistoryUnavailable):
         await backend.set_session_title("session-1", "Title", user_id="user-1")
@@ -626,7 +629,7 @@ def test_session_read_state_route_reports_authoritative_failure() -> None:
         avatar_url=None,
         is_admin=True,
     )
-    app.dependency_overrides[get_session_read_state_service] = lambda: ReadStates()
+    app.dependency_overrides[get_session_read_state_store] = lambda: ReadStates()
     app.include_router(agents.router, prefix="/agents")
 
     response = TestClient(app).put(
@@ -669,7 +672,7 @@ async def test_analysis_session_summaries_merge_live_pending_proposals() -> None
     service = AnalysisService(
         history_service=History(),  # type: ignore[arg-type]
         proposal_service=Proposals(),
-        session_read_service=_ReadStates(),  # type: ignore[arg-type]
+        session_read_store=_ReadStates(),  # type: ignore[arg-type]
     )
 
     summaries = await service.get_session_summaries(limit=25, user_id="user-1")
@@ -704,7 +707,7 @@ async def test_analysis_session_summaries_propagate_proposal_lookup_failure() ->
     service = AnalysisService(
         history_service=History(),  # type: ignore[arg-type]
         proposal_service=Proposals(),  # type: ignore[arg-type]
-        session_read_service=_ReadStates(),  # type: ignore[arg-type]
+        session_read_store=_ReadStates(),  # type: ignore[arg-type]
     )
 
     with pytest.raises(RuntimeError, match="proposal store unavailable"):
@@ -813,7 +816,7 @@ async def test_analysis_session_summaries_merge_durable_read_state() -> None:
     service = AnalysisService(
         history_service=History(),  # type: ignore[arg-type]
         proposal_service=Proposals(),  # type: ignore[arg-type]
-        session_read_service=ReadStates(),  # type: ignore[arg-type]
+        session_read_store=ReadStates(),  # type: ignore[arg-type]
     )
 
     summaries = await service.get_session_summaries(limit=25, user_id="user-1")
@@ -849,7 +852,7 @@ async def test_memory_service_creates_and_reads_title_metadata_columns() -> None
                 }
             ]
 
-    memory = MemoryService(use_voyage_embeddings=False)
+    memory = RuntimeStore()
 
     await memory._create_table_if_needed(Connection())  # type: ignore[arg-type]
     schema_sql = "\n".join(executed)
@@ -897,7 +900,7 @@ async def test_memory_service_title_writes_are_owner_guarded_and_cannot_resurrec
             fetchrow_calls.append((query, args))
             return {"did_write": True}
 
-    memory = MemoryService(use_voyage_embeddings=False)
+    memory = RuntimeStore()
 
     @asynccontextmanager
     async def connection() -> Any:
@@ -934,7 +937,7 @@ async def test_memory_session_access_predicates_require_exact_owner() -> None:
             fetch_calls.append((query, args))
             return []
 
-    memory = MemoryService(use_voyage_embeddings=False)
+    memory = RuntimeStore()
 
     @asynccontextmanager
     async def connection() -> Any:
@@ -963,7 +966,7 @@ async def test_automation_processing_uses_exact_attempt_terminal_state() -> None
             fetch_calls.append((query, args))
             return []
 
-    memory = MemoryService(use_voyage_embeddings=False)
+    memory = RuntimeStore()
 
     @asynccontextmanager
     async def connection() -> Any:
@@ -1003,7 +1006,7 @@ async def test_session_summary_proposal_kinds_use_persistent_history() -> None:
                 }
             ]
 
-    memory = MemoryService(use_voyage_embeddings=False)
+    memory = RuntimeStore()
 
     @asynccontextmanager
     async def connection() -> Any:
@@ -1039,7 +1042,7 @@ async def test_memory_service_lists_backfill_candidates_for_missing_titles() -> 
                 }
             ]
 
-    memory = MemoryService(use_voyage_embeddings=False)
+    memory = RuntimeStore()
 
     @asynccontextmanager
     async def connection() -> Any:
@@ -1073,7 +1076,7 @@ async def test_memory_prepares_title_before_first_turn_completes() -> None:
             fetchrow_calls.append((query, args))
             return {"did_update": True}
 
-    memory = MemoryService(use_voyage_embeddings=False)
+    memory = RuntimeStore()
 
     @asynccontextmanager
     async def connection() -> Any:
@@ -1250,7 +1253,7 @@ async def test_turn_coordinator_starts_title_beside_answer_before_persistence() 
             lifecycle.append("complete")
             return True
 
-        async def store_interaction(self, _interaction: Any) -> None:
+        async def store_interaction_history(self, _interaction: Any) -> None:
             lifecycle.append("persist")
             return None
 
@@ -1327,7 +1330,7 @@ async def test_turn_coordinator_starts_title_beside_answer_before_persistence() 
 
 
 @pytest.mark.asyncio
-async def test_direct_turn_generates_title_without_memory_extraction() -> None:
+async def test_direct_turn_generates_title_alongside_native_memory_startup() -> None:
     class Loop:
         def has_shadow_evaluation(self, _outcome: TurnOutcome) -> bool:
             return False
@@ -1373,18 +1376,18 @@ async def test_direct_turn_generates_title_without_memory_extraction() -> None:
             self.completed_title = kwargs["title"]
             return True
 
-        async def store_interaction(self, _interaction: Any) -> None:
+        async def store_interaction_history(self, _interaction: Any) -> None:
             self.persisted += 1
 
-    class Extractor:
+    class Memories:
         def __init__(self) -> None:
             self.calls = 0
 
-        async def run(self, **_kwargs: Any) -> None:
+        def start(self, *_args: Any, **_kwargs: Any) -> None:
             self.calls += 1
 
     memory = Memory()
-    extractor = Extractor()
+    memories = Memories()
     title_service = _TitleService(
         SessionTitleResult(title="Friendly greeting", status="ready", source="auto")
     )
@@ -1392,7 +1395,7 @@ async def test_direct_turn_generates_title_without_memory_extraction() -> None:
         loop=Loop(),  # type: ignore[arg-type]
         model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         memory_service=memory,  # type: ignore[arg-type]
-        memory_extractor=extractor,  # type: ignore[arg-type]
+        memories=memories,  # type: ignore[arg-type]
         session_title_service=title_service,  # type: ignore[arg-type]
         background_tasks=(background_tasks := set()),
     )
@@ -1421,7 +1424,7 @@ async def test_direct_turn_generates_title_without_memory_extraction() -> None:
         }
     ]
     assert memory.completed_title == "Friendly greeting"
-    assert extractor.calls == 0
+    assert memories.calls == 1
 
 
 @pytest.mark.asyncio

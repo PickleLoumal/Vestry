@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -20,18 +19,22 @@ from vestry.presentation.schemas.accounts import (
 
 
 def test_new_accounts_use_only_explicit_financial_classification():
-    request = AccountCreateRequest(name="Cash", currency_code="HKD", liquidity_class="cash")
+    request = AccountCreateRequest(
+        name="Cash", currency_code="HKD", liquidity_class="cash"
+    )
     assert request.liquidity_class == "cash"
     assert "is_liquid" not in AccountCreateRequest.model_fields
     assert "is_liquid" not in AccountUpdateRequest.model_fields
-    assert "liquidity_class" not in AccountUpdateRequest(name="Renamed").model_fields_set
+    assert (
+        "liquidity_class" not in AccountUpdateRequest(name="Renamed").model_fields_set
+    )
 
 
 
 @pytest.fixture(scope="module")
 def liquidity_postgres_dsn(tmp_path_factory):
     if dsn := os.getenv("VESTRY_TEST_POSTGRES_DSN"):
-        yield dsn
+        yield dsn.replace("postgresql://", "postgresql+asyncpg://", 1)
         return
     # Never silently skip the migration regression. Use an isolated synthetic
     # database with the release's PostgreSQL runtime when no test DSN is set.

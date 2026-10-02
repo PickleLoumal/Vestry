@@ -8,7 +8,7 @@ from uuid import uuid4
 import asyncpg
 import pytest
 
-from vestry.infrastructure.rag.responses_loop_state_migration import (
+from vestry.infrastructure.runtime_store.responses_loop_state_migration import (
     _upgrade_evidence_working_set,
     _upgrade_proposal_completion,
     migrate_responses_loop_state_v12,

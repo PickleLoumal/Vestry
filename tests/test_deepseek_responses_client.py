@@ -572,7 +572,8 @@ async def test_specific_tool_choice_uses_native_responses_shape() -> None:
 @pytest.mark.parametrize(
     ("returned_name", "arguments", "expected_error"),
     (
-        ("analysis_exec", "[]", "arguments must be a JSON object"),
+        ("analysis_exec", "[]", None),
+        ("analysis_exec", "{bad", None),
         ("analysis_write", "{}", "undeclared function call"),
     ),
 )
@@ -634,11 +635,16 @@ async def test_stream_rejects_invalid_function_calls_before_execution(
         tool_choice="required",
     )
     emitted: list[object] = []
-    with pytest.raises(RuntimeError, match=expected_error):
-        async for event in stream:
-            emitted.append(event)
-
-    assert not any(isinstance(event, ResponseToolCall) for event in emitted)
+    if expected_error is not None:
+        with pytest.raises(RuntimeError, match=expected_error):
+            async for event in stream:
+                emitted.append(event)
+        assert not any(isinstance(event, ResponseToolCall) for event in emitted)
+    else:
+        emitted = [event async for event in stream]
+        call = next(event for event in emitted if isinstance(event, ResponseToolCall))
+        assert call.arguments == arguments
+        assert any(isinstance(event, ResponseCompleted) for event in emitted)
     await client.close()
 
 

@@ -325,7 +325,7 @@ describe('BudgetingPage', () => {
     expect(screen.getByText('Daily')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Budget stats for Food' }))
-    expect(screen.getByText('Details').closest('.rounded-\\[14px\\]')).toBeInTheDocument()
+    expect(screen.queryByText('Details')).not.toBeInTheDocument()
   })
 
   it('does not render a redundant no-plan banner above budget history', async () => {

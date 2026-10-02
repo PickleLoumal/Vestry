@@ -8,8 +8,6 @@ the header once.
 
 from __future__ import annotations
 
-from uuid import uuid4
-
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -25,7 +23,6 @@ from vestry.presentation.routers import admin
 @pytest.fixture(autouse=True)
 def _bearer_token(monkeypatch) -> None:
     monkeypatch.setenv("VESTRY_API_TOKEN", "test-admin-token")
-    monkeypatch.setattr(admin._settings, "use_curated_memory", True, raising=False)
     reset_login_rate_limit()
 
 
@@ -37,8 +34,8 @@ def _app() -> FastAPI:
 
 def test_write_without_csrf_header_is_403_even_with_bearer() -> None:
     client = TestClient(_app())
-    response = client.delete(
-        f"/admin/memory/curated/{uuid4()}",
+    response = client.post(
+        "/admin/import/cookie",
         headers={"Authorization": "Bearer test-admin-token"},
     )
     assert response.status_code == 403
@@ -49,8 +46,8 @@ def test_write_without_csrf_header_is_403_even_with_cookie() -> None:
     cookie = issue_session_cookie(sub="admin")
     client = TestClient(_app())
 
-    response = client.delete(
-        f"/admin/memory/curated/{uuid4()}",
+    response = client.post(
+        "/admin/import/cookie",
         cookies={SESSION_COOKIE_NAME: cookie},
     )
 
@@ -60,9 +57,8 @@ def test_write_without_csrf_header_is_403_even_with_cookie() -> None:
 def test_get_does_not_require_csrf_header() -> None:
     client = TestClient(_app())
     response = client.get(
-        "/admin/memory/curated",
+        "/admin/diag/month?month=0",
         headers={"Authorization": "Bearer test-admin-token"},
     )
-    # Curated service is not wired in this test app — should fall through
-    # to a 503 from the route body, NOT a 403 from CSRF.
-    assert response.status_code != 403
+    # Required query parameters are validated without a write CSRF header.
+    assert response.status_code == 422

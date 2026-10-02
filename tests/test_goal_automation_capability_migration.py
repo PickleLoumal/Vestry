@@ -4,11 +4,11 @@ from pathlib import Path
 
 import pytest
 
-from vestry.infrastructure.rag.goal_automation_capability_migration import (
+from vestry.infrastructure.runtime_store.goal_automation_capability_migration import (
     goal_automation_capability_hardcut_sql,
     migrate_goal_automation_capabilities,
 )
-from vestry.infrastructure.rag.migration_contract import (
+from vestry.infrastructure.runtime_store.migration_contract import (
     MIGRATION_EXECUTION_TIMEOUT_SECONDS,
 )
 
@@ -25,7 +25,7 @@ MARKER = "20260822-goal-automation-capability-hardcut-v1"
 def test_hardcut_has_no_runtime_compatibility_surface() -> None:
     migration = MIGRATION.read_text(encoding="utf-8")
     core = goal_automation_capability_hardcut_sql()
-    memory = (ROOT / "vestry/infrastructure/rag/memory.py").read_text(
+    memory = (ROOT / "vestry/infrastructure/runtime_store/store.py").read_text(
         encoding="utf-8"
     )
 

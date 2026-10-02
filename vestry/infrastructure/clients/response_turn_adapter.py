@@ -21,6 +21,24 @@ def _text(value: object) -> str | None:
     return value if isinstance(value, str) and value != "" else None
 
 
+def _input_parts(content: Sequence[object]) -> list[Mapping[str, Any]]:
+    """Keep the ordered, already-materialized user content across wire formats."""
+    parts = []
+    for part in content:
+        if isinstance(part, Mapping):
+            kind = part.get("type")
+            if kind == "input_text" and isinstance(part.get("text"), str):
+                parts.append(part)
+                continue
+            if kind == "input_image" and isinstance(part.get("image_url"), str):
+                parts.append(part)
+                continue
+        # Silently skipping an image also discarded its accompanying question.
+        # An unmaterialized image ref must return to its existing source owner.
+        raise ValueError("Provider input requires text or materialized image parts")
+    return parts
+
+
 def _json_object(value: object) -> dict[str, Any]:
     if not isinstance(value, str):
         return {}
@@ -149,7 +167,28 @@ def responses_input_to_openai_chat(
             continue
 
         role = item.get("role")
-        content = _text(item.get("content"))
+        if role == "developer":
+            role = "system"
+        raw_content = item.get("content")
+        content: str | list[dict[str, Any]] | None
+        if isinstance(raw_content, (list, tuple)):
+            content = []
+            for part in _input_parts(raw_content):
+                if part["type"] == "input_text":
+                    content.append({"type": "text", "text": part["text"]})
+                else:
+                    detail = part.get("detail", "high")
+                    content.append(
+                        {
+                            "type": "image_url",
+                            "image_url": {
+                                "url": part["image_url"],
+                                "detail": "high" if detail == "original" else detail,
+                            },
+                        }
+                    )
+        else:
+            content = _text(raw_content)
         if role not in {"system", "user", "assistant", "tool"} or content is None:
             continue
         message: dict[str, Any] = {"role": role, "content": content}
@@ -218,7 +257,26 @@ def responses_input_to_gemini(
             continue
 
         role = item.get("role")
-        content = _text(item.get("content"))
+        if role == "developer":
+            role = "system"
+        raw_content = item.get("content")
+        if isinstance(raw_content, (list, tuple)):
+            for part in _input_parts(raw_content):
+                if part["type"] == "input_text":
+                    append_part("user", {"text": part["text"]})
+                else:
+                    url = part["image_url"]
+                    header, separator, data = url.partition(";base64,")
+                    if not header.startswith("data:image/") or not separator:
+                        raise ValueError(
+                            "Provider image must be a materialized data URL"
+                        )
+                    append_part(
+                        "user",
+                        {"inlineData": {"mimeType": header[5:], "data": data}},
+                    )
+            continue
+        content = _text(raw_content)
         if content is None:
             continue
         if role == "system":

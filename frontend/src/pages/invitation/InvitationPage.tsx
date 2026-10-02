@@ -11,6 +11,9 @@ import quoteRightImageUrl from './assets/highlighter-quote-right-v1.png'
 import underlineImageUrl from './assets/highlighter-underline-v1.png'
 import senderSignatureImageUrl from './assets/jiang-signature-mist-blue-v1.png'
 import guestNameImageUrl from './assets/xiaohaiyang-kiona-fine-script-v1.png'
+import yihengNameImageUrl from './assets/wang-yiheng-fine-script-v1.png'
+import cedarNameImageUrl from './assets/yinboyan-cedar-fine-script-v1.png'
+import amberNameImageUrl from './assets/baiyixuan-amber-fine-script-v1.png'
 
 const recipients = [
   { name: 'Xiaohaiyang Kiona', image: guestNameImageUrl, width: 2092, height: 752 },
@@ -18,6 +21,9 @@ const recipients = [
   { name: 'Chenyanxi Emily', image: emilyNameImageUrl, width: 1916, height: 821 },
   { name: 'Huangjiangjiang Mike', image: mikeNameImageUrl, width: 1916, height: 821 },
   { name: 'Liukexin Lydia', image: lydiaNameImageUrl, width: 1916, height: 821 },
+  { name: 'Wang Yiheng', image: yihengNameImageUrl, width: 2092, height: 752 },
+  { name: 'Yinboyan Cedar', image: cedarNameImageUrl, width: 2092, height: 752 },
+  { name: 'Baiyixuan Amber', image: amberNameImageUrl, width: 2091, height: 752 },
 ]
 
 // Personal invitation to the private beta.

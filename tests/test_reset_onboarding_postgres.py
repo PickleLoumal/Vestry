@@ -1,13 +1,13 @@
 """Reset regression against real schemas in a newly created, disposable database.
 
-Set VESTRY_TEST_RAG_POSTGRES_DSN to a PostgreSQL server with pgvector and
+Set VESTRY_TEST_RAG_POSTGRES_DSN to a PostgreSQL server with
 CREATE DATABASE permission. Application rows in that database are never touched.
 """
 
 from __future__ import annotations
 
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from urllib.parse import urlsplit, urlunsplit
 from uuid import uuid4
 
@@ -18,7 +18,7 @@ from scripts import reset_onboarding
 from vestry.automation.events import AutomationDomainEvent
 from vestry.automation.postgres import PostgresAutomationStore
 from vestry.automation.service import AutomationService
-from vestry.infrastructure.rag.memory import MemoryService
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.ledger.tenancy import ledger_owner_scope
 
 
@@ -39,18 +39,13 @@ async def test_reset_removes_events_and_deliveries_only_for_target_owner(
         await admin.execute(f'CREATE DATABASE "{database}" TEMPLATE template0')
         parsed = urlsplit(admin_dsn)
         dsn = urlunsplit(parsed._replace(path=f"/{database}"))
-        memory = MemoryService(
+        memory = RuntimeStore(
             dsn=dsn,
-            use_voyage_embeddings=False,
-            use_tiered_memory=True,
-            use_curated_memory=True,
         )
-        async with memory._connection() as connection:
-            await memory._create_table_if_needed(connection)
-            await memory._create_tiered_tables_if_needed(connection)
+        await memory.initialize()
 
         store = PostgresAutomationStore(memory=memory)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         service = AutomationService(store=store, clock=lambda: now)
         owner = str(reset_onboarding.TARGET_AUTH_USER_ID)
         other_owner = "other-reset-test-user"
@@ -91,7 +86,7 @@ async def test_reset_removes_events_and_deliveries_only_for_target_owner(
         inventory = await reset_onboarding.inspect_rag(dsn, owner)
         assert inventory.owned_counts["memory.automation_events.user_id"] == 1
         async with memory._connection() as connection:
-            other_before = await reset_onboarding._rag_owned_counts(
+            other_before = await reset_onboarding._runtime_owned_counts(
                 connection, other_owner
             )
             deliveries_before = await connection.fetchval(
@@ -104,7 +99,7 @@ async def test_reset_removes_events_and_deliveries_only_for_target_owner(
         assert (await reset_onboarding.inspect_rag(dsn, owner)).owned_counts == {}
         async with memory._connection() as connection:
             assert (
-                await reset_onboarding._rag_owned_counts(connection, other_owner)
+                await reset_onboarding._runtime_owned_counts(connection, other_owner)
                 == other_before
             )
             assert await connection.fetchval(

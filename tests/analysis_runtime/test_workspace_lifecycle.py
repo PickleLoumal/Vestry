@@ -12,7 +12,7 @@ from vestry.analysis_runtime import (
     AnalysisDataFile,
     AnalysisExecRequest,
     AnalysisExecutionPolicy,
-    AnalysisProcessError,
+    ProcessError,
     AnalysisWorkspaceScope,
     AnalysisWorkspaceService,
     AnalysisWriteRequest,
@@ -370,6 +370,7 @@ async def test_output_is_incremental_and_stdin_uses_host_session_id(
                     'python -u -c \'import time; print("one", flush=True); '
                     "time.sleep(1); print(input().upper(), flush=True)'"
                 ),
+                tty=True,
                 yield_time_ms=250,
             )
         )
@@ -447,7 +448,7 @@ async def test_workspace_runs_one_mutating_process_at_a_time(
                 yield_time_ms=250,
             )
         )
-        with pytest.raises(AnalysisProcessError, match="analysis_write"):
+        with pytest.raises(ProcessError, match="analysis_write"):
             await service.analysis_exec(
                 AnalysisExecRequest(
                     workspace_scope=scope,
@@ -489,7 +490,7 @@ async def test_invalid_structured_output_returns_validation_diagnostic(
                 workspace_scope=scope,
                 command=(
                     'printf \'%s\' \'{"values":[{"key":"cash",'
-                    '"value":"12.345","currency":"HKD","precision":2,'
+                    '"value":"12.3.45","currency":"HKD",'
                     '"measure":"cash","calculation_method":"cash-v1"}]}\' '
                     '> "$VESTRY_RESULTS_PATH"'
                 ),
@@ -500,7 +501,7 @@ async def test_invalid_structured_output_returns_validation_diagnostic(
         assert result.status == "failed"
         assert result.error_code == "analysis_result_invalid"
         assert result.error_message is not None
-        assert "declared precision" in result.error_message
+        assert "canonical decimal string" in result.error_message
     finally:
         await service.aclose()
 

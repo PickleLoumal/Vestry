@@ -1,7 +1,7 @@
 ---
 name: fs-gl-recon
 display_name: GL reconciliation
-version: "2"
+version: "4"
 priority: 52
 description: "Reconcile evidenced general-ledger and subledger populations, classify breaks, and produce a traceable exception report."
 when_to_use: "Use for transaction- or position-level GL-to-subledger matching, daily or month-end break analysis, and reconciliation sign-off support."
@@ -37,16 +37,8 @@ adjustment, or mutate the ledger. If requested, create a new break-report CSV or
 
 ## Analysis contract
 
-Pass only required current-turn `{name, selection, evidence_ref}` inputs to
-`analysis_exec`: `value` for one canonical quantity or literal, `record` for
-its complete evidence row, or `result` for the full immutable result. In Python
-read the files listed in `$VESTRY_DATA_DIR/_manifest.json` and inspect `anchor`. Publish control totals,
-match rates, and break amounts with `$VESTRY_RESULTS_PATH`, including unit, currency,
-precision, rounding, and `scope_relation="comparison"` for genuine
-cross-observation comparisons. The runtime binds every used input into the
-complete inherited data manifest and execution receipt.
-
-Continue with `analysis_write`. Use `analysis_write` with `terminate: true` only to abandon an
-execution that is still running. Create files only through `$VESTRY_OUTPUTS_DIR` and expose them with
-`$VESTRY_RESULTS_PATH`. Do not depend on runtime package installation or access an external
-GL/subledger system or private path, or call providers from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

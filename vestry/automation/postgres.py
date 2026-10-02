@@ -1,4 +1,4 @@
-"""PostgreSQL persistence for durable Automations using MemoryService's pool."""
+"""PostgreSQL persistence for durable Automations using RuntimeStore's pool."""
 
 from __future__ import annotations
 
@@ -41,50 +41,50 @@ from vestry.automation.triggers import (
 )
 
 if TYPE_CHECKING:
-    from vestry.infrastructure.rag.memory import MemoryService
+    from vestry.infrastructure.runtime_store.store import RuntimeStore
 
 
 RETRY_BACKOFF_MINUTES = (1, 5, 15)
 
 
 def _json_object(value: Any) -> dict[str, Any]:
-    from vestry.infrastructure.rag.memory import MemoryService
+    from vestry.infrastructure.runtime_store.store import RuntimeStore
 
-    parsed = MemoryService._parse_jsonb(value)
+    parsed = RuntimeStore._parse_jsonb(value)
     return dict(parsed) if isinstance(parsed, dict) else {}
 
 
 def _json_array(value: Any) -> tuple[dict[str, Any], ...]:
-    from vestry.infrastructure.rag.memory import MemoryService
+    from vestry.infrastructure.runtime_store.store import RuntimeStore
 
-    parsed = MemoryService._parse_jsonb(value)
+    parsed = RuntimeStore._parse_jsonb(value)
     if not isinstance(parsed, list):
         return ()
     return tuple(dict(item) for item in parsed if isinstance(item, dict))
 
 
 def _json_string_array(value: Any) -> tuple[str, ...]:
-    from vestry.infrastructure.rag.memory import MemoryService
+    from vestry.infrastructure.runtime_store.store import RuntimeStore
 
-    parsed = MemoryService._parse_jsonb(value)
+    parsed = RuntimeStore._parse_jsonb(value)
     if not isinstance(parsed, list):
         return ()
     return tuple(str(item) for item in parsed if isinstance(item, str) and item.strip())
 
 
 def _automation_run_result(value: Any) -> AutomationRunResult | None:
-    from vestry.infrastructure.rag.memory import MemoryService
+    from vestry.infrastructure.runtime_store.store import RuntimeStore
 
-    parsed = MemoryService._parse_jsonb(value)
+    parsed = RuntimeStore._parse_jsonb(value)
     if parsed is None:
         return None
     return AutomationRunResult.model_validate(parsed)
 
 
 def _evidence_observation_array(value: Any) -> tuple[EvidenceObservation, ...]:
-    from vestry.infrastructure.rag.memory import MemoryService
+    from vestry.infrastructure.runtime_store.store import RuntimeStore
 
-    parsed = MemoryService._parse_jsonb(value)
+    parsed = RuntimeStore._parse_jsonb(value)
     if not isinstance(parsed, list):
         raise ValueError("trigger_evidence_snapshot must be a JSON array")
     return tuple(
@@ -210,9 +210,9 @@ def _runs_with_attempts(
 
 
 class PostgresAutomationStore:
-    """Atomic persistence operations on the MemoryService PostgreSQL database."""
+    """Atomic persistence operations on the RuntimeStore PostgreSQL database."""
 
-    def __init__(self, *, memory: MemoryService) -> None:
+    def __init__(self, *, memory: RuntimeStore) -> None:
         self._memory = memory
 
     async def create_automation(self, automation: Automation) -> Automation:

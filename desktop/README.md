@@ -1,7 +1,7 @@
 # Vestry Desktop (macOS)
 
 Electron shell that runs the full Vestry stack **locally**: one Python
-sidecar process hosts embedded PostgreSQL (pgvector), applies Alembic
+sidecar process hosts embedded PostgreSQL, applies Alembic
 migrations, serves the FastAPI API, and statically hosts the built React
 frontend — all bound to `127.0.0.1`. The renderer loads
 an ephemeral `http://127.0.0.1:<port>/` origin in packaged builds, so
@@ -23,12 +23,12 @@ Data home: `~/Library/Application Support/Vestry` (packaged) or
 
 ## Architecture decisions
 
-- **Local-first storage**: ledger + RAG PostgreSQL and uploads live on the
+- **Local-first storage**: ledger + runtime PostgreSQL, file memories and uploads live on the
   user's machine. AI, search, and market-data requests send the prompt and
   context needed for the user-requested operation to the selected provider.
   `VESTRY_RUNTIME_MODE=local_app` drives the existing backend/frontend
   local-app behavior.
-- **BYOK AI**: users paste their own xAI / Gemini / Z.ai / DeepSeek / Voyage / Qwen keys in
+- **BYOK AI**: users paste their own xAI / Gemini / Z.ai / DeepSeek / Qwen keys in
   Profile → "AI provider keys". Keys are encrypted in the local database
   with an installation key stored in the permission-restricted app data
   directory; the renderer can never read them back.
@@ -92,7 +92,7 @@ owns the complete development session and reaps the detached sidecar only when
 that session exits.
 
 `pgserver` does not ship wheels for Python 3.13+. Use `pip install pgembed`
-instead; the base wheel bundles PostgreSQL 17 and pgvector. `just vestry-pg-contrib`
+instead; the base wheel bundles PostgreSQL 17. `just vestry-pg-contrib`
 then compiles `pg_trgm` and `pgcrypto` into that same tree so archive checksums
 can use `public.digest`.
 
@@ -106,7 +106,7 @@ python -m vestry.desktop.serve --home /tmp/vestry-scratch \
 ```
 
 `--no-embedded-pg` skips embedded PostgreSQL and uses whatever
-`LEDGER_DB_LOCAL_DSN` / `RAG_DB_LOCAL_DSN` are already exported (Docker
+`LEDGER_DB_LOCAL_DSN` / `RUNTIME_DB_LOCAL_DSN` are already exported (Docker
 dev database escape hatch).
 
 ## Packaging
@@ -118,10 +118,10 @@ npm run dist                # electron-builder → release/Vestry-<ver>-<arch>.d
 
 `prepare-resources.sh` downloads a checksum-verified
 python-build-standalone runtime (relocatable CPython), installs
-`requirements.txt`, extracts PostgreSQL + pgvector and the loader-relative
+`requirements-runtime.lock`, extracts PostgreSQL and the loader-relative
 `.dylibs` from the pinned `pgembed` wheel, compiles `pg_trgm` and `pgcrypto`
 into that tree, rebuilds the frontend in `local_app` mode, and rsyncs the
-backend source. Everything ships in `Resources/` outside the asar so binaries
+backend source. Unused extensions, including vector, are removed. Everything ships in `Resources/` outside the asar so binaries
 stay executable.
 
 Release builds are signed with Developer ID, hardened-runtime enabled, and

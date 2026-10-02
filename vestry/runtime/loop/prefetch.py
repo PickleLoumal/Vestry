@@ -22,7 +22,6 @@ logger = get_logger(__name__)
 
 _MAX_SKILLS = 5
 _MAX_DESCRIPTION_CHARS = 160
-_COLLECT_TIMEOUT_SECONDS = 3.0
 
 _DIRECT_PHRASE_PATTERN = (
     r"(?:hi|hello|hey|hiya|yo|good\s+(?:morning|afternoon|evening)|"
@@ -46,6 +45,9 @@ advice, explanation, recommendation, or action. Use "agentic" for every finance,
 data, memory, planning, comparison, write, or ambiguous request.
 
 Choose at most {limit} clearly relevant skill ids from the supplied catalog.
+Match the requested outcome to each skill's stated purpose. A person, purchase,
+or transaction mentioned as context does not by itself request financial
+optimization. Include both life and finance methods when the user asks for both.
 Return JSON only."""
 
 
@@ -56,6 +58,7 @@ class TurnPlan:
     recommended_skill_ids: tuple[str, ...] = ()
     classifier_used: bool = False
     classifier_latency_ms: int | None = None
+    classifier_error: str | None = None
 
 
 def _certain_direct_route(query: str) -> bool:
@@ -87,12 +90,13 @@ def _catalog_prompt(query: str, manifests: list[SkillManifest]) -> str:
 
 
 def _parse_plan(text: str, *, valid_ids: set[str]) -> TurnPlan:
-    try:
-        payload = json.loads((text or "").strip())
-    except (TypeError, json.JSONDecodeError):
-        return TurnPlan(route=TurnRoute.AGENTIC, classifier_used=True)
-    if not isinstance(payload, Mapping):
-        return TurnPlan(route=TurnRoute.AGENTIC, classifier_used=True)
+    payload = json.loads((text or "").strip())
+    if (
+        not isinstance(payload, Mapping)
+        or payload.get("route") not in {"agentic", "direct"}
+        or not isinstance(payload.get("skills"), list)
+    ):
+        raise ValueError("Admission response requires route and skills")
     route = (
         TurnRoute.DIRECT
         if payload.get("route") == TurnRoute.DIRECT.value
@@ -151,6 +155,11 @@ class TurnPrefetch:
                 persisted_kind = TurnExecutionKind(raw_persisted_kind)
             except ValueError as exc:
                 raise ValueError("durable turn execution kind is invalid") from exc
+            if (
+                persisted_kind is TurnExecutionKind.FINANCIAL_MISSION
+                and not get_settings().financial_missions_enabled
+            ):
+                persisted_kind = TurnExecutionKind.CHAT
             return cls(
                 None,
                 immediate=TurnPlan(
@@ -158,7 +167,10 @@ class TurnPrefetch:
                     execution_kind=persisted_kind,
                 ),
             )
-        if request.metadata.get("financial_mission_mode") == "required":
+        if (
+            get_settings().financial_missions_enabled
+            and request.metadata.get("financial_mission_mode") == "required"
+        ):
             return cls(
                 None,
                 immediate=TurnPlan(
@@ -211,6 +223,7 @@ class TurnPrefetch:
                 if manifest.id not in ALWAYS_LOADED_SKILL_IDS
             ]
         slot = ModelSlot.SKILL_DISCOVERY if manifests else ModelSlot.TURN_OPENING
+        binding = None
         try:
             client, binding = resolve_provider_client(
                 slot,
@@ -220,6 +233,7 @@ class TurnPrefetch:
                 return TurnPlan(
                     route=TurnRoute.AGENTIC,
                     execution_kind=TurnExecutionKind.CHAT,
+                    classifier_error="ProviderUnavailable",
                 )
             prompt = _catalog_prompt(request.query, manifests)
             raw_user_id = request.metadata.get("user_id") or request.metadata.get(
@@ -247,7 +261,27 @@ class TurnPrefetch:
                     ],
                     stream=False,
                     temperature=0.0,
-                    max_output_tokens=256,
+                    text={
+                        "format": {
+                            "type": "json_schema",
+                            "name": "turn_plan",
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "route": {
+                                        "type": "string",
+                                        "enum": ["agentic", "direct"],
+                                    },
+                                    "skills": {
+                                        "type": "array",
+                                        "items": {"type": "string"},
+                                    },
+                                },
+                                "required": ["route", "skills"],
+                                "additionalProperties": False,
+                            },
+                        }
+                    },
                 )
             plan = _parse_plan(
                 extract_response_text(response),
@@ -267,19 +301,27 @@ class TurnPrefetch:
             logger.warning(
                 "turn_prefetch_failed",
                 run_id=request.run_id,
+                slot=slot.value,
+                binding_source=binding.source if binding is not None else None,
+                provider_request_id=getattr(exc, "provider_request_id", None),
+                status_code=getattr(exc, "status_code", None),
+                error_type=type(exc).__name__,
                 error=str(exc),
             )
             return TurnPlan(
                 route=TurnRoute.AGENTIC,
                 execution_kind=TurnExecutionKind.CHAT,
                 classifier_used=True,
+                classifier_error=type(exc).__name__,
                 classifier_latency_ms=max(
                     0,
                     int((time.monotonic() - started) * 1000),
                 ),
             )
 
-    async def collect(self, *, timeout: float = _COLLECT_TIMEOUT_SECONDS) -> TurnPlan:
+    async def collect(self, *, timeout: float | None = None) -> TurnPlan:
+        # Preparation is awaited. Provider transport owns its request timeout;
+        # a second, shorter deadline discarded otherwise successful matching.
         if self._closed:
             raise RuntimeError("TurnPrefetch is closed")
         if self._immediate is not None:
@@ -301,6 +343,7 @@ class TurnPrefetch:
                 route=TurnRoute.AGENTIC,
                 execution_kind=TurnExecutionKind.CHAT,
                 classifier_used=True,
+                classifier_error="TimeoutError",
             )
 
     async def close(self) -> None:

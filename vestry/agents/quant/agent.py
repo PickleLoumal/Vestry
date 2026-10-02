@@ -75,8 +75,8 @@ class QuantAgent:
         *,
         cash_flow: list[dict[str, Any]],
         net_worth: dict[str, Any],
-        average_income: float,
-        average_expense: float,
+        average_income: Decimal,
+        average_expense: Decimal,
     ) -> RunwayMetric:
         if not cash_flow_has_activity(cash_flow):
             return RunwayMetric.unavailable()
@@ -218,10 +218,12 @@ class QuantAgent:
 
         count = len(cash_flow)
         average_income = (
-            sum(float(row["income"]) for row in cash_flow) / count if count else 0.0
+            sum(Decimal(str(row["income"])) for row in cash_flow) / count
+            if count else Decimal(0)
         )
         average_expense = (
-            sum(float(row["expense"]) for row in cash_flow) / count if count else 0.0
+            sum(Decimal(str(row["expense"])) for row in cash_flow) / count
+            if count else Decimal(0)
         )
 
         net_worth = await repo.get_net_worth(
@@ -236,18 +238,18 @@ class QuantAgent:
         if reporting_currency != analysis_scope.reporting_currency:
             raise RuntimeError("analysis scope reporting currency changed")
 
-        necessary_by_period: dict[str, float] = {}
+        necessary_by_period: dict[str, Decimal] = {}
         for row in (*fixed_cash_flow, *daily_cash_flow):
             period = str(row["period"])
-            necessary_by_period[period] = necessary_by_period.get(period, 0.0) + float(
-                row["expense"]
+            necessary_by_period[period] = necessary_by_period.get(period, Decimal(0)) + Decimal(
+                str(row["expense"])
             )
         cash_flow_periods = [str(row["period"]) for row in cash_flow]
         necessary_monthly_expense = (
-            sum(necessary_by_period.get(period, 0.0) for period in cash_flow_periods)
+            sum(necessary_by_period.get(period, Decimal(0)) for period in cash_flow_periods)
             / len(cash_flow_periods)
             if cash_flow_periods
-            else 0.0
+            else Decimal(0)
         )
 
         resilience_floor = self._resilience_floor(
@@ -301,7 +303,7 @@ class QuantAgent:
     def _resilience_floor(
         *,
         inputs: dict[str, Any],
-        necessary_monthly_expense: float,
+        necessary_monthly_expense: Decimal,
         reporting_currency: str,
     ) -> dict[str, Any] | None:
         target_months = inputs.get("target_months")

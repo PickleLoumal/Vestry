@@ -409,6 +409,109 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             rows, key=lambda item: (item["due_date"], item["subscription_name"])
         )
 
+    async def list_payment_occurrences(
+        self, *, start: date, end: date, as_of: date
+    ) -> list[dict[str, Any]]:
+        """Read posted transactions and currently payable schedule dates.
+
+        Calendar dates deliberately extend the current rule into the past. They
+        are not payment facts: closed revisions survive only through bindings,
+        and a posted amount belongs to its transaction, not today's plan price.
+        """
+        rows: list[dict[str, Any]] = []
+        async with session_scope() as session:
+            ledger_id = await self._resolve_ledger_id(session)
+            subscriptions = (
+                (
+                    await session.execute(
+                        select(SubscriptionModel).where(
+                            SubscriptionModel.ledger_id == ledger_id
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            posted = (
+                await session.execute(
+                    select(
+                        SubscriptionOccurrenceBindingModel,
+                        CurrentTransactionModel,
+                        SubscriptionModel.name,
+                    )
+                    .join(
+                        CurrentTransactionModel,
+                        CurrentTransactionModel.id
+                        == SubscriptionOccurrenceBindingModel.transaction_id,
+                    )
+                    .join(
+                        SubscriptionModel,
+                        SubscriptionModel.id
+                        == SubscriptionOccurrenceBindingModel.subscription_id,
+                    )
+                    .where(
+                        SubscriptionModel.ledger_id == ledger_id,
+                        CurrentTransactionModel.ledger_id == ledger_id,
+                        SubscriptionOccurrenceBindingModel.due_date >= start,
+                        SubscriptionOccurrenceBindingModel.due_date <= end,
+                    )
+                )
+            ).all()
+            for binding, transaction, name in posted:
+                rows.append(
+                    {
+                        "subscription_id": str(binding.subscription_id),
+                        "subscription_name": name,
+                        "due_date": binding.due_date.isoformat(),
+                        "status": "posted",
+                        "amount": transaction.amount,
+                        "currency": transaction.currency,
+                        "account_id": str(transaction.account_id),
+                        "category_id": self._uuid_str(transaction.category_id),
+                        "tags": normalize_tags_for_api(transaction.tags),
+                        "transaction_id": str(transaction.id),
+                    }
+                )
+            for subscription in subscriptions:
+                revisions, bindings, pauses = await load_subscription_schedule_state(
+                    session, subscription.id
+                )
+                if any(
+                    pause.paused_from <= as_of
+                    and (pause.resumed_on is None or as_of < pause.resumed_on)
+                    for pause in pauses
+                ):
+                    continue
+                posted_dates = {binding.due_date for binding in bindings}
+                for occurrence in project_occurrences(
+                    subscription_id=str(subscription.id),
+                    revisions=revisions,
+                    start=start,
+                    end=end,
+                    pauses=pauses,
+                ):
+                    if occurrence.due_date in posted_dates:
+                        continue
+                    rows.append(
+                        {
+                            "subscription_id": str(subscription.id),
+                            "subscription_name": subscription.name,
+                            "due_date": occurrence.due_date.isoformat(),
+                            "status": "overdue"
+                            if occurrence.due_date < as_of
+                            else "due",
+                            "amount": subscription.amount,
+                            "currency": subscription.currency,
+                            "account_id": str(subscription.account_id),
+                            "category_id": self._uuid_str(subscription.category_id),
+                            "tags": normalize_tags_for_api(subscription.tags),
+                            "transaction_id": None,
+                        }
+                    )
+        return sorted(
+            rows, key=lambda item: (item["due_date"], item["subscription_name"])
+        )
+
     async def create(
         self,
         *,

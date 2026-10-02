@@ -73,15 +73,15 @@ from vestry.presentation.routers import (
 )
 
 
-def _try_rag_dsn_configured(settings_obj) -> bool:
-    """Resolve rag_dsn defensively for the startup banner.
+def _try_runtime_dsn_configured(settings_obj) -> bool:
+    """Resolve runtime_dsn defensively for the startup banner.
 
-    ``settings.rag_dsn`` raises when ``rag_db_mode=cloud`` but no cloud DSN is
+    ``settings.runtime_dsn`` raises when ``runtime_db_mode=cloud`` but no cloud DSN is
     configured; reporting the misconfiguration in the startup log is more useful
     than crashing the application factory.
     """
     try:
-        return bool(settings_obj.rag_dsn)
+        return bool(settings_obj.runtime_dsn)
     except Exception:
         return False
 
@@ -370,7 +370,7 @@ def create_app() -> FastAPI:
         redoc_url="/redoc",
     )
     app.state.startup_complete = False
-    app.state.rag_schema_ok = False
+    app.state.runtime_schema_ok = False
 
     # Configure CORS from environment
     _configure_cors(app)
@@ -397,7 +397,7 @@ def create_app() -> FastAPI:
             await _start_feedback_notification_worker(app)
             health.api_route_hash(app)
             app.state.startup_complete = True
-            app.state.rag_schema_ok = True
+            app.state.runtime_schema_ok = True
 
         @app.on_event("shutdown")
         async def public_site_shutdown_event() -> None:
@@ -408,9 +408,13 @@ def create_app() -> FastAPI:
         return app
 
     from vestry.presentation.routers.ai import router as ai_router
+    from vestry.presentation.routers.chat_suggestions import (
+        router as chat_suggestions_router,
+    )
     from vestry.presentation.routers.mobile_sync import router as mobile_sync_router
 
     app.include_router(ai_router, prefix="/ai", tags=["AI"])
+    app.include_router(chat_suggestions_router)
     app.include_router(mobile_sync_router, prefix="/sync", tags=["Device sync"])
     app.include_router(auth.router)
     app.include_router(ai_usage.router)
@@ -495,7 +499,7 @@ def create_app() -> FastAPI:
         analysis_workspace_service = get_analysis_workspace_service()
         await analysis_workspace_service.initialize(native_sandbox)
         app.state.startup_complete = False
-        app.state.rag_schema_ok = False
+        app.state.runtime_schema_ok = False
         logger.info("startup_prewarm_begin")
         app.state.provider_transport_prewarm_task = asyncio.create_task(
             _prewarm_provider_transports(),
@@ -507,11 +511,11 @@ def create_app() -> FastAPI:
             if not db_ok:
                 raise RuntimeError("Ledger database is unavailable")
             from vestry.presentation.dependencies.providers import (
-                initialize_required_rag_services,
+                initialize_runtime_store,
             )
 
-            await initialize_required_rag_services()
-            app.state.rag_schema_ok = True
+            await initialize_runtime_store()
+            app.state.runtime_schema_ok = True
             from vestry.presentation.dependencies.providers import (
                 get_automation_update_bus,
             )
@@ -581,29 +585,34 @@ def create_app() -> FastAPI:
                             reason="automation_service_unavailable",
                         )
 
-                    mission_service = get_financial_mission_service()
-                    if mission_service is None:
-                        raise RuntimeError(
-                            "required Financial Mission services are unavailable"
+                    if settings.financial_missions_enabled:
+                        mission_service = get_financial_mission_service()
+                        if mission_service is None:
+                            raise RuntimeError(
+                                "required Financial Mission services are unavailable"
+                            )
+                        from vestry.mission.ledger_invalidation_projector import (
+                            LedgerMissionInvalidationProjector,
                         )
-                    from vestry.mission.ledger_invalidation_projector import (
-                        LedgerMissionInvalidationProjector,
-                    )
 
-                    ledger_invalidation_projector = LedgerMissionInvalidationProjector(
-                        consumer=mission_service,
-                    )
-                    app.state.ledger_invalidation_projector = (
-                        ledger_invalidation_projector
-                    )
-                    app.state.ledger_invalidation_projector_stop = asyncio.Event()
-                    app.state.ledger_invalidation_projector_task = asyncio.create_task(
-                        _run_ledger_invalidation_projector(
-                            ledger_invalidation_projector,
-                            stop=app.state.ledger_invalidation_projector_stop,
-                        ),
-                        name="ledger-invalidation-projector",
-                    )
+                        ledger_invalidation_projector = (
+                            LedgerMissionInvalidationProjector(
+                                consumer=mission_service,
+                            )
+                        )
+                        app.state.ledger_invalidation_projector = (
+                            ledger_invalidation_projector
+                        )
+                        app.state.ledger_invalidation_projector_stop = asyncio.Event()
+                        app.state.ledger_invalidation_projector_task = (
+                            asyncio.create_task(
+                                _run_ledger_invalidation_projector(
+                                    ledger_invalidation_projector,
+                                    stop=app.state.ledger_invalidation_projector_stop,
+                                ),
+                                name="ledger-invalidation-projector",
+                            )
+                        )
                 else:
                     raise RuntimeError("required chat session manager is unavailable")
             except Exception as exc:
@@ -625,6 +634,14 @@ def create_app() -> FastAPI:
             raise
         app.state.startup_complete = True
         if settings.runtime_mode == "local_app":
+            from vestry.presentation.dependencies.providers import (
+                get_chat_suggestion_service,
+            )
+
+            app.state.chat_suggestions_task = asyncio.create_task(
+                get_chat_suggestion_service().run_forever(),
+                name="chat-suggestions",
+            )
             api_port = os.environ.get("VESTRY_DESKTOP_API_PORT")
             if api_port:
                 started_at = os.environ.get("VESTRY_DESKTOP_STARTED_AT_MONOTONIC")
@@ -649,7 +666,7 @@ def create_app() -> FastAPI:
     async def shutdown_event():
         """Clean up resources on shutdown."""
         app.state.startup_complete = False
-        app.state.rag_schema_ok = False
+        app.state.runtime_schema_ok = False
         logger.info("shutdown_cleanup_begin")
         try:
             task = getattr(app.state, "recurring_auto_post_task", None)
@@ -659,6 +676,12 @@ def create_app() -> FastAPI:
                     await task
 
             await _stop_feedback_notification_worker(app)
+
+            suggestions_task = getattr(app.state, "chat_suggestions_task", None)
+            if suggestions_task is not None:
+                suggestions_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await suggestions_task
 
             session_manager = getattr(app.state, "session_manager", None)
 
@@ -765,9 +788,9 @@ def create_app() -> FastAPI:
             "is_search_configured": settings.is_search_configured,
             "ledger_db_mode": settings.ledger_db_mode,
             "ledger_db_dsn_configured": bool(settings.ledger_db_dsn),
-            "rag_db_mode": settings.rag_db_mode,
-            "rag_db_dsn_configured": _try_rag_dsn_configured(settings),
-            "memory_schema_bootstrap_enabled": settings.memory_schema_bootstrap_enabled,
+            "runtime_db_mode": settings.runtime_db_mode,
+            "runtime_db_dsn_configured": _try_runtime_dsn_configured(settings),
+            "runtime_schema_bootstrap_enabled": settings.runtime_schema_bootstrap_enabled,
             "otel_configured": settings.is_otel_configured,
             "debug": settings.debug,
             "log_level": settings.log_level,

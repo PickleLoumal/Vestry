@@ -38,7 +38,10 @@ class _TurnControl:
 
 
 @pytest.mark.asyncio
-async def test_context_compaction_projects_one_canonical_item_lifecycle() -> None:
+@pytest.mark.parametrize("event_name", ["context_compaction", "work_activity"])
+async def test_context_compaction_projects_one_canonical_item_lifecycle(
+    event_name,
+) -> None:
     turn_control = _TurnControl()
     projector = ChatProtocolProjector(turn_control)  # type: ignore[arg-type]
     item_id = "context-compaction:turn-1:cw_1"
@@ -52,7 +55,12 @@ async def test_context_compaction_projects_one_canonical_item_lifecycle() -> Non
             seq=global_seq - 1,
             item_kind="emitted_event",
             event={
-                "event": "context_compaction",
+                "event": event_name,
+                **(
+                    {"activity_key": "context_compaction"}
+                    if event_name == "work_activity"
+                    else {}
+                ),
                 "run_id": "turn-1",
                 "sequence": global_seq - 1,
                 "node": "agent",
@@ -139,7 +147,11 @@ async def test_projector_rejects_persisted_assistant_event_without_phase() -> No
 
 
 @pytest.mark.asyncio
-async def test_answer_document_always_projects_a_final_answer_item() -> None:
+@pytest.mark.parametrize("memory_citation", [None, {
+    "entries": [{"path": "MEMORY.md", "line_start": 1, "line_end": 3, "note": "prior decision"}],
+    "rollout_ids": ["1064d103-652f-4340-b38a-0b390b10a71e"],
+}])
+async def test_answer_document_always_projects_a_final_answer_item(memory_citation) -> None:
     turn_control = _TurnControl()
     projector = ChatProtocolProjector(turn_control)  # type: ignore[arg-type]
     final_identity = {
@@ -148,6 +160,7 @@ async def test_answer_document_always_projects_a_final_answer_item() -> None:
         "output_index": 0,
         "provider_turn": 1,
         "phase": "final_answer",
+        **({"memory_citation": memory_citation} if memory_citation else {}),
     }
     record = ChatRunEventRecord(
         global_seq=3,
@@ -176,6 +189,7 @@ async def test_answer_document_always_projects_a_final_answer_item() -> None:
     ]
     assert len(message_items) == 2
     assert {item["phase"] for item in message_items} == {"final_answer"}
+    assert message_items[-1]["memoryCitation"] == memory_citation
     answer_sidecar = next(
         write
         for write in turn_control.writes
@@ -397,9 +411,12 @@ async def test_terminal_projects_committed_mission_as_same_run_sidecar() -> None
 
     assert [write.record_kind for write in turn_control.writes] == [
         "turn_completed",
+        "context_marker",
         "sidecar",
     ]
-    mission_write = turn_control.writes[1]
+    assert turn_control.writes[1].context_only is True
+    assert turn_control.writes[1].payload["item"]["event"] == "run_interrupted"
+    mission_write = turn_control.writes[2]
     assert mission_write.payload == {
         "method": "vestry/financialMission/updated",
         "params": {

@@ -641,7 +641,55 @@ async def _database_duplicate_candidates_are_current(
     ledger_id: UUID,
     items: Sequence[CsvReviewResolutionItem],
 ) -> bool:
-    snapshots = _duplicate_candidate_snapshots(items)
+    # Staged CSV references are source rows, not ledger transaction UUIDs.
+    # Compare the immutable source evidence the resolver actually used.
+    ledger_items = []
+    staged: dict[tuple[UUID, int], Mapping[str, Any]] = {}
+    for item in items:
+        action = item.action
+        if not isinstance(
+            action, DecideDuplicateAction
+        ) or not action.match_transaction_id.startswith("csv-row:"):
+            ledger_items.append(item)
+            continue
+        number = action.match_transaction_id.removeprefix("csv-row:")
+        target = item.basis.snapshot.get("target") or {}
+        candidate = target.get("duplicate_candidate") or {}
+        source = candidate.get("untrusted_source_row")
+        if (
+            not number.isdigit()
+            or int(number) <= 0
+            or candidate.get("transaction_id") != action.match_transaction_id
+            or item.scope.target_id != action.match_transaction_id
+            or not isinstance(source, Mapping)
+            or not source
+        ):
+            return False
+        key = (item.session_id, int(number))
+        if key in staged and staged[key] != source:
+            return False
+        staged[key] = source
+    for session_id in {session for session, _ in staged}:
+        expected = {
+            number: source
+            for (session, number), source in staged.items()
+            if session == session_id
+        }
+        records = dict(
+            (
+                await db.execute(
+                    select(
+                        CsvImportRowModel.row_number, CsvImportRowModel.raw_data
+                    ).where(
+                        CsvImportRowModel.session_id == session_id,
+                        CsvImportRowModel.row_number.in_(tuple(expected)),
+                    )
+                )
+            ).all()
+        )
+        if records != expected:
+            return False
+    snapshots = _duplicate_candidate_snapshots(ledger_items)
     if snapshots is None:
         return False
     if not snapshots:
@@ -9184,9 +9232,7 @@ async def _walk_confirmed_category_tree(
 
     if parent_id is None:
         await db.scalar(
-            select(LedgerModel.id)
-            .where(LedgerModel.id == ledger_id)
-            .with_for_update()
+            select(LedgerModel.id).where(LedgerModel.id == ledger_id).with_for_update()
         )
     for node in nodes:
         name = str(node.get("name") or "").strip()

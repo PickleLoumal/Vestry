@@ -169,6 +169,8 @@ async def test_statement_flows_use_card_posting_amount_and_currency() -> None:
         def all(self):
             return [
                 SimpleNamespace(
+                    transaction_id="test-transaction",
+                    correction_closing_date=None,
                     date=date(2026, 4, 20),
                     amount_signed=Decimal("384.25"),
                     currency="HKD",
@@ -192,6 +194,8 @@ async def test_statement_flows_use_card_posting_amount_and_currency() -> None:
 
     assert flows == [
         {
+            "transaction_id": "test-transaction",
+            "correction_closing_date": None,
             "date": date(2026, 4, 20),
             "card_amount_signed": Decimal("384.25"),
             "card_currency": "HKD",
@@ -700,7 +704,10 @@ def test_correction_preserves_signed_credit_when_statement_balance_is_zero() -> 
     row.balance_correction_amount = Decimal("200")
     # Clamping the amount payable to zero must not discard the 100 card credit.
     payload = CreditCardStatementRepository()._statement_to_dict(
-        row, is_open=True, as_of=date(2026, 7, 20), currency="HKD",
+        row,
+        is_open=True,
+        as_of=date(2026, 7, 20),
+        currency="HKD",
     )
     assert payload["statement_balance"] == 0
     assert payload["cash_paid_amount"] == 0
@@ -799,12 +806,12 @@ def test_latest_previous_schedule_row_is_selected_as_transition_anchor() -> None
     "source,confirmed,is_open,expected_cash",
     [
         ("derived", False, True, "893.71"),
-        ("derived", False, False, "0"),
-        ("derived", True, True, "0"),
-        ("reconciled", False, True, "0"),
+        ("derived", False, False, "893.71"),
+        ("confirmed", True, True, "893.71"),
+        ("confirmed", True, False, "893.71"),
     ],
 )
-async def test_reopened_projection_refreshes_but_authoritative_history_stays_frozen(
+async def test_payment_projection_refreshes_for_open_closed_and_confirmed_cycles(
     source,
     confirmed,
     is_open,
@@ -849,4 +856,4 @@ async def test_reopened_projection_refreshes_but_authoritative_history_stays_fro
     )
     assert row.cash_paid_amount == Decimal(expected_cash)
     if expected_cash != "0":
-        assert row.status == "open"
+        assert row.status == ("open" if is_open else "partially_paid")

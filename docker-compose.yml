@@ -50,7 +50,7 @@ services:
     depends_on:
       ledger_db:
         condition: service_healthy
-      pgvector_db:
+      runtime_db:
         condition: service_healthy
       redis:
         condition: service_healthy
@@ -61,9 +61,10 @@ services:
     environment:
       LEDGER_DB_MODE: local
       LEDGER_DB_LOCAL_DSN: postgresql://vestry:vestry_password@ledger_db:5432/vestry_ledger
-      RAG_DB_MODE: local
-      RAG_DB_LOCAL_DSN: postgresql://vestry:vestry_password@pgvector_db:5432/vestry_rag
-      RAG_DB_LOCAL_SCHEMA_BOOTSTRAP: "true"
+      RUNTIME_DB_MODE: local
+      RUNTIME_DB_LOCAL_DSN: postgresql://vestry:vestry_password@runtime_db:5432/vestry_rag
+      RUNTIME_DB_LOCAL_SCHEMA_BOOTSTRAP: "true"
+      VESTRY_MEMORY_ROOT: /var/lib/vestry/memory
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/1
       PORT: "8000"
@@ -75,6 +76,7 @@ services:
     volumes:
       - ./vestry:/app/vestry
       - analysis_workspace_data:/var/lib/vestry/analysis-workspaces
+      - memory_data:/var/lib/vestry/memory
     networks:
       - vestry_internal_net
     ports:
@@ -88,7 +90,7 @@ services:
     depends_on:
       ledger_db:
         condition: service_healthy
-      pgvector_db:
+      runtime_db:
         condition: service_healthy
       redis:
         condition: service_healthy
@@ -97,9 +99,9 @@ services:
     environment:
       LEDGER_DB_MODE: local
       LEDGER_DB_LOCAL_DSN: postgresql://vestry:vestry_password@ledger_db:5432/vestry_ledger
-      RAG_DB_MODE: local
-      RAG_DB_LOCAL_DSN: postgresql://vestry:vestry_password@pgvector_db:5432/vestry_rag
-      RAG_DB_LOCAL_SCHEMA_BOOTSTRAP: "true"
+      RUNTIME_DB_MODE: local
+      RUNTIME_DB_LOCAL_DSN: postgresql://vestry:vestry_password@runtime_db:5432/vestry_rag
+      RUNTIME_DB_LOCAL_SCHEMA_BOOTSTRAP: "true"
       CELERY_BROKER_URL: redis://redis:6379/0
       CELERY_RESULT_BACKEND: redis://redis:6379/1
     volumes:
@@ -142,9 +144,9 @@ services:
       - beat
       - --loglevel=INFO
 
-  pgvector_db:
-    image: pgvector/pgvector:pg16
-    container_name: vestry-pgvector
+  runtime_db:
+    image: postgres:16
+    container_name: vestry-runtime-db
     restart: unless-stopped
     environment:
       POSTGRES_DB: vestry_rag
@@ -186,4 +188,6 @@ volumes:
   analysis_workspace_data:
   ledger_pg_data:
   pgvector_data:
+    # Existing runtime PostgreSQL volume; the vector extension is retired by migration.
+  memory_data:
   redis_data:

@@ -10,6 +10,7 @@ import {
   CanonicalQuantitySchema,
   EVIDENCE_WIRE_KEYS_BY_SCHEMA,
   FormulaRecordSchema,
+  FinalResponseIdentitySchema,
   ProvenanceLocatorSchema,
   canonicalJsonString,
   createClientTextAnswer,
@@ -18,6 +19,39 @@ import {
 const digest = (value: string): string => bytesToHex(sha256(new TextEncoder().encode(value)))
 
 describe('typed answer runtime contract', () => {
+  it('retains native memory citations without accepting unknown identity fields', () => {
+    const identity = {
+      response_id: 'response-memory',
+      item_id: 'answer-memory',
+      output_index: 0,
+      provider_turn: 1,
+      phase: 'final_answer',
+      memory_citation: {
+        entries: [
+          {
+            path: 'rollout_summaries/history.md',
+            line_start: 10,
+            line_end: 26,
+            note: 'Historical basis',
+          },
+        ],
+        rollout_ids: ['b4818243-f769-4445-8fcb-d3fc6e4ffd11'],
+      },
+    }
+    expect(FinalResponseIdentitySchema.parse(identity).memory_citation).toEqual(
+      identity.memory_citation
+    )
+    expect(FinalResponseIdentitySchema.safeParse({ ...identity, unknown: true }).success).toBe(
+      false
+    )
+    expect(
+      FinalResponseIdentitySchema.safeParse({
+        ...identity,
+        memory_citation: { ...identity.memory_citation, unknown: true },
+      }).success
+    ).toBe(false)
+  })
+
   it('rejects unknown runtime fields at both event and nested model boundaries', () => {
     const event = {
       event: 'work_activity',

@@ -453,7 +453,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
     async def get_net_worth(
         self,
-        avg_monthly_expense: float | None = None,
+        avg_monthly_expense: Decimal | float | None = None,
         *,
         as_of: date | None = None,
         exact: bool = False,
@@ -522,6 +522,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         {
                             "account_id": str(account.id),
                             "name": breakdown_name,
+                            "account_type": account_type,
+                            "liquidity_class": account.liquidity_class,
+                            "debt_class": account.debt_class,
                             "value": asset_amount,
                             "allocation": 0.0,
                         }
@@ -595,13 +598,6 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 liquidity_coverage_payload["liquid_assets"] = _quantized_money_float(
                     liquid_assets, base_currency
                 )
-                if liquidity_coverage.average_monthly_expense is not None:
-                    liquidity_coverage_payload["average_monthly_expense"] = (
-                        _quantized_money_float(
-                            liquidity_coverage.average_monthly_expense,
-                            base_currency,
-                        )
-                    )
 
             financial_structure = {
                 "liquidity_coverage": liquidity_coverage_payload,
@@ -931,18 +927,14 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
             result: list[dict[str, Any]] = []
             for period in resolved_window.periods:
-                income_v = quantize_currency_amount(
-                    period_totals[period]["income"], base_currency
-                )
-                expense_v = quantize_currency_amount(
-                    period_totals[period]["expense"], base_currency
-                )
+                income_v = period_totals[period]["income"]
+                expense_v = period_totals[period]["expense"]
                 result.append(
                     {
                         "period": period,
-                        "income": float(income_v),
-                        "expense": float(expense_v),
-                        "net": float(income_v - expense_v),
+                        "income": income_v,
+                        "expense": expense_v,
+                        "net": income_v - expense_v,
                         "is_partial": resolved_window.is_partial(period),
                         "transaction_count": int(
                             period_totals[period]["transaction_count"]
@@ -2598,35 +2590,46 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 respect_ei_exclusion=True,
             )
 
-            filtered: list[tuple[dict[str, Any], Decimal, str]] = []
             include_set = {c.lower() for c in categories} if categories else None
             exclude_set = (
                 {c.lower() for c in exclude_categories} if exclude_categories else None
             )
-            for row in flow_rows:
-                amount_value = Decimal(str(row["amount_base"]))
-                category_name = str(
-                    row.get("category_path") or row["category"] or "Uncategorized"
-                )
-                category_lower = category_name.lower()
 
-                if include_set is not None and not self._category_filter_matches(
-                    category_lower=category_lower,
-                    filters=include_set,
-                    match_mode=category_match,
-                ):
-                    continue
-                if exclude_set is not None and self._category_filter_matches(
-                    category_lower=category_lower,
-                    filters=exclude_set,
-                    match_mode=category_match,
-                ):
-                    continue
-                if min_amount is not None and amount_value < Decimal(str(min_amount)):
-                    continue
-                if max_amount is not None and amount_value > Decimal(str(max_amount)):
-                    continue
-                filtered.append((row, amount_value, category_name))
+            def select_rows(
+                rows: list[dict[str, Any]],
+            ) -> list[tuple[dict[str, Any], Decimal, str]]:
+                filtered: list[tuple[dict[str, Any], Decimal, str]] = []
+                for row in rows:
+                    amount_value = Decimal(str(row["amount_base"]))
+                    category_name = str(
+                        row.get("category_path") or row["category"] or "Uncategorized"
+                    )
+                    category_lower = category_name.lower()
+
+                    if include_set is not None and not self._category_filter_matches(
+                        category_lower=category_lower,
+                        filters=include_set,
+                        match_mode=category_match,
+                    ):
+                        continue
+                    if exclude_set is not None and self._category_filter_matches(
+                        category_lower=category_lower,
+                        filters=exclude_set,
+                        match_mode=category_match,
+                    ):
+                        continue
+                    if min_amount is not None and amount_value < Decimal(
+                        str(min_amount)
+                    ):
+                        continue
+                    if max_amount is not None and amount_value > Decimal(
+                        str(max_amount)
+                    ):
+                        continue
+                    filtered.append((row, amount_value, category_name))
+                return filtered
+
+            filtered = select_rows(flow_rows)
 
             normalized_group_by = (group_by or "category").lower()
             normalized_category_view = CategoryView(
@@ -2695,13 +2698,11 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 trend = [
                     {
                         "period": key,
-                        "amount": _quantized_money_float(value, currency),
-                        "percentage": float(
-                            (
-                                value / total_value * Decimal("100")
-                                if total_value > 0
-                                else Decimal("0")
-                            ).quantize(Decimal("0.01"))
+                        "amount": value,
+                        "percentage": (
+                            value / total_value * Decimal("100")
+                            if total_value > 0
+                            else Decimal("0")
                         ),
                     }
                     for key, value in sorted_items
@@ -2717,25 +2718,22 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     list_items.append(
                         {
                             **category_record,
-                            "amount": _quantized_money_float(value, currency),
-                            "percentage": float(
-                                (
-                                    value / total_value * Decimal("100")
-                                    if total_value > 0
-                                    else Decimal("0")
-                                ).quantize(Decimal("0.01"))
+                            "amount": value,
+                            "percentage": (
+                                value / total_value * Decimal("100")
+                                if total_value > 0
+                                else Decimal("0")
                             ),
                         }
                     )
 
-            published_total = quantize_currency_amount(total_value, currency)
             result: dict[str, Any] = {
                 "period": period_label,
                 "start_date": (
                     start_bound.isoformat() if start_bound is not None else None
                 ),
                 "end_date": end_bound.isoformat() if end_bound is not None else None,
-                total_key: float(published_total),
+                total_key: total_value,
                 list_key: list_items,
                 "currency": currency,
                 "source_transaction_count": len(flow_rows),
@@ -2764,23 +2762,23 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 )
                 prev_total = Decimal("0")
                 if prev_start is not None or prev_end is not None:
-                    prev_total = await self._sum_by_range(
+                    previous_rows = await self.load_posted_flow_rows(
                         session=session,
                         ledger_id=ledger_id,
-                        tx_type=tx_type,
+                        base_currency=currency,
                         start_bound=prev_start,
                         end_bound=prev_end,
-                        categories=include_set,
-                        exclude_categories=exclude_set,
-                        category_match=category_match,
+                        tx_type=tx_type,
+                        respect_ei_exclusion=True,
                     )
-                published_prev_total = quantize_currency_amount(prev_total, currency)
-                published_change_amount = published_total - published_prev_total
-                percentage_available = published_prev_total > 0
-                published_change_pct = (
-                    (
-                        published_change_amount / published_prev_total * Decimal("100")
-                    ).quantize(Decimal("0.01"))
+                    prev_total = sum(
+                        (amount for _, amount, _ in select_rows(previous_rows)),
+                        Decimal("0"),
+                    )
+                change_amount = total_value - prev_total
+                percentage_available = prev_total > 0
+                change_pct = (
+                    change_amount / prev_total * Decimal("100")
                     if percentage_available
                     else None
                 )
@@ -2798,12 +2796,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     "previous_end_date": (
                         prev_end.isoformat() if prev_end is not None else None
                     ),
-                    "prev_total": float(published_prev_total),
-                    "change_pct": (
-                        float(published_change_pct)
-                        if published_change_pct is not None
-                        else None
-                    ),
+                    "prev_total": prev_total,
+                    "change_pct": change_pct,
                     "percentage_state": (
                         MetricAvailability.AVAILABLE.value
                         if percentage_available
@@ -2812,7 +2806,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     "percentage_unavailable_reason": (
                         None if percentage_available else "zero_baseline"
                     ),
-                    "change_amount": float(published_change_amount),
+                    "change_amount": change_amount,
                 }
 
             if include_transactions:
@@ -2821,55 +2815,13 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         "date": row["transaction_date"].isoformat(),
                         "description": row["description"],
                         "category": category_name,
-                        "amount": _quantized_money_float(amount_value, currency),
+                        "amount": amount_value,
                         "currency": currency,
                     }
                     for row, amount_value, category_name in filtered[:100]
                 ]
 
             return result
-
-    async def _sum_by_range(
-        self,
-        *,
-        session,
-        ledger_id,
-        tx_type: str,
-        start_bound: date | None,
-        end_bound: date | None,
-        categories: set[str] | None,
-        exclude_categories: set[str] | None,
-        category_match: str = "exact",
-    ) -> Decimal:
-        base_currency = await self._reporting_currency(session, ledger_id)
-        flow_rows = await self.load_posted_flow_rows(
-            session=session,
-            ledger_id=ledger_id,
-            base_currency=base_currency,
-            start_bound=start_bound,
-            end_bound=end_bound,
-            tx_type=tx_type,
-            respect_ei_exclusion=True,
-        )
-        total = Decimal("0")
-        for row in flow_rows:
-            cat = str(
-                row.get("category_path") or row["category"] or "Uncategorized"
-            ).lower()
-            if categories is not None and not self._category_filter_matches(
-                category_lower=cat,
-                filters=categories,
-                match_mode=category_match,
-            ):
-                continue
-            if exclude_categories is not None and self._category_filter_matches(
-                category_lower=cat,
-                filters=exclude_categories,
-                match_mode=category_match,
-            ):
-                continue
-            total += Decimal(str(row["amount_base"]))
-        return total
 
     def _today(self) -> date:
         return ledger_business_date()

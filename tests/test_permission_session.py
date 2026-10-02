@@ -10,8 +10,8 @@ from uuid import uuid4
 import pytest
 
 from vestry.attribution.contracts import AttributionRunSnapshot
-from vestry.infrastructure.rag.memory import (
-    MemoryService,
+from vestry.infrastructure.runtime_store.store import (
+    RuntimeStore,
     ToolContinuationResolutionConflict,
 )
 from vestry.orchestrator.tool_policy import (
@@ -555,7 +555,7 @@ async def test_memory_continuation_resolution_is_first_write_wins() -> None:
                 return dict(state)
             raise AssertionError(f"Unexpected query: {normalized}")
 
-    memory = MemoryService(use_voyage_embeddings=False)
+    memory = RuntimeStore()
 
     @contextlib.asynccontextmanager
     async def connection():
@@ -639,7 +639,7 @@ async def test_memory_lists_only_database_clock_recoverable_continuations() -> N
                 },
             ]
 
-    memory = MemoryService(use_voyage_embeddings=False)
+    memory = RuntimeStore()
 
     @contextlib.asynccontextmanager
     async def connection():

@@ -7,13 +7,11 @@ an ``evidence_value`` node or reported as leaks.
 
 from __future__ import annotations
 
-import ast
 import decimal
-import re
 from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import dataclass
-from decimal import Decimal, DecimalException, localcontext
+from decimal import Decimal, DecimalException
 from itertools import pairwise
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -25,7 +23,6 @@ from vestry.attribution.contracts import (
     AttributionGraphSnapshot,
     AttributionIssue,
     BlockquoteBlock,
-    DecimalExpressionFormulaRecord,
     EvidenceItem,
     EvidenceValueInline,
     FormulaRecord,
@@ -44,6 +41,8 @@ from vestry.attribution.contracts import (
     canonical_attribution_graph_hash,
 )
 from vestry.attribution.formula_semantics import (
+    contextual_quantity_signatures,
+    evaluate_decimal_expression,
     infer_formula_quantity_signature,
     quantity_signature,
     quantity_signatures_compatible,
@@ -54,7 +53,6 @@ from vestry.attribution.quantity_parser import (
 from vestry.attribution.quantity_parser import parse_visible_quantities
 from vestry.canonical_json import canonical_json_hash
 
-_VARIABLE_RE = re.compile(r"^x(?P<ordinal>[0-9]+)$")
 # CanonicalQuantity stores percentages with canonical_unit "percent"; visible
 # prose renders them with the "%" sign.
 
@@ -1219,9 +1217,11 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
             )
             continue
         try:
-            result, used, has_additive_operation = _evaluate_formula(
-                formula,
+            result, used, has_additive_operation = evaluate_decimal_expression(
+                formula.expression,
                 tuple(item.decimal_value for item in quantities if item is not None),
+                precision=formula.precision,
+                rounding_mode=formula.rounding_mode,
             )
         except (ValueError, DecimalException) as exc:
             issues.add(
@@ -1261,14 +1261,25 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
                 evidence_id=formula.output_evidence_id,
             )
         if has_additive_operation:
-            input_signatures = tuple(
-                quantity_signature(item.quantity) for item in inputs if item is not None
+            input_signatures = contextual_quantity_signatures(
+                formula.expression,
+                tuple(item.quantity for item in inputs),
+                tuple(
+                    bool(item.metadata.get("source_text_locator")) for item in inputs
+                ),
+                output_unit=output.quantity.canonical_unit,
+                output_currency=output.quantity.currency,
+                output_per_unit=output.quantity.per_unit,
             )
             output_signature = quantity_signature(output.quantity)
             try:
                 inferred_signature = infer_formula_quantity_signature(
                     formula.expression,
                     input_signatures,
+                    simulation_literals=output.metadata.get("analysis_value_kind")
+                    == "simulation",
+                    output_per_unit=output.quantity.per_unit,
+                    output_signature=output_signature,
                 )
             except ValueError as exc:
                 issues.add(
@@ -1319,83 +1330,6 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
                 claim_id=edge.claim_id,
                 evidence_id=formula.output_evidence_id,
             )
-
-
-def _evaluate_formula(
-    formula: DecimalExpressionFormulaRecord,
-    values: tuple[Decimal, ...],
-) -> tuple[Decimal, set[int], bool]:
-    try:
-        tree = ast.parse(formula.expression, mode="eval")
-    except SyntaxError as exc:
-        raise ValueError("invalid expression syntax") from exc
-    rounding = getattr(decimal, formula.rounding_mode, None)
-    if not isinstance(rounding, str):
-        raise ValueError("unknown Decimal rounding mode")
-    used: set[int] = set()
-    additive = False
-
-    def visit(node: ast.AST) -> Decimal:
-        nonlocal additive
-        if isinstance(node, ast.Expression):
-            return visit(node.body)
-        if isinstance(node, ast.Name):
-            match = _VARIABLE_RE.fullmatch(node.id)
-            if match is None:
-                raise ValueError(f"unknown variable {node.id}")
-            ordinal = int(match.group("ordinal"))
-            if ordinal >= len(values):
-                raise ValueError(f"input x{ordinal} is not declared")
-            used.add(ordinal)
-            return values[ordinal]
-        if isinstance(node, ast.Constant) and type(node.value) in {int, float}:
-            surface = ast.get_source_segment(formula.expression, node)
-            if surface is None:
-                raise ValueError("numeric literal has no source representation")
-            return Decimal(surface)
-        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
-            value = visit(node.operand)
-            return value if isinstance(node.op, ast.UAdd) else -value
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "round"
-            and len(node.args) == 2
-            and not node.keywords
-        ):
-            places_node = node.args[1]
-            if (
-                not isinstance(places_node, ast.Constant)
-                or type(places_node.value) is not int
-            ):
-                raise ValueError("round decimal places must be an integer literal")
-            places = places_node.value
-            if places < 0 or places > formula.precision:
-                raise ValueError("round decimal places are outside formula precision")
-            quantum = Decimal(1).scaleb(-places)
-            return visit(node.args[0]).quantize(quantum, rounding=rounding)
-        if isinstance(node, ast.BinOp):
-            left = visit(node.left)
-            right = visit(node.right)
-            if isinstance(node.op, ast.Add):
-                additive = True
-                return left + right
-            if isinstance(node.op, ast.Sub):
-                additive = True
-                return left - right
-            if isinstance(node.op, ast.Mult):
-                return left * right
-            if isinstance(node.op, ast.Div):
-                return left / right
-        raise ValueError(f"unsupported expression node {type(node).__name__}")
-
-    with localcontext() as context:
-        context.prec = formula.precision
-        context.rounding = rounding
-        result = visit(tree)
-    if not result.is_finite():
-        raise ValueError("formula result is not finite")
-    return result, used, additive
 
 
 def _detect_formula_cycles(outputs: dict[str, FormulaRecord], issues) -> None:

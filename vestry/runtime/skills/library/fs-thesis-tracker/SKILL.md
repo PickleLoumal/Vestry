@@ -1,7 +1,7 @@
 ---
 name: fs-thesis-tracker
 display_name: Investment thesis tracker
-version: "2"
+version: "4"
 priority: 52
 description: "Create or update a falsifiable investment thesis from cited developments, canonical market observations, and explicit scorecard rules."
 when_to_use: "Use for thesis creation, thesis checks, catalyst tracking, disconfirming-evidence review, conviction updates, or position-rationale summaries."
@@ -46,18 +46,8 @@ the user to store.
 
 ## Analysis contract
 
-Resolve searchable reads by exact name with tool_search and use_tool. Pass only
-needed current-turn {name, selection, evidence_ref} inputs to analysis_exec,
-using value for one canonical quantity or literal, record for its complete
-evidence row, or result for the full immutable tool result. Read
-$VESTRY_DATA_DIR and inspect anchor before comparison. Publish derived
-changes, scores, valuation outputs, and returns with publish a value in `$VESTRY_RESULTS_PATH`, including unit,
-currency where applicable, precision, rounding, and
-scope_relation="comparison" for genuine cross-observation comparisons. The
-runtime automatically binds the complete inherited data manifest and execution receipt.
-
-Continue with analysis_write. Set terminate: true on analysis_write only to abandon an execution
-that is still running. Create files only through $VESTRY_OUTPUTS_DIR and expose them
-with `$VESTRY_RESULTS_PATH`. Never install packages, use external
-application, access a private research or portfolio system, or call providers
-from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

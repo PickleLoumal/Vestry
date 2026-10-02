@@ -95,6 +95,10 @@ const bulkKeys = new Set([
   'completion',
   'messages',
   'attachments',
+  'gen_ai.input.messages',
+  'gen_ai.output.messages',
+  'gen_ai.tool.call.arguments',
+  'gen_ai.tool.call.result',
 ])
 
 function redactText(value: string): string {
@@ -141,7 +145,7 @@ export function scrubSentryEvent(event: RecordValue, hint: SentryHint = {}): Rec
     cause = record(cause).cause
   }
   const diagnosis = chain.map(diagnose).find((entry) => entry.error_code)
-  event.tags = { ...record(event.tags), ...diagnosis }
+  event.tags = { ...diagnosis, ...record(event.tags) }
   if (chain.length) {
     event.contexts = {
       ...record(event.contexts),
@@ -157,4 +161,9 @@ export function scrubSentryEvent(event: RecordValue, hint: SentryHint = {}): Rec
     }
   }
   return redact(event) as RecordValue
+}
+
+/** Log body is diagnostic text; keep it while scrubbing structured attributes. */
+export function scrubSentryLog<T extends { message: string; attributes?: RecordValue }>(log: T): T {
+  return { ...log, message: redactText(log.message), attributes: redact(log.attributes) as RecordValue }
 }

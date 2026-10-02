@@ -71,7 +71,7 @@ export function CsvImportReviewBulkBar({
   proposedAccountOptions,
   proposedCategoryOptions,
   resolverStatus,
-  actionableSuggestionCount = 0,
+  actionableRowCount = 0,
   onResolveWithAi,
   onApplyAiFixes,
 }: {
@@ -92,7 +92,7 @@ export function CsvImportReviewBulkBar({
   proposedAccountOptions?: CsvImportAssignmentOption[]
   proposedCategoryOptions?: CsvImportAssignmentOption[]
   resolverStatus?: 'queued' | 'working' | 'ready' | 'failed' | null
-  actionableSuggestionCount?: number
+  actionableRowCount?: number
   onResolveWithAi: () => void
   onApplyAiFixes: () => void
 }) {
@@ -218,16 +218,18 @@ export function CsvImportReviewBulkBar({
         onClick={resolverStatus === 'ready' ? onApplyAiFixes : onResolveWithAi}
         className="h-7 rounded-full border-transparent bg-white px-2.5 text-[12px] text-zinc-700 shadow-[0px_0px_0px_1px_rgba(0,0,0,0.06),0px_1px_2px_-1px_rgba(0,0,0,0.06),0px_2px_4px_0px_rgba(0,0,0,0.04)] hover:shadow-[0px_0px_0px_1px_rgba(0,0,0,0.08),0px_1px_2px_-1px_rgba(0,0,0,0.08),0px_2px_4px_0px_rgba(0,0,0,0.06)]"
       >
-        {resolverStatus === 'queued' || resolverStatus === 'working' ? (
+        {busy || resolverStatus === 'queued' || resolverStatus === 'working' ? (
           <LoaderCircle className="size-3 animate-spin" aria-hidden />
         ) : (
           <HugeiconsIcon icon={KeyframesMultipleAddIcon} size={12} strokeWidth={1.6} aria-hidden />
         )}
-        {resolverStatus === 'queued' || resolverStatus === 'working'
-          ? 'Resolving…'
-          : resolverStatus === 'ready'
-            ? `Apply ${actionableSuggestionCount.toLocaleString()} ${actionableSuggestionCount === 1 ? 'fix' : 'fixes'}`
-            : 'Intelligence Resolve'}
+        {busy
+          ? 'Working…'
+          : resolverStatus === 'queued' || resolverStatus === 'working'
+            ? 'Resolving…'
+            : resolverStatus === 'ready'
+              ? `Apply ${actionableRowCount.toLocaleString()} ${actionableRowCount === 1 ? 'row' : 'rows'}`
+              : 'Intelligence Resolve'}
       </Button>
 
       <Button

@@ -1,0 +1,178 @@
+.vestry-sidebar {
+  --sidebar-text: #3f3f46;
+  --sidebar-muted: #85858e;
+  --sidebar-hover: #f3f3f3;
+  --sidebar-selected: #efefef;
+  --sidebar-row-height: 30px;
+  font-family: -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", sans-serif;
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 20px;
+  letter-spacing: 0;
+  color: var(--sidebar-text);
+}
+
+.sidebar-row {
+  height: var(--sidebar-row-height);
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 20px;
+  letter-spacing: 0;
+  color: var(--sidebar-text);
+  transition: background-color 120ms, color 120ms;
+}
+.sidebar-row:hover,
+.sidebar-row:focus-within {
+  background: var(--sidebar-hover);
+}
+.sidebar-row[aria-current="page"],
+.sidebar-row[data-active="true"] {
+  background: var(--sidebar-selected);
+  color: #27272a;
+}
+.sidebar-row:focus-visible,
+.sidebar-row button:focus-visible {
+  outline: 2px solid #a1a1aa;
+  outline-offset: -2px;
+}
+.sidebar-section-title {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  letter-spacing: 0;
+  color: var(--sidebar-muted);
+}
+.sidebar-section-toggle:hover,
+.sidebar-section-toggle:focus-visible {
+  color: #3f3f46;
+}
+.sidebar-section-chevron {
+  opacity: 0;
+  transition: opacity 120ms, transform 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+.sidebar-section-toggle:hover .sidebar-section-chevron,
+.sidebar-section-toggle:focus-visible .sidebar-section-chevron,
+.sidebar-section-toggle[aria-expanded="false"] .sidebar-section-chevron {
+  opacity: 1;
+}
+.sidebar-section-toggle[aria-expanded="false"] .sidebar-section-chevron {
+  transform: rotate(-90deg);
+}
+
+.sidebar-title {
+  display: block;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.sidebar-title[data-overflowing="true"] {
+  mask-image: linear-gradient(to right, black calc(100% - 16px), transparent);
+}
+.sidebar-title-track {
+  display: inline-block;
+  width: max-content;
+}
+.sidebar-row:is(:hover, :focus-within)
+  .sidebar-title[data-overflowing="true"][data-marquee-enabled="true"]
+  .sidebar-title-track {
+  animation: sidebar-title-scroll var(--sidebar-title-duration) linear 350ms 1 forwards;
+}
+[data-sidebar-chat-scroll][data-scrolling="true"] .sidebar-title-track {
+  animation: none !important;
+}
+@keyframes sidebar-title-scroll {
+  to {
+    transform: translateX(calc(-1 * var(--sidebar-title-distance)));
+  }
+}
+.sidebar-context-menu[data-state="open"] {
+  animation: sidebar-menu-enter 100ms ease-out both;
+}
+.sidebar-context-menu[data-state="closed"] {
+  animation: sidebar-menu-exit 100ms ease-in both;
+  pointer-events: none;
+}
+@keyframes sidebar-menu-enter {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes sidebar-menu-exit {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.sidebar-row-actions {
+  background: var(--sidebar-hover);
+}
+.sidebar-row[data-active="true"] .sidebar-row-actions {
+  background: var(--sidebar-selected);
+}
+.sidebar-row-actions::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -12px;
+  width: 12px;
+  background: linear-gradient(to right, transparent, var(--sidebar-hover));
+  pointer-events: none;
+}
+.sidebar-row[data-active="true"] .sidebar-row-actions::before {
+  background: linear-gradient(to right, transparent, var(--sidebar-selected));
+}
+.sidebar-icon-button {
+  display: flex;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #71717a;
+  outline: none;
+  transition: background-color 120ms, color 120ms;
+}
+.sidebar-icon-button:hover {
+  background: var(--sidebar-hover, #f3f3f3);
+  color: #27272a;
+}
+.sidebar-icon-button:focus-visible {
+  outline: 2px solid #a1a1aa;
+  outline-offset: -2px;
+}
+.sidebar-group-more {
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: #85858e;
+}
+.sidebar-group-more:hover {
+  color: #3f3f46;
+}
+@media (hover: none) {
+  .sidebar-section-chevron,
+  .sidebar-row-actions {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vestry-sidebar *,
+  .vestry-sidebar *::before {
+    transition: none !important;
+  }
+  .sidebar-title-track,
+  .sidebar-context-menu[data-state] {
+    animation: none !important;
+  }
+}

@@ -36,12 +36,7 @@ the illustration.
 
 ## Structured execution
 
-Use `analysis_exec` with current-turn
-`{name, selection, evidence_ref}` inputs. Read each value through
-`$VESTRY_DATA_DIR` and publish the risk budget, per-unit risk, limiting
-constraint, units, notional, and scenario loss with `$VESTRY_RESULTS_PATH`. Include
-currency, unit, precision, rounding, and scenario scope; the runtime binds the
-the complete inherited data manifest and execution receipt.
+Use `analysis_exec` under its tool contract to publish the risk budget, per-unit risk, limiting constraint, units, notional, and scenario loss. Preserve currency and scenario scope.
 
 Alternative stops, pyramiding tranches, or exit levels are separate user-defined
 scenarios. Do not present historical win rates or stylized examples as evidence

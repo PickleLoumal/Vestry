@@ -219,6 +219,15 @@ class LedgerTransactionQueryScope(BaseModel):
         return self
 
 
+class LedgerTransactionReportingAmount(BaseModel):
+    """Canonical transaction-date valuation in the ledger reporting currency."""
+
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    amount: str
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+
+
 class LedgerTransactionQueryItem(BaseModel):
     """One immutable transaction record returned by the query."""
 
@@ -230,6 +239,7 @@ class LedgerTransactionQueryItem(BaseModel):
     transaction_type: TransactionTypeValue
     amount: str
     currency: str = Field(pattern=r"^[A-Z]{3}$")
+    reporting_amount: LedgerTransactionReportingAmount
     transaction_date: str
     description: str
     source_account_id: str | None = None
@@ -252,11 +262,15 @@ class LedgerTransactionQueryItem(BaseModel):
     category_id: str | None = None
     category: str | None = None
     tags: list[str] = Field(default_factory=list)
+    subscription_id: str | None = None
+    subscription_name: str | None = None
 
     @model_validator(mode="after")
     def validate_source_record(self) -> LedgerTransactionQueryItem:
         amount = Decimal(self.amount)
-        if not amount.is_finite():
+        if not amount.is_finite() or not Decimal(
+            self.reporting_amount.amount
+        ).is_finite():
             raise ValueError("transaction query item amount must be finite")
         date.fromisoformat(self.transaction_date)
         return self

@@ -15,7 +15,7 @@ from vestry.runtime.chat_turn_control import ChatTurnControlError
 def reset_setup(monkeypatch, tmp_path):
     monkeypatch.setenv("VESTRY_DATA_HOME", str(tmp_path))
     settings = SimpleNamespace(
-        is_local_app_runtime=True, ledger_db_dsn="ledger", rag_dsn="rag"
+        is_local_app_runtime=True, ledger_db_dsn="ledger", runtime_dsn="rag"
     )
     monkeypatch.setattr(onboarding, "get_settings", lambda: settings)
     owner = str(reset_onboarding.TARGET_AUTH_USER_ID)
@@ -71,7 +71,7 @@ def test_debug_reset_uses_existing_script_and_retires_test_sessions(reset_setup)
         "test-session", owner_user_id=str(reset_onboarding.TARGET_AUTH_USER_ID)
     )
     reset_onboarding.reset_onboarding_account.assert_awaited_once_with(
-        home=home, ledger_dsn="ledger", rag_dsn="rag", dry_run=False
+        home=home, ledger_dsn="ledger", runtime_dsn="rag", dry_run=False
     )
     reset_onboarding.close_ledger_engine.assert_awaited_once()
 

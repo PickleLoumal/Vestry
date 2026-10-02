@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import json
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
@@ -15,10 +13,16 @@ from vestry.application.services.installment_policy import (
     scheduled_due_date,
     scheduled_installment_amount,
 )
+from vestry.attribution.scope import scope_fingerprint
 from vestry.ledger.business_date import normalize_timezone_name
 from vestry.ledger.currencies import (
     quantize_currency_amount,
     validate_currency_amount_precision,
+)
+from vestry.ledger.subscription_recurrence import (
+    SubscriptionPauseInterval,
+    SubscriptionScheduleRevision,
+    project_occurrences,
 )
 from vestry.ledger.tag_query import normalize_tags_for_api
 
@@ -48,7 +52,7 @@ _ALL_SOURCE_TYPES = tuple(ObligationSourceType)
 class ObligationQueryScope:
     """Immutable identity of one actor-ledger upcoming-payments query."""
 
-    entity_scope: str
+    ledger_id: str
     as_of: date
     horizon_start: date
     horizon_date: date
@@ -60,16 +64,16 @@ class ObligationQueryScope:
     def create(
         cls,
         *,
-        entity_scope: str,
+        ledger_id: str,
         as_of: date,
         horizon_days: int,
         timezone: str,
         include_overdue: bool,
         source_types: list[str] | tuple[str, ...] | None = None,
     ) -> ObligationQueryScope:
-        normalized_entity_scope = str(entity_scope or "").strip()
-        if not normalized_entity_scope:
-            raise ValueError("obligation query entity_scope is required")
+        normalized_ledger_id = str(ledger_id or "").strip()
+        if not normalized_ledger_id:
+            raise ValueError("obligation query ledger_id is required")
         bounded_horizon_days = max(0, min(int(horizon_days), 365))
         selected = (
             tuple(ObligationSourceType(value) for value in source_types)
@@ -78,7 +82,7 @@ class ObligationQueryScope:
         )
         normalized_sources = tuple(sorted(set(selected), key=lambda item: item.value))
         return cls(
-            entity_scope=normalized_entity_scope,
+            ledger_id=normalized_ledger_id,
             as_of=as_of,
             horizon_start=as_of,
             horizon_date=as_of + timedelta(days=bounded_horizon_days),
@@ -93,7 +97,7 @@ class ObligationQueryScope:
 
     @property
     def fingerprint(self) -> str:
-        return obligation_scope_fingerprint(self.metadata(include_fingerprint=False))
+        return scope_fingerprint(self.metadata(include_fingerprint=False))
 
     def includes(self, source_type: ObligationSourceType) -> bool:
         return source_type in self.source_types
@@ -105,7 +109,8 @@ class ObligationQueryScope:
 
     def metadata(self, *, include_fingerprint: bool = True) -> dict[str, Any]:
         metadata: dict[str, Any] = {
-            "entity_scope": self.entity_scope,
+            "ledger_id": self.ledger_id,
+            "entity_scope": f"ledger:{self.ledger_id}",
             "as_of": self.as_of.isoformat(),
             "horizon_start": self.horizon_start.isoformat(),
             "horizon_date": self.horizon_date.isoformat(),
@@ -116,30 +121,6 @@ class ObligationQueryScope:
         if include_fingerprint:
             metadata["scope_fingerprint"] = self.fingerprint
         return metadata
-
-
-def obligation_scope_fingerprint(metadata: dict[str, Any]) -> str:
-    """Return the stable fingerprint for a serialized obligation query scope."""
-
-    canonical = {
-        key: metadata[key]
-        for key in (
-            "entity_scope",
-            "as_of",
-            "horizon_start",
-            "horizon_date",
-            "timezone",
-            "include_overdue",
-            "source_types",
-        )
-    }
-    encoded = json.dumps(
-        canonical,
-        ensure_ascii=True,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,7 +175,6 @@ class ObligationProjectionIssue:
 def project_subscription_obligations(
     row: dict[str, Any],
     *,
-    occurrences: list[dict[str, Any]],
     scope: ObligationQueryScope,
     account_name: str,
     category: dict[str, Any] | None,
@@ -205,6 +185,27 @@ def project_subscription_obligations(
     if not isinstance(schedule, dict):
         raise RuntimeError("subscription schedule is required")
     frequency = str(schedule.get("frequency") or "")
+    revision = SubscriptionScheduleRevision(
+        revision_id=schedule["revision_id"],
+        subscription_date=date.fromisoformat(schedule["subscription_date"]),
+        effective_from=date.fromisoformat(schedule["effective_from"]),
+        effective_until=None,
+        timezone=schedule["timezone"],
+        frequency=schedule["frequency"],
+    )
+    pauses = tuple(
+        SubscriptionPauseInterval(
+            paused_from=date.fromisoformat(item["paused_from"]),
+            resumed_on=date.fromisoformat(item["resumed_on"])
+            if item["resumed_on"]
+            else None,
+        )
+        for item in row["pause_intervals"]
+    )
+    posted_dates = {
+        date.fromisoformat(item["occurrence_key"].rsplit(":", 1)[1])
+        for item in row["occurrence_bindings"]
+    }
     common_detail = {
         "source_status": "active" if row.get("active", True) else "inactive",
         "frequency": frequency,
@@ -216,22 +217,23 @@ def project_subscription_obligations(
         "active": bool(row.get("active", True)),
     }
     obligations: list[PaymentObligation] = []
-    for occurrence in occurrences:
-        if occurrence.get("status") == "posted":
+    for occurrence in project_occurrences(
+        subscription_id=source_id,
+        revisions=(revision,),
+        start=date.min if scope.include_overdue else scope.horizon_start,
+        end=scope.horizon_date,
+        pauses=pauses,
+    ):
+        if occurrence.due_date in posted_dates:
             continue
-        due_date = _required_date(
-            occurrence.get("due_date"), source="subscription occurrence due date"
-        )
+        due_date = occurrence.due_date
         if not scope.contains(due_date):
             continue
         obligations.append(
             PaymentObligation(
                 source_type=ObligationSourceType.SUBSCRIPTION,
                 source_id=source_id,
-                occurrence_key=_required_identity(
-                    occurrence.get("occurrence_key"),
-                    source="subscription occurrence",
-                ),
+                occurrence_key=occurrence.occurrence_key,
                 name=str(row.get("name") or "Subscription"),
                 amount=amount,
                 currency=currency,

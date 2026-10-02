@@ -773,10 +773,16 @@ export function useChatPageController({
           toast.success('Thanks', { description: 'We saved your helpful vote.' })
         } else if (vote === -1) {
           toast.success('Thanks', { description: 'We saved your feedback.' })
+          const failedTools = message.runTimeline?.filter(
+            (item) => item.kind === 'tool' && item.details?.status === 'error'
+          ) ?? []
+          const failedTool = failedTools.length === 1 && failedTools[0]?.kind === 'tool'
+            ? failedTools[0] : null
           requestBetaFeedback('thumbs_down', 'ai_response', {
             sessionId,
             interactionId: message.interactionId,
             messageId: String(messageId),
+            ...(failedTool ? { callId: failedTool.callId, toolName: failedTool.toolName } : {}),
           })
         } else {
           toast.success('Feedback cleared', { description: 'Your vote was removed.' })

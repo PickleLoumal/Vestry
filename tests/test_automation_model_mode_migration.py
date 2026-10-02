@@ -14,11 +14,11 @@ import asyncpg
 import pytest
 
 from vestry.config import get_settings
-from vestry.infrastructure.rag.automation_model_mode_migration import (
+from vestry.infrastructure.runtime_store.automation_model_mode_migration import (
     automation_model_mode_hardcut_sql,
     migrate_automation_model_modes,
 )
-from vestry.infrastructure.rag.migration_contract import (
+from vestry.infrastructure.runtime_store.migration_contract import (
     MIGRATION_EXECUTION_TIMEOUT_SECONDS,
 )
 from vestry.orchestrator.chat_model_modes import (
@@ -54,7 +54,7 @@ def _chat_failure_closure_procedure_sql() -> str:
 def test_hardcut_manifest_tracks_the_runtime_catalog_and_status_contract() -> None:
     migration = MIGRATION.read_text(encoding="utf-8")
     core = automation_model_mode_hardcut_sql()
-    memory = (ROOT / "vestry/infrastructure/rag/memory.py").read_text(encoding="utf-8")
+    memory = (ROOT / "vestry/infrastructure/runtime_store/store.py").read_text(encoding="utf-8")
 
     assert core in migration
     assert "SET search_path = memory, public" in migration
@@ -184,7 +184,7 @@ async def test_local_hardcut_is_marker_guarded_and_uses_shared_core() -> None:
 
 
 async def _postgres_connection_or_skip() -> asyncpg.Connection:
-    dsn = os.environ.get("VESTRY_TEST_RAG_POSTGRES_DSN", get_settings().rag_dsn)
+    dsn = os.environ.get("VESTRY_TEST_RAG_POSTGRES_DSN", get_settings().runtime_dsn)
     try:
         return await asyncpg.connect(dsn, timeout=3.0)
     except Exception:

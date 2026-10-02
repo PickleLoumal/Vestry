@@ -489,7 +489,7 @@ def test_schema_validation_failure_does_not_echo_unrecoverable_model_arguments(
     [
         ({"action": "create"}, "missing required field 'name'"),
         ({"action": "pause"}, "missing required field 'automation_id'"),
-        ({"action": "unsupported"}, "value is not one of the declared choices"),
+        ({"action": "unsupported"}, 'expected one of ["create", "pause"]'),
     ],
 )
 def test_union_schema_failure_reports_the_actionable_field(
@@ -940,7 +940,10 @@ def test_use_tool_requires_fresh_search_after_catalog_revision_changes() -> None
     assert raised.value.code == "catalog_changed"
 
 
-async def test_search_use_tool_keeps_stable_prefix_and_executes_once() -> None:
+@pytest.mark.parametrize("execution_count", [1, 2])
+async def test_search_use_tool_keeps_stable_prefix_and_grant_after_execution(
+    execution_count: int,
+) -> None:
     from vestry.orchestrator.tool_search import build_tool_search_handler
     from vestry.orchestrator.tools.spec import _tool_search_def, _use_tool_def
     from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeToolEnd
@@ -952,7 +955,7 @@ async def test_search_use_tool_keeps_stable_prefix_and_executes_once() -> None:
         *,
         call_id: str,
     ) -> dict[str, object]:
-        assert call_id == "use-1"
+        assert call_id == f"use-{len(executions) + 1}"
         executions.append(dict(arguments))
         return {"summary": "rates loaded", "value": 42}
 
@@ -998,9 +1001,9 @@ async def test_search_use_tool_keeps_stable_prefix_and_executes_once() -> None:
                         tool_name="tool_search",
                         arguments='{"exact":"market_fx_rates"}',
                     )
-                elif self.turn == 2:
+                elif self.turn <= execution_count + 1:
                     yield ResponseToolCall(
-                        call_id="use-1",
+                        call_id=f"use-{self.turn - 1}",
                         tool_name="use_tool",
                         arguments=(
                             '{"tool_ref":"market_fx_rates@1",'
@@ -1040,7 +1043,7 @@ async def test_search_use_tool_keeps_stable_prefix_and_executes_once() -> None:
         )
     ]
 
-    assert executions == [{"base_currency": "HKD"}]
+    assert executions == [{"base_currency": "HKD"}] * execution_count
     target_end = next(
         event
         for event in events
@@ -1051,11 +1054,7 @@ async def test_search_use_tool_keeps_stable_prefix_and_executes_once() -> None:
         [tool["name"] for tool in call["tools"] if tool.get("type") == "function"]
         for call in client.create_calls
     ]
-    assert tool_names_by_turn == [
-        ["tool_search", "use_tool"],
-        ["tool_search", "use_tool"],
-        ["tool_search", "use_tool"],
-    ]
+    assert tool_names_by_turn == [["tool_search", "use_tool"]] * (execution_count + 2)
 
 
 async def test_repeated_tool_searches_follow_codex_and_execute_normally() -> None:

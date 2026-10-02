@@ -1,7 +1,7 @@
 ---
 name: fs-financial-plan
 display_name: Financial plan
-version: "2"
+version: "4"
 priority: 80
 description: "Build an evidence-backed household financial plan from canonical ledger, budget, goal, and market reads with transparent Python projections."
 when_to_use: "Use for comprehensive planning, retirement or education funding, cash-flow projections, goal trade-offs, insurance gaps, and plan reviews."
@@ -62,17 +62,8 @@ artifact without controlling an external application.
 
 ## Analysis contract
 
-Pass only required current-turn `{name, selection, evidence_ref}` inputs to
-`analysis_exec`. Use `value` for one canonical quantity or literal, `record` for
-its complete evidence row, or `result` for the full immutable tool result. In
-Python read the files listed in `$VESTRY_DATA_DIR/_manifest.json` and inspect `anchor` for scope, unit,
-period, and authority. Publish each answerable derived value using
-`$VESTRY_RESULTS_PATH` with unit, currency where applicable, precision, rounding, and
-`scope_relation="comparison"` for genuine cross-observation comparisons. The
-runtime binds the complete inherited data manifest and execution receipt explicitly;
-do not pass or invent lineage IDs.
-
-Continue with `analysis_write`. Use `analysis_write` with `terminate: true` only to abandon an
-execution that is still running. Create files only through `$VESTRY_OUTPUTS_DIR` and expose them through
-`$VESTRY_RESULTS_PATH`. Do not depend on runtime package installation or access the ledger
-or private storage from Python, or call an external provider from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

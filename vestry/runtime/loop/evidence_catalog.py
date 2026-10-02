@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Collection
 from dataclasses import dataclass
 
@@ -90,10 +91,29 @@ def _catalog_line(
 ) -> str:
     scope = item.quantity
     cell = model_evidence_cell(reference, item.model_dump(mode="json"))
-    marker = cell.get("value_marker", cell["citation_marker"])
+    if item.kind == "quote" and item.quantity is None:
+        return json.dumps(
+            {
+                "source_authority": item.source_authority,
+                "title": item.label,
+                "citation_marker": cell["citation_marker"],
+                "text": item.metadata.get("source_quote") or item.display_value,
+            },
+            ensure_ascii=False,
+        )
+    marker = cell.get("value_marker") or cell["citation_marker"]
     qualifiers = [f"field={item.locator}"]
-    for key in ("formula_value", "dimension", "unit", "per_unit", "semantic_role"):
+    for key in (
+        "formula_value",
+        "dimension",
+        "unit",
+        "per_unit",
+        "analysis_value_kind",
+        "semantic_role",
+    ):
         if key in cell:
+            if key == "semantic_role" and cell[key] == "observation":
+                continue
             qualifiers.append(f"{key}={cell[key]}")
     if scope is not None and scope.temporal_scope:
         qualifiers.append(f"time={scope.temporal_scope}")
@@ -141,13 +161,13 @@ def _record_catalog_line(
         if reference is None:
             raise ValueError("Producer record field has no model reference")
         cell = model_evidence_cell(reference, field.evidence.model_dump(mode="json"))
-        marker = cell.get("value_marker", cell["citation_marker"])
+        marker = cell.get("value_marker") or cell["citation_marker"]
         identity = "; ".join(
             f"{key}={cell[key]}"
             for key in ("formula_value", "unit", "per_unit", "measure")
             if key in cell
         )
-        fields.append(f"{marker} {field.field_label}={cell['value']} ({identity})")
+        fields.append(f"{field.field_label}: {marker} ({identity})")
     return (
         "- producer_record; "
         + "; ".join(qualifiers)
@@ -197,13 +217,15 @@ def project_evidence_catalog(
         "## AVAILABLE ATTRIBUTION EVIDENCE",
         (
             "For every producer-backed quantitative value in the final draft, "
-            "copy the complete value_marker shown on its catalog line, such as "
-            "[HKD 29,513.65/月](value:v7). The label is the visible value; the "
-            "destination binds that occurrence to evidence. Keep the label exactly "
-            "as supplied, including units. Repeat the annotation at each use, "
-            "without an additional number before or after it. Use prose or a real "
-            "Markdown table. Use [cite:vN,...] for source columns and sentence-final "
-            "citations. Textless [value:vN] slots are invalid."
+            "copy the value_marker shown on its catalog line, such as "
+            "[29,513.65 HKD/month](value:v7). Copy the visible value and its source "
+            "together; their agreement is checked. "
+            "Repeat the marker at each use, without also typing its number or unit. "
+            "Use prose or a real "
+            "Markdown table. Attach [cite:vN,...] to visible factual text in the "
+            "same paragraph or table cell. A value annotation already exposes "
+            "its source; do not add a citation-only column. "
+            "Select one reference per value marker."
         ),
     ]
     if record_candidates:
@@ -213,7 +235,7 @@ def project_evidence_catalog(
             "quantity with that field's complete value_marker."
         )
     footer = (
-        "FINAL AUTHORING CHECK: copy complete [visible value](value:vN) "
+        "FINAL AUTHORING CHECK: copy the complete [visible value](value:vN) "
         "or [cite:vN] markers "
         "exactly as shown. Never shorten either form to [vN]."
     )

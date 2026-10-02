@@ -18,8 +18,6 @@ from vestry.runtime.contracts import (
     ArtifactPayload,
     FinalResponseIdentity,
     JsonValue,
-    RetrievalItem,
-    RetrievalSourceKind,
     RunError,
     RunOutput,
     RuntimeStreamEvent,
@@ -35,7 +33,6 @@ from vestry.runtime.providers.contracts import ProviderName, ResolvedProvider
 
 if TYPE_CHECKING:
     from vestry.runtime.loop.event_stream import RunEventEmitter
-    from vestry.runtime.retrieval.types import RetrievalRequest, RetrievalState
 
 
 def _as_tuple(value: object) -> tuple[Any, ...]:
@@ -160,15 +157,6 @@ class TurnOutcome:
             raise ValueError("A failed turn requires RunError")
 
 
-@dataclass(frozen=True, slots=True)
-class RetrievalRecord:
-    source: RetrievalSourceKind
-    query: str
-    items: tuple[RetrievalItem, ...] = ()
-    duration_ms: int | None = None
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "items", _as_tuple(self.items))
 
 
 @dataclass(frozen=True, slots=True)
@@ -253,7 +241,6 @@ class TurnExecutionContext:
     route: TurnRoute = TurnRoute.AGENTIC
     execution_kind: TurnExecutionKind = TurnExecutionKind.CHAT
     recommended_skill_ids: tuple[str, ...] = ()
-    retrieval: RetrievalState | None = None
     tool_runtime_state: Mapping[str, JsonValue] | None = None
     rollout_response_items: tuple[Mapping[str, JsonValue], ...] = ()
     final_response_identity: FinalResponseIdentity | None = None
@@ -287,15 +274,6 @@ class TurnExecutionContext:
             )
 
 
-@dataclass(frozen=True, slots=True)
-class RetrievalOutcome:
-    request: RetrievalRequest
-    state: RetrievalState
-    records: tuple[RetrievalRecord, ...] = ()
-    duration_ms: int | None = None
-
-    def __post_init__(self) -> None:
-        object.__setattr__(self, "records", _as_tuple(self.records))
 
 
 @dataclass(frozen=True, slots=True)
@@ -346,8 +324,6 @@ class VerificationOutcome:
     publication: AutomationPublication | None = None
 
 
-class RetrievalService(Protocol):
-    async def __call__(self, context: TurnExecutionContext) -> RetrievalOutcome: ...
 
 
 class AgentTurnService(Protocol):
@@ -364,7 +340,6 @@ class AnswerVerificationService(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class VestryLoopServices:
-    retrieval: RetrievalService
     agent: AgentTurnService
     verification: AnswerVerificationService
 
@@ -375,9 +350,6 @@ __all__ = [
     "AnswerVerificationService",
     "PendingTurnInput",
     "PendingTurnInputSource",
-    "RetrievalOutcome",
-    "RetrievalRecord",
-    "RetrievalService",
     "ToolCallRecord",
     "ToolResultRecord",
     "TurnExecutionContext",

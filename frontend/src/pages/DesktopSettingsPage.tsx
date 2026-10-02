@@ -60,9 +60,6 @@ export function DesktopSettingsPage() {
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
           <header className="mb-2">
             <h1 className="text-2xl font-medium tracking-[-0.03em]">Desktop app</h1>
-            <p className="mt-2 text-sm leading-6 text-zinc-500">
-              Choose how Vestry integrates with macOS.
-            </p>
           </header>
 
           <section className={GROUPED_FORM_SURFACE_CLASS}>

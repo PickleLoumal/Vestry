@@ -9,11 +9,11 @@ from sqlalchemy import text
 
 from vestry.application.services.users import UserService
 from vestry.config import settings
-from vestry.infrastructure.rag.memory import MemoryService
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.ledger.db import session_scope
 
 
-async def _adopt_rag_data(memory: MemoryService, *, user_id: str) -> None:
+async def _adopt_rag_data(memory: RuntimeStore, *, user_id: str) -> None:
     legacy = settings.default_user_id
     async with memory._connection() as conn, conn.transaction():
         await conn.execute(
@@ -38,7 +38,6 @@ async def _adopt_rag_data(memory: MemoryService, *, user_id: str) -> None:
             "automations",
             "automation_runs",
             "automation_run_attempts",
-            "rag_memory_curated",
         ):
             exists = await conn.fetchval("SELECT to_regclass($1)", table)
             if exists:
@@ -64,7 +63,7 @@ async def _adopt_ledger_data(*, user_id: str) -> None:
 
 
 async def bootstrap(username: str, password: str) -> str:
-    memory = MemoryService(default_user_id=settings.default_user_id)
+    memory = RuntimeStore(default_user_id=settings.default_user_id)
     service = UserService(memory)
     user = await service.get_by_username(username)
     if user is None:

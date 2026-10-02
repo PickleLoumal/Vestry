@@ -3,9 +3,11 @@ import { useTransactionsList } from '@/components/transactions/api'
 import type { TransactionResponse } from '@/components/transactions/types'
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useCategories } from '@/features/categories/hooks'
 import { formatCurrency } from '@/lib/utils'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { ArrowRight } from 'lucide-react'
+import { useMemo } from 'react'
 import { useNavigate } from 'react-router'
 import type { SelectedMatrixCell } from './CategoryMatrixTable'
 
@@ -119,6 +121,11 @@ function DrilldownList({
   rangeLabel: string
   transactions: TransactionResponse[]
 }) {
+  const { data: categoriesData } = useCategories()
+  const categoriesById = useMemo(
+    () => new Map((categoriesData?.items ?? []).map((category) => [category.id, category])),
+    [categoriesData?.items]
+  )
   if (isError) {
     return (
       <div className="py-10 text-center text-sm text-zinc-500">Could not load transactions.</div>
@@ -145,9 +152,13 @@ function DrilldownList({
     )
   }
   return (
-    <div className="divide-y divide-zinc-100">
+    <div>
       {transactions.map((tx) => (
-        <TransactionCard key={tx.id} transaction={tx} />
+        <TransactionCard
+          key={tx.id}
+          transaction={tx}
+          categoryColor={tx.category_id ? categoriesById.get(tx.category_id)?.color : undefined}
+        />
       ))}
     </div>
   )

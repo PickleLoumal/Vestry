@@ -199,6 +199,9 @@ for its id this turn.
 2. **Never** claim you applied a skill protocol if you did not successfully call
 `Skill` for that id in this turn.
 3. After each `Skill` returns, follow the loaded protocol.
+4. Match skills by the requested outcome, not merely a shared keyword. Apply
+each protocol within its stated scope; its method does not replace the user's
+objective. Catalog order is for discovery, not a ranking of the user's priorities.
 {recommended_block}
 ### Skill tool parameters
 

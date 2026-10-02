@@ -1,7 +1,7 @@
 import { useId } from 'react'
 import { Layer, Rectangle, ResponsiveContainer, Sankey } from 'recharts'
 
-import { splitMoneyDisplayValue } from '../shared/MoneyParts'
+import { splitMoneyDisplayValue } from '@/components/common/MoneyParts'
 import { formatCellValue } from '../shared/formatters'
 import type { BudgetPlanAllocationRow } from './index'
 

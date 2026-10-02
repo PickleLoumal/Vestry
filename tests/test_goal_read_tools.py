@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from vestry.attribution.anchors import value_anchor
-
 import json
 from datetime import date, timedelta
 from decimal import Decimal
@@ -9,6 +7,7 @@ from decimal import Decimal
 import pytest
 
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.scope import (
     canonical_scope_payload,
     scope_payload_with_fingerprint,
@@ -766,7 +765,7 @@ def test_goal_model_projection_retains_state_and_only_referenced_quantities() ->
     assert "value" not in factor
 
 
-def test_goal_portfolio_projection_is_compact_without_losing_goal_identity() -> None:
+def test_goal_portfolio_projection_retains_every_factor_and_its_scope() -> None:
     from vestry.orchestrator.tools.model_projection import (
         project_goal_result_for_model,
     )
@@ -841,15 +840,16 @@ def test_goal_portfolio_projection_is_compact_without_losing_goal_identity() -> 
     assert [goal["goal_id"] for goal in projected["goals"]] == [
         f"goal-{index}" for index in range(80)
     ]
+    assert all(len(goal["factors"]) == 12 for goal in projected["goals"])
+    assert "window" in serialized
     assert all(
-        len(goal["primary_and_weakest_factors"]) == 2 for goal in projected["goals"]
+        factor["window"] == {"kind": "trailing_months", "months": 12}
+        for goal in projected["goals"]
+        for factor in goal["factors"]
     )
-    assert "purpose" not in serialized
-    assert "window" not in serialized
-    assert "healthy_boundary" not in serialized
-    assert "critical_boundary" not in serialized
+    # Unmaterialized raw numbers remain private; real value cells are tested below.
     assert "999999999.999999" not in serialized
-    assert len(serialized) < 120_000
+    assert "primary_and_weakest_factors" not in serialized
 
 
 def test_goal_special_state_is_literal_evidence_without_fake_infinity() -> None:
@@ -1246,7 +1246,8 @@ def test_goal_unavailable_observation_keeps_reason_literal_evidence() -> None:
     }
 
 
-def test_goal_funding_evidence_uses_progress_producer_identity() -> None:
+@pytest.mark.parametrize("include_balance", [False, True])
+def test_goal_funding_evidence_uses_progress_producer_identity(include_balance) -> None:
     from vestry.agents.quant.evidence import extract_goal_evidence
 
     funding_scope = scope_payload_with_fingerprint(
@@ -1264,15 +1265,17 @@ def test_goal_funding_evidence_uses_progress_producer_identity() -> None:
     )
     funding = {
         "binding_revision": 7,
-        "funding_mode": "virtual",
+        "funding_mode": "existing",
         "funding_account": {
             "id": "account-goal",
             "name": "Emergency fund Goal",
             "currency_code": "HKD",
-            "is_virtual": True,
-            "current_balance": "1234.56",
+            "is_virtual": False,
+            "current_balance": "31000",
         },
-        "current_amount": "1234.56",
+        "current_amount": "31000" if include_balance else "1000",
+        "attributed_amount": "1000",
+        "include_account_balance": include_balance,
         "status": "below_target",
         "source_breakdown": [],
         "availability": "available",
@@ -1339,12 +1342,12 @@ def test_goal_funding_evidence_uses_progress_producer_identity() -> None:
     assert status.literal.lexical_value == "below_target"
     assert status.source_revision == current.source_revision
     assert funding_mode.literal is not None
-    assert funding_mode.literal.lexical_value == "virtual"
+    assert funding_mode.literal.lexical_value == "existing"
     assert account_name.literal is not None
     assert account_name.literal.lexical_value == "Emergency fund Goal"
     assert account_name.metadata["source_record_key"] == "account-goal"
     assert account_is_virtual.literal is not None
-    assert account_is_virtual.literal.lexical_value == "true"
+    assert account_is_virtual.literal.lexical_value == "false"
     assert account_is_virtual.metadata["source_record_key"] == "account-goal"
 
     from vestry.attribution.compiler import AnswerAttributor
@@ -1428,6 +1431,26 @@ def test_goal_funding_evidence_uses_progress_producer_identity() -> None:
     assert verification.status == "passed", [
         (item.evidence_id, item.reason_codes) for item in verification.evidence
     ]
+
+    from tests.test_tool_result_projection import _materialize_model_evidence
+    from vestry.orchestrator.tools.model_projection import project_goal_result_for_model
+
+    projected = project_goal_result_for_model(
+        _materialize_model_evidence(
+            tool_name="goal_definition_read",
+            output=attached,
+        )
+    )["goal"]["funding"]
+    assert projected["include_account_balance"]["value"] == str(include_balance).lower()
+    amounts = projected["evidence"]
+    assert Decimal(amounts["current"]["formula_value"]) == (
+        Decimal(31000) if include_balance else Decimal(1000)
+    )
+    assert Decimal(amounts["attributed_contributions"]["formula_value"]) == Decimal(
+        1000
+    )
+    assert Decimal(amounts["account_total_balance"]["formula_value"]) == Decimal(31000)
+    assert amounts["current"]["ref"] != amounts["account_total_balance"]["ref"]
 
 
 def test_goal_gap_revision_binds_observation_and_definition_revisions() -> None:
@@ -1608,7 +1631,16 @@ def test_goal_percent_evidence_rounds_numeric_values_to_two_decimal_places() -> 
     assert healthy_boundary.display_value == "15.00%"
     assert healthy_boundary.semantic_role == "goal_threshold"
     assert actual.semantic_role == "observation"
-    assert signed_gap.display_value == "-18.91%"
+    assert signed_gap.display_value == "-18.91 pp"
+    assert signed_gap.unit == "percentage_point"
+    from vestry.attribution.references import model_evidence_cell
+    from vestry.attribution.tool_evidence import observation_to_evidence
+
+    actual_cell = model_evidence_cell(
+        "v1",
+        observation_to_evidence(actual, source_revision="test").model_dump(mode="json"),
+    )
+    assert actual_cell["temporal_scope"] == "2026-02-15/2026-08-15"
 
 
 @pytest.mark.parametrize(
@@ -1982,7 +2014,7 @@ def test_goal_series_model_projection_is_compact_and_reference_only() -> None:
     projected = project_goal_result_for_model(output)
     serialized = json.dumps(projected, sort_keys=True)
     summary = projected["series"][0]["history_summary"]
-    assert summary["point_count"]["value"] == "60 periods"
+    assert summary["point_count"]["value_marker"] == "[60 periods](value:v3)"
     assert len(summary["health_runs"]) == 2
     assert len(summary["factors"]) == 1
     assert len(summary["factors"][0]["threshold_revision_steps"]) == 1
@@ -2168,3 +2200,27 @@ def test_goal_series_threshold_step_uses_definition_effective_date() -> None:
     assert step["effective_period"]["value"] == "2026-08-01"
     assert step["effective_period"]["citation_marker"] == ("[cite:v1]")
     assert "2025-09-01" not in json.dumps(step, sort_keys=True)
+
+
+@pytest.mark.asyncio
+async def test_goal_read_context_resolves_owner_per_call(monkeypatch):
+    from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
+    from vestry.ledger.repositories.goal import LedgerGoalRepository
+    from vestry.ledger.tenancy import ledger_owner_scope
+
+    async def ledger_id(self):
+        return f"ledger-for-{self._owner_user_id}"
+
+    async def currency(_self):
+        return "HKD"
+
+    monkeypatch.setattr(LedgerGoalRepository, "resolved_ledger_id", ledger_id)
+    monkeypatch.setattr(LedgerAnalyticsRepository, "get_reporting_currency", currency)
+    for owner in ("user-a", "user-b"):
+        with ledger_owner_scope(owner):
+            service, ledger, _ = await goal_handlers._build_goal_read_context(
+                CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+            )
+        assert ledger == f"ledger-for-{owner}"
+        assert service._goals._owner_user_id == owner
+        assert service._analytics._owner_user_id == owner

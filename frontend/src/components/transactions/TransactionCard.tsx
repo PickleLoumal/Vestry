@@ -1,8 +1,11 @@
 import { AccountCardPill } from '@/components/accounts/AccountCardPill'
+import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
 import { CurrencyFlag } from '@/components/common/CurrencyFlag'
 import { ArrowLeftRightIcon } from '@/components/common/sharpArrowIcons'
 import { InstallmentProgressRing } from '@/components/installments/InstallmentProgressRing'
-import { BalanceScaleIcon, Calendar03Icon } from '@hugeicons/core-free-icons'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { defaultColorForName } from '@/features/categories/categoryTree'
+import { BalanceScaleIcon, Calendar03Icon, Coins01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { Pencil, Trash2 } from 'lucide-react'
 import { type KeyboardEvent, memo } from 'react'
@@ -24,46 +27,41 @@ import {
 const TX_LIST_DECIMALS = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
 
 const SUBSCRIPTION_DESCRIPTION_PREFIX = /^subscription:\s*/i
-const INSTALLMENT_DESCRIPTION_PATTERN =
-  /^(Installment(?: fee)?:\s*.+?)\s+\((\d+)\s*\/\s*(\d+)\)\s*$/i
-
 interface InstallmentProgress {
-  label: string
   current: number
   total: number
 }
 
 function resolveInstallmentProgress(
-  transaction: Pick<TransactionResponse, 'description' | 'entry_kind'>
+  transaction: Pick<TransactionResponse, 'installment_kind' | 'installment_payment_number' | 'installment_payments_total'>
 ): InstallmentProgress | null {
   if (
-    transaction.entry_kind !== 'installment_charge' &&
-    transaction.entry_kind !== 'installment_adjustment' &&
-    !(transaction.entry_kind === 'adjustment' && /^Installment fee:/i.test(transaction.description))
+    transaction.installment_kind !== 'charge' &&
+    transaction.installment_kind !== 'fee'
   ) {
     return null
   }
 
-  const match = transaction.description.match(INSTALLMENT_DESCRIPTION_PATTERN)
-  if (!match) return null
-
-  const current = Number(match[2])
-  const total = Number(match[3])
-  if (!Number.isFinite(current) || !Number.isFinite(total) || current < 0 || total <= 0) {
+  const current = transaction.installment_payment_number
+  const total = transaction.installment_payments_total
+  if (current == null || total == null || !Number.isInteger(current) || !Number.isInteger(total) || current <= 0 || total <= 0) {
     return null
   }
 
-  return { label: match[1], current, total }
+  return { current, total }
 }
 
 interface TransactionCardProps {
   transaction: TransactionResponse
+  categoryColor?: string | null
   accountsById?: ReadonlyMap<string, TransactionAccountMeta>
   onEdit?: (transaction: TransactionResponse) => void
   className?: string
 }
 
-type TransactionAccountMeta = Pick<AccountOption, 'name' | 'card_network' | 'card_last4'>
+type TransactionAccountMeta = Pick<AccountOption, 'name' | 'card_network' | 'card_last4'> & {
+  system_purpose?: string | null
+}
 
 function SubscriptionYearChargeCount({ subscriptionId }: { subscriptionId: string }) {
   const count = useSubscriptionYearChargeCount(subscriptionId)
@@ -105,15 +103,27 @@ function TransactionMark({ transaction }: { transaction: TransactionResponse }) 
   let specialMark:
     | {
         icon: IconSvgElement
-        kind: 'installment' | 'reconciliation' | 'transfer'
+        kind: 'installment' | 'installment_fee' | 'installment_adjustment' | 'reconciliation' | 'transfer'
         className: string
       }
     | undefined
-  if (kind === 'installment_charge' || kind === 'installment_adjustment') {
+  if (transaction.installment_kind === 'charge' || kind === 'installment_charge') {
     specialMark = {
       icon: Calendar03Icon,
       kind: 'installment',
       className: 'bg-[#F3EFF7] text-[#766887]',
+    }
+  } else if (transaction.installment_kind === 'fee') {
+    specialMark = {
+      icon: Coins01Icon,
+      kind: 'installment_fee',
+      className: 'bg-[#EEF3F6] text-[#4B6F86]',
+    }
+  } else if (transaction.installment_kind === 'adjustment') {
+    specialMark = {
+      icon: BalanceScaleIcon,
+      kind: 'installment_adjustment',
+      className: 'bg-[#EEF2F8] text-[#506B95]',
     }
   } else if (kind === 'reconciliation') {
     specialMark = {
@@ -137,7 +147,9 @@ function TransactionMark({ transaction }: { transaction: TransactionResponse }) 
           'flex size-6 shrink-0 items-center justify-center rounded-md',
           specialMark.className
         )}
-        aria-hidden
+        role="img"
+        aria-label={specialMark.kind.replaceAll('_', ' ')}
+        title={specialMark.kind.replaceAll('_', ' ')}
       >
         <HugeiconsIcon icon={specialMark.icon} size={12} strokeWidth={1.7} />
       </span>
@@ -164,9 +176,11 @@ function TransactionMark({ transaction }: { transaction: TransactionResponse }) 
 
 function TransactionAccountPill({
   account,
+  accountId,
   fallback,
 }: {
   account?: TransactionAccountMeta
+  accountId?: string | null
   fallback?: string | null
 }) {
   const accountName = account?.name?.trim() || fallback?.trim()
@@ -178,22 +192,33 @@ function TransactionAccountPill({
       accountName={accountName}
       cardLast4={account?.card_last4}
       network={account?.card_network}
+      leading={
+        <AccountCardThumbnail
+          account={{
+            id: accountId ?? '',
+            name: accountName,
+            card_network: account?.card_network ?? null,
+          }}
+          width={20}
+        />
+      }
       variant="account"
-      size="xs"
-      className="max-w-[11rem] border-transparent bg-zinc-50/80"
-      textClassName="max-w-[7rem]"
+      size="sm"
+      className="max-w-[12rem] overflow-visible border-zinc-200/70 bg-transparent"
+      textClassName="max-w-[8rem]"
     />
   )
 }
 
 /**
- * One journal line in the statement-activity language: flat hairline rows
- * (separation owned by the parent `divide-y`), grayscale, tabular numbers,
+ * One journal line in the statement-activity language: flat rows,
+ * tabular numbers,
  * the sign — not colour — carries direction. Row click edits; quiet inline
  * actions surface on hover.
  */
 export const TransactionCard = memo(function TransactionCard({
   transaction,
+  categoryColor,
   accountsById,
   onEdit,
   className,
@@ -221,6 +246,10 @@ export const TransactionCard = memo(function TransactionCard({
     : undefined
   const hasSourceAccount = Boolean(sourceAccount?.name || transaction.source_account)
   const hasDestinationAccount = Boolean(destinationAccount?.name || transaction.destination_account)
+  const systemEntryUsesDestination =
+    sourceAccount?.system_purpose === 'reconciliation_contra' ||
+    sourceAccount?.system_purpose === 'installment_adjustment_contra' ||
+    (!sourceAccount && /^(Reconciliation|Installment Adjustment) · /.test(transaction.source_account ?? ''))
 
   const handleDelete = async () => {
     if (!confirm('Delete this transaction?')) return
@@ -270,18 +299,18 @@ export const TransactionCard = memo(function TransactionCard({
     >
       <TransactionMark transaction={transaction} />
 
-      {/* Description, then category · account meta line */}
-      <div className="min-w-0 flex-1">
+      {/* Transaction identity and metadata share one line. */}
+      <div className="flex min-w-0 flex-1 items-center gap-3">
         <div
           className={cn(
-            'min-w-0 text-[13px] font-normal leading-snug',
+            'min-w-0 max-w-[45%] shrink text-[13px] font-medium leading-snug',
             installmentProgress || subscriptionId ? 'flex items-center gap-1.5' : 'truncate',
             readOnly ? 'text-zinc-500' : 'text-zinc-900'
           )}
         >
           {installmentProgress ? (
             <>
-              <span className="min-w-0 truncate">{installmentProgress.label}</span>
+              <span className="min-w-0 truncate">{transaction.description}</span>
               <span
                 aria-label={`Installment progress: ${installmentProgress.current} of ${installmentProgress.total}`}
                 className="inline-flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-zinc-500"
@@ -308,14 +337,36 @@ export const TransactionCard = memo(function TransactionCard({
           )}
         </div>
         <div
-          className="vestry-type-small mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-zinc-400"
+          className="vestry-type-small flex min-w-0 flex-1 items-center gap-3 whitespace-nowrap text-zinc-400"
           data-transaction-meta
         >
-          {categoryLabel ? <span className="truncate">{categoryLabel}</span> : null}
-          {type === 'transfer' && (hasSourceAccount || hasDestinationAccount) ? (
+          {categoryLabel ? (
+            <span
+              className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-zinc-200/70 bg-transparent px-2.5 py-0.5 text-[12px] font-medium leading-4 text-zinc-600"
+              title={categoryLabel}
+              data-transaction-category-pill
+            >
+              <span
+                aria-hidden
+                className="size-1.5 shrink-0 rounded-full"
+                style={{
+                  backgroundColor: categoryColor || defaultColorForName(categoryMeta?.child ?? categoryMeta?.parent ?? categoryLabel),
+                }}
+              />
+              <span className="min-w-0 truncate">{categoryLabel}</span>
+            </span>
+          ) : null}
+          {readOnly || transaction.installment_kind === 'adjustment' ? (
+            <TransactionAccountPill
+              account={systemEntryUsesDestination ? destinationAccount : sourceAccount}
+              accountId={systemEntryUsesDestination ? transaction.destination_account_id : transaction.source_account_id}
+              fallback={systemEntryUsesDestination ? transaction.destination_account : transaction.source_account}
+            />
+          ) : type === 'transfer' && (hasSourceAccount || hasDestinationAccount) ? (
             <span className="flex min-w-0 items-center gap-1.5">
               <TransactionAccountPill
                 account={sourceAccount}
+                accountId={transaction.source_account_id}
                 fallback={transaction.source_account}
               />
               <HugeiconsIcon
@@ -327,6 +378,7 @@ export const TransactionCard = memo(function TransactionCard({
               {hasDestinationAccount ? (
                 <TransactionAccountPill
                   account={destinationAccount}
+                  accountId={transaction.destination_account_id}
                   fallback={transaction.destination_account}
                 />
               ) : (
@@ -334,7 +386,11 @@ export const TransactionCard = memo(function TransactionCard({
               )}
             </span>
           ) : hasSourceAccount ? (
-            <TransactionAccountPill account={sourceAccount} fallback={transaction.source_account} />
+            <TransactionAccountPill
+              account={sourceAccount}
+              accountId={transaction.source_account_id}
+              fallback={transaction.source_account}
+            />
           ) : null}
           {visibleTags.length > 0 ? (
             <span className="flex min-w-0 items-center gap-1.5">
@@ -384,7 +440,7 @@ export const TransactionCard = memo(function TransactionCard({
             </button>
           </div>
         ) : null}
-        <div className="flex flex-col items-end whitespace-nowrap tabular-nums">
+        <div className="flex items-center gap-2 whitespace-nowrap tabular-nums">
           <span
             className={cn(
               'text-[14px] font-normal tracking-tight',
@@ -399,14 +455,28 @@ export const TransactionCard = memo(function TransactionCard({
             />
           </span>
           {shouldShowOriginalAmount ? (
-            <span className="mt-0.5 inline-flex items-center gap-1.5 text-[10px] text-zinc-400">
-              <CurrencyFlag code={originalCurrency} variant="small" className="size-2.5" />
-              <MoneyParts
-                amount={originalAmount}
-                currency={originalCurrency}
-                options={TX_LIST_DECIMALS}
-              />
-            </span>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span
+                  tabIndex={0}
+                  aria-label={`Original amount in ${originalCurrency}`}
+                  className="inline-flex cursor-help items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                >
+                  <CurrencyFlag code={originalCurrency} variant="small" appearance="picker" className="size-3" />
+                </span>
+              </TooltipTrigger>
+              <TooltipContent
+                side="top"
+                className="flex items-center gap-1.5 rounded-lg border border-zinc-200/80 bg-white px-2.5 py-1.5 text-[12px] font-normal leading-none text-zinc-900 shadow-[0_6px_18px_-10px_rgba(0,0,0,0.24),0_1px_5px_-3px_rgba(0,0,0,0.16)]"
+              >
+                <CurrencyFlag code={originalCurrency} variant="small" appearance="picker" className="size-3" />
+                <MoneyParts
+                  amount={originalAmount}
+                  currency={originalCurrency}
+                  options={TX_LIST_DECIMALS}
+                />
+              </TooltipContent>
+            </Tooltip>
           ) : null}
         </div>
       </div>

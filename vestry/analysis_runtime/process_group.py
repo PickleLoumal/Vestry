@@ -68,7 +68,6 @@ class AnalysisProcessGroup:
 
     def signal(self, requested: signal.Signals) -> None:
         with self._lock:
-            members = self.members()
             try:
                 os.killpg(self.pgid, requested)
             except ProcessLookupError:
@@ -78,7 +77,10 @@ class AnalysisProcessGroup:
                 # handles this by signalling the surviving members individually.
                 if sys.platform != "darwin":
                     raise
-            for process in members:
+                self.members()
+            # The group signal covers current members. Sampled identities cover
+            # descendants that detached; cleanup needs no second global scan.
+            for process in tuple(self._members):
                 # psutil checks the creation identity before signalling a PID.
                 with contextlib.suppress(psutil.NoSuchProcess):
                     process.send_signal(requested)

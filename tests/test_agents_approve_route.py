@@ -22,8 +22,8 @@ from vestry.orchestrator.tool_contract import (
 from vestry.orchestrator.tool_pool import ToolRegistry
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.dependencies.providers import (
-    get_memory_service,
     get_proposal_service,
+    get_runtime_store,
     get_tool_definition_registry,
 )
 from vestry.presentation.routers import agents
@@ -39,7 +39,7 @@ def _agents_app(*, is_admin: bool = True) -> FastAPI:
         avatar_url=None,
         is_admin=is_admin,
     )
-    app.dependency_overrides[get_memory_service] = lambda: None
+    app.dependency_overrides[get_runtime_store] = lambda: None
     return app
 
 
@@ -365,18 +365,22 @@ def test_agents_tool_openapi_exposes_only_canonical_evidence_contract() -> None:
     assert "facts" not in execute_response
 
 
-def test_agents_tools_execute_runs_read_only_handler(monkeypatch) -> None:
+@pytest.mark.parametrize("persistence_delay", [0, 0.02])
+def test_agents_tools_execute_runs_read_only_handler(
+    monkeypatch, persistence_delay
+) -> None:
     monkeypatch.setenv("VESTRY_SESSION_SECRET", "test-tool-attribution-secret")
     snapshots = []
 
     class SnapshotStore:
         async def save_tool_result_snapshot(self, snapshot):
+            await anyio.sleep(persistence_delay)
             snapshots.append(snapshot)
             return snapshot
 
     app = _agents_app()
     app.dependency_overrides[get_tool_definition_registry] = _tool_registry_fixture
-    app.dependency_overrides[get_memory_service] = SnapshotStore
+    app.dependency_overrides[get_runtime_store] = SnapshotStore
     client = TestClient(app)
 
     response = client.post(
@@ -575,7 +579,7 @@ def test_agents_tools_execute_keeps_result_when_proof_cannot_be_saved(
 
     app = _agents_app()
     app.dependency_overrides[get_tool_definition_registry] = _tool_registry_fixture
-    app.dependency_overrides[get_memory_service] = FailingSnapshotStore
+    app.dependency_overrides[get_runtime_store] = FailingSnapshotStore
 
     response = TestClient(app).post(
         "/agents/tools/execute",

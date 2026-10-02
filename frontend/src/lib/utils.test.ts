@@ -9,7 +9,7 @@ describe('formatCurrency', () => {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       })
-    ).toBe('HK$1.01')
+    ).toBe('1.01 HKD')
   })
 
   it('clamps tiny negative values that display as zero', () => {
@@ -18,6 +18,6 @@ describe('formatCurrency', () => {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       })
-    ).toBe('HK$0.00')
+    ).toBe('0.00 HKD')
   })
 })

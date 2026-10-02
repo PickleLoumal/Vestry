@@ -346,11 +346,11 @@ class ChatProtocolProjector:
                     payload={"turn": _turn_wire_for_event(turn, str(event_name))},
                 )
             )
-            if event_name == "run_completed":
+            if terminal:
                 writes.append(
                     _record_write(
                         record,
-                        offset=1,
+                        offset=2 if event_name == "run_failed" else 1,
                         record_kind="context_marker",
                         payload={
                             "markerKind": ITEM_KIND_EMITTED_EVENT,
@@ -361,7 +361,7 @@ class ChatProtocolProjector:
                 )
             mission_write = _terminal_financial_mission_write(
                 record,
-                offset=(2 if event_name in {"run_completed", "run_failed"} else 1),
+                offset=(3 if event_name == "run_failed" else 2),
             )
             if mission_write is not None:
                 writes.append(mission_write)
@@ -517,7 +517,7 @@ class ChatProtocolProjector:
                             "text": text,
                             "phase": phase,
                             "status": status,
-                            "memoryCitation": None,
+                            "memoryCitation": payload.get("memory_citation"),
                         },
                         "atMs": at_ms,
                     },
@@ -624,7 +624,7 @@ class ChatProtocolProjector:
                 "id": item_id,
                 "text": text,
                 "phase": "final_answer",
-                "memoryCitation": None,
+                "memoryCitation": identity.get("memory_citation"),
             }
             writes: list[ChatProtocolRecordWrite] = []
             if started_item is None:

@@ -8,6 +8,7 @@ from vestry.infrastructure.clients.llm import AsyncLLMClient
 from vestry.runtime.model_routing.catalog import ModelSlot
 from vestry.runtime.model_routing.preferences import UserModelPreferences
 from vestry.runtime.model_routing.resolver import ResolvedModelBinding, resolve
+from vestry.runtime.providers.contracts import ProviderGenerationPolicy
 
 
 def provider_options_for_binding(
@@ -27,8 +28,14 @@ def provider_options_for_binding(
 class _ModeBoundProviderClient:
     """Per-resolution proxy that injects mode options without mutating a registry."""
 
-    def __init__(self, client: Any, provider_options: dict[str, Any]) -> None:
+    def __init__(
+        self,
+        client: Any,
+        provider_options: dict[str, Any],
+        generation_policy: ProviderGenerationPolicy,
+    ) -> None:
         self._client = client
+        self._generation_policy = generation_policy
         self._provider_options = dict(provider_options)
 
     def __getattr__(self, name: str) -> Any:
@@ -45,6 +52,11 @@ class _ModeBoundProviderClient:
             **existing,
         }
         kwargs["extra_body"] = extra_body
+        if kwargs.get("max_output_tokens") is not None:
+            kwargs["max_output_tokens"] = self._generation_policy.output_budget(
+                kwargs["max_output_tokens"],
+                extra_body["provider_options"],
+            )
         return await self._client.create(**kwargs)
 
 
@@ -103,7 +115,9 @@ def resolve_provider_client(
     )
     provider_options = provider_options_for_binding(binding)
     client = (
-        _ModeBoundProviderClient(resolved.client, provider_options)
+        _ModeBoundProviderClient(
+            resolved.client, provider_options, resolved.generation_policy
+        )
         if provider_options is not None
         else resolved.client
     )

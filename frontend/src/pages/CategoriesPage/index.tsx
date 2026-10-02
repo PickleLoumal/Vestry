@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { CategoriesToolbar } from '@/features/categories/CategoriesToolbar'
 import { CategoryBulkBar } from '@/features/categories/CategoryBulkBar'
+import { CategoryCreateDialog, type CategoryCreateDraft } from '@/features/categories/CategoryCreateDialog'
 import { CategoryTreeTable } from '@/features/categories/CategoryTreeTable'
 import {
   buildCategoryTree,
@@ -27,7 +28,7 @@ import {
   useUndoDeleteCategory,
   useUpdateCategory,
 } from '@/features/categories/hooks'
-import type { CategoryRecord, CategoryType } from '@/features/categories/types'
+import type { CategoryCreateInput, CategoryRecord, CategoryType } from '@/features/categories/types'
 import { useListLedgersLedgersGet } from '@/shared/api'
 import type { LedgerResponse } from '@/shared/api'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -72,11 +73,7 @@ export function CategoriesPage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [deleteTarget, setDeleteTarget] = useState<CategoryRecord | null>(null)
   const [bulkDeleting, setBulkDeleting] = useState(false)
-  const [draft, setDraft] = useState<null | {
-    mode: 'group' | 'label'
-    defaultType: CategoryType
-    defaultParentId?: string | null
-  }>(null)
+  const [draft, setDraft] = useState<CategoryCreateDraft | null>(null)
   const [focusNameId, setFocusNameId] = useState<string | null>(null)
   const [focusNameNonce, setFocusNameNonce] = useState(0)
   const [activeGroupId, setActiveGroupId] = useState<string | null>(null)
@@ -87,13 +84,10 @@ export function CategoriesPage() {
     [query, tree, typeFilter]
   )
   const roots = useMemo(() => items.filter((item) => !item.parent_id), [items])
-  const availableGroups = useMemo(
-    () => tree.filter((node) => node.isGroup || !node.parent_id),
-    [tree]
-  )
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (draft) return
       if (event.key.toLowerCase() !== 'e') return
       const target = event.target as HTMLElement | null
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return
@@ -105,7 +99,7 @@ export function CategoriesPage() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selectedIds])
+  }, [draft, selectedIds])
 
   const toggleSelect = useCallback(
     (id: string) => {
@@ -231,6 +225,40 @@ export function CategoriesPage() {
     }
   }
 
+  const handleCreate = async (input: CategoryCreateInput) => {
+    const created = await createCategory.mutateAsync(input)
+    setActiveGroupId(created.parent_id ?? created.id)
+    setQuery('')
+    if (typeFilter !== 'all') setTypeFilter(input.category_type)
+    let undoing = false
+    const toastId = toast.success(created.parent_id ? 'Subcategory created' : 'Category created', {
+      duration: 5_000,
+      cancel: (
+        <Button
+          size="xs"
+          variant="outline"
+          className="ml-auto rounded-full"
+          onClick={() => {
+            if (undoing) return
+            undoing = true
+            void deleteCategory
+              .mutateAsync(created.id)
+              .then(() => {
+                toast.dismiss(toastId)
+                toast.success('Category addition undone')
+              })
+              .catch((error) => {
+                toast.dismiss(toastId)
+                toast.error('Could not undo', { description: getErrorMessage(error) })
+              })
+          }}
+        >
+          Undo
+        </Button>
+      ),
+    })
+  }
+
   const defaultDraftType: CategoryType = typeFilter === 'all' ? 'expense' : typeFilter
 
   return (
@@ -238,14 +266,15 @@ export function CategoriesPage() {
       <AccountsWorkspaceHeader breadcrumbs={[{ label: 'Categories' }]} />
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <main className="px-10 pb-20 pt-10 lg:px-20 lg:pt-12">
-          <div className="w-full">
+        <main className="px-8 pb-20 pt-10 lg:px-16 lg:pt-12">
+          <div className="mx-auto w-full max-w-6xl">
             <header className="mb-8">
-              <h1 className="text-2xl font-medium tracking-[-0.03em] text-zinc-950">Categories</h1>
-              <p className="mt-2 text-sm leading-6 text-zinc-500">
-                Moving or removing categories clears their affected budgets from this month onward.
-                Historical transactions keep their original grouping.
-              </p>
+              <h1
+                className="font-sans text-zinc-950 [font-synthesis:none]"
+                style={{ fontSize: 24, fontWeight: 500, lineHeight: 1.33, letterSpacing: '-0.012em' }}
+              >
+                Categories
+              </h1>
             </header>
 
             {!canonicalLedger ? (
@@ -261,11 +290,11 @@ export function CategoriesPage() {
                 onQueryChange={setQuery}
                 onTypeFilterChange={setTypeFilter}
                 disabled={!canonicalLedger || categoriesQuery.isLoading || categoriesQuery.isError}
-                disableNewLabel={availableGroups.length === 0}
-                onNewGroup={() => setDraft({ mode: 'group', defaultType: defaultDraftType })}
+                disableNewLabel={roots.length === 0}
+                onNewGroup={() => setDraft({ mode: 'category', defaultType: defaultDraftType })}
                 onNewLabel={() =>
                   setDraft({
-                    mode: 'label',
+                    mode: 'subcategory',
                     defaultType: defaultDraftType,
                     defaultParentId: activeGroupId,
                   })
@@ -297,68 +326,24 @@ export function CategoriesPage() {
                   onToggleSelectAll={toggleSelectAll}
                   onPatch={onPatch}
                   onDelete={setDeleteTarget}
-                  draft={draft}
                   roots={roots}
                   focusNameId={focusNameId}
                   focusNameNonce={focusNameNonce}
-                  onCancelDraft={() => setDraft(null)}
-                  onCreateDraft={async (input) => {
-                    try {
-                      const created = await createCategory.mutateAsync({
-                        name: input.name,
-                        category_type: input.category_type,
-                        parent_id: input.parent_id,
-                        notes: input.notes || null,
-                        color: input.color,
-                      })
-                      setDraft(null)
-                      if (created.parent_id) setActiveGroupId(created.parent_id)
-                      setFocusNameId(created.id)
-                      let undoing = false
-                      const toastId = toast.success(input.parent_id ? 'Label created' : 'Group created', {
-                        description: created.full_path,
-                        duration: 5_000,
-                        cancel: (
-                          <Button
-                            size="xs"
-                            variant="outline"
-                            className="ml-auto rounded-full"
-                            onClick={() => {
-                              if (undoing) return
-                              undoing = true
-                              void deleteCategory
-                                .mutateAsync(created.id)
-                                .then(() => {
-                                  toast.dismiss(toastId)
-                                  setFocusNameId((current) =>
-                                    current === created.id ? null : current
-                                  )
-                                  toast.success('Category addition undone')
-                                })
-                                .catch((error) => {
-                                  toast.dismiss(toastId)
-                                  toast.error('Could not undo', {
-                                    description: getErrorMessage(error),
-                                  })
-                                })
-                            }}
-                          >
-                            Undo
-                          </Button>
-                        ),
-                      })
-                    } catch (error) {
-                      toast.error('Could not create category', {
-                        description: getErrorMessage(error),
-                      })
-                    }
-                  }}
                 />
               </div>
             )}
           </div>
         </main>
       </div>
+
+      {draft ? (
+        <CategoryCreateDialog
+          draft={draft}
+          roots={roots}
+          onClose={() => setDraft(null)}
+          onCreate={handleCreate}
+        />
+      ) : null}
 
       <CategoryBulkBar
         selectedCount={selectedIds.size}

@@ -300,6 +300,7 @@ class ToolRuntimeState:
             self.discovered_capabilities
             or self.permission_overrides
             or self.invoked_skills
+            or self.active_skills
             or self.automation_finalization is not None
             or self.financial_mission_binding is not None
             or self.nonretryable_tool_failures
@@ -464,6 +465,8 @@ class ToolRuntimeState:
                 reference.to_dict() for reference in self._tool_result_refs.values()
             ],
         }
+        if self.active_skills:
+            payload["active_skills"] = list(self.active_skills)
         if self.automation_finalization is not None:
             payload["automation_finalization"] = (
                 self.automation_finalization.model_dump(mode="json")
@@ -484,6 +487,7 @@ class ToolRuntimeState:
         if not self.has_session_state:
             return None
         payload = self.to_dict()
+        payload.pop("active_skills", None)
         payload.pop("automation_finalization", None)
         payload.pop("financial_mission_binding", None)
         payload.pop("nonretryable_tool_failures", None)

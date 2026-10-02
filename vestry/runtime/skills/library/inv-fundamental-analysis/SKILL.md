@@ -1,7 +1,7 @@
 ---
 name: inv-fundamental-analysis
 display_name: Fundamental analysis
-version: "2"
+version: "4"
 priority: 80
 description: "Build a cited public-company fundamental assessment from filings, issuer materials, canonical prices, and reproducible financial analysis."
 when_to_use: "Use for a deep fundamental review of financial statements, business quality, growth, returns on capital, capital allocation, valuation, or investment risks."
@@ -70,14 +70,8 @@ it with `$VESTRY_RESULTS_PATH`.
 
 ## Analysis contract
 
-Use only Vestry tools and current-turn evidence. Resolve searchable reads by
-exact `tool_search` and `use_tool`. Pass only required inputs shaped as
-`{name, selection, evidence_ref}` to `analysis_exec`, choosing `value` for one
-canonical quantity or literal, `record` for its complete evidence row, or
-`result` for the full immutable tool result. Read each selection with
-`$VESTRY_DATA_DIR` and inspect `anchor` for canonical semantics. Publish
-derived quantities with `$VESTRY_RESULTS_PATH`, including unit, currency where applicable,
-precision, rounding, period, and `scope_relation="comparison"` for cross-scope
-work. The runtime binds the complete inherited data manifest and execution receipt explicitly. Continue
-running work with `analysis_write`. Never install packages, use CLI,
-read private storage, or call an external provider from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

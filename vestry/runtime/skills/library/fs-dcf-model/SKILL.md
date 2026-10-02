@@ -1,7 +1,7 @@
 ---
 name: fs-dcf-model
 display_name: DCF model
-version: "2"
+version: "3"
 priority: 80
 description: "Build an evidence-backed discounted-cash-flow valuation and optional spreadsheet artifact from cited company inputs."
 when_to_use: "Use for intrinsic value, DCF, enterprise-to-equity bridges, WACC, terminal value, or valuation sensitivity analysis."
@@ -45,12 +45,8 @@ skill-owned validator.
 
 ## Analysis contract
 
-Resolve searchable capabilities by exact name with `tool_search` and invoke
-them through `use_tool`. Pass only required current-turn
-`{name, selection, evidence_ref}` inputs (choose `value` for one canonical quantity or literal, `record` for its complete evidence row, or `result` for the full immutable tool result) to `analysis_exec`. Read typed values with
-`$VESTRY_DATA_DIR`; publish answerable results with `$VESTRY_RESULTS_PATH`,
-including unit, currency when applicable, precision, rounding, and comparison
-scope. The runtime binds the complete inherited data manifest and execution receipt explicitly.
-Continue running work with `analysis_write`. Never query private storage or call
-an external provider from Python. If a critical fact is unavailable, omit the
-unsupported method or present an explicitly assumption-driven range.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

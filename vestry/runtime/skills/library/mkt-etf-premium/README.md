@@ -12,13 +12,7 @@ explain only the portion supported by current evidence.
 - Use structured `analysis_exec` for premium or discount, period-change
   decomposition, sensitivities, and optional comparison tables.
 
-Resolve searchable reads through exact `tool_search` and `use_tool`. Analysis
-receives only current-turn `{name, selection, evidence_ref}` inputs. Choose
-`value` for one canonical quantity or literal, `record` for its complete
-evidence row, or `result` for the full immutable tool result. Read them with
-`$VESTRY_DATA_DIR`, and publishes values with `$VESTRY_RESULTS_PATH`. Each output declares
-unit, currency, precision, rounding, timestamp, share class, and comparison
-scope; the runtime binds the complete inherited data manifest and execution receipt.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring contract for inputs, calculations, results, and citations.
 
 - `references/etf_premium_reference.md` defines the core comparison contract.
 - `references/gamma_squeeze_reference.md` defines the evidence required before

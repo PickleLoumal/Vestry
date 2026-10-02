@@ -11,6 +11,7 @@ import type { EvidenceItemKind } from './evidenceItemKind'
 import type { EvidenceItemMetadata } from './evidenceItemMetadata'
 import type { EvidenceItemSource } from './evidenceItemSource'
 import type { EvidenceItemSourceAuthority } from './evidenceItemSourceAuthority'
+import type { EvidencePresentation } from './evidencePresentation'
 import type { QuantityPresentationTransform } from './quantityPresentationTransform'
 
 /**
@@ -49,4 +50,5 @@ export interface EvidenceItem {
   /** @minItems 1 */
   source_span_ids: string[]
   metadata?: EvidenceItemMetadata
+  presentation?: EvidencePresentation | null
 }

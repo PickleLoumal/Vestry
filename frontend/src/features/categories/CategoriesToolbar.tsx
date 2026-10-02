@@ -96,7 +96,7 @@ export function CategoriesToolbar({
           onClick={onNewGroup}
           className="h-7 rounded-lg px-2.5 text-[12px]"
         >
-          New group
+          New category
         </Button>
         <Button
           type="button"
@@ -108,7 +108,7 @@ export function CategoriesToolbar({
             (disabled || disableNewLabel) && 'opacity-50'
           )}
         >
-          New label
+          New subcategory
         </Button>
       </div>
     </div>

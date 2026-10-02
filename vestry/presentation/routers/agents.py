@@ -36,7 +36,7 @@ from fastapi import (
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from vestry.analysis_runtime import (
-    AnalysisProcessError,
+    ProcessError,
     AnalysisWorkspaceError,
     AnalysisWorkspaceResourceLimitError,
     AnalysisWorkspaceService,
@@ -69,8 +69,7 @@ from vestry.attribution.source_snapshot import (
 )
 from vestry.attribution.tool_evidence import MaterializedToolEvidence
 from vestry.config import settings
-from vestry.infrastructure.rag.memory import MemoryService
-from vestry.infrastructure.rag.store import RagStore
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.repositories.subscription import StaleSubscriptionVersionError
@@ -92,17 +91,19 @@ from vestry.orchestrator.tool_result_store import (
     project_model_output,
     project_tool_model_output,
 )
-from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+from vestry.orchestrator.tool_runtime_handlers import (
+    ToolResultProofTaskRegistry,
+    build_runtime_tool_handlers,
+)
 from vestry.presentation.dependencies import (
     CurrentUser,
     get_analysis_service,
     get_analysis_workspace_service,
     get_current_user,
     get_market_data_engine,
-    get_memory_service,
+    get_runtime_store,
     get_model_preferences_repository,
     get_proposal_service,
-    get_rag_store,
     get_session_manager,
     get_session_read_state_store,
     get_tool_definition_registry,
@@ -1205,6 +1206,11 @@ async def _execute_ws_request(
         active_ledger_id = transport_metadata.get("active_ledger_id")
         financial_mission_mode = transport_metadata.get("financial_mission_mode")
         if financial_mission_mode is not None:
+            if not settings.financial_missions_enabled:
+                raise _WsRequestError(
+                    code=-32602,
+                    message="Financial Missions are disabled",
+                )
             if financial_mission_mode != "required":
                 raise _WsRequestError(
                     code=-32602,
@@ -1213,25 +1219,6 @@ async def _execute_ws_request(
             # Optional provenance: authored suggested tasks carry their id so the
             # planning prompt and idempotency key can reference the workflow.
             source_id = transport_metadata.get("financial_mission_source_id")
-            expected_nodes_raw = transport_metadata.get(
-                "financial_mission_expected_nodes"
-            )
-            expected_nodes: int | None = None
-            if expected_nodes_raw is not None:
-                try:
-                    expected_nodes = int(expected_nodes_raw)
-                except (TypeError, ValueError) as exc:
-                    raise _WsRequestError(
-                        code=-32602,
-                        message="financial_mission_expected_nodes must be an integer",
-                    ) from exc
-                if not 1 <= expected_nodes <= 16:
-                    raise _WsRequestError(
-                        code=-32602,
-                        message=(
-                            "financial_mission_expected_nodes must be between 1 and 16"
-                        ),
-                    )
             reporting_context = await LedgerRepository(
                 owner_user_id=actor
             ).find_existing_reporting_context()
@@ -1248,11 +1235,6 @@ async def _execute_ws_request(
                 **(
                     {"financial_mission_source_id": source_id}
                     if source_id is not None
-                    else {}
-                ),
-                **(
-                    {"financial_mission_expected_nodes": expected_nodes}
-                    if expected_nodes is not None
                     else {}
                 ),
             }
@@ -1896,7 +1878,7 @@ async def execute_tool_playground(
     body: ToolExecuteRequest,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     registry: Annotated[ToolRegistry, Depends(get_tool_definition_registry)],
-    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
+    memory_service: Annotated[RuntimeStore | None, Depends(get_runtime_store)],
 ) -> ToolExecuteResponse:
     """Execute a registered read-only local tool outside the model runtime."""
 
@@ -1968,24 +1950,21 @@ async def execute_tool_playground(
         run_id = previous_snapshot.run_id
         attribution_run = AttributionRun.from_snapshot(previous_snapshot)
     call_id = str(uuid.uuid4())
-    proof_result: ToolResultProofPersistenceResult | None = None
+    proof_tasks: ToolResultProofTaskRegistry = {}
 
     async def persist_source_snapshot(
         snapshot: ToolResultSnapshot,
     ) -> ToolResultProofPersistenceResult:
-        nonlocal proof_result
         if memory_service is None:
-            proof_result = ToolResultProofPersistenceResult(
+            return ToolResultProofPersistenceResult(
                 status="missing",
                 attempts=1,
                 last_error_type="ProofStoreUnavailable",
             )
-        else:
-            proof_result = await persist_tool_result_snapshot_with_retry(
-                snapshot,
-                save_snapshot=memory_service.save_tool_result_snapshot,
-            )
-        return proof_result
+        return await persist_tool_result_snapshot_with_retry(
+            snapshot,
+            save_snapshot=memory_service.save_tool_result_snapshot,
+        )
 
     async def resolve_source_snapshots(
         proof_refs: tuple[ToolResultProofRef, ...],
@@ -2003,6 +1982,7 @@ async def execute_tool_playground(
         attribution_run=attribution_run,
         tool_defs=(tool_def,),
         source_snapshot_sink=persist_source_snapshot,
+        source_snapshot_tasks=proof_tasks,
         source_snapshot_resolver=resolve_source_snapshots,
         snapshot_user_id=current_user.actor,
     )[tool_def.name]
@@ -2019,6 +1999,10 @@ async def execute_tool_playground(
             error_type=type(exc).__name__,
             execution_mode=tool_def.execution_mode,
         )
+    # This endpoint returns one response, so it owns completion of the same
+    # proof task that the streaming runtime publishes asynchronously.
+    proof_task = proof_tasks.get(call_id)
+    proof_result = await proof_task if proof_task is not None else None
     duration_ms = int((time.perf_counter() - started_at) * 1000)
     summary = outcome.summary
     status = outcome.event_status
@@ -2217,7 +2201,7 @@ async def lookup_session_titles(
 async def get_run_accounting_barrier(
     run_id: str,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
+    memory_service: Annotated[RuntimeStore | None, Depends(get_runtime_store)],
 ) -> RunAccountingBarrierResponse:
     """Return payload-free post-terminal accounting for this owner's run."""
 
@@ -2325,7 +2309,7 @@ async def delete_session(
             session_id=session_id,
         )
     except (
-        AnalysisProcessError,
+        ProcessError,
         AnalysisWorkspaceError,
         OSError,
         ValueError,
@@ -2355,7 +2339,7 @@ async def delete_session(
         await workspace_service.commit_session_deletion(
             workspace_ids=workspace_ids,
         )
-    except (AnalysisProcessError, AnalysisWorkspaceError, OSError, ValueError) as exc:
+    except (ProcessError, AnalysisWorkspaceError, OSError, ValueError) as exc:
         raise HTTPException(
             status_code=503,
             detail={
@@ -2474,8 +2458,7 @@ async def set_interaction_feedback(
     interaction_id: str,
     body: InteractionFeedbackRequest,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
-    rag_store: Annotated[RagStore | None, Depends(get_rag_store)],
+    memory_service: Annotated[RuntimeStore | None, Depends(get_runtime_store)],
 ) -> InteractionFeedbackResponse:
     """Persist thumbs feedback and sync user-validated success-case learning."""
     if memory_service is None:
@@ -2492,26 +2475,6 @@ async def set_interaction_feedback(
     except KeyError as exc:
         raise HTTPException(status_code=404, detail="Interaction not found") from exc
 
-    if rag_store is not None:
-        try:
-            if body.vote == 1:
-                await rag_store.upsert_validated_success_case(
-                    interaction,
-                    user_id=current_user.actor,
-                )
-            else:
-                await rag_store.mark_success_case_validation(
-                    interaction_id=interaction_id,
-                    validated=False,
-                )
-        except Exception as exc:
-            logger.warning(
-                "interaction_feedback_success_case_sync_failed",
-                interaction_id=interaction_id,
-                vote=body.vote,
-                error=str(exc),
-            )
-
     return InteractionFeedbackResponse(
         interaction_id=interaction.interaction_id,
         session_id=interaction.session_id,
@@ -2527,7 +2490,7 @@ async def get_interaction_posthoc_verification(
     session_id: str,
     interaction_id: str,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
+    memory_service: Annotated[RuntimeStore | None, Depends(get_runtime_store)],
 ) -> PostHocVerificationRecord:
     """Return the newest deterministic verification for the persisted snapshot."""
 
@@ -2552,7 +2515,7 @@ async def verify_interaction_snapshot(
     session_id: str,
     interaction_id: str,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
+    memory_service: Annotated[RuntimeStore | None, Depends(get_runtime_store)],
 ) -> PostHocVerificationRecord:
     """Recalculate every cited number from the immutable generation snapshot."""
 

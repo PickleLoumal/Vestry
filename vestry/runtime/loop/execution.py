@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from vestry.orchestrator.tool_invocation import validated_discovery_grant
-
 import asyncio
 import json
 import re
@@ -20,8 +18,8 @@ from vestry.attribution.contracts import (
     AttributedAnswer,
     AttributionIssue,
     AttributionRunSnapshot,
+    EvidenceDraft,
 )
-from vestry.attribution.quantity_parser import parse_visible_quantities
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_snapshot import (
     TOOL_RESULT_PROOF_ATTEMPT_TIMEOUT_SECONDS,
@@ -31,15 +29,17 @@ from vestry.attribution.source_snapshot import (
     ToolResultSnapshot,
     persist_tool_result_snapshot_with_retry,
 )
-from vestry.attribution.tool_evidence import MaterializedToolEvidence
-from vestry.attribution.user_evidence import query_requires_reporting_currency
+from vestry.attribution.tool_evidence import (
+    MaterializedToolEvidence,
+    tool_result_payload_hash,
+)
 from vestry.automation.memory_store import AutomationMemoryStore
 from vestry.automation.publication import (
     AUTOMATION_PUBLICATION_SYSTEM_PROMPT,
     AutomationPublication,
 )
 from vestry.config import get_settings
-from vestry.infrastructure.rag.memory import MemoryService
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.ledger.repositories.ledger import (
     LedgerReportingContext,
     LedgerRepository,
@@ -60,6 +60,7 @@ from vestry.orchestrator.tool_display import (
     build_tool_permission_resolved_display,
     build_tool_result_display,
 )
+from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
 from vestry.orchestrator.tool_invocation import reconcile_discovery_grants
 from vestry.orchestrator.tool_outcome import ToolOutcome
 from vestry.orchestrator.tool_policy import (
@@ -73,6 +74,7 @@ from vestry.orchestrator.tool_pool import (
     ToolPoolRequest,
     ToolRegistry,
     compile_tool_execution_snapshot,
+    is_tool_admitted,
     tool_pool_request_from_payload,
     tool_pool_request_payload,
 )
@@ -102,7 +104,6 @@ from vestry.runtime import (
     AssistantMessageEvent,
     AssistantMessageStartedEvent,
     ChatRunEventStore,
-    ContextCompactionEvent,
     ContextWindowUsageEvent,
     EvidenceFrontierUpdatedEvent,
     FinancialMissionUpdatedEvent,
@@ -184,7 +185,6 @@ from vestry.runtime.loop.model_loop import (
 )
 from vestry.runtime.loop.models import (
     AgentOutcome,
-    RetrievalService,
     ToolCallRecord,
     ToolResultRecord,
     TurnExecutionContext,
@@ -196,12 +196,12 @@ from vestry.runtime.loop.models import (
     thaw_json_object,
 )
 from vestry.runtime.loop.source_evidence import (
+    CurrentTurnEvidenceSource,
     current_turn_evidence_sources,
     persist_and_ingest_current_turn_evidence,
 )
 from vestry.runtime.providers.contracts import ProviderName
 from vestry.runtime.providers.model_info import resolve_provider_model_info
-from vestry.runtime.retrieval.types import RetrievalRequest, RetrievalState
 from vestry.runtime.run_latency import run_latency_registry
 from vestry.runtime.skills.catalog_formatter import (
     format_skill_catalog_markdown,
@@ -247,7 +247,7 @@ CompactionActivityPublisher = Callable[
     None,
 ]
 
-_FINANCIAL_MISSION_PLANNING_MODE = "financial_mission_planning"
+_FINANCIAL_MISSION_MODE = "financial_mission"
 _PROOF_STATUS_DRAIN_TIMEOUT_SECONDS = (
     (len(TOOL_RESULT_PROOF_RETRY_DELAYS) + 1)
     * TOOL_RESULT_PROOF_ATTEMPT_TIMEOUT_SECONDS
@@ -264,12 +264,6 @@ def _normalized_financial_mission_objective(value: object) -> str | None:
 
 
 def _financial_mission_prompt(turn_context: TurnContextSnapshot) -> str:
-    expected_nodes = turn_context.extra_metadata.get("financial_mission_expected_nodes")
-    node_contract = (
-        f"Create exactly {expected_nodes} outcome-oriented nodes."
-        if isinstance(expected_nodes, int) and 1 <= expected_nodes <= 16
-        else "Create the smallest complete outcome-oriented DAG."
-    )
     source_id = turn_context.extra_metadata.get("financial_mission_source_id")
     source_note = (
         f" The authored workflow source id is {source_id!r}."
@@ -277,43 +271,30 @@ def _financial_mission_prompt(turn_context: TurnContextSnapshot) -> str:
         else ""
     )
     return f"""## Runtime-enforced Financial Mission
-The user explicitly selected this Financial Mission.{source_note} The Mission
-Board is the durable step/control plane for this same Chat turn. It is not an
-Automation, a background job, or a replacement answer.
-1. Your first action must be `financial_mission_query` with
-   `action=\"by_session\"` and no explicit session id.
-2. Reuse an attached Mission only when its objective exactly represents this
-   request and its status is active. If the same Mission is not active, reopen
-   it. A Mission for a different objective does not satisfy this request.
-3. If no matching Mission is attached, call `financial_mission_manage` once
-   with `action=\"create\"`, the user's request as the objective, a complete
-   public acceptance contract, its all-clauses evaluation plan, and the entire
-   acyclic graph. The runtime owns the idempotency command id and pins the
-   final objective to the exact current request. {node_contract}
-4. Use `executor=\"vestry\"`. Every acceptance key or scenario must match
-   exactly one producer node through its `produces_evidence_keys`,
-   `produces_deliverable_keys`, `produces_metric_keys`, and/or
-   `produces_scenario_ids`. Do not declare the same accepted output on multiple
-   nodes.
-5. Once the Mission result commits, continue the user's full financial analysis
-   in this exact ModelToolLoop. Keep normal commentary and tool calls visible.
-   Read personal financial state with the normal Ledger and Quant tools — a
-   Mission adds no separate read path.
-6. The Mission Board mirrors live progress to the user, so the running node
-   must always be the node you are actually working on. The moment a node's
-   work is done, before any further analysis tools, call `financial_mission_query`
-   with `action="get"` for the bound Mission. Then immediately call
-   `financial_mission_manage` with `action="update_progress"`, the returned
-   version, and a new command id to mark it succeeded and start the next ready
-   node. If a `financial_mission_conflict` is returned, query again and rebuild
-   the intended mutation from the new snapshot; never reuse a command id after
-   changing any argument. A node bound to acceptance clauses may be marked
-   succeeded only with resources that satisfy those clauses; otherwise keep it
-   running. Never batch several completed steps into one late report.
-7. Produce the requested evidence-backed financial answer normally. A Mission
-   creation/attachment acknowledgement is never a final answer.
-There is no approval or separate finish-planning turn. The plan commit changes
-the available tool surface and execution continues immediately in this turn."""
+The user selected this Financial Mission.{source_note} Its existing Board tracks
+progress in this Chat turn. Continue the full analysis and verified answer here.
+- Query `financial_mission_query` with `action="by_session"`. Reuse an active
+  Mission for this objective; reopen the same inactive Mission. Otherwise create
+  it with `financial_mission_manage`. The runtime owns the current objective and
+  creation identity. Acknowledging a plan is not the requested final answer.
+- Use a short plan of meaningful outcomes. A node needs a stable `node_key` and
+  a clear `title`; group related reads/calculations within a step. Add instructions
+  only when the title is insufficient and edges only for real dependencies.
+  Do not split work to meet a preset count or add a separate publish/verify step
+  solely to mirror runtime internals.
+- Ordinary steps do not need acceptance clauses. Add clauses only for explicit
+  output requirements needing resource checks. Each clause must have exactly
+  one producer in the node spec; the server derives the all-clauses evaluation.
+- Use normal Ledger, Quant and analysis tools. As a meaningful step finishes,
+  use `financial_mission_manage action="update_progress"` to finish it and start
+  the next step together. Use the version from the last successful Mission
+  result; query again only on a conflict or when the state is unknown. A retry
+  of an identical command reuses its id; changed arguments need a new command id.
+  Supply resources only where a declared acceptance clause requires them.
+- At most one node runs at a time. Keep unfinished work incomplete. Step progress
+  does not bypass the normal answer verifier or approve ledger mutations.
+  The verified Chat terminal settles the Mission outcome.
+Analysis tools are available throughout; no separate planning turn is required."""
 
 
 def _resumed_financial_mission_session_query(
@@ -433,12 +414,10 @@ def _context_checkpoint_capsule(
         compaction_request_tokens=request_tokens,
         input_tokens_after=replacement_input_tokens,
         reserved_output_tokens=policy.reserved_output_tokens,
-        rewritten_tool_outputs=(
-            projection.rewritten_tool_outputs if projection is not None else 0
-        ),
-        omitted_tool_output_bytes=(
-            projection.omitted_tool_output_bytes if projection is not None else 0
-        ),
+        # Retain the persisted capsule schema for existing checkpoints. Local
+        # Codex compaction never rewrites tool outputs before summarization.
+        rewritten_tool_outputs=0,
+        omitted_tool_output_bytes=0,
         removed_history_groups=(
             projection.removed_history_groups if projection is not None else 0
         ),
@@ -736,12 +715,6 @@ def compile_tool_snapshot_for_turn(
         registry.registry,
         request_ctx,
     ).with_runtime_handlers(scoped_handlers)
-
-
-def _retrieval_state_from_context(
-    context: TurnExecutionContext,
-) -> RetrievalState | None:
-    return context.retrieval
 
 
 def _current_user_provider_message(
@@ -1156,6 +1129,7 @@ class _RuntimeEventCollector:
             status=event.status,
             text=commentary_text,
             output_index=output_index,
+            memory_citation=event.memory_citation,
         )
 
     def _reasoning_started(self, event: RuntimeReasoningWindowStarted) -> None:
@@ -1524,46 +1498,6 @@ def _execution_group(group: Any) -> ToolExecutionGroup | None:
     )
 
 
-@dataclass(frozen=True, slots=True)
-class _RetrievedPromptContext:
-    memory: str | None
-    knowledge: str | None
-    success_cases: str | None
-
-    @classmethod
-    def from_state(cls, state: RetrievalState | None) -> _RetrievedPromptContext:
-        sections: dict[str, list[str]] = {
-            "memory": [],
-            "knowledge": [],
-            "success_cases": [],
-        }
-        for item in state.selected_context.items if state is not None else ():
-            content = _retrieved_prompt_item_content(item)
-            destination = sections.get(item.source)
-            if content and destination is not None:
-                destination.append(content)
-        return cls(
-            memory=_joined_prompt_section(sections["memory"]),
-            knowledge=_joined_prompt_section(sections["knowledge"]),
-            success_cases=_joined_prompt_section(sections["success_cases"]),
-        )
-
-
-def _retrieved_prompt_item_content(item: Any) -> str | None:
-    if not item.content:
-        return None
-    if item.source != "memory":
-        return item.content
-    if getattr(item, "item_kind", None) == "session_interaction":
-        return None
-    if getattr(item, "item_kind", None) != "curated_memory":
-        return item.content
-    metadata = getattr(item, "metadata", None) or {}
-    canonical = metadata.get("canonical") if isinstance(metadata, dict) else None
-    memory_type = canonical.get("memory_type") if isinstance(canonical, dict) else None
-    return None if memory_type in {"user_profile", "playbook"} else item.content
-
-
 def _joined_prompt_section(chunks: Iterable[str]) -> str | None:
     content = "\n\n".join(chunks)
     return content or None
@@ -1593,7 +1527,6 @@ def _skill_prompt_section(
         recommended_ids=recommended_skill_ids,
         skill_tool_available=skill_tool_available,
     )
-
 
 
 async def _automation_prompt_sections(
@@ -1701,23 +1634,19 @@ def _frontier_canonical_initial_context(
     initial_context = [{"role": "system", "content": system_prompt}]
     if evidence_catalog:
         initial_context.append({"role": "system", "content": evidence_catalog})
-    if tool_runtime_state is None or not tool_runtime_state.discovered_capabilities:
+    if tool_runtime_state is None:
+        return initial_context
+    grants = reconcile_discovery_grants(
+        runtime_state=tool_runtime_state, registry=registry
+    )
+    if not grants:
         return initial_context
     discovered_results: list[dict[str, Any]] = []
     for grant in sorted(
-        tool_runtime_state.discovered_capabilities.values(),
+        grants,
         key=lambda item: item.tool_ref,
     ):
-        validated_grant = validated_discovery_grant(
-            raw_grant=grant.to_dict(),
-            registry=registry,
-            discovered_at_turn=grant.discovered_at_turn,
-        )
-        if validated_grant is None:
-            raise ValueError(
-                "discovered capability no longer matches the canonical catalog"
-            )
-        tool_def = registry.resolve_ref(validated_grant.tool_ref)
+        tool_def = registry.resolve_ref(grant.tool_ref)
         if tool_def is None:
             raise ValueError("discovered capability has no canonical definition")
         discovered_results.append(tool_search_result_payload(tool_def))
@@ -1753,9 +1682,13 @@ def _transcript_compaction_plan(
     transcript_store: CompactionTranscriptStore,
     system_prompt: str,
     evidence_catalog: str,
+    developer_context: tuple[dict[str, Any], ...] = (),
     policy: ContextCompactionPolicy,
 ) -> _TranscriptCompactionPlan:
-    summarization_prefix = [{"role": "system", "content": system_prompt}]
+    summarization_prefix = [
+        {"role": "system", "content": system_prompt},
+        *developer_context,
+    ]
     summarization_input = [
         *summarization_prefix,
         {"role": "user", "content": SUMMARIZATION_PROMPT},
@@ -1771,6 +1704,7 @@ def _transcript_compaction_plan(
     provider_input = (
         ContextAssembler(
             system_prompt=system_prompt,
+            developer_context=developer_context,
             query=context.request.query,
             transcript_store=transcript_store,
             include_web_search_calls=(
@@ -1782,10 +1716,11 @@ def _transcript_compaction_plan(
     )
     if evidence_catalog:
         provider_input.insert(1, {"role": "system", "content": evidence_catalog})
-    history_start = 2 if evidence_catalog else 1
+    history_start = (2 if evidence_catalog else 1) + len(developer_context)
     history_end = -1 if context.request.query else len(provider_input)
     fixed_provider_input = [
         {"role": "system", "content": system_prompt},
+        *developer_context,
         *(
             [{"role": "system", "content": evidence_catalog}]
             if evidence_catalog
@@ -1820,10 +1755,12 @@ def _compacted_transcript_provider_input(
     messages: Iterable[Mapping[str, Any]],
     system_prompt: str,
     evidence_catalog: str,
+    developer_context: tuple[dict[str, Any], ...] = (),
 ) -> list[dict[str, Any]]:
     provider_input = (
         ContextAssembler(
             system_prompt=system_prompt,
+            developer_context=developer_context,
             query=context.request.query,
             transcript_store=MessageTranscriptStore(
                 messages=tuple(dict(message) for message in messages)
@@ -1890,6 +1827,8 @@ class _AdmittedTurn:
     transcript_store: CompactionTranscriptStore | None
     reporting_context: LedgerReportingContext | None
     admitted_tool_names: tuple[str, ...]
+    goal_source: CurrentTurnEvidenceSource | None
+    developer_context: tuple[dict[str, Any], ...] = ()
 
 
 def _request_tool_pool_for_turn(
@@ -1944,7 +1883,6 @@ def _resume_admitted_tool_names(
 def _admitted_tool_names(
     *,
     turn_context: TurnContextSnapshot,
-    request: ToolPoolRequest,
     available_names: tuple[str, ...],
     resume: _ResumeDirective,
 ) -> tuple[str, ...]:
@@ -1962,7 +1900,7 @@ class _SourceSnapshotRepository:
     def __init__(
         self,
         *,
-        memory: MemoryService | None,
+        memory: RuntimeStore | None,
         session_id: str | None,
         user_id: str | None,
     ) -> None:
@@ -2019,14 +1957,12 @@ class _FinancialMissionPlanningGate:
         turn_context: TurnContextSnapshot,
         objective: str,
         resume_payload: Mapping[str, Any] | None,
+        binding: FinancialMissionBinding | None = None,
     ) -> None:
         self._turn_context = turn_context
         self._objective = (_normalized_financial_mission_objective(objective) or "")[
             :4_000
         ]
-        self._expected_nodes = turn_context.extra_metadata.get(
-            "financial_mission_expected_nodes"
-        )
         self._command_id = (
             "admission:"
             + stable_payload_sha256(
@@ -2042,9 +1978,9 @@ class _FinancialMissionPlanningGate:
         self._query_completed = False
         self._query_terminal: Literal["create", "reopen", "attached"] = "create"
         self._mission_to_reopen: tuple[str, int] | None = None
-        self.binding: FinancialMissionBinding | None = None
+        self.binding = binding
         restored = _resumed_financial_mission_session_query(resume_payload)
-        if restored is not None:
+        if self.binding is None and restored is not None:
             self._apply_session_query(restored)
 
     def bind_handlers(
@@ -2144,17 +2080,6 @@ class _FinancialMissionPlanningGate:
         if action == "create":
             owned["objective"] = self._objective
             owned["command_id"] = self._command_id
-            if isinstance(self._expected_nodes, int):
-                graph = owned.get("graph")
-                nodes = graph.get("nodes") if isinstance(graph, Mapping) else None
-                if (
-                    not isinstance(nodes, (list, tuple))
-                    or len(nodes) != self._expected_nodes
-                ):
-                    raise ValueError(
-                        "The authored Financial Mission requires exactly "
-                        f"{self._expected_nodes} graph nodes"
-                    )
             return owned
         if action == "reopen" and self._mission_to_reopen is not None:
             mission_id, version = self._mission_to_reopen
@@ -2494,42 +2419,6 @@ def _turn_runtime_metadata(
     return provider_metadata, runtime_metadata
 
 
-class AvailableSourceRetrievalQueryRewriter:
-    def __init__(
-        self,
-        *,
-        memory_enabled: bool,
-        knowledge_enabled: bool,
-        success_cases_enabled: bool,
-        domain_knowledge_enabled: bool,
-    ) -> None:
-        self._memory_enabled = memory_enabled
-        self._knowledge_enabled = knowledge_enabled
-        self._success_cases_enabled = success_cases_enabled
-        self._domain_knowledge_enabled = domain_knowledge_enabled
-
-    async def rewrite(
-        self,
-        request: RetrievalRequest,
-    ) -> RetrievalRequest:
-        enabled_sources = request.enabled_sources.model_copy(
-            update={
-                "memory": request.enabled_sources.memory and self._memory_enabled,
-                "knowledge": request.enabled_sources.knowledge
-                and self._knowledge_enabled,
-                "success_cases": (
-                    request.enabled_sources.success_cases
-                    and self._success_cases_enabled
-                ),
-                "domain_knowledge": (
-                    request.enabled_sources.domain_knowledge
-                    and self._domain_knowledge_enabled
-                ),
-            }
-        )
-        return request.model_copy(update={"enabled_sources": enabled_sources})
-
-
 async def _restore_proposal_tool_results(
     *,
     loop_state: Mapping[str, Any],
@@ -2641,22 +2530,22 @@ class AgentTurnExecutor:
         tool_registry: ToolExecutionSnapshot,
         system_prompt_builder: Any,
         bookkeeping_schema_provider: Callable[[], Awaitable[list[str]]] | None = None,
-        active_goal_provider: Callable[[], Awaitable[tuple[Any, ...]]] | None = None,
-        memory_service: MemoryService | None = None,
+        memory_service: RuntimeStore | None = None,
+        memories=None,
         chat_turn_control: ChatTurnControl | None = None,
         tool_permission_store: InMemoryToolPermissionStore | None = None,
         tool_result_store: FileToolResultStore | None = None,
         reporting_currency_provider: ReportingCurrencyProvider | None = None,
         provider_image_projector: ProviderImageProjector | None = None,
         temperature: float = 0.2,
-        max_output_tokens: int = 4096,
+        max_output_tokens: int | None = None,
         parallel_tool_calls: bool | None = None,
     ) -> None:
         self._tool_registry = tool_registry
         self._system_prompt_builder = system_prompt_builder
         self._bookkeeping_schema_provider = bookkeeping_schema_provider
-        self._active_goal_provider = active_goal_provider
         self._memory_service = memory_service
+        self._memories = memories
         self._chat_turn_control = chat_turn_control
         self._tool_permission_store = tool_permission_store
         self._tool_result_store = tool_result_store
@@ -2671,8 +2560,7 @@ class AgentTurnExecutor:
     @dataclass(frozen=True, slots=True)
     class _PreparedDependencies:
         bookkeeping_schema: list[str] | None
-        active_goals: tuple[Any, ...]
-        user_instructions: tuple[Any, ...]
+        goal_source: CurrentTurnEvidenceSource | None
         transcript_store: CompactionTranscriptStore | None
         reporting_context: LedgerReportingContext | None
 
@@ -2689,17 +2577,30 @@ class AgentTurnExecutor:
                 return None
             return await self._bookkeeping_schema_provider()
 
-        async def _active_goals() -> tuple[Any, ...]:
-            if self._active_goal_provider is None:
-                return ()
-            return tuple(await self._active_goal_provider())
-
-        async def _user_instructions() -> tuple[Any, ...]:
-            uid = turn_context.user_id
-            return (
-                tuple(await self._memory_service.fetch_user_instructions(user_id=uid))
-                if self._memory_service is not None and uid
-                else ()
+        async def _goals() -> CurrentTurnEvidenceSource | None:
+            tool_name = "goal_portfolio_read"
+            definition = self._tool_registry.get_tool_def(tool_name)
+            handler = self._tool_registry.get_handler(tool_name)
+            if (
+                definition is None
+                or handler is None
+                or not is_tool_admitted(definition, self._tool_registry.request)
+            ):
+                return None
+            arguments = {"lifecycle_states": ["active", "paused"]}
+            payload = attach_tool_evidence(
+                tool_name, await handler(arguments), definition.evidence
+            )
+            revision = tool_result_payload_hash(tool_name=tool_name, payload=payload)
+            return CurrentTurnEvidenceSource(
+                call_id=f"prefetch:goals:{revision}",
+                tool_name=tool_name,
+                arguments=arguments,
+                payload=payload,
+                drafts=tuple(
+                    EvidenceDraft.model_validate_json(json.dumps(row))
+                    for row in payload["evidence"]
+                ),
             )
 
         async def _transcript() -> CompactionTranscriptStore | None:
@@ -2711,10 +2612,7 @@ class AgentTurnExecutor:
             )
 
         async def _reporting_context() -> LedgerReportingContext | None:
-            if (
-                context.execution_kind is not TurnExecutionKind.FINANCIAL_MISSION
-                and not query_requires_reporting_currency(context.request.query)
-            ):
+            if context.execution_kind is not TurnExecutionKind.FINANCIAL_MISSION:
                 return None
             return await self._reporting_currency_provider(
                 turn_context.active_ledger_id,
@@ -2724,20 +2622,17 @@ class AgentTurnExecutor:
         (
             schema,
             goals,
-            instructions,
             transcript,
             reporting_context,
         ) = await asyncio.gather(
             _bookkeeping_schema(),
-            _active_goals(),
-            _user_instructions(),
+            _goals(),
             _transcript(),
             _reporting_context(),
         )
         return self._PreparedDependencies(
             bookkeeping_schema=schema,
-            active_goals=goals,
-            user_instructions=instructions,
+            goal_source=goals,
             transcript_store=transcript,
             reporting_context=reporting_context,
         )
@@ -2750,19 +2645,33 @@ class AgentTurnExecutor:
     ) -> _AdmittedTurn:
         resume = _ResumeDirective.from_turn_context(turn_context)
         is_direct = context.route is TurnRoute.DIRECT and not resume.is_resume
+        developer_context = (
+            tuple(self._memories.context(turn_context.user_id))
+            if self._memories is not None and turn_context.user_id
+            else ()
+        )
         if is_direct:
             return _AdmittedTurn(
                 turn_context=turn_context,
                 resume=resume,
                 is_direct=True,
                 tool_registry=compile_tool_execution_snapshot(
-                    ToolRegistry(tool_defs=())
+                    ToolRegistry(
+                        tool_defs=tuple(
+                            tool
+                            for tool in self._tool_registry.tool_defs
+                            if tool.catalog.namespace == "memories"
+                            or tool.name in {"analysis_exec", "analysis_write"}
+                        )
+                    )
                 ),
                 system_prompt=_DIRECT_SYSTEM_PROMPT,
                 recommended_skill_ids=(),
                 transcript_store=None,
                 reporting_context=None,
                 admitted_tool_names=(),
+                goal_source=None,
+                developer_context=developer_context,
             )
 
         dependencies = await self._prepare_dependencies(
@@ -2808,7 +2717,6 @@ class AgentTurnExecutor:
         )
         admitted_tool_names = _admitted_tool_names(
             turn_context=turn_context,
-            request=request_tool_pool,
             available_names=_rendered_tool_names(tool_registry.provider_tools()),
             resume=resume,
         )
@@ -2826,8 +2734,9 @@ class AgentTurnExecutor:
             context,
             account_schema=dependencies.bookkeeping_schema,
             recommended_skill_ids=list(recommended_skill_ids),
-            active_goals=dependencies.active_goals,
-            user_instructions=dependencies.user_instructions,
+            goal_portfolio=(
+                dependencies.goal_source.payload if dependencies.goal_source else None
+            ),
             tool_registry=tool_registry,
         )
         return _AdmittedTurn(
@@ -2840,6 +2749,8 @@ class AgentTurnExecutor:
             transcript_store=dependencies.transcript_store,
             reporting_context=dependencies.reporting_context,
             admitted_tool_names=admitted_tool_names,
+            goal_source=dependencies.goal_source,
+            developer_context=developer_context,
         )
 
     async def _prepare_attribution(
@@ -2878,29 +2789,72 @@ class AgentTurnExecutor:
             source_snapshots=source_snapshots,
         )
         initial_snapshot = attribution_run.freeze()
+        goal_source = admitted.goal_source
+        goal_evidence = {
+            item.evidence_id: item
+            for item in initial_snapshot.evidence
+            if goal_source is not None and item.origin_call_id == goal_source.call_id
+        }
         initial_evidence_ids = (
-            frozenset()
+            frozenset(goal_evidence)
             if admitted.resume.is_resume
             else select_initial_evidence_ids(
                 initial_snapshot,
                 historical_evidence_ids=set(
                     admitted.transcript_store.checkpoint_evidence_ids()
-                    if isinstance(admitted.transcript_store, CanonicalChatTranscriptStore)
+                    if isinstance(
+                        admitted.transcript_store, CanonicalChatTranscriptStore
+                    )
                     else ()
-                ) | evidence_ids_referenced_by_provider_input(
+                )
+                | evidence_ids_referenced_by_provider_input(
                     initial_snapshot,
                     ContextAssembler(
-                        system_prompt="", query="",
+                        system_prompt="",
+                        query="",
                         transcript_store=admitted.transcript_store,
                         attribution_snapshot=initial_snapshot,
-                    ).assemble().provider_input() if not admitted.is_direct else [],
+                    )
+                    .assemble()
+                    .provider_input()
+                    if not admitted.is_direct
+                    else [],
                 ),
             )
         )
         projection = project_evidence_catalog(
             initial_snapshot,
-            evidence_ids=initial_evidence_ids,
+            evidence_ids=initial_evidence_ids - goal_evidence.keys(),
         )
+        initial_catalog = projection.text
+        visible_evidence_ids = projection.evidence_ids
+        if goal_source is not None:
+            references = EvidenceAuthoringResolver.from_snapshot(initial_snapshot)
+            # Use the same typed model view as an explicit Goal tool call. The
+            # generic catalog alone loses partial-period and factor semantics.
+            goal_output = project_tool_model_output(
+                {
+                    **goal_source.payload,
+                    "evidence": [
+                        MaterializedToolEvidence(
+                            model_ref=references.reference_for_evidence_id(
+                                handle.evidence_id
+                            ),
+                            handle=handle,
+                            item=goal_evidence[handle.evidence_id],
+                        ).model_dump(mode="json")
+                        for handle in initial_snapshot.handles
+                        if handle.evidence_id in goal_evidence
+                    ],
+                },
+                admitted.tool_registry.get_tool_def(goal_source.tool_name),
+            )
+            initial_catalog += "\n\n## Current Goal portfolio\n" + json.dumps(
+                goal_output, ensure_ascii=False, separators=(",", ":")
+            )
+            visible_evidence_ids |= evidence_ids_referenced_by_provider_input(
+                initial_snapshot, [goal_output]
+            )
         contract_snapshot = contract_snapshot or IntentContractSnapshot.create(
             system_prompt=system_prompt,
             active_user_request=context.request.query,
@@ -2911,8 +2865,8 @@ class AgentTurnExecutor:
         return _PreparedAttribution(
             run=attribution_run,
             initial_snapshot=initial_snapshot,
-            initial_evidence_ids=frozenset(projection.evidence_ids),
-            initial_evidence_catalog=projection.text,
+            initial_evidence_ids=visible_evidence_ids,
+            initial_evidence_catalog=initial_catalog,
             contract_snapshot=contract_snapshot,
             session_id=session_id,
             proof_owner_id=proof_owner_id,
@@ -2929,14 +2883,15 @@ class AgentTurnExecutor:
         source_snapshots: _SourceSnapshotRepository,
     ) -> AttributionRun:
         if admitted.resume.is_resume:
-            return _attribution_run_from_resume(
+            attribution_run = _attribution_run_from_resume(
                 resume_payload=admitted.resume.payload,
             )
-        attribution_run = AttributionRun.open(
-            run_id=context.request.run_id,
-            session_id=session_id,
-        )
-        if not admitted.is_direct:
+        else:
+            attribution_run = AttributionRun.open(
+                run_id=context.request.run_id,
+                session_id=session_id,
+            )
+        if not admitted.is_direct and not admitted.resume.is_resume:
             if admitted.transcript_store is None:
                 raise AttributionContractError(
                     "Agentic turns require the canonical transcript store"
@@ -2968,7 +2923,7 @@ class AgentTurnExecutor:
     ) -> None:
         reporting_context = admitted.reporting_context
         current_sources = current_turn_evidence_sources(
-            query=context.request.query,
+            query="" if admitted.resume.is_resume else context.request.query,
             reporting_currency=(
                 reporting_context.reporting_currency
                 if reporting_context is not None
@@ -2979,12 +2934,12 @@ class AgentTurnExecutor:
                 if reporting_context is not None
                 else admitted.turn_context.active_ledger_id
             ),
-            retrieval_state=(None if admitted.is_direct else context.retrieval),
             automation_trigger_evidence=(
                 ()
-                if admitted.is_direct
+                if admitted.is_direct or admitted.resume.is_resume
                 else admitted.turn_context.automation_trigger_evidence()
             ),
+            goal_source=admitted.goal_source,
         )
         if not current_sources:
             return
@@ -3058,10 +3013,16 @@ class AgentTurnExecutor:
     ) -> _LoopInput:
         if admitted.resume.is_resume:
             resumed = _loop_input_from_resume(admitted.resume.payload)
+            items = list(resumed.items)
+            if attribution.initial_evidence_catalog:
+                items.insert(
+                    1,
+                    {"role": "system", "content": attribution.initial_evidence_catalog},
+                )
             return replace(
                 resumed,
                 items=await self._materialize_provider_images(
-                    resumed.items,
+                    items,
                     admitted.turn_context,
                 ),
             )
@@ -3074,6 +3035,7 @@ class AgentTurnExecutor:
                 items=await self._materialize_provider_images(
                     [
                         {"role": "system", "content": admitted.system_prompt},
+                        *admitted.developer_context,
                         *(
                             [
                                 {
@@ -3096,6 +3058,7 @@ class AgentTurnExecutor:
                 transcript_store=transcript_store,
                 session_id=admitted.turn_context.session_id,
                 system_prompt=attribution.contract_snapshot.system_prompt,
+                developer_context=admitted.developer_context,
                 evidence_catalog=attribution.initial_evidence_catalog,
                 attribution_snapshot=attribution.initial_snapshot,
                 evidence_ids=attribution.initial_evidence_ids,
@@ -3104,8 +3067,10 @@ class AgentTurnExecutor:
             )
         context_snapshot = ContextAssembler(
             system_prompt=attribution.contract_snapshot.system_prompt,
+            developer_context=admitted.developer_context,
             query=context.request.query,
             transcript_store=transcript_store,
+            attribution_snapshot=attribution.initial_snapshot,
             current_user_message=_current_user_provider_message(
                 admitted.turn_context,
                 fallback_query=context.request.query,
@@ -3230,18 +3195,6 @@ class AgentTurnExecutor:
             snapshot_ledger_id=turn_context.active_ledger_id,
             tool_snapshot_id=tool_registry.snapshot_id,
         )
-        mission_planning_gate: _FinancialMissionPlanningGate | None = None
-        if tool_registry.request.mode == _FINANCIAL_MISSION_PLANNING_MODE:
-            mission_planning_gate = _FinancialMissionPlanningGate(
-                turn_context=admitted.turn_context,
-                objective=context.request.query,
-                resume_payload=(
-                    admitted.resume.payload
-                    if isinstance(admitted.resume.payload, Mapping)
-                    else None
-                ),
-            )
-            runtime_handlers = mission_planning_gate.bind_handlers(runtime_handlers)
         raw_tool_runtime_state = (
             thaw_json_object(context.tool_runtime_state)
             if context.tool_runtime_state is not None
@@ -3257,6 +3210,22 @@ class AgentTurnExecutor:
         tool_runtime_state = ToolRuntimeState.from_dict(
             raw_tool_runtime_state if isinstance(raw_tool_runtime_state, dict) else None
         )
+        mission_planning_gate: _FinancialMissionPlanningGate | None = None
+        if (
+            get_settings().financial_missions_enabled
+            and tool_registry.request.mode == _FINANCIAL_MISSION_MODE
+        ):
+            mission_planning_gate = _FinancialMissionPlanningGate(
+                turn_context=admitted.turn_context,
+                objective=context.request.query,
+                binding=tool_runtime_state.financial_mission_binding,
+                resume_payload=(
+                    admitted.resume.payload
+                    if isinstance(admitted.resume.payload, Mapping)
+                    else None
+                ),
+            )
+            runtime_handlers = mission_planning_gate.bind_handlers(runtime_handlers)
         if (
             mission_planning_gate is not None
             and mission_planning_gate.binding is not None
@@ -3264,6 +3233,22 @@ class AgentTurnExecutor:
             tool_runtime_state.bind_financial_mission(mission_planning_gate.binding)
         loop = ModelToolLoop(
             client=context.provider.client,
+            memory_usage_recorder=(
+                lambda citation: self._memories.record_usage(
+                    turn_context.user_id, citation
+                )
+            )
+            if self._memories is not None and turn_context.user_id
+            else None,
+            memory_external_context_recorder=(
+                lambda: self._memories.mark_external_context(
+                    turn_context.user_id, turn_context.session_id
+                )
+            )
+            if self._memories is not None
+            and turn_context.user_id
+            and turn_context.session_id
+            else None,
             tool_registry=tool_registry.with_runtime_handlers(runtime_handlers),
             tool_permission_store=self._tool_permission_store,
             tool_result_store=self._tool_result_store,
@@ -3356,10 +3341,12 @@ class AgentTurnExecutor:
                         tool_runtime_state=tool_runtime_state,
                         publish_compaction_activity=activity.compaction,
                     )
-                ) if durable_frontier is not None else None,
-                planning_gate_binding=(
-                    lambda: mission_planning_gate.binding
-                ) if mission_planning_gate is not None else None,
+                )
+                if durable_frontier is not None
+                else None,
+                planning_gate_binding=(lambda: mission_planning_gate.binding)
+                if mission_planning_gate is not None
+                else None,
                 block_final_until_planning_complete=mission_planning_gate is not None,
                 **_provider_invocation_options(
                     context=context, turn_context=admitted.turn_context
@@ -3391,20 +3378,26 @@ class AgentTurnExecutor:
             final_chart = None
             try:
                 async for chart in compose_answer(
-                    request="\n\n".join([
-                        context.request.query,
-                        *(model_message_text(item["content"])
-                          for item in collected.rollout_response_items
-                          if item.get("role") == "user"
-                          and item.get("client_user_message_id")),
-                    ]),
+                    request="\n\n".join(
+                        [
+                            context.request.query,
+                            *(
+                                model_message_text(item["content"])
+                                for item in collected.rollout_response_items
+                                if item.get("role") == "user"
+                                and item.get("client_user_message_id")
+                            ),
+                        ]
+                    ),
                     answer=draft_markdown,
                     as_of=admitted.turn_context.business_date,
                     snapshot=attribution_run.freeze(),
                     previous_artifact=previous,
                 ):
                     if chart.content.data["status"] == "composing":
-                        context.emitter.emit(ArtifactEvent, node="answer", artifact=chart)
+                        context.emitter.emit(
+                            ArtifactEvent, node="answer", artifact=chart
+                        )
                     else:
                         final_chart = chart
             except TypeSafeError as exc:
@@ -3476,12 +3469,6 @@ class AgentTurnExecutor:
             evidence_snapshot,
             evidence_ids=evidence_ids,
         )
-        canonical_initial_context = _frontier_canonical_initial_context(
-            system_prompt=system_prompt,
-            evidence_catalog=evidence_catalog,
-            tool_runtime_state=tool_runtime_state,
-            registry=self._tool_registry.registry,
-        )
         exact_provider_input = normalize_codex_provider_history(
             [
                 *[dict(item) for item in loop_state.compaction_initial_input],
@@ -3489,9 +3476,23 @@ class AgentTurnExecutor:
                 *pending_input,
             ]
         )
+        summarization_prefix = [
+            item
+            for item in exact_provider_input
+            if item.get("role") in {"system", "developer"}
+        ]
+        if not summarization_prefix:
+            summarization_prefix = [{"role": "system", "content": system_prompt}]
         replacement_source_messages = [
             dict(item)
-            for item in (*rollout_input, *pending_input)
+            for item in (
+                *loop_state.compaction_initial_input,
+                *(
+                    item.model_dump(mode="json", exclude_none=True)
+                    for item in response_items
+                ),
+                *pending_input,
+            )
             if not (
                 item.get("role") == "user"
                 and item.get("content") == context.request.query
@@ -3519,9 +3520,10 @@ class AgentTurnExecutor:
         )
         compactor = ContextCompactor(
             policy=policy,
-            summarizer=lambda messages: self._summarize_intent_frontier(
+            summarizer=lambda messages: self._summarize_for_compaction(
                 context=context,
-                messages=messages,
+                messages=[*summarization_prefix, *messages],
+                usage_scenario="intent_frontier_compaction",
                 provider_model=state.provider_model,
             ),
         )
@@ -3536,7 +3538,11 @@ class AgentTurnExecutor:
             on_started: Callable[[CompactionInputProjection], None],
         ) -> ContextCompactionResult:
             return await compactor.compact_if_needed(
-                exact_provider_input,
+                [
+                    item
+                    for item in exact_provider_input
+                    if item.get("role") not in {"system", "developer"}
+                ],
                 provider_input=exact_provider_input,
                 replacement_source_messages=replacement_source_messages,
                 reported_active_context_tokens=state.active_context_tokens,
@@ -3544,16 +3550,38 @@ class AgentTurnExecutor:
                 token_limit_scope=AutoCompactTokenLimitScope.BODY_AFTER_PREFIX,
                 run_id=context.request.run_id,
                 on_compaction_started=on_started,
+                summarization_prefix=summarization_prefix,
             )
 
         result = await attempt.run(compact)
         if result.checkpoint is None:
             return None
 
+        canonical_initial_context = _frontier_canonical_initial_context(
+            system_prompt=system_prompt,
+            evidence_catalog=evidence_catalog,
+            tool_runtime_state=tool_runtime_state,
+            registry=self._tool_registry.registry,
+        )
         replacement_history = list(result.checkpoint.replacement_history)
         if context.request.query:
-            canonical_initial_context.append(
-                {"role": "user", "content": context.request.query}
+            # Keep the exact active request before its accepted steers, after
+            # older user history. It is not part of the initial system context.
+            active_index = next(
+                (
+                    i
+                    for i, item in enumerate(replacement_history)
+                    if item.role == "user" and item.run_id == context.request.run_id
+                ),
+                len(replacement_history) - 1,
+            )
+            replacement_history.insert(
+                active_index,
+                response_item_from_message(
+                    role="user",
+                    content=context.request.query,
+                    run_id=context.request.run_id,
+                ),
             )
         canonical_context_items = [
             response_item_from_message(
@@ -3608,22 +3636,6 @@ class AgentTurnExecutor:
             prefill_input_tokens=replacement_budget.estimated_tokens,
         )
 
-    async def _summarize_intent_frontier(
-        self,
-        *,
-        context: TurnExecutionContext,
-        messages: list[dict[str, Any]],
-        provider_model: str,
-    ) -> str:
-        """Summarize completed work without becoming the canonical state."""
-
-        return await self._summarize_for_compaction(
-            context=context,
-            messages=messages,
-            usage_scenario="intent_frontier_compaction",
-            provider_model=provider_model,
-        )
-
     async def _compact_transcript_if_needed(
         self,
         *,
@@ -3632,6 +3644,7 @@ class AgentTurnExecutor:
         session_id: str | None,
         system_prompt: str,
         evidence_catalog: str = "",
+        developer_context: tuple[dict[str, Any], ...] = (),
         attribution_snapshot: AttributionRunSnapshot,
         evidence_ids: Iterable[str],
         tool_snapshot_id: str,
@@ -3658,14 +3671,15 @@ class AgentTurnExecutor:
             transcript_store=transcript_store,
             system_prompt=system_prompt,
             evidence_catalog=evidence_catalog,
+            developer_context=developer_context,
             policy=policy,
         )
         compactor = ContextCompactor(
             policy=policy,
-            summarizer=lambda messages: self._summarize_context_for_compaction(
+            summarizer=lambda messages: self._summarize_for_compaction(
                 context=context,
-                messages=messages,
-                system_prompt=system_prompt,
+                messages=[*plan.summarization_prefix, *messages],
+                usage_scenario="context_compaction",
             ),
         )
         attempt = _CompactionAttempt(
@@ -3697,6 +3711,7 @@ class AgentTurnExecutor:
             messages=result.messages,
             system_prompt=system_prompt,
             evidence_catalog=evidence_catalog,
+            developer_context=developer_context,
         )
         replacement_budget = estimate_provider_input_budget(compacted_provider_input)
         if replacement_budget.estimated_tokens >= policy.max_prompt_tokens:
@@ -3767,22 +3782,6 @@ class AgentTurnExecutor:
             messages=tuple(dict(message) for message in result.messages)
         )
 
-    async def _summarize_context_for_compaction(
-        self,
-        *,
-        context: TurnExecutionContext,
-        messages: list[dict[str, Any]],
-        system_prompt: str,
-    ) -> str:
-        return await self._summarize_for_compaction(
-            context=context,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                *messages,
-            ],
-            usage_scenario="context_compaction",
-        )
-
     async def _summarize_for_compaction(
         self,
         *,
@@ -3829,39 +3828,41 @@ class AgentTurnExecutor:
                 "high",
             }:
                 run_options["reasoning"] = {"effort": reasoning_effort}
-        chunks: list[str] = []
+        summary = ""
         async for event in ModelToolLoop(
             client=context.provider.client,
         ).run(
             model=provider_model or context.provider.model,
             input=input_items,
             metadata=metadata,
-            max_output_tokens=self._compaction_output_reserve(context),
+            max_output_tokens=self._provider_output_token_budget(
+                context, TurnContextSnapshot.from_turn_request(context.request)
+            ),
             **run_options,
         ):
             if isinstance(event, RuntimeTextDelta):
-                chunks.append(event.text)
-        return "".join(chunks)
+                # ModelToolLoop publishes the selected final assistant text once.
+                # Commentary and retracted attempts never enter this projection.
+                summary = event.text
+        return summary
 
     def _compaction_output_reserve(self, context: TurnExecutionContext) -> int:
         """Reserve the same output budget used by the active provider turn."""
 
         turn_context = TurnContextSnapshot.from_turn_request(context.request)
-        return self._provider_output_token_budget(context, turn_context)
+        return self._provider_output_token_budget(context, turn_context) or 0
 
     def _provider_output_token_budget(
         self,
         context: TurnExecutionContext,
         turn_context: TurnContextSnapshot,
-    ) -> int:
+    ) -> int | None:
         """Apply the resolved provider policy to the configured turn budget."""
 
-        configured = max(0, int(self._max_output_tokens))
-        options = turn_context.provider_options or {}
-        floor = context.provider.generation_policy.thinking_output_token_floor
-        if options.get("thinking") is True and floor is not None:
-            return max(configured, floor)
-        return configured
+        return context.provider.generation_policy.output_budget(
+            self._max_output_tokens,
+            dict(turn_context.provider_options or {}),
+        )
 
     @staticmethod
     def _fresh_chain_fallback_models(
@@ -3911,19 +3912,12 @@ class AgentTurnExecutor:
         *,
         account_schema: list[str] | None = None,
         recommended_skill_ids: list[str] | None = None,
-        active_goals: tuple[Any, ...] = (),
-        user_instructions: tuple[Any, ...] = (),
+        goal_portfolio: Mapping[str, Any] | None = None,
         tool_registry: ToolExecutionSnapshot | None = None,
     ) -> str:
         turn_context = TurnContextSnapshot.from_turn_request(context.request)
         execution_snapshot = tool_registry or self._tool_registry
-        retrieved = _RetrievedPromptContext.from_state(
-            _retrieval_state_from_context(context)
-        )
         base_prompt = self._system_prompt_builder(
-            memory_context=retrieved.memory,
-            cfo_knowledge=retrieved.knowledge,
-            success_case_section=retrieved.success_cases,
             account_schema=account_schema,
             skill_runtime_section=_skill_prompt_section(
                 turn_context=turn_context,
@@ -3935,26 +3929,19 @@ class AgentTurnExecutor:
                 turn_context,
             ),
             environment=_derive_session_environment(turn_context),
-            user_instructions=user_instructions,
-            active_goals=active_goals,
+            goal_portfolio=goal_portfolio,
         )
         automation_sections = await _automation_prompt_sections(
             execution_snapshot=execution_snapshot, turn_context=turn_context
         )
         prompt = _append_prompt_sections(base_prompt, automation_sections)
-        if execution_snapshot.request.mode == _FINANCIAL_MISSION_PLANNING_MODE:
+        if (
+            get_settings().financial_missions_enabled
+            and execution_snapshot.request.mode == _FINANCIAL_MISSION_MODE
+        ):
             prompt += "\n\n" + _financial_mission_prompt(turn_context)
         return prompt
 
-
-# Presentation defects: the bound quantity is still exactly supported, so these
-# must not degrade a claim's assessment the way an unresolved binding does.
-_PRESENTATION_ONLY_ISSUE_CODES = frozenset(
-    {
-        "INTERNAL_EVIDENCE_REFERENCE_REMOVED",
-        "INTERNAL_TOOL_NAME_REMOVED",
-    }
-)
 
 _CLAIM_LOCAL_VALIDATION_CODES = frozenset(
     {
@@ -3987,13 +3974,11 @@ _OMITTED_VALUE_PLACEHOLDER_RE = re.compile(
 
 
 def _omitted_value_placeholder_issues(
-    draft: str,
+    answer: AttributedAnswer,
 ) -> tuple[AttributionIssue, ...]:
     """Expose omitted exact-value placeholders as claim-local authoring defects."""
 
-    if _OMITTED_VALUE_PLACEHOLDER_RE.search(draft) is None:
-        return ()
-    return (
+    return tuple(
         AttributionIssue(
             code="OMITTED_EXACT_VALUE_PLACEHOLDER",
             severity="error",
@@ -4001,7 +3986,10 @@ def _omitted_value_placeholder_issues(
                 "The answer contains an omitted exact-value "
                 "placeholder; render an available value alias or omit the claim."
             ),
-        ),
+            claim_id=claim.claim_id,
+        )
+        for claim in answer.attribution.claims
+        if _OMITTED_VALUE_PLACEHOLDER_RE.search(claim.claim_text)
     )
 
 
@@ -4029,12 +4017,12 @@ def _compile_answer_for_delivery(
             evidence=snapshot,
             visibility=visibility,
             document_id=document_id,
-            artifact_evidence_ids=tuple(sorted({
-                eid for artifact in artifacts for eid in artifact.evidence_ids
-            })),
-            artifact_source_ids=tuple(sorted({
-                sid for artifact in artifacts for sid in artifact.source_ids
-            })),
+            artifact_evidence_ids=tuple(
+                sorted({eid for artifact in artifacts for eid in artifact.evidence_ids})
+            ),
+            artifact_source_ids=tuple(
+                sorted({sid for artifact in artifacts for sid in artifact.source_ids})
+            ),
         ),
         authoring.issues,
     )
@@ -4164,10 +4152,7 @@ def _compile_and_verify_publication_field(
         internal_call_ids=internal_call_ids,
         document_id=document_id,
     )
-    authoring_issues = _bind_authoring_issues_to_claims(
-        answer,
-        (*authoring_issues, *_omitted_value_placeholder_issues(text)),
-    )
+    authoring_issues = (*authoring_issues, *_omitted_value_placeholder_issues(answer))
     return _verify_compiled_answer(
         guardian_agent=guardian_agent,
         answer=answer,
@@ -4218,10 +4203,9 @@ class AnswerVerifier:
             internal_tool_names=internal_tool_names,
             internal_call_ids=internal_call_ids,
         )
-        placeholder_issues = _omitted_value_placeholder_issues(draft)
-        authoring_issues = _bind_authoring_issues_to_claims(
-            answer,
-            (*authoring_issues, *placeholder_issues),
+        authoring_issues = (
+            *authoring_issues,
+            *_omitted_value_placeholder_issues(answer),
         )
         verified = _verify_compiled_answer(
             guardian_agent=self._guardian_agent,
@@ -4353,55 +4337,13 @@ def _answer_with_validation_issues(
     return AttributedAnswer(document=answer.document, attribution=updated)
 
 
-def _bind_authoring_issues_to_claims(
-    answer: AttributedAnswer,
-    issues: tuple[AttributionIssue, ...],
-) -> tuple[AttributionIssue, ...]:
-    """Attach value-marker warnings to their smallest visible numeric claim."""
-
-    bare_quantity_claim_ids = {
-        issue.claim_id
-        for issue in answer.attribution.issues
-        if issue.code == "BARE_QUANTITY" and issue.claim_id is not None
-    }
-    candidate_claim_ids: list[str] = []
-    for predicate in (
-        lambda claim: (
-            "…" in claim.claim_text or "value unavailable" in claim.claim_text.lower()
-        ),
-        lambda claim: claim.claim_id in bare_quantity_claim_ids,
-        lambda claim: bool(parse_visible_quantities(claim.claim_text)),
-    ):
-        for claim in answer.attribution.claims:
-            if predicate(claim) and claim.claim_id not in candidate_claim_ids:
-                candidate_claim_ids.append(claim.claim_id)
-    unresolved_claim_ids = iter(candidate_claim_ids)
-    bound: list[AttributionIssue] = []
-    for issue in issues:
-        if (
-            issue.claim_id is not None
-            or issue.code in _PRESENTATION_ONLY_ISSUE_CODES
-            or "value" not in issue.message.lower()
-        ):
-            bound.append(issue)
-            continue
-        claim_id = next(unresolved_claim_ids, None)
-        bound.append(
-            issue.model_copy(update={"claim_id": claim_id})
-            if claim_id is not None
-            else issue
-        )
-    return tuple(bound)
-
-
 def build_loop_services(
     *,
-    retrieval_service: RetrievalService,
     tool_registry: ToolExecutionSnapshot,
     system_prompt_builder: Any,
     bookkeeping_schema_provider: Callable[[], Awaitable[list[str]]] | None = None,
-    active_goal_provider: Callable[[], Awaitable[tuple[Any, ...]]] | None = None,
-    memory_service: MemoryService | None = None,
+    memory_service: RuntimeStore | None = None,
+    memories=None,
     chat_turn_control: ChatTurnControl | None = None,
     guardian_agent: Any,
     tool_permission_store: InMemoryToolPermissionStore | None = None,
@@ -4411,13 +4353,12 @@ def build_loop_services(
     parallel_tool_calls: bool | None = None,
 ) -> VestryLoopServices:
     return VestryLoopServices(
-        retrieval=retrieval_service,
         agent=AgentTurnExecutor(
             tool_registry=tool_registry,
             system_prompt_builder=system_prompt_builder,
             bookkeeping_schema_provider=bookkeeping_schema_provider,
-            active_goal_provider=active_goal_provider,
             memory_service=memory_service,
+            memories=memories,
             chat_turn_control=chat_turn_control,
             tool_permission_store=tool_permission_store,
             tool_result_store=tool_result_store,
@@ -4435,13 +4376,13 @@ def build_loop_services(
 __all__ = [
     "AgentTurnExecutor",
     "AnswerVerifier",
-    "AvailableSourceRetrievalQueryRewriter",
     "build_loop_services",
     "compile_tool_snapshot_for_turn",
 ]
 
 
 _ADMITTED_TOOL_NAMES_METADATA_KEY = "admitted_tool_names"
+
 
 def _coerce_persisted_admitted_tool_names(
     raw: object,

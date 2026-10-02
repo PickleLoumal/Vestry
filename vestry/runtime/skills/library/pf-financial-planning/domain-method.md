@@ -29,10 +29,13 @@ actuals, commitments, planned amounts, and assumptions.
 4. Compare plan with actual using amount and percentage variances, preserving
    uncategorized or unplanned items.
 
-For a household, calculate essential spending, discretionary spending, savings,
-reserve coverage, debt service, and goal funding. For a business, calculate fixed
-and variable costs, contribution margin, break-even volume/revenue, working-capital
-timing, owner compensation, tax reserve, and operating runway.
+Select the measures the question requires. Household measures may include
+savings, reserve coverage, debt service and goal funding; business measures may
+include contribution margin, break-even revenue, working capital and operating
+runway. Essential/discretionary, fixed/variable and one-time/recurring splits
+require supporting records or user confirmation. Category names and unusually
+large monthly totals alone do not establish them. Without that detail, use the
+recorded aggregate baseline and label exclusions as hypothetical scenarios.
 
 ## Formulas and decision rules
 

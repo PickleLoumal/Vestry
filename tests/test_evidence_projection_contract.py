@@ -36,7 +36,9 @@ def _result():
                     canonical_unit="HKD",
                     currency="HKD",
                     entity_scope="Account A",
+                    scenario_id="income_interruption",
                 ),
+                metadata={"analysis_value_kind": "simulation"},
             ),
             EvidenceDraft(
                 source="web",
@@ -88,8 +90,11 @@ def test_all_views_expose_the_same_evidence_identity_without_private_graph(view)
     )
     cells = result.model_output["evidence"]
     assert cells[0]["ref"] == "v1"
+    assert cells[0]["analysis_value_kind"] == "simulation"
+    assert cells[0]["scenario_id"] == "income_interruption"
     assert cells[0]["value_marker"] == value_anchor("v1", "HKD 100.00")
-    assert cells[0]["citation_marker"] == "[cite:v1]"
+    assert "citation_marker" not in cells[0]
+    assert "formula_ref" not in cells[0]
     assert cells[1]["ref"] == "v2"
     assert cells[1]["citation_marker"] == "[cite:v2]"
     assert "value_marker" not in cells[1]
@@ -99,6 +104,12 @@ def test_all_views_expose_the_same_evidence_identity_without_private_graph(view)
     assert json.dumps(output, sort_keys=True) == before
     assert result.event_output is output
     assert len(snapshot.evidence) == 2
+    from vestry.runtime.loop.evidence_catalog import format_evidence_catalog
+
+    catalog = format_evidence_catalog(snapshot)
+    assert "analysis_value_kind=simulation" in catalog
+    assert "scenario=income_interruption" in catalog
+    assert "semantic_role=observation" not in catalog
 
 
 def test_projection_is_idempotent_and_preserves_unowned_evidence_payloads():
@@ -142,7 +153,9 @@ async def test_tool_frontier_tracks_evidence_without_injecting_a_second_catalog(
                 ResponseCompleted(response_id="r1", usage={}),
             ],
             [
-                *assistant_message_events(f"Balance {authored_value_1}. News [cite:v2]."),
+                *assistant_message_events(
+                    f"Balance {authored_value_1}. News [cite:v2]."
+                ),
                 ResponseCompleted(response_id="r2", usage={}),
             ],
         ]

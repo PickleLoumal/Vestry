@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from decimal import Decimal
 
 import pytest
 
@@ -75,7 +76,22 @@ def test_analysis_tools_expose_codex_unified_exec_protocol() -> None:
 
     exec_schema = by_name["analysis_exec"].input_schema
     assert exec_schema["type"] == "object"
-    assert exec_schema["required"] == ["cmd"]
+    from jsonschema import Draft202012Validator
+
+    validator = Draft202012Validator(exec_schema)
+    validator.validate({"cmd": "pwd"})
+    validator.validate(
+        {
+            "inputs": ["v1"],
+            "results": {
+                "values": [
+                    {"key": "double", "expression": "v1 * 2"},
+                ]
+            },
+        }
+    )
+    assert list(validator.iter_errors({}))
+    assert list(validator.iter_errors({"cmd": {"values": []}}))
     assert {
         "cmd",
         "shell",
@@ -121,8 +137,8 @@ def test_analysis_model_projection_marks_incremental_output_as_diagnostic() -> N
         }
     )
     assert projected["diagnostics"]["stdout"]["text"] == "42"
-    assert "Publish every number" in projected["diagnostics"]["usage"]
-    assert projected["session_id"] == 123
+    assert "session_id" not in projected
+    assert projector({"status": "running", "session_id": 123})["session_id"] == 123
 
 
 def test_analysis_model_projection_exposes_structured_output_validation_error() -> None:
@@ -140,12 +156,13 @@ def test_analysis_model_projection_exposes_structured_output_validation_error() 
     projected = projector(output)
 
     assert projected["error_code"] == "analysis_result_invalid"
+    assert output["error_message"] not in projected["summary"]
     assert projected["error_message"] == (
         "values.0.precision: value has 3 fractional digits"
     )
 
 
-def test_analysis_model_file_manifest_omits_internal_receipt_metadata() -> None:
+def test_analysis_model_does_not_repeat_workspace_manifest() -> None:
     execute, _ = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
     binding = AnalysisDataBinding.from_data_file(
         AnalysisDataFile.from_json(
@@ -157,18 +174,77 @@ def test_analysis_model_file_manifest_omits_internal_receipt_metadata() -> None:
     ).model_dump(mode="json")
     output = {"data_files": [binding]}
     projected = execute.results.model_projector(output)
-    assert projected["data_files"] == [{
-        "relative_path": "ledger.json",
-        "media_type": "application/json",
-        "byte_length": binding["byte_length"],
-    }]
+    assert "data_files" not in projected
     assert output["data_files"][0]["metadata"]["evidence_ids"] == [
         "internal-evidence-id"
     ]
     assert output["data_files"][0]["sha256"] == binding["sha256"]
 
 
-def test_runtime_receipt_owns_evidence_for_financial_value() -> None:
+@pytest.mark.parametrize(
+    ("value_overrides", "expected_display"),
+    [
+        ({}, "8.5 months"),
+        ({"value": "2.500232588907850160498536871", "precision": None}, "2.5 months"),
+        ({"value": "0.0000123456789", "unit": "scalar", "precision": None}, "0.000012"),
+        (
+            {"value": "9007199254740993.129", "unit": "scalar", "precision": None},
+            "9,007,199,254,740,993.13",
+        ),
+        (
+            {
+                "value": "-33.85046549247180461759482362",
+                "unit": "percent",
+                "precision": None,
+            },
+            "-33.85%",
+        ),
+        (
+            {
+                "value": "117605.72",
+                "currency": "HKD",
+                "unit": None,
+                "measure": "amount",
+                "precision": 2,
+            },
+            "117,605.72 HKD",
+        ),
+        (
+            {
+                "value": "31701.46",
+                "currency": "HKD",
+                "unit": None,
+                "measure": "amount",
+                "per_unit": "month",
+                "precision": 2,
+            },
+            "31,701.46 HKD/month",
+        ),
+        (
+            {
+                "value": "9007199254740993.12",
+                "currency": "HKD",
+                "unit": None,
+                "measure": "amount",
+                "precision": 2,
+            },
+            "9,007,199,254,740,993.12 HKD",
+        ),
+        (
+            {
+                "value": "1234.567",
+                "currency": "KWD",
+                "unit": None,
+                "measure": "amount",
+                "precision": 3,
+            },
+            "1,234.567 KWD",
+        ),
+    ],
+)
+def test_runtime_receipt_owns_evidence_for_financial_value(
+    value_overrides, expected_display
+) -> None:
     scope = AnalysisWorkspaceScope.create(
         workspace_id="workspace-evidence",
         session_scope_id="session-evidence",
@@ -202,6 +278,7 @@ def test_runtime_receipt_owns_evidence_for_financial_value() -> None:
         rounding="ROUND_HALF_EVEN",
         scope_relation="comparison",
     )
+    value = AnalysisValue.model_validate({**value.model_dump(), **value_overrides})
     structured = AnalysisStructuredOutput(values=(value,))
     started = datetime.now(UTC)
     receipt = AnalysisExecutionReceipt.create(
@@ -259,6 +336,8 @@ def test_runtime_receipt_owns_evidence_for_financial_value() -> None:
 
     assert len(observations) == 1
     observation = observations[0]
+    assert observation.display_value == expected_display
+    assert observation.numeric_value == Decimal(value.value)
     assert observation.kind == "simulation"
     assert observation.confidence is None
     assert observation.derivation is None
@@ -324,13 +403,15 @@ async def test_registered_command_failure_keeps_diagnostics_and_allows_repair(tm
         assert projected["diagnostics"]["stderr"]["text"] == "missing-field\n"
 
         repaired = await handlers["analysis_exec"](
-            {"cmd": (
-                'cd "$VESTRY_DATA_DIR" && python3 << \'PY\'\n'
-                "import os\nfrom pathlib import Path\n"
-                "saved = Path(os.environ['VESTRY_WORKSPACE_DIR']) / 'saved.txt'\n"
-                "print(saved.read_text(), end='')\n"
-                "PY"
-            )},
+            {
+                "cmd": (
+                    "cd \"$VESTRY_DATA_DIR\" && python3 << 'PY'\n"
+                    "import os\nfrom pathlib import Path\n"
+                    "saved = Path(os.environ['VESTRY_WORKSPACE_DIR']) / 'saved.txt'\n"
+                    "print(saved.read_text(), end='')\n"
+                    "PY"
+                )
+            },
             call_id="repaired-command",
         )
         assert repaired.succeeded, repaired.public_payload()
@@ -350,9 +431,15 @@ async def test_registered_command_failure_keeps_diagnostics_and_allows_repair(tm
             {
                 "cmd": "python -c 'import os,time; time.sleep(0.5); "
                 'data=os.read(0,4); open("consumed.txt","wb").write(data)\'',
+                "tty": True,
                 "yield_time_ms": 250,
             },
             call_id="partial-reader",
+        )
+        import tty as terminal
+
+        terminal.setraw(
+            service.executions[partial_reader.public_payload()["session_id"]].pty_master
         )
         partial_stdin = await handlers["analysis_write"](
             {
@@ -396,14 +483,26 @@ def test_analysis_uses_the_main_visible_value_authoring_contract():
     from vestry.orchestrator.tool_result_store import project_tool_model_output
 
     execute, _ = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
-    projected = project_tool_model_output({
-        "values": [{"value": "42", "label": "Total"}],
-        "evidence": [{
-            "model_ref": "v1",
-            "item": {"locator": "values.0.value", "display_value": "HKD 42.00",
-                     "quantity": {"decimal_value": "42", "dimension": "currency",
-                                  "canonical_unit": "HKD"}},
-        }],
-    }, execute)
+    projected = project_tool_model_output(
+        {
+            "values": [{"key": "total", "value": "42", "label": "Total"}],
+            "evidence": [
+                {
+                    "model_ref": "v1",
+                    "item": {
+                        "locator": "values.0.value",
+                        "display_value": "HKD 42.00",
+                        "quantity": {
+                            "decimal_value": "42",
+                            "dimension": "currency",
+                            "canonical_unit": "HKD",
+                        },
+                    },
+                }
+            ],
+        },
+        execute,
+    )
     assert projected["values"][0]["value_marker"] == "[HKD 42.00](value:v1)"
+    assert "key" not in projected["values"][0]
     assert "evidence" not in projected

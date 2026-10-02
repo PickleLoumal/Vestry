@@ -134,7 +134,11 @@ function reportTurnCompletedTelemetry(
       : message.turn.status === 'interrupted'
         ? 'chat_run_interrupted'
         : 'chat_run_failed'
-  captureTelemetryEvent(eventName, { result: message.turn.status, session_id: sessionId, run_id: message.turn.id })
+  captureTelemetryEvent(eventName, {
+    result: message.turn.status,
+    session_id: sessionId,
+    run_id: message.turn.id,
+  })
 }
 
 function clearTurnTiming(
@@ -724,7 +728,9 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
 
   const requestStart = useCallback(
     (client: ChatWsClient, sessionId: string, submission: ChatTurnSubmission) => {
-      const missionIntent = submission.financialMissionIntent
+      const missionIntent = me?.capabilities?.financialMissions
+        ? submission.financialMissionIntent
+        : undefined
       return client.request<{ turn: ChatTurnWire }>({
         id: crypto.randomUUID(),
         method: 'turn/start',
@@ -742,9 +748,6 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
                   ...(missionIntent.sourceId
                     ? { financial_mission_source_id: missionIntent.sourceId }
                     : {}),
-                  ...(missionIntent.expectedNodes
-                    ? { financial_mission_expected_nodes: String(missionIntent.expectedNodes) }
-                    : {}),
                 }
               : {}),
             enable_web_search: 'true',
@@ -753,7 +756,7 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
         },
       })
     },
-    [userInput]
+    [userInput, me?.capabilities?.financialMissions]
   )
 
   const startClaimedSubmission = useCallback(

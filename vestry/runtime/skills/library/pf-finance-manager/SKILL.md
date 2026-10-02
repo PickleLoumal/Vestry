@@ -1,7 +1,7 @@
 ---
 name: pf-finance-manager
 display_name: Finance manager
-version: "3"
+version: "8"
 priority: 80
 description: "Analyze verified household transactions, cash flow, balances, budgets, and recurring obligations with composable Python analysis."
 when_to_use: "Use for spending patterns, budgets, savings, reports, visualizations, or personalized household finance analysis."

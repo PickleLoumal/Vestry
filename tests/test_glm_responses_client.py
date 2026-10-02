@@ -157,7 +157,8 @@ async def test_glm_non_stream_request_uses_zai_chat_completion_shape() -> None:
         model="glm-5.2",
         input=[{"role": "user", "content": "hello"}],
         stream=False,
-        text={"format": {"type": "json_schema", "schema": {"type": "object"}}},
+        text={"format": {"type": "json_schema", "name": "result", "strict": True,
+                         "schema": {"type": "object"}}},
         extra_body={"provider_options": {"thinking": False}},
     )
 
@@ -169,7 +170,9 @@ async def test_glm_non_stream_request_uses_zai_chat_completion_shape() -> None:
         "stream": False,
         "thinking": {"type": "disabled"},
         "max_tokens": 100000,
-        "response_format": {"type": "json_object"},
+        "response_format": {"type": "json_schema", "json_schema": {
+            "name": "result", "strict": True, "schema": {"type": "object"},
+        }},
     }
     assert response["output"][0]["content"][0]["text"] == '{"ok":true}'
     assert response["_provider_request_id"] == "glm-provider-request-1"

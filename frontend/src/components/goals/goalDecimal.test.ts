@@ -35,7 +35,7 @@ describe('Goal decimal identity', () => {
   it('formats large and high-precision values without binary-float rounding', () => {
     expect(formatGoalDecimalExact('9007199254740993.123456')).toBe('9,007,199,254,740,993.123456')
     expect(formatGoalDecimalValue('9007199254740993.123456', 'HKD')).toBe(
-      'HK$9,007,199,254,740,993.123456'
+      '9,007,199,254,740,993.123456 HKD'
     )
     expect(formatGoalDecimalValue('-0.000001', 'percent')).toBe('-0.000001%')
     expect(formatGoalDecimalValue('1.2300', 'months', { monthsLabel: 'mo' })).toBe('1.2300 mo')

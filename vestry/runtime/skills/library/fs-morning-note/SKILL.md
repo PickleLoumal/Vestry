@@ -1,7 +1,7 @@
 ---
 name: fs-morning-note
 display_name: Morning note
-version: "2"
+version: "4"
 priority: 52
 description: "Produce a concise, timestamped public-markets morning note from cited overnight events, canonical market reads, and traceable calculations."
 when_to_use: "Use for a pre-market briefing, coverage-universe overnight summary, earnings quick take, catalyst calendar, or documented trade-watch list."
@@ -40,18 +40,8 @@ publish to Slack, or update a research system.
 
 ## Analysis contract
 
-Resolve searchable reads with exact tool_search and use_tool addressing. Pass
-only required current-turn {name, selection, evidence_ref} inputs to
-analysis_exec. Use value for one canonical quantity or literal, record for its
-complete evidence row, and result for the full immutable tool result. In Python
-read $VESTRY_DATA_DIR and inspect anchor. Publish derived surprises,
-returns, rankings, and comparisons with publish a value in `$VESTRY_RESULTS_PATH`, including unit, currency
-when applicable, precision, rounding, and scope_relation="comparison" for
-genuine cross-observation comparisons. The runtime binds the complete inherited data manifest and execution receipt
-automatically.
-
-Continue with analysis_write. Set terminate: true on analysis_write only to abandon an execution
-that is still running. Create a requested note artifact only through
-$VESTRY_OUTPUTS_DIR and expose it with `$VESTRY_RESULTS_PATH`. Never install packages,
-use external application, access a private news or research
-system, or call providers from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

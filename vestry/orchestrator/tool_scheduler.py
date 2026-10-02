@@ -1,14 +1,17 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import time
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
+import sentry_sdk
 from pydantic import ValidationError
+from sentry_sdk.tracing import Span
 
 from vestry.logging import get_logger
 from vestry.orchestrator.ask_user_question import (
@@ -29,6 +32,7 @@ from vestry.orchestrator.tool_display import is_user_hidden_tool_call
 from vestry.orchestrator.tool_outcome import (
     ToolDependencyUnavailableError,
     ToolOutcome,
+    ToolOutcomeKind,
     ToolRuntimeFatalError,
     function_call_output,
     permission_payload,
@@ -46,6 +50,18 @@ from vestry.orchestrator.tool_runtime_context import (
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
 
 logger = get_logger(__name__)
+
+
+def _tool_code_location(handler: ToolHandler) -> dict[str, str | int]:
+    owner = inspect.unwrap(handler)
+    code = getattr(owner, "__code__", None)
+    if code is None:
+        return {}
+    return {
+        "code.file.path": code.co_filename,
+        "code.function.name": code.co_qualname,
+        "code.line.number": code.co_firstlineno,
+    }
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,6 +204,8 @@ class _RawToolExecution:
     outcome: ToolOutcome
     duration_ms: int
     execution_group: SchedulerExecutionGroup | None = None
+    exception: Exception | None = field(default=None, repr=False, compare=False)
+    diagnostic_span: Span | None = field(default=None, repr=False, compare=False)
 
 
 class ToolSchedulerV2:
@@ -370,6 +388,7 @@ class ToolSchedulerV2:
                             call=call,
                             outcome=failed_outcome,
                             duration_ms=0,
+                            exception=exc,
                         ),
                         ordered_events=ordered_events,
                         output_map=pending_output_map,
@@ -604,7 +623,55 @@ class ToolSchedulerV2:
         event_sink: SchedulerEventSink | None,
     ) -> None:
         outcome = raw_result.outcome
+        # One diagnostic per invocation, including handled failures that let the
+        # model continue. Keep live exceptions here, outside durable tool data.
         canonical_output = outcome.canonical_payload()
+        failure_details = {}
+        if outcome.kind is not ToolOutcomeKind.SUCCEEDED and isinstance(
+            canonical_output, Mapping
+        ):
+            # Diagnostic fields from tools which return errors instead of
+            # raising. Never copy the full result/arguments into an error event.
+            failure_details = {
+                key: canonical_output[key]
+                for key in (
+                    "error_message",
+                    "exit_code",
+                    "status",
+                    "execution_id",
+                    "stderr",
+                    "message",
+                )
+                if key in canonical_output
+            }
+        log = (
+            logger.info
+            if outcome.kind
+            in {
+                ToolOutcomeKind.SUCCEEDED,
+                ToolOutcomeKind.BLOCKED,
+                ToolOutcomeKind.DEFERRED,
+                ToolOutcomeKind.CANCELLED,
+            }
+            else logger.error
+        )
+        exc = raw_result.exception
+        with sentry_sdk.new_scope() as scope:
+            if raw_result.diagnostic_span is not None:
+                scope.span = raw_result.diagnostic_span
+            log(
+                "tool_invocation_completed",
+                **outcome.telemetry_preview(duration_ms=raw_result.duration_ms),
+                call_id=raw_result.call.call_id,
+                session_id=session_id,
+                tool_ref=raw_result.call.tool_ref,
+                provider_turn=raw_result.call.provider_turn,
+                stage="tool_execution",
+                summary=outcome.summary,
+                details={**failure_details, **outcome.details},
+                **_tool_code_location(raw_result.call.handler),
+                exc_info=(type(exc), exc, exc.__traceback__) if exc else None,
+            )
         if (
             isinstance(canonical_output, Mapping)
             and canonical_output.get("error") is True
@@ -677,10 +744,6 @@ class ToolSchedulerV2:
             ordered_events,
             result_event,
             event_sink=event_sink,
-        )
-        logger.info(
-            "tool_invocation_completed",
-            **outcome.telemetry_preview(duration_ms=raw_result.duration_ms),
         )
 
     def _prepare_raw_result_output(
@@ -780,11 +843,48 @@ class ToolSchedulerV2:
     ) -> _RawToolExecution:
         token = _active_provider_turn.set(call.provider_turn)
         try:
-            return await self._execute_call_body(
-                call,
-                cancel_on_interrupt=cancel_on_interrupt,
-                execution_group=execution_group,
-            )
+            with (
+                sentry_sdk.new_scope() as tool_scope,
+                sentry_sdk.start_span(
+                    op="gen_ai.execute_tool",
+                    name=f"execute_tool {call.effective_tool_name}",
+                ) as span,
+            ):
+                for key, value in {
+                    "call_id": call.call_id,
+                    "tool_name": call.effective_tool_name,
+                }.items():
+                    tool_scope.set_tag(key, value)
+                    tool_scope.set_attribute(key, value)
+                for key, value in {
+                    **_tool_code_location(call.handler),
+                    "gen_ai.operation.name": "execute_tool",
+                    "gen_ai.agent.name": "Vestry",
+                    "gen_ai.tool.name": call.effective_tool_name,
+                    "gen_ai.tool.call.id": call.call_id,
+                    "call_id": call.call_id,
+                    "tool_name": call.effective_tool_name,
+                    "provider_turn": call.provider_turn,
+                }.items():
+                    if value is not None:
+                        span.set_data(key, value)
+                raw = await self._execute_call_body(
+                    call,
+                    cancel_on_interrupt=cancel_on_interrupt,
+                    execution_group=execution_group,
+                )
+                span.set_data("tool.outcome", raw.outcome.kind.value)
+                if raw.outcome.error_code:
+                    span.set_data("error_code", raw.outcome.error_code)
+                    span.set_data("error.type", raw.outcome.error_code)
+                benign = raw.outcome.kind in {
+                    ToolOutcomeKind.SUCCEEDED,
+                    ToolOutcomeKind.BLOCKED,
+                    ToolOutcomeKind.DEFERRED,
+                    ToolOutcomeKind.CANCELLED,
+                }
+                span.set_status("ok" if benign else "internal_error")
+                return replace(raw, diagnostic_span=span)
         finally:
             _active_provider_turn.reset(token)
 
@@ -812,39 +912,21 @@ class ToolSchedulerV2:
                 execution_group=execution_group,
             )
 
-        if cancel_on_interrupt:
-            task = asyncio.create_task(
-                call.handler(effective_arguments, call_id=call.call_id)
-            )
-            for _ in range(2):
-                await asyncio.sleep(0)
-                if task.done():
-                    break
-            if not task.done():
-                task.cancel()
-            try:
+        exception: Exception | None = None
+        deadline_seconds = _deadline_seconds(call)
+        try:
+            if cancel_on_interrupt:
+                task = asyncio.create_task(
+                    call.handler(effective_arguments, call_id=call.call_id)
+                )
+                for _ in range(2):
+                    await asyncio.sleep(0)
+                    if task.done():
+                        break
+                if not task.done():
+                    task.cancel()
                 raw_output = await task
-            except asyncio.CancelledError:
-                outcome = ToolOutcome.cancelled(
-                    tool_name=call.effective_tool_name,
-                    execution_mode=_execution_mode(call),
-                )
-            except ToolRuntimeFatalError:
-                raise
-            except ToolDependencyUnavailableError as exc:
-                outcome = ToolOutcome.dependency_unavailable(
-                    tool_name=call.effective_tool_name,
-                    error_type=type(exc).__name__,
-                    error_code=exc.error_code,
-                    execution_mode=_execution_mode(call),
-                )
-            except Exception as exc:
-                outcome = _handler_failure_outcome(call, exc)
             else:
-                outcome = _outcome_from_handler_output(call, raw_output)
-        else:
-            try:
-                deadline_seconds = _deadline_seconds(call)
                 if deadline_seconds is not None:
                     raw_output = await asyncio.wait_for(
                         call.handler(effective_arguments, call_id=call.call_id),
@@ -855,25 +937,48 @@ class ToolSchedulerV2:
                         effective_arguments,
                         call_id=call.call_id,
                     )
-            except TimeoutError:
-                outcome = ToolOutcome.timed_out(
-                    tool_name=call.effective_tool_name,
-                    deadline_seconds=deadline_seconds,
-                    execution_mode=_execution_mode(call),
-                )
-            except ToolRuntimeFatalError:
+        except asyncio.CancelledError:
+            if not cancel_on_interrupt:
                 raise
-            except ToolDependencyUnavailableError as exc:
-                outcome = ToolOutcome.dependency_unavailable(
+            outcome = ToolOutcome.cancelled(
+                tool_name=call.effective_tool_name,
+                execution_mode=_execution_mode(call),
+            )
+        except ToolRuntimeFatalError:
+            raise
+        except ToolDependencyUnavailableError as exc:
+            exception = exc
+            outcome = ToolOutcome.dependency_unavailable(
+                tool_name=call.effective_tool_name,
+                error_type=type(exc).__name__,
+                error_code=exc.error_code,
+                execution_mode=_execution_mode(call),
+            )
+        except TimeoutError as exc:
+            exception = exc
+            outcome = ToolOutcome.timed_out(
+                tool_name=call.effective_tool_name,
+                deadline_seconds=deadline_seconds,
+                execution_mode=_execution_mode(call),
+            )
+        except Exception as exc:
+            exception = exc
+            outcome = _handler_failure_outcome(call, exc)
+        else:
+            try:
+                outcome = ToolOutcome.from_handler_output(
                     tool_name=call.effective_tool_name,
-                    error_type=type(exc).__name__,
-                    error_code=exc.error_code,
+                    output=raw_output,
                     execution_mode=_execution_mode(call),
                 )
-            except Exception as exc:
-                outcome = _handler_failure_outcome(call, exc)
-            else:
-                outcome = _outcome_from_handler_output(call, raw_output)
+            except (TypeError, ValueError) as exc:
+                exception = exc
+                outcome = ToolOutcome.output_rejected(
+                    tool_name=call.effective_tool_name,
+                    stage="json_serialization",
+                    cause_type=type(exc).__name__,
+                    execution_mode=_execution_mode(call),
+                )
 
         duration_ms = int((time.perf_counter() - started_at) * 1000)
         return _RawToolExecution(
@@ -881,25 +986,7 @@ class ToolSchedulerV2:
             outcome=outcome,
             duration_ms=duration_ms,
             execution_group=execution_group,
-        )
-
-
-def _outcome_from_handler_output(
-    call: BufferedToolCall,
-    output: object,
-) -> ToolOutcome:
-    try:
-        return ToolOutcome.from_handler_output(
-            tool_name=call.effective_tool_name,
-            output=output,
-            execution_mode=_execution_mode(call),
-        )
-    except (TypeError, ValueError) as exc:
-        return ToolOutcome.output_rejected(
-            tool_name=call.effective_tool_name,
-            stage="json_serialization",
-            cause_type=type(exc).__name__,
-            execution_mode=_execution_mode(call),
+            exception=exception,
         )
 
 
@@ -907,16 +994,6 @@ def _handler_failure_outcome(
     call: BufferedToolCall,
     exc: Exception,
 ) -> ToolOutcome:
-    logger.exception(
-        "tool_handler_failed",
-        exc_info=(type(exc), exc, exc.__traceback__),
-        tool_name=call.effective_tool_name,
-        call_id=call.call_id,
-        provider_turn=call.provider_turn,
-        stage="tool_execution",
-        error_type=type(exc).__name__,
-        error_message=str(exc),
-    )
     if isinstance(exc, ValidationError):
         return ToolOutcome.handler_failed(
             tool_name=call.effective_tool_name,

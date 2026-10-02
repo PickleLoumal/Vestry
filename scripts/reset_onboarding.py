@@ -29,7 +29,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from vestry.desktop.embedded_pg import EmbeddedPostgres
-from vestry.infrastructure.rag.memory import MemoryService
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.ledger.maintenance import count_ledger_contents, purge_ledger_contents
 
 TARGET_EMAIL = "onboarding-test-20260713011523@example.com"
@@ -416,7 +416,7 @@ async def _owned_columns(
     )
 
 
-async def _rag_owned_counts(
+async def _runtime_owned_counts(
     connection: asyncpg.Connection[Any], owner_user_id: str
 ) -> dict[str, int]:
     counts: dict[str, int] = {}
@@ -435,7 +435,7 @@ async def _rag_owned_counts(
     return counts
 
 
-async def _rag_session_ids(
+async def _runtime_session_ids(
     connection: asyncpg.Connection[Any], owner_user_id: str
 ) -> tuple[str, ...]:
     columns = await connection.fetch(
@@ -469,10 +469,10 @@ async def _rag_session_ids(
     return tuple(sorted(session_ids))
 
 
-async def inspect_rag(rag_dsn: str, owner_user_id: str) -> RagInventory:
-    connection = await asyncpg.connect(rag_dsn, statement_cache_size=0)
+async def inspect_rag(runtime_dsn: str, owner_user_id: str) -> RagInventory:
+    connection = await asyncpg.connect(runtime_dsn, statement_cache_size=0)
     try:
-        session_ids = await _rag_session_ids(connection, owner_user_id)
+        session_ids = await _runtime_session_ids(connection, owner_user_id)
         automation_rows = await connection.fetch(
             "SELECT id FROM memory.automations WHERE user_id = $1 ORDER BY id",
             owner_user_id,
@@ -480,7 +480,7 @@ async def inspect_rag(rag_dsn: str, owner_user_id: str) -> RagInventory:
         return RagInventory(
             session_ids=session_ids,
             automation_ids=tuple(UUID(str(row["id"])) for row in automation_rows),
-            owned_counts=await _rag_owned_counts(connection, owner_user_id),
+            owned_counts=await _runtime_owned_counts(connection, owner_user_id),
         )
     finally:
         await connection.close()
@@ -515,28 +515,13 @@ async def _delete_session_projection_rows(
         "DELETE FROM rag_attribution_evaluations WHERE session_id = ANY($1::text[])",
         list(session_ids),
     )
-    for table, column in (
-        ("rag_memory_entity", "source_session_id"),
-        ("rag_memory_short", "session_id"),
-        ("rag_memory_long", "session_id"),
-    ):
-        exists = await connection.fetchval("SELECT to_regclass($1)", f"public.{table}")
-        if exists:
-            await connection.execute(
-                f"DELETE FROM {_quote_identifier(table)} "
-                f"WHERE {_quote_identifier(column)} = ANY($1::text[])",
-                list(session_ids),
-            )
 
 
 async def reset_rag(
-    rag_dsn: str, owner_user_id: str, inventory: RagInventory
+    runtime_dsn: str, owner_user_id: str, inventory: RagInventory
 ) -> dict[str, int]:
-    memory = MemoryService(
-        dsn=rag_dsn,
-        use_voyage_embeddings=False,
-        use_tiered_memory=True,
-        use_curated_memory=True,
+    memory = RuntimeStore(
+        dsn=runtime_dsn,
         default_user_id=owner_user_id,
     )
     canonical_session_rows = 0
@@ -548,7 +533,7 @@ async def reset_rag(
     finally:
         await memory.close()
 
-    connection = await asyncpg.connect(rag_dsn, statement_cache_size=0)
+    connection = await asyncpg.connect(runtime_dsn, statement_cache_size=0)
     deleted: dict[str, int] = {"canonical_session_rows": canonical_session_rows}
     try:
         async with connection.transaction():
@@ -629,22 +614,17 @@ async def reset_rag(
                     ("public", "rag_dream_profile_revisions", "user_id"),
                 )
             )
-            await connection.execute(
-                "UPDATE rag_memory_curated SET superseded_by = NULL WHERE user_id = $1",
-                owner_user_id,
-            )
             deleted.update(
                 await _delete_owned(
                     connection,
                     owner_user_id,
-                    ("public", "rag_memory_curated", "user_id"),
                     ("public", "rag_user_model_preferences", "actor"),
                     ("public", "rag_user_skill_preferences", "actor"),
                     ("public", "rag_interaction_feedback", "actor"),
                 )
             )
 
-            remaining = await _rag_owned_counts(connection, owner_user_id)
+            remaining = await _runtime_owned_counts(connection, owner_user_id)
             if remaining:
                 raise RuntimeError(
                     "RAG reset postcondition failed; transaction will roll back: "
@@ -659,6 +639,11 @@ def remove_local_artifacts(
     home: Path, target: ResetTarget, automation_ids: tuple[UUID, ...]
 ) -> tuple[str, ...]:
     removed: list[str] = []
+    import hashlib
+    memory_home = home / "memory" / hashlib.sha256(target.owner_user_id.encode()).hexdigest()
+    if memory_home.is_dir():
+        shutil.rmtree(memory_home)
+        removed.append(str(memory_home.relative_to(home)))
     avatar_dir = home / "uploads" / "avatars"
     for extension in ("jpg", "png", "webp"):
         avatar = avatar_dir / f"{target.owner_user_id}.{extension}"
@@ -684,13 +669,13 @@ def remove_local_artifacts(
 
 
 async def reset_onboarding_account(
-    *, home: Path, ledger_dsn: str, rag_dsn: str, dry_run: bool
+    *, home: Path, ledger_dsn: str, runtime_dsn: str, dry_run: bool
 ) -> dict[str, Any]:
     home = home.expanduser()
     await initialize_ledger_engine(ledger_dsn)
 
     target, ledger_counts, auxiliary_counts = await inspect_ledger()
-    rag_inventory = await inspect_rag(rag_dsn, target.owner_user_id)
+    rag_inventory = await inspect_rag(runtime_dsn, target.owner_user_id)
     result: dict[str, Any] = {
         "dry_run": dry_run,
         "target_email": TARGET_EMAIL,
@@ -707,7 +692,7 @@ async def reset_onboarding_account(
         return result
 
     result["rag_deleted_counts"] = await reset_rag(
-        rag_dsn, target.owner_user_id, rag_inventory
+        runtime_dsn, target.owner_user_id, rag_inventory
     )
     result["ledger_deleted_counts"] = await reset_ledger(target)
     result["removed_local_artifacts"] = remove_local_artifacts(
@@ -749,10 +734,10 @@ def parse_args() -> argparse.Namespace:
 def _database_runtime(
     args: argparse.Namespace,
 ) -> tuple[EmbeddedPostgres | None, str, str]:
-    if bool(args.ledger_dsn) != bool(args.rag_dsn):
+    if bool(args.ledger_dsn) != bool(args.runtime_dsn):
         raise RuntimeError("--ledger-dsn and --rag-dsn must be supplied together")
-    if args.ledger_dsn and args.rag_dsn:
-        return None, str(args.ledger_dsn), str(args.rag_dsn)
+    if args.ledger_dsn and args.runtime_dsn:
+        return None, str(args.ledger_dsn), str(args.runtime_dsn)
 
     launcher = EmbeddedPostgres(args.home.expanduser(), preferred_port=args.pg_port)
     runtime = launcher.ensure_running()
@@ -765,20 +750,20 @@ def main() -> int:
     args = parse_args()
     launcher: EmbeddedPostgres | None = None
 
-    async def _run(ledger_dsn: str, rag_dsn: str) -> dict[str, Any]:
+    async def _run(ledger_dsn: str, runtime_dsn: str) -> dict[str, Any]:
         try:
             return await reset_onboarding_account(
                 home=args.home,
                 ledger_dsn=ledger_dsn,
-                rag_dsn=rag_dsn,
+                runtime_dsn=runtime_dsn,
                 dry_run=args.dry_run,
             )
         finally:
             await close_ledger_engine()
 
     try:
-        launcher, ledger_dsn, rag_dsn = _database_runtime(args)
-        result = asyncio.run(_run(ledger_dsn, rag_dsn))
+        launcher, ledger_dsn, runtime_dsn = _database_runtime(args)
+        result = asyncio.run(_run(ledger_dsn, runtime_dsn))
     except RuntimeError as exc:
         print(f"reset-onboarding refused: {exc}", file=sys.stderr)
         return 1

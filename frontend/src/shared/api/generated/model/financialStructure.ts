@@ -11,13 +11,11 @@ import type { LiquidityCoverageMetric } from './liquidityCoverageMetric'
  * Financial structure analysis from ledger-derived metrics.
  */
 export interface FinancialStructure {
-  liquidity_coverage: LiquidityCoverageMetric
-  mortgage_debt: number | null
-  other_debt: number | null
-  /**
-   * Remaining installment commitments not yet posted into account balances
-   * @minimum 0
-   */
-  installment_commitments?: number
-  liquid_assets: number | null
+  liquidity_coverage?: LiquidityCoverageMetric | null
+  mortgage_debt?: number | string | null
+  other_debt?: number | string | null
+  /** Remaining installment commitments not yet posted into account balances */
+  installment_commitments?: number | string
+  liquid_assets: number | string | null
+  cash_assets?: number | string | null
 }

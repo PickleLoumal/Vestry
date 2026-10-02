@@ -1,7 +1,7 @@
 ---
 name: inv-dcf-valuation
 display_name: DCF valuation
-version: "2"
+version: "3"
 priority: 58
 description: "Build an evidence-backed discounted-cash-flow valuation with explicit assumptions, scenarios, sensitivities, and enterprise-to-equity reconciliation."
 when_to_use: "Use for intrinsic value, DCF, WACC, terminal value, margin of safety, or bear/base/bull cash-flow valuation of a public company."
@@ -73,15 +73,8 @@ and reconciliations in the same execution, and expose it with
 
 ## Analysis contract
 
-Use only Vestry tools and current-turn evidence. Resolve searchable reads by
-exact `tool_search` and `use_tool`. Pass only needed inputs shaped as
-`{name, selection, evidence_ref}` to `analysis_exec`, choosing `value` for one
-canonical quantity or literal, `record` for its complete evidence row, or
-`result` for the full immutable tool result. Read each selection with
-`$VESTRY_DATA_DIR` and inspect `anchor` for issuer, period, unit, currency,
-and price-date semantics. Publish all derived values with `$VESTRY_RESULTS_PATH`, including
-unit, currency where applicable, precision, rounding, scenario, formula identity,
-and comparison scope. The runtime binds the complete inherited data manifest and execution receipt
-automatically. Continue running work with `analysis_write`. Never install
-packages, read private storage, or call an external
-provider from Python. Missing critical facts remain unavailable.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

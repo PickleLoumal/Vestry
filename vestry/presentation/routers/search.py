@@ -7,14 +7,14 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from vestry.application.services.global_search import GlobalSearchService
-from vestry.infrastructure.rag.global_search import RagGlobalSearchRepository
-from vestry.infrastructure.rag.memory import MemoryService
+from vestry.infrastructure.runtime_store.global_search import RagGlobalSearchRepository
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.ledger.repositories.global_search import LedgerGlobalSearchRepository
 from vestry.logging import get_logger
 from vestry.presentation.dependencies import (
     CurrentUser,
     get_current_user,
-    get_memory_service,
+    get_runtime_store,
 )
 from vestry.presentation.dependencies.providers import get_market_data_engine
 from vestry.presentation.schemas.search import GlobalSearchResponse
@@ -31,7 +31,7 @@ router = APIRouter()
 )
 async def global_search(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
+    memory_service: Annotated[RuntimeStore | None, Depends(get_runtime_store)],
     query: Annotated[
         str,
         Query(alias="q", max_length=120),

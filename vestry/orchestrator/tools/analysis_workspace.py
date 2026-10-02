@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import shlex
 from collections.abc import Awaitable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
@@ -22,28 +23,45 @@ from vestry.analysis_runtime import (
     AnalysisExecutionReceipt,
     AnalysisExecutionResult,
     AnalysisLogSnapshot,
-    AnalysisProcessError,
     AnalysisRuntimePreparationError,
     AnalysisSandboxUnavailableError,
     AnalysisServiceClosedError,
-    AnalysisStdinWriteError,
     AnalysisValue,
     AnalysisWorkspaceExecutor,
     AnalysisWorkspaceScope,
     AnalysisWriteRequest,
+    ProcessError,
+    StdinWriteError,
     analysis_session_scope_id,
 )
-from vestry.analysis_runtime.contracts import DEFAULT_ANALYSIS_SHELL
+from vestry.analysis_runtime.contracts import (
+    DEFAULT_ANALYSIS_SHELL,
+    AnalysisStructuredOutput,
+    materialize_analysis_values,
+    resolve_analysis_derivation_inputs,
+)
 from vestry.attribution.anchors import BLOCK_ANCHOR_RENDER_CONTRACT, artifact_anchor
 from vestry.attribution.contracts import (
     CanonicalLiteral,
+    EvidenceHandle,
     EvidenceItem,
     LiteralSemanticKey,
 )
+from vestry.attribution.financial_evidence import (
+    format_currency,
+    format_decimal,
+    format_percent,
+)
+from vestry.attribution.formula_semantics import expression_variables
 from vestry.attribution.references import model_evidence_cell
+from vestry.attribution.scope import formula_evidence_scope_payload
 from vestry.attribution.source_locator import resolve_source_locator_context
 from vestry.attribution.source_snapshot import ToolResultProofRef, ToolResultSnapshot
-from vestry.attribution.tool_evidence import EvidenceObservation
+from vestry.attribution.tool_evidence import (
+    DerivationInputObservation,
+    EvidenceObservation,
+    VerifiableDerivationObservation,
+)
 from vestry.canonical_json import canonical_json_bytes
 from vestry.orchestrator.tool_contract import (
     ExecutionMode,
@@ -68,8 +86,8 @@ from vestry.orchestrator.tool_outcome import (
 from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.runtime.contracts import ArtifactPayload
 
-_ANALYSIS_EXEC_CONTRACT_VERSION = "10"
-_ANALYSIS_CONTROL_CONTRACT_VERSION = "9"
+_ANALYSIS_EXEC_CONTRACT_VERSION = "54"
+_ANALYSIS_CONTROL_CONTRACT_VERSION = "44"
 _BINDING_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,95}$")
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
@@ -213,9 +231,15 @@ def _requested_data(
     proof_refs: dict[tuple[str, str], ToolResultProofRef] = {}
     names: set[str] = set()
     for index, raw_input in enumerate(raw_inputs):
+        if isinstance(raw_input, str):
+            raw_input = {
+                "name": raw_input,
+                "selection": "value",
+                "evidence_ref": raw_input,
+            }
         if not isinstance(raw_input, Mapping):
             raise ToolInputRepairError(
-                "Each analysis input must be an object.",
+                "Each analysis input must be an evidence reference or a file binding.",
                 details={"validation_path": f"$.inputs[{index}]"},
             )
         name = str(raw_input.get("name") or "").strip()
@@ -321,33 +345,79 @@ def _project_data_file(
     context: ToolRuntimePreparationContext,
 ) -> tuple[AnalysisDataFile, dict[str, Any]]:
     selected = _select_data(requested, snapshot, context)
+    evidence_ids = [item.evidence_id for item in selected.evidence_closure]
+    payload = {
+        "schema_version": 3,
+        "selection": requested.selection,
+        "data": selected.data,
+        # Programs need the selected value and its meaning. Full evidence and
+        # execution receipts remain in the host graph, linked by binding metadata.
+        "anchor": requested.evidence.model_dump(
+            mode="json",
+            include={
+                "label",
+                "kind",
+                "source",
+                "source_authority",
+                "source_revision",
+                "captured_at",
+                "locator",
+                "quantity",
+                "literal",
+                "metadata",
+            },
+            exclude={"metadata": {"execution_receipt"}},
+            exclude_none=True,
+        ),
+    }
     identity = hashlib.sha256(
         canonical_json_bytes(
             {
                 "snapshot_id": snapshot.snapshot_id,
                 "selection": requested.selection,
                 "locator": selected.locator,
-                "data": selected.data,
+                "evidence_ids": evidence_ids,
+                "payload": payload,
             }
         )
     ).hexdigest()
     source_id = f"source_{identity[:40]}"
     relative_path = f"{source_id}.json"
-    payload = {
-        "schema_version": 1,
-        "selection": requested.selection,
-        "data": selected.data,
-        "anchor": requested.evidence.model_dump(mode="json"),
-        "evidence_closure": [
-            item.model_dump(mode="json") for item in selected.evidence_closure
-        ],
-    }
     metadata = {
         "snapshot_id": snapshot.snapshot_id,
         "arguments_hash": snapshot.arguments_hash,
         "payload_hash": snapshot.payload_hash,
+        "selection": requested.selection,
         "selected_locator": selected.locator,
-        "evidence_ids": [item.evidence_id for item in selected.evidence_closure],
+        "evidence_ids": evidence_ids,
+        "quantity_evidence": [
+            {
+                **item.model_dump(
+                    mode="json",
+                    include={
+                        "evidence_id",
+                        "label",
+                        "locator",
+                        "quantity",
+                        "source_authority",
+                    },
+                ),
+                **{
+                    key: item.metadata[key]
+                    for key in (
+                        "scope_payload",
+                        "scope_fingerprint",
+                        "analysis_value_kind",
+                        "source_text_locator",
+                        "is_partial",
+                        "period_state",
+                    )
+                    if key in item.metadata
+                },
+            }
+            for item in selected.evidence_closure
+            if item.quantity is not None
+        ],
     }
     data_file = AnalysisDataFile.from_json(
         source_id=source_id,
@@ -369,12 +439,39 @@ async def _prepare_analysis_exec(
     arguments: dict[str, Any],
     context: ToolRuntimePreparationContext,
 ) -> PreparedToolArguments:
-    requested, proof_refs = _requested_data(arguments.get("inputs", []), context)
+    command = str(arguments.get("cmd") or "")
+    inputs = list(arguments.get("inputs", []))
+    if isinstance(arguments.get("results"), dict):
+        # A recipe is the same results file that a script writes. Serialize it
+        # once here; the existing executor, materializer and receipt own it.
+        publish = (
+            "printf %s "
+            + shlex.quote(canonical_json_bytes(arguments["results"]).decode("utf-8"))
+            + ' > "$VESTRY_RESULTS_PATH"'
+        )
+        command = f"{command} && {publish}" if command else publish
+        values = arguments["results"].get("values", [])
+        names = {value["key"] for value in values}
+        names.update(item if isinstance(item, str) else item["name"] for item in inputs)
+        for value in values:
+            references = [
+                token.string
+                for token in expression_variables(value.get("expression", ""))
+            ]
+            references.extend(
+                ref if isinstance(ref, str) else ref["name"]
+                for ref in value.get("inputs", [])
+            )
+            for name in references:
+                if re.fullmatch(r"v[1-9][0-9]*", name) and name not in names:
+                    inputs.append(name)
+                    names.add(name)
+    requested, proof_refs = _requested_data(inputs, context)
     snapshots = await context.resolve_source_snapshots(proof_refs)
     snapshots_by_key = {
         (snapshot.run_id, snapshot.call_id): snapshot for snapshot in snapshots
     }
-    data_files: list[AnalysisDataFile] = []
+    data_files: dict[str, AnalysisDataFile] = {}
     snapshot_inputs: list[dict[str, Any]] = []
     for item in requested:
         data_file, snapshot_input = _project_data_file(
@@ -382,16 +479,21 @@ async def _prepare_analysis_exec(
             snapshots_by_key[_proof_key(item.proof_ref)],
             context,
         )
-        data_files.append(data_file)
+        data_files[data_file.source_id] = data_file
         snapshot_inputs.append(snapshot_input)
     request = AnalysisExecRequest(
         workspace_scope=_workspace_scope_from_context(context),
-        command=str(arguments["cmd"]),
+        command=str(command),
         shell=str(arguments.get("shell") or DEFAULT_ANALYSIS_SHELL),
         workdir=str(arguments.get("workdir") or "."),
         tty=bool(arguments.get("tty", False)),
         login=bool(arguments.get("login", False)),
-        data_files=tuple(data_files),
+        data_files=tuple(data_files.values()),
+        input_paths={item["name"]: item["relative_path"] for item in snapshot_inputs},
+        require_source_derivations=any(
+            item.quantity is not None and item.source in {"ledger", "quant"}
+            for item in context.attribution_run.freeze().evidence
+        ),
         yield_time_ms=int(arguments.get("yield_time_ms", 10_000)),
         max_output_tokens=int(arguments.get("max_output_tokens", 10_000)),
     )
@@ -407,6 +509,7 @@ async def _prepare_analysis_exec(
             "tty": request.tty,
             "login": request.login,
             "inputs": snapshot_inputs,
+            "require_source_derivations": request.require_source_derivations,
             "yield_time_ms": request.yield_time_ms,
             "max_output_tokens": request.max_output_tokens,
         },
@@ -463,6 +566,8 @@ def _artifact_kind(mime_type: str, relative_path: str) -> str:
 
 
 def _summary_for_result(result: AnalysisExecutionResult) -> str:
+    if result.error_code == "analysis_result_invalid":
+        return "Command completed; result validation failed."
     return {
         "failed": "Command failed; inspect its output and revise the command.",
         "running": "Analysis command is still running.",
@@ -552,12 +657,47 @@ def _analysis_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
         "execution_receipt": receipt.model_dump(mode="json"),
     }
     observations: list[EvidenceObservation] = []
+    _, local_outputs = materialize_analysis_values(
+        [value.model_dump(mode="json") for value in output.values],
+        data_files=receipt.data_files,
+        input_paths=receipt.input_paths,
+    )
     for index, value in enumerate(output.values):
-        display_value = value.value
+        derivation = None
+        source_scope = None
+        if value.derivation is not None:
+            inputs = resolve_analysis_derivation_inputs(
+                value.derivation,
+                data_files=receipt.data_files,
+                input_paths=receipt.input_paths,
+                output_resolver=local_outputs.__getitem__,
+            )
+            derivation = VerifiableDerivationObservation(
+                expression=value.derivation.expression,
+                inputs=tuple(
+                    DerivationInputObservation(
+                        alias=EvidenceHandle.create(
+                            evidence_id=str(item["evidence_id"]),
+                            display_value="source",
+                        ).alias
+                    )
+                    if "evidence_id" in item
+                    else DerivationInputObservation(locator=str(item["locator"]))
+                    for item in inputs
+                ),
+                precision=value.derivation.precision,
+                rounding_mode=value.derivation.rounding_mode,
+            )
+            source_scope = formula_evidence_scope_payload(inputs)
+        display_value = format_decimal(Decimal(value.value))
         if value.currency:
-            display_value = f"{display_value} {value.currency}"
+            display_value = format_currency(
+                value.value, value.currency, per_unit=value.per_unit
+            )
+        elif value.unit == "percentage_point":
+            display_value = f"{format_decimal(Decimal(value.value))} pp"
         elif value.unit in {"percent", "percentage", "%"}:
-            display_value = f"{display_value}%"
+            display_value = format_percent(Decimal(value.value))
         elif value.unit and value.unit not in {
             "count",
             "items",
@@ -571,7 +711,16 @@ def _analysis_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
             EvidenceObservation(
                 source="calc",
                 source_revision=f"sha256:{receipt.receipt_sha256}",
-                source_authority="current_run_derivation",
+                source_authority=(
+                    "parametric_unattributed"
+                    if value.kind == "simulation" and value.derivation is None
+                    else "current_run_derivation"
+                ),
+                semantic_role=(
+                    "formula_constant"
+                    if value.kind == "simulation" and value.derivation is None
+                    else "observation"
+                ),
                 kind=value.kind,
                 label=value.label or value.key,
                 display_value=display_value,
@@ -590,12 +739,29 @@ def _analysis_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                 per_unit=value.per_unit,
                 group=value.group,
                 confidence=None,
+                derivation=derivation,
                 metadata={
                     **receipt_metadata,
+                    **(
+                        {
+                            "scope_payload": {
+                                key: item
+                                for key, item in source_scope.items()
+                                if key != "scope_fingerprint"
+                            },
+                            "scope_fingerprint": source_scope["scope_fingerprint"],
+                        }
+                        if source_scope is not None
+                        else {}
+                    ),
                     "analysis_value_kind": value.kind,
+                    **(
+                        {"is_partial": True}
+                        if local_outputs.get(value.key, {}).get("is_partial") is True
+                        else {}
+                    ),
                     "declared_precision": value.precision,
                     "declared_rounding": value.rounding,
-                    "scope_relation": value.scope_relation,
                 },
             )
         )
@@ -661,29 +827,43 @@ def _model_projection(value: Any) -> Any:
     if not isinstance(value, Mapping):
         return value
     evidence = _evidence_by_locator(value)
+    receipt = value.get("receipt") or {}
+    files = {
+        item["relative_path"]: item["metadata"]
+        for item in receipt.get("data_files", [])
+    }
+    bindings = {
+        name: files[path] for name, path in receipt.get("input_paths", {}).items()
+    }
     projected_values = []
     if isinstance(raw_values := value.get("values"), list):
+        published_refs = {
+            item["key"]: evidence[f"values.{index}.value"]["model_ref"]
+            for index, item in enumerate(raw_values)
+            if isinstance(item, Mapping) and f"values.{index}.value" in evidence
+        }
         for index, item in enumerate(raw_values):
             if not isinstance(item, Mapping):
                 continue
             projected = {
                 key: item[key]
                 for key in (
-                    "key",
+                    "kind",
                     "label",
                     "value",
                     "unit",
                     "currency",
+                    "per_unit",
                     "measure",
                     "calculation_method",
                     "temporal_scope",
                     "entity_scope",
                     "aggregation",
                     "scenario_id",
-                    "scope_relation",
                 )
                 if item.get(key) is not None
             }
+            projected["label"] = item.get("label") or item["key"]
             materialized = evidence.get(f"values.{index}.value")
             reference = (
                 str(materialized.get("model_ref") or "").strip()
@@ -691,8 +871,59 @@ def _model_projection(value: Any) -> Any:
                 else ""
             )
             if reference:
+                projected["formula_value"] = projected.pop("value")
                 projected["evidence_ref"] = reference
-                projected["value_marker"] = model_evidence_cell(reference, materialized["item"])["value_marker"]
+                cell = model_evidence_cell(reference, materialized["item"])
+                projected["value_marker"] = cell["value_marker"]
+                if "is_partial" in cell:
+                    projected["is_partial"] = materialized["item"]["metadata"][
+                        "is_partial"
+                    ]
+            derivation = item.get("derivation")
+            if isinstance(derivation, Mapping):
+                sources = []
+                for source in derivation["inputs"]:
+                    binding = bindings.get(source["name"])
+                    if binding is None:
+                        # Local names end with this command. Published operands
+                        # use the same canonical references as every other read.
+                        sources.append({"evidence_ref": published_refs[source["name"]]})
+                        continue
+                    locator = source.get("locator") or binding["selected_locator"]
+                    field = next(
+                        field
+                        for field in binding["quantity_evidence"]
+                        if field["locator"] == locator
+                    )
+                    sources.append(
+                        {
+                            "field": locator,
+                            **({"label": field["label"]} if field.get("label") else {}),
+                            **{
+                                key: field[key]
+                                for key in ("is_partial", "period_state")
+                                if key in field
+                            },
+                            **{
+                                key: field["quantity"][key]
+                                for key in (
+                                    "decimal_value",
+                                    "canonical_unit",
+                                    "per_unit",
+                                    "semantic_key",
+                                    "semantic_role",
+                                    "temporal_scope",
+                                )
+                                if field["quantity"].get(key) is not None
+                            },
+                        }
+                    )
+                # Preserve actual operands separately from program-authored names.
+                # This is receipt data, not an inferred economic interpretation.
+                projected["calculation"] = {
+                    "expression": derivation["expression"],
+                    "operands": sources,
+                }
             projected_values.append(projected)
     projected_artifacts = []
     if isinstance(raw_artifacts := value.get("_artifacts"), list):
@@ -710,12 +941,12 @@ def _model_projection(value: Any) -> Any:
             projected_artifacts.append(projected)
     return {
         "status": value.get("status"),
-        "session_id": value.get("session_id"),
+        **(
+            {"session_id": value.get("session_id")}
+            if value.get("status") == "running"
+            else {}
+        ),
         "execution_id": value.get("execution_id"),
-        "data_files": [
-            {key: item[key] for key in ("relative_path", "media_type", "byte_length")}
-            for item in value.get("data_files", [])
-        ],
         "values": projected_values,
         "artifacts": projected_artifacts,
         "duration_ms": value.get("duration_ms"),
@@ -726,11 +957,6 @@ def _model_projection(value: Any) -> Any:
         "diagnostics": {
             "stdout": value.get("stdout"),
             "stderr": value.get("stderr"),
-            "usage": (
-                "Exploratory process output only. Publish every number intended "
-                "for the final answer through VESTRY_RESULTS_PATH and cite its "
-                "value_marker."
-            ),
         },
     }
 
@@ -759,45 +985,111 @@ def _result_spec(tool_name: str) -> ToolResultSpec:
 
 
 def _exec_schema() -> dict[str, Any]:
+    recipe = AnalysisStructuredOutput.model_json_schema()
+    definitions = recipe.pop("$defs")
+    # Recipes omit the values and bindings that the materializer computes.
+    value_schema = definitions["AnalysisValue"]
+    value_schema["required"] = ["key"]
+    for field in ("precision", "rounding", "scope_relation", "calculation_method", "measure"):
+        value_schema["properties"].pop(field, None)
+    value_schema["properties"]["unit"]["description"] = (
+        "For a percent result use percent (15 means 15%); differences between "
+        "percent values are published in percentage points (pp). "
+        "for other non-money quantities use scalar, month, day or count. "
+        "Currency and cadence can be inferred from bound arithmetic."
+    )
+    derivation = definitions.pop("AnalysisDerivation")
+    derivation["properties"]["inputs"].pop("minItems", None)
+    derivation["properties"]["inputs"]["items"] = {
+        "anyOf": [{"type": "string"}, {"$ref": "#/$defs/AnalysisDerivationInput"}]
+    }
+    value_schema["properties"].pop("derivation")
+    value_schema["properties"].update(derivation["properties"])
     return {
         "type": "object",
         "additionalProperties": False,
+        "$defs": definitions,
         "properties": {
+            "results": {
+                **recipe,
+                "description": (
+                    "Publish source-bound calculations directly, without shell code. "
+                    "If cmd is also supplied, publish this recipe after it succeeds."
+                ),
+            },
             "cmd": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 1_048_576,
-                "description": "Shell command to execute.",
+                "description": (
+                    "For file analysis or other programs pass a shell command "
+                    "in the persistent workspace. For source calculations use results. "
+                    "Use relative paths "
+                    "or $TMPDIR for scratch files; /tmp is not writable on macOS. "
+                    "Programs write the recipe object {values: [...], artifacts: [...]} "
+                    "directly to $VESTRY_RESULTS_PATH, without an outer results key. "
+                    "Stdout is diagnostic, "
+                    "not a published calculation result."
+                ),
             },
             "workdir": {
                 "type": "string",
                 "default": ".",
-                "description": "Directory relative to the persistent workspace.",
+                "description": (
+                    "Relative to $VESTRY_WORKSPACE_DIR, which is already the default "
+                    "current directory. Use '.' or a created subdirectory, not 'work/'."
+                ),
             },
             "shell": {
                 "type": "string",
-                "default": DEFAULT_ANALYSIS_SHELL,
                 "description": "Shell path or name; omit to use the configured default.",
             },
             "login": {"type": "boolean", "default": False},
-            "tty": {"type": "boolean", "default": False},
+            "tty": {
+                "type": "boolean",
+                "default": False,
+                "description": "Allocate a PTY for interactive stdin; otherwise stdin is closed.",
+            },
             "inputs": {
                 "type": "array",
+                "description": (
+                    "For results, source vN identifiers in expressions bind automatically. "
+                    "For shell programs list numeric evidence refs, e.g. "
+                    "['v1','v2']; those exact names are the expression variables. "
+                    "No second name/locator declaration is needed for scalars. "
+                    "For general file analysis, an object binds a named value, "
+                    "record or full result to a file. "
+                    "$VESTRY_INPUTS_JSON maps each name to its immutable JSON file path. "
+                    "A results.json expression resolves these names directly; no "
+                    "file-reading or duplicate calculation code is needed. For "
+                    "general file analysis, read the file's 'data' member: value "
+                    "selects the canonical scalar, "
+                    "record selects its row, result selects the full tool result. "
+                    "Use result for transaction lists. Do not match display labels."
+                ),
                 "items": {
-                    "type": "object",
-                    "additionalProperties": False,
-                    "properties": {
-                        "name": {"type": "string", "pattern": _BINDING_PATTERN.pattern},
-                        "selection": {
-                            "type": "string",
-                            "enum": ["value", "record", "result"],
+                    "anyOf": [
+                        {"type": "string", "pattern": r"^v[1-9][0-9]*$"},
+                        {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "properties": {
+                                "name": {
+                                    "type": "string",
+                                    "pattern": _BINDING_PATTERN.pattern,
+                                },
+                                "selection": {
+                                    "type": "string",
+                                    "enum": ["value", "record", "result"],
+                                },
+                                "evidence_ref": {
+                                    "type": "string",
+                                    "pattern": r"^v[1-9][0-9]*$",
+                                },
+                            },
+                            "required": ["name", "selection", "evidence_ref"],
                         },
-                        "evidence_ref": {
-                            "type": "string",
-                            "pattern": r"^v[1-9][0-9]*$",
-                        },
-                    },
-                    "required": ["name", "selection", "evidence_ref"],
+                    ],
                 },
                 "default": [],
             },
@@ -814,7 +1106,7 @@ def _exec_schema() -> dict[str, Any]:
                 "default": 10_000,
             },
         },
-        "required": ["cmd"],
+        "anyOf": [{"required": ["cmd"]}, {"required": ["results"]}],
     }
 
 
@@ -827,7 +1119,10 @@ def _write_schema() -> dict[str, Any]:
             "chars": {
                 "type": "string",
                 "default": "",
-                "description": "Characters to write; empty input polls for output.",
+                "description": (
+                    "Characters to write to a tty=true process; empty input polls. "
+                    "Use Ctrl-C (\\u0003) to interrupt even a non-interactive process."
+                ),
             },
             "yield_time_ms": {
                 "type": "integer",
@@ -889,11 +1184,11 @@ def make_analysis_tool_defs(
                 "Analysis sandbox is unavailable",
                 error_code="tool_dependency_unavailable",
             ) from exc
-        except AnalysisStdinWriteError as exc:
+        except StdinWriteError as exc:
             # Delivery began: preserve possible workspace effects in the common
             # handler-failure path instead of claiming input was never applied.
             raise ValueError(str(exc)) from exc
-        except AnalysisProcessError as exc:
+        except ProcessError as exc:
             raise ToolInputRepairError(str(exc)) from exc
 
     async def execute(arguments: dict[str, Any]) -> dict[str, Any]:
@@ -933,29 +1228,58 @@ def make_analysis_tool_defs(
         input_schema=_exec_schema(),
         handler=execute,
         description_builder=(
-            "Run installed languages or CLIs in the Chat session's persistent "
-            "analysis workspace. Canonical Vestry data and Chat attachments are "
-            "immutable files under $VESTRY_DATA_DIR, available to later commands. "
-            "Stdout and stderr are "
-            "incremental diagnostic channels only. Every numeric result intended "
-            "for the final answer, plus any generated artifact, must be declared in "
-            '$VESTRY_RESULTS_PATH as JSON: {"values":[{"key":"...",'
-            '"value":"123.45","currency":"HKD","kind":"derived",'
-            '"measure":"...","calculation_method":"...","precision":2,'
-            '"rounding":"ROUND_HALF_EVEN","temporal_scope":"...",'
-            '"entity_scope":"...","aggregation":"...",'
-            '"scenario_id":"...","scope_relation":"same_scope"}],'
-            '"artifacts":[{"artifact_id":"...","relative_path":"...",'
-            '"mime_type":"..."}]}. Currency accepts canonical ISO 4217 codes '
-            "only. Use unit instead of currency for non-money values; never set both. "
-            "A percentage uses unit=percent, a ratio uses unit=scalar, and a record "
-            "count uses unit=count; these measures cannot carry currency. "
-            "Every value requires measure, calculation_method, and exactly one of "
-            "currency or unit (use unit=scalar for dimensionless values)."
+            "Publish source calculations with results, or run installed languages and "
+            "CLIs with cmd in the Chat session's persistent analysis workspace. "
+            "The host "
+            "reads bound source values and computes exact Decimal results. Stdout/stderr "
+            "are diagnostics, not published values. "
+            "Complete example (replace example refs with actual tool refs): "
+            '{"results":{"values":[{"key":"change_percent",'
+            '"unit":"percent","expression":"(v1-v2)/v2*100"}]}}. '
+            "The example is a tool call. A program instead writes only its results "
+            "object to $VESTRY_RESULTS_PATH: {\"values\":[{\"key\":\"change_percent\", "
+            "\"unit\":\"percent\",\"expression\":\"(v1-v2)/v2*100\"}]}, "
+            "without an outer results key. "
+            "In results, vN identifiers resolve actual evidence directly; no repeated "
+            "inputs list is needed. Names also resolve named files and other "
+            "values[].key entries in this batch, "
+            "including forward references. The host supplies value, currency and units; "
+            "do not repeat source numbers or write a second calculation in Python. "
+            "Arithmetic supports +, -, *, /, parentheses and round(expression, places). "
+            "Declare the result currency/unit and per_unit when a numeric factor "
+            "represents time: 6 * monthly_expense - liquid_assets with currency=HKD "
+            "is a six-month reserve gap; assets / (quarter_expense / 3) with unit=month "
+            "is coverage in months. A total divided by a period count with "
+            "per_unit=month is a monthly average or allocation. Bind a returned "
+            "duration ref when available. An annual rate divided "
+            "by 12 converts to per_unit=month; a monthly rate multiplied by 12 "
+            "converts to per_unit=year. Rates added together must share a cadence. "
+            "An explicitly kind=simulation formula may include inline monetary assumptions; "
+            "additive constants inherit the source amount's currency and cadence. "
+            "For a separately citable assumption, publish kind=simulation with value and currency or unit; monthly "
+            "assumptions also set per_unit=month. Their dependent results retain the "
+            "scenario identity. Currency is an ISO 4217 code; non-money uses unit "
+            "(percent, scalar, month, count). Percent values store 15, not 0.15: "
+            "divide a percent input by 100 before applying it to money, or multiply "
+            "a ratio by 100 and declare unit=percent. "
+            "General file analysis reads json.load(open(paths['name']))['data'], where "
+            "paths=json.loads(os.environ['VESTRY_INPUTS_JSON']). This map is per command; "
+            "To derive from a field in a record/result file, bind it once in that "
+            "value: expression:'x0/2', "
+            "inputs:[{name:'rows',locator:'items.0.amount'}]. "
+            "immutable files persist in $VESTRY_DATA_DIR. The manifest lists attachments "
+            "and other data. The working directory is already $VESTRY_WORKSPACE_DIR. "
+            "Generated files are declared in the same JSON's artifacts array with "
+            "artifact_id, relative_path and mime_type. Observations describe program "
+            "outputs without asserting financial derivation proof. Preserve full "
+            "precision and consistent aggregation inputs; display rounding is automatic. "
+            "Chain dependent shell steps with && so failures retain their exit status."
         ),
         prompt_builder=(
-            "Inspect $VESTRY_DATA_DIR/_manifest.json to discover canonical Vestry data "
-            "and Chat attachments before reading files. "
+            "The host resolves recipe inputs; general file analysis reads named "
+            "inputs via $VESTRY_INPUTS_JSON. "
+            "Use $VESTRY_DATA_DIR/_manifest.json to discover other persisted data "
+            "and Chat attachments. "
             "Write working files in $VESTRY_WORKSPACE_DIR and generated artifacts "
             "in $VESTRY_OUTPUTS_DIR. The runtime binds successful outputs to its "
             "inherited data manifest and the workspace input/output manifests in its "

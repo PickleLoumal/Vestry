@@ -59,17 +59,7 @@ the assumption and show both unadjusted and adjusted results.
 
 ## Structured execution
 
-Pass only current-turn `{name, selection, evidence_ref}` inputs. Choose
-`value` for one canonical quantity or literal, `record` for its complete
-evidence row, or `result` for the full immutable tool result. Run them through
-`analysis_exec` and read
-each value with `$VESTRY_DATA_DIR`, and validate accounting basis, period, currency,
-scale, and enterprise-versus-equity identity. Use `market_fx_rates` only for a
-current point-in-time currency conversion; a historical normalization needs a
-source-preserved FX observation for the relevant date. Publish multiples, peer statistics, implied
-enterprise or equity value, and per-share range with `$VESTRY_RESULTS_PATH`, including
-unit, currency, precision, rounding, fact period, and peer-set scope. The runtime
-binds the complete inherited data manifest and execution receipt.
+Use `analysis_exec` under its tool contract. Validate accounting basis, period, currency, scale, and enterprise-versus-equity identity. Use `market_fx_rates` only for a current point-in-time currency conversion; historical normalization needs a source-preserved FX observation for the relevant date. Publish multiples, peer statistics, implied enterprise or equity value, and per-share ranges with their fact period and peer-set scope.
 
 ## Review gates
 

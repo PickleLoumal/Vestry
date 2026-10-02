@@ -1,19 +1,15 @@
 from __future__ import annotations
 
-from vestry.attribution.identity import evidence_content_fingerprint
-
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
 
 from vestry.application.services.posthoc_verification import PostHocVerificationService
-from vestry.attribution.compiler import AnswerAttributor
-from vestry.attribution.run import AttributionRun
-from vestry.attribution.source_snapshot import ToolResultProofRef
 from vestry.attribution.anchors import value_anchor
+from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import (
     AttributionRunSnapshot,
     CanonicalQuantity,
@@ -22,10 +18,12 @@ from vestry.attribution.contracts import (
     EvidenceDraft,
     EvidenceHandle,
 )
+from vestry.attribution.identity import evidence_content_fingerprint
 from vestry.attribution.posthoc_verification import (
     required_tool_result_proof_refs,
     verify_answer_snapshot,
 )
+from vestry.attribution.run import AttributionRun
 from vestry.attribution.scope import (
     canonical_scope_payload,
     scope_fingerprint,
@@ -35,10 +33,9 @@ from vestry.attribution.source_locator import (
     resolve_source_locator_context,
     source_record_identifier,
 )
-from vestry.attribution.source_snapshot import ToolResultSnapshot
+from vestry.attribution.source_snapshot import ToolResultProofRef, ToolResultSnapshot
 from vestry.attribution.tool_evidence import tool_result_payload_hash
-from vestry.infrastructure.rag.memory import MemoryService
-from vestry.ledger.payment_obligations import obligation_scope_fingerprint
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.orchestrator.tools.evidence import _attach_evidence
 
 
@@ -291,6 +288,88 @@ def test_posthoc_requires_exact_canonical_quantity_replay() -> None:
     assert "SOURCE_QUANTITY_MISMATCH" in result.evidence[0].reason_codes
 
 
+@pytest.mark.parametrize(
+    ("record_date", "expected_code"),
+    [
+        ("2026-09-30", "TEMPORAL_SCOPE_RECOMPUTED"),
+        ("2026-08-30", "TEMPORAL_SCOPE_MISMATCH"),
+        (None, "TEMPORAL_SOURCE_FIELD_MISSING"),
+    ],
+)
+def test_nested_money_uses_record_date_and_quantity_currency(
+    record_date: str | None, expected_code: str
+) -> None:
+    payload = {
+        "items": [
+            {
+                "transaction_id": "tx-nested-money",
+                "transaction_date": record_date,
+                "currency": "USD",
+                "amount": "10",
+                "reporting_amount": {
+                    "amount": "78",
+                    "currency": "HKD",
+                    # A nested field must not override the transaction's date.
+                    "transaction_date": "2026-09-30",
+                },
+            }
+        ]
+    }
+    run = AttributionRun.open(run_id="run-nested", session_id="session-nested")
+    handle = run.ingest_tool_result(
+        call_id="call-nested",
+        tool_name="ledger_transactions_query",
+        drafts=(
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Reporting amount",
+                display_value="78 HKD",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("78"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    temporal_scope="2026-09-30",
+                ),
+                source_revision="nested-money-1",
+                locator="items.0.reporting_amount.amount",
+                metadata={
+                    "transaction_id": "tx-nested-money",
+                    "temporal_source_field": "transaction_date",
+                    "source_content_hash": tool_result_payload_hash(
+                        tool_name="ledger_transactions_query", payload=payload
+                    ),
+                    "source_canonicalization_version": "tool-result-json-v1",
+                },
+            ),
+        ),
+    )[0]
+    answer = AnswerAttributor.compile(
+        raw_markdown=value_anchor(handle.alias, handle.display_value),
+        evidence=run.freeze(),
+    )
+    snapshot = ToolResultSnapshot.capture(
+        interaction_id="run-nested",
+        user_id="user-nested",
+        session_id="session-nested",
+        run_id="run-nested",
+        call_id="call-nested",
+        tool_name="ledger_transactions_query",
+        arguments={},
+        payload=payload,
+    )
+    result = verify_answer_snapshot(
+        answer, interaction_id="run-nested", source_snapshots=(snapshot,)
+    )
+    checks = {check.code: check.status for check in result.evidence[0].checks}
+    assert checks["SOURCE_CURRENCY_BOUND"] == "passed"
+    assert expected_code in checks
+    assert result.status == (
+        "passed" if expected_code == "TEMPORAL_SCOPE_RECOMPUTED" else "failed"
+    )
+
+
 def test_empty_goal_portfolio_has_recomputable_generation_time_proof() -> None:
     query_scope = scope_payload_with_fingerprint(
         {
@@ -349,6 +428,70 @@ def test_empty_goal_portfolio_has_recomputable_generation_time_proof() -> None:
         "COUNT_SOURCE_RECOMPUTED",
         "QUERY_SCOPE_RECOMPUTED",
     }
+
+
+@pytest.mark.parametrize(
+    ("field", "tampered", "expected"),
+    [
+        ("health_goal_total", False, "passed"),
+        ("health_counts.critical", False, "passed"),
+        ("health_counts.unknown", False, "passed"),
+        ("health_counts.critical", True, "failed"),
+    ],
+)
+def test_filtered_count_uses_record_ids_and_the_same_source_population(
+    field: str, tampered: bool, expected: str
+) -> None:
+    payload = {
+        "goals": [
+            {"id": "g1", "assessment": {"health": "critical"}},
+            {"id": "g2", "assessment": {"health": "critical"}},
+            {"id": "g3", "assessment": {"health": "healthy"}},
+            {"id": "g4", "assessment": None},
+        ],
+        "total": 4,
+        "health_goal_total": 3,
+        "health_counts": {"healthy": 1, "critical": 3 if tampered else 2, "unknown": 0},
+        "query_scope": scope_payload_with_fingerprint(
+            {
+                "ledger_id": "ledger-count",
+                "entity_scope": "ledger:ledger-count",
+                "tool_name": "goal_portfolio_read",
+                "as_of": "2026-09-29",
+            }
+        ),
+    }
+    attached = _attach_evidence("goal_portfolio_read", payload)
+    draft = next(item for item in attached["evidence"] if item["locator"] == field)
+    run = AttributionRun.open(run_id="run-count", session_id="session-count")
+    handle = run.ingest_tool_result(
+        call_id="call-count",
+        tool_name="goal_portfolio_read",
+        drafts=(EvidenceDraft.model_validate_json(json.dumps(draft)),),
+    )[0]
+    answer = AnswerAttributor.compile(
+        raw_markdown=(
+            f"Selected Goals: {value_anchor(handle.alias, handle.display_value)}."
+        ),
+        evidence=run.freeze(),
+    )
+    snapshot = ToolResultSnapshot.capture(
+        interaction_id="run-count",
+        user_id="user-count",
+        session_id="session-count",
+        run_id="run-count",
+        call_id="call-count",
+        tool_name="goal_portfolio_read",
+        arguments={},
+        payload=attached,
+        ledger_id="ledger-count",
+    )
+    result = verify_answer_snapshot(
+        answer, interaction_id="run-count", source_snapshots=(snapshot,)
+    )
+    assert result.evidence[0].status == expected
+    codes = {check.code for check in result.evidence[0].checks}
+    assert ("COUNT_SOURCE_MISMATCH" if tampered else "COUNT_SOURCE_RECOMPUTED") in codes
 
 
 def _answer(
@@ -526,10 +669,10 @@ def test_persisted_posthoc_json_restores_immutable_collections() -> None:
     )
     payload = json.loads(result.model_dump_json())
 
-    record = MemoryService._posthoc_verification_record_from_row(
+    record = RuntimeStore._posthoc_verification_record_from_row(
         {
             "payload": payload,
-            "verified_at": datetime(2026, 7, 21, tzinfo=timezone.utc),
+            "verified_at": datetime(2026, 7, 21, tzinfo=UTC),
         }
     )
 
@@ -550,7 +693,9 @@ def test_posthoc_snapshot_fails_invalid_period_without_mutating_confidence() -> 
             }
         }
     )
-    invalid = invalid.model_copy(update={"fingerprint": evidence_content_fingerprint(invalid)})
+    invalid = invalid.model_copy(
+        update={"fingerprint": evidence_content_fingerprint(invalid)}
+    )
     graph_values = {
         field: getattr(answer.attribution, field)
         for field in type(answer.attribution).model_fields
@@ -845,6 +990,7 @@ def test_posthoc_fails_when_transaction_record_binding_changes() -> None:
 
 def test_posthoc_binds_upcoming_amount_to_exact_payment_occurrence() -> None:
     scope_payload = {
+        "ledger_id": "ledger-test",
         "entity_scope": "ledger:ledger-test",
         "as_of": "2026-07-22",
         "horizon_start": "2026-07-22",
@@ -853,7 +999,7 @@ def test_posthoc_binds_upcoming_amount_to_exact_payment_occurrence() -> None:
         "include_overdue": True,
         "source_types": ["subscription"],
     }
-    scope_fingerprint = obligation_scope_fingerprint(scope_payload)
+    fingerprint = scope_fingerprint(scope_payload)
     payload = {
         "obligations": [
             {
@@ -867,7 +1013,7 @@ def test_posthoc_binds_upcoming_amount_to_exact_payment_occurrence() -> None:
                 "account_id": "card-cny",
                 "account_name": "HSBC Pulse CNY",
                 "status": "upcoming",
-                "scope_fingerprint": scope_fingerprint,
+                "scope_fingerprint": fingerprint,
                 "detail_snapshot": {
                     "source_status": "active",
                     "frequency": "monthly",
@@ -875,7 +1021,7 @@ def test_posthoc_binds_upcoming_amount_to_exact_payment_occurrence() -> None:
             }
         ],
         "summary": [],
-        "query_scope": {**scope_payload, "scope_fingerprint": scope_fingerprint},
+        "query_scope": {**scope_payload, "scope_fingerprint": fingerprint},
     }
     attached = _attach_evidence("ledger_upcoming_payments_read", payload)
     draft = EvidenceDraft.model_validate_json(json.dumps(attached["evidence"][0]))
@@ -1098,7 +1244,13 @@ def test_posthoc_replays_income_share_from_stored_decimal_formula() -> None:
             "start_date": "2026-05-01",
             "end_date": "2026-07-21",
             "total_income": "92500.00",
-            "sources": [{"name": "Salary", "amount": "84000.00"}],
+            "sources": [
+                {
+                    "name": "Salary",
+                    "amount": "84000.00",
+                    "percentage": str(Decimal("84000") / Decimal("92500") * 100),
+                }
+            ],
         }
     }
     attached = _attach_evidence("quant_deep_scan", payload)

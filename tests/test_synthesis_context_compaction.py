@@ -26,7 +26,7 @@ from vestry.orchestrator.tool_runtime_state import (
     DiscoveredCapability,
     ToolRuntimeState,
 )
-from vestry.runtime.contracts import ContextCompactionEvent
+from vestry.runtime.contracts import WorkActivityEvent
 from vestry.runtime.durable_intent import IntentFrontierState, stable_payload_sha256
 from vestry.runtime.loop.compaction import (
     SUMMARIZATION_PROMPT,
@@ -45,6 +45,211 @@ from vestry.runtime.providers.contracts import (
     ResolvedProvider,
 )
 from vestry.runtime.transcript_items import contextual_user_message
+
+
+@pytest.mark.asyncio
+async def test_compaction_summary_uses_last_completed_message_only():
+    from tests.test_model_tool_loop import _FakeResponsesClient
+    from vestry.runtime.loop.execution import AgentTurnExecutor
+
+    context = _context()
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                *assistant_message_events(
+                    "Interim explanation.", item_id="comment", phase="commentary"
+                ),
+                *assistant_message_events(
+                    "Canonical handoff.",
+                    item_id="summary",
+                    phase="final_answer",
+                    output_index=1,
+                ),
+                ResponseCompleted(response_id="summary-response", usage={}),
+            ]
+        ]
+    )
+    context = replace(
+        context,
+        provider=replace(context.provider, client=client, model="contract-test"),
+    )
+    result = await AgentTurnExecutor(
+        tool_registry=_empty_snapshot(), system_prompt_builder=lambda **_: "System."
+    )._summarize_for_compaction(
+        context=context,
+        messages=[{"role": "user", "content": "Original work."}],
+        usage_scenario="context_compaction",
+    )
+    assert result == "Canonical handoff."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("resume_after_compaction", [False, True])
+async def test_compacted_tool_turn_survives_terminal_commit_and_next_turn(
+    monkeypatch, resume_after_compaction
+):
+    from tests.test_context_assembly import _rec
+    from tests.test_model_tool_loop import _FakeResponsesClient, _tool_snapshot
+    from tests.test_session_actor_rollout_items import _run_output
+    from vestry.infrastructure.clients.responses_types import ResponseToolCall
+    from vestry.runtime.contracts import RunCompletedEvent
+    from vestry.runtime.loop import execution
+    from vestry.runtime.loop.context_assembly import CanonicalChatTranscriptStore
+    from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeCompleted
+    from vestry.runtime.session_actor import SessionActor
+
+    monkeypatch.setattr(
+        execution,
+        "get_settings",
+        lambda: SimpleNamespace(context_compaction_enabled=True),
+    )
+    tool_calls = []
+
+    async def read(_arguments, *, call_id):
+        tool_calls.append(call_id)
+        return {"balance": 100}
+
+    registry = _tool_snapshot({"read_balance": read})
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseToolCall(
+                    call_id="read-once", tool_name="read_balance", arguments="{}"
+                ),
+                ResponseCompleted(response_id="read", usage={}),
+            ],
+            [
+                *assistant_message_events("Work summary.", item_id="summary"),
+                ResponseCompleted(response_id="compact", usage={}),
+            ],
+            [
+                *assistant_message_events("Canonical answer.", item_id="final"),
+                ResponseCompleted(response_id="final", usage={}),
+            ],
+        ]
+    )
+    context = _context(auto_compact_token_limit=1, query="Active question.")
+    context = replace(
+        context,
+        provider=replace(context.provider, client=client, model="contract-test"),
+    )
+    executor = execution.AgentTurnExecutor(
+        tool_registry=registry,
+        memory_service=_FakeMemory(),
+        system_prompt_builder=lambda **_: "System.",
+    )
+    attribution = AttributionRun.open(
+        run_id=context.request.run_id, session_id=context.request.session_id
+    )
+    checkpoints = []
+
+    async def compact(state):
+        result = await executor._compact_intent_frontier_if_needed(
+            context=context,
+            state=replace(state, active_context_tokens=100_000),
+            attribution_run=attribution,
+            system_prompt="System.",
+        )
+        assert result is not None
+        checkpoints.append(result.checkpoint)
+        return result
+
+    states = []
+
+    class StopAfterCommit(Exception):
+        pass
+
+    async def persist(state):
+        states.append(state)
+        if resume_after_compaction:
+            raise StopAfterCommit
+
+    events = []
+    try:
+        events = [
+            e
+            async for e in ModelToolLoop(client=client, tool_registry=registry).run(
+                model="contract-test",
+                input=[
+                    {"role": "system", "content": "System."},
+                    {"role": "user", "content": "Earlier constraint."},
+                    {"role": "assistant", "content": "Earlier answer."},
+                    {"role": "user", "content": "Active question."},
+                ],
+                metadata={"run_id": context.request.run_id},
+                frontier_compactor=compact,
+                frontier_checkpoint_sink=persist,
+            )
+        ]
+    except StopAfterCommit:
+        state = states[-1]
+        # A new loop receives only the JSON round trip of committed state.
+        restored = ResponsesLoopState.model_validate_json(
+            state.loop_state.model_dump_json()
+        )
+        events = [
+            e
+            async for e in ModelToolLoop(client=client, tool_registry=registry).run(
+                model="contract-test",
+                input=state.next_input,
+                resume_state=restored.to_payload(),
+                previous_response_id=state.previous_response_id,
+                continuation_state=state.continuation_state,
+                metadata={"run_id": context.request.run_id},
+            )
+        ]
+    done = next(e for e in events if isinstance(e, RuntimeCompleted))
+    terminal = RunCompletedEvent(
+        run_id=context.request.run_id,
+        sequence=20,
+        output=_run_output(
+            "Canonical answer.",
+            run_id=context.request.run_id,
+            session_id=context.request.session_id,
+        ),
+        rollout_response_items=tuple(
+            i.model_dump(mode="json", exclude_none=True) for i in done.response_items
+        ),
+        final_response_identity=done.final_response_identity,
+    )
+    actor = SessionActor(
+        context.request.session_id,
+        owner_user_id="user",
+        coordinator=object(),
+        event_store=object(),
+    )
+    items = actor._completed_response_items(
+        run_id=context.request.run_id, query="Active question.", events=[terminal]
+    )
+    records = [
+        _rec(
+            context.request.run_id,
+            "context_checkpoint",
+            checkpoints[0].model_dump(mode="json"),
+        ),
+        *[
+            _rec(
+                context.request.run_id,
+                "response_item",
+                i.model_dump(mode="json", exclude_none=True),
+            )
+            for i in items
+        ],
+        _rec(context.request.run_id, "emitted_event", terminal.model_dump(mode="json")),
+    ]
+    history = CanonicalChatTranscriptStore(records=tuple(records)).history_messages()
+    contents = [i.get("content") for i in history]
+    assert contents.count("Canonical answer.") == 1
+    assert contents.count("Active question.") == 1
+    assert contents.count("Earlier constraint.") == 1
+    assert (
+        sum(isinstance(c, str) and c.startswith(SUMMARY_PREFIX) for c in contents) == 1
+    )
+    assert states[-1].previous_response_id is None
+    assert states[-1].continuation_state is None
+    assert client.create_calls[-1]["previous_response_id"] is None
+    assert tool_calls == ["read-once"]
+    assert contents.index("Earlier constraint.") < contents.index("Active question.")
 
 
 def _empty_snapshot():
@@ -215,9 +420,6 @@ async def test_agent_executor_compacts_rollout_history_before_provider_input(
                 },
             ]
 
-        def history_pairs(self):
-            return []
-
         def latest_context_checkpoint(self):
             return previous_checkpoint
 
@@ -240,6 +442,7 @@ async def test_agent_executor_compacts_rollout_history_before_provider_input(
         "get_settings",
         lambda: SimpleNamespace(
             skill_discovery_enabled=False,
+            financial_missions_enabled=False,
             context_compaction_enabled=True,
         ),
     )
@@ -266,7 +469,8 @@ async def test_agent_executor_compacts_rollout_history_before_provider_input(
     compaction_events = [
         event
         for event in context.emitter.events
-        if isinstance(event, ContextCompactionEvent)
+        if isinstance(event, WorkActivityEvent)
+        and event.activity_key == "context_compaction"
     ]
     assert [event.status for event in compaction_events] == ["started", "completed"]
     assert compaction_events[0].item_id == compaction_events[1].item_id
@@ -414,7 +618,7 @@ async def test_transcript_compaction_fails_if_checkpoint_cannot_commit(
 
 
 @pytest.mark.asyncio
-async def test_intent_frontier_compaction_rewrites_oversized_tool_payload(
+async def test_intent_frontier_compaction_preserves_oversized_tool_payload(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.runtime.loop import execution
@@ -516,8 +720,8 @@ async def test_intent_frontier_compaction_rewrites_oversized_tool_payload(
     assert result.checkpoint.capsule.active_user_request_sha256 == (
         stable_payload_sha256("继续细化六月预算")
     )
-    assert result.checkpoint.capsule.rewritten_tool_outputs == 1
-    assert result.checkpoint.capsule.omitted_tool_output_bytes > 500_000
+    assert result.checkpoint.capsule.rewritten_tool_outputs == 0
+    assert result.checkpoint.capsule.omitted_tool_output_bytes == 0
     assert result.checkpoint.capsule.input_tokens_after < 120_000
     assert result.checkpoint.capsule.window_id
     assert result.checkpoint.capsule.first_window_id == (
@@ -539,14 +743,12 @@ async def test_intent_frontier_compaction_rewrites_oversized_tool_payload(
     compacted_output = next(
         item for item in compact_input if item.get("type") == "function_call_output"
     )
-    assert compacted_output["output"] != "x" * 600_000
-    assert "context-window compaction" in compacted_output["output"]
-    assert "sha256" not in compacted_output["output"]
-    assert estimate_provider_input_budget(compact_input).estimated_tokens < 120_000
+    assert compacted_output["output"] == "x" * 600_000
+    assert estimate_provider_input_budget(compact_input).estimated_tokens > 120_000
     assert state.next_input[0]["output"] == "x" * 600_000
     assert request["extra_body"] is None
     assert request["stream"] is True
-    assert request["max_output_tokens"] == 4096
+    assert request["max_output_tokens"] is None
 
 
 @pytest.mark.asyncio

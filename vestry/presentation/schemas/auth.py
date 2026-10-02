@@ -15,8 +15,8 @@ class UserLoginRequest(BaseModel):
 class UserRuntimeCapabilities(BaseModel):
     model_config = ConfigDict(strict=False)
 
-    curated_memory: bool = False
     dream_profile: bool = False
+    financial_missions: bool = False
 
 
 class UserMeResponse(BaseModel):

@@ -508,6 +508,11 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
                 "mentioned_account_ids": ["account-1"],
                 "web_search_enabled": True,
                 "original_query": "记住我的花呗仍逾期",
+                "tool_runtime_state": {
+                    "permission_overrides": {"call-existing": "allow"},
+                    "invoked_skills": [{"skill_id": "budget-reallocation"}],
+                    "active_skills": ["budget-reallocation"],
+                },
             },
             loop_state=ResponsesLoopState.create(
                 accumulated_usage={
@@ -674,8 +679,8 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
             return_value=SimpleNamespace(
                 tool_runtime_state={
                     "discovered_capabilities": [],
-                    "permission_overrides": {"call-existing": "allow"},
-                    "invoked_skills": [{"skill_id": "budget-reallocation"}],
+                    "permission_overrides": {"old-turn-call": "deny"},
+                    "invoked_skills": [{"skill_id": "subscription-editor"}],
                     "content_replacements": [],
                     "tool_result_refs": [],
                 }
@@ -688,7 +693,7 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
         claim_tool_continuation=AsyncMock(side_effect=claim_tool_continuation),
         release_tool_continuation=AsyncMock(return_value=True),
         complete_tool_continuation=AsyncMock(return_value=True),
-        store_interaction=AsyncMock(),
+        store_interaction_history=AsyncMock(),
     )
     coordinator = TurnCoordinator(
         loop=loop,  # type: ignore[arg-type]
@@ -886,14 +891,17 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
     assert request_metadata["tool_runtime_state"]["invoked_skills"] == [
         {"skill_id": "budget-reallocation"}
     ]
+    assert request_metadata["tool_runtime_state"]["active_skills"] == [
+        "budget-reallocation"
+    ]
     with pytest.raises(KeyError):
         permission_store.get(
             session_id="sess-memory-1",
             call_id="call_remember_1",
             actor="dev-token",
         )
-    assert memory.store_interaction.await_count == 2
-    stored = memory.store_interaction.await_args_list[-1].args[0]
+    assert memory.store_interaction_history.await_count == 2
+    stored = memory.store_interaction_history.await_args_list[-1].args[0]
     assert stored.session_id == "sess-memory-1"
     assert stored.query == "记住我的花呗仍逾期"
     assert stored.tools_used == ["second_approval", "read_after_remember"]

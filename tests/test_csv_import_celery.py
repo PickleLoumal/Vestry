@@ -127,11 +127,11 @@ def test_compose_runs_csv_worker_and_beat_against_healthy_redis() -> None:
     worker = services["csv_worker"]
     assert worker["environment"]["CELERY_BROKER_URL"] == "redis://redis:6379/0"
     assert worker["environment"]["CELERY_RESULT_BACKEND"] == ("redis://redis:6379/1")
-    assert worker["environment"]["RAG_DB_MODE"] == "local"
-    assert worker["environment"]["RAG_DB_LOCAL_DSN"] == (
-        "postgresql://vestry:vestry_password@pgvector_db:5432/vestry_rag"
+    assert worker["environment"]["RUNTIME_DB_MODE"] == "local"
+    assert worker["environment"]["RUNTIME_DB_LOCAL_DSN"] == (
+        "postgresql://vestry:vestry_password@runtime_db:5432/vestry_rag"
     )
-    assert worker["depends_on"]["pgvector_db"]["condition"] == "service_healthy"
+    assert worker["depends_on"]["runtime_db"]["condition"] == "service_healthy"
     assert worker["depends_on"]["redis"]["condition"] == "service_healthy"
     assert worker["command"][:4] == [
         "celery",

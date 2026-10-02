@@ -1,6 +1,8 @@
+import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { Cancel01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { type KeyboardEvent, useRef } from 'react'
+import { AnimatePresence, motion, useIsPresent } from 'motion/react'
+import { type KeyboardEvent, forwardRef, useRef } from 'react'
 
 import { cn } from '@/lib/utils'
 import { APP_LAYOUT_TOOLBAR_SURFACE_CLASS } from './appLayoutToolbarSurface'
@@ -9,6 +11,67 @@ import type { WorkspaceTab } from './workspaceTabs'
 function focusTab(tabId: string, refs: Map<string, HTMLButtonElement>) {
   requestAnimationFrame(() => refs.get(tabId)?.focus())
 }
+
+const AnimatedWorkspaceTab = forwardRef<
+  HTMLDivElement,
+  {
+    tab: WorkspaceTab
+    active: boolean
+    buttonRef: (node: HTMLButtonElement | null) => void
+    onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void
+    onSelect: () => void
+    onClose: () => void
+  }
+>(function AnimatedWorkspaceTab({ tab, active, buttonRef, onKeyDown, onSelect, onClose }, ref) {
+  const isPresent = useIsPresent()
+  const reduceMotion = usePrefersReducedMotion()
+  return (
+    <motion.div
+      ref={ref}
+      layout={reduceMotion ? false : 'position'}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: reduceMotion ? 0 : 0.16, ease: [0.2, 0, 0, 1] }}
+      role="presentation"
+      aria-hidden={!isPresent || undefined}
+      inert={!isPresent}
+      className="group/tab relative h-9 min-w-[8.5rem] max-w-60 shrink-0"
+      data-workspace-tab-item={tab.id}
+    >
+      <button
+        ref={buttonRef}
+        id={`workspace-tab-${tab.id}`}
+        type="button"
+        role="tab"
+        aria-controls="workspace-tab-panel"
+        aria-selected={active}
+        tabIndex={active ? 0 : -1}
+        data-workspace-tab={tab.id}
+        className={cn(
+          'electron-no-drag flex h-9 w-full items-center gap-2 border border-transparent px-3 pr-8 text-[13px] font-medium tracking-[-0.01em] outline-none transition-[background-color,border-color,color,box-shadow] focus-visible:ring-2 focus-visible:ring-zinc-300',
+          active
+            ? cn(APP_LAYOUT_TOOLBAR_SURFACE_CLASS, 'text-zinc-900')
+            : 'rounded-[10px] text-zinc-500 hover:bg-zinc-200/35 hover:text-zinc-900'
+        )}
+        onClick={onSelect}
+        onKeyDown={onKeyDown}
+      >
+        <HugeiconsIcon icon={tab.icon} size={15} strokeWidth={1.6} className="shrink-0" />
+        <span className="min-w-0 flex-1 truncate text-left">{tab.label}</span>
+      </button>
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label={`Close ${tab.label} tab`}
+        className="electron-no-drag absolute top-1/2 right-2 flex size-5 -translate-y-1/2 items-center justify-center rounded-full text-zinc-400 opacity-0 outline-none transition-[background-color,color,opacity] hover:bg-zinc-200/60 hover:text-zinc-800 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-zinc-300 group-hover/tab:opacity-100"
+        onClick={onClose}
+      >
+        <HugeiconsIcon icon={Cancel01Icon} size={10} strokeWidth={1.8} aria-hidden />
+      </button>
+    </motion.div>
+  )
+})
 
 export function WorkspaceTabStrip({
   activeTabId,
@@ -62,57 +125,29 @@ export function WorkspaceTabStrip({
       data-electron-drag-region
       data-workspace-tab-strip
     >
-      <div
+      <motion.div
+        layoutScroll
         role="tablist"
         aria-label="Workspace tabs"
         className="scrollbar-hide flex min-w-0 items-center gap-1 overflow-x-auto py-0.5"
       >
-        {tabs.map((tab) => {
-          const active = tab.id === activeTabId
-          return (
-            <div
+        <AnimatePresence initial={false} mode="popLayout">
+          {tabs.map((tab) => (
+            <AnimatedWorkspaceTab
               key={tab.id}
-              role="presentation"
-              className="group/tab relative h-9 min-w-[8.5rem] max-w-60 shrink-0"
-              data-workspace-tab-item={tab.id}
-            >
-              <button
-                ref={(node) => {
-                  if (node) tabRefs.current.set(tab.id, node)
-                  else tabRefs.current.delete(tab.id)
-                }}
-                id={`workspace-tab-${tab.id}`}
-                type="button"
-                role="tab"
-                aria-controls="workspace-tab-panel"
-                aria-selected={active}
-                tabIndex={active ? 0 : -1}
-                data-workspace-tab={tab.id}
-                className={cn(
-                  'electron-no-drag flex h-9 w-full items-center gap-2 border border-transparent px-3 pr-8 text-[13px] font-medium tracking-[-0.01em] outline-none transition-[background-color,border-color,color,box-shadow] focus-visible:ring-2 focus-visible:ring-zinc-300',
-                  active
-                    ? cn(APP_LAYOUT_TOOLBAR_SURFACE_CLASS, 'text-zinc-900')
-                    : 'rounded-[10px] text-zinc-500 hover:bg-zinc-200/35 hover:text-zinc-900'
-                )}
-                onClick={() => onSelectTab(tab)}
-                onKeyDown={(event) => handleTabKeyDown(event, tab)}
-              >
-                <HugeiconsIcon icon={tab.icon} size={15} strokeWidth={1.6} className="shrink-0" />
-                <span className="min-w-0 flex-1 truncate text-left">{tab.label}</span>
-              </button>
-              <button
-                type="button"
-                tabIndex={-1}
-                aria-label={`Close ${tab.label} tab`}
-                className="electron-no-drag absolute top-1/2 right-2 flex size-5 -translate-y-1/2 items-center justify-center rounded-full text-zinc-400 opacity-0 outline-none transition-[background-color,color,opacity] hover:bg-zinc-200/60 hover:text-zinc-800 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-zinc-300 group-hover/tab:opacity-100"
-                onClick={() => focusTab(onCloseTab(tab), tabRefs.current)}
-              >
-                <HugeiconsIcon icon={Cancel01Icon} size={10} strokeWidth={1.8} aria-hidden />
-              </button>
-            </div>
-          )
-        })}
-      </div>
+              tab={tab}
+              active={tab.id === activeTabId}
+              buttonRef={(node) => {
+                if (node) tabRefs.current.set(tab.id, node)
+                else tabRefs.current.delete(tab.id)
+              }}
+              onSelect={() => onSelectTab(tab)}
+              onKeyDown={(event) => handleTabKeyDown(event, tab)}
+              onClose={() => focusTab(onCloseTab(tab), tabRefs.current)}
+            />
+          ))}
+        </AnimatePresence>
+      </motion.div>
       <button
         type="button"
         aria-label="New workspace tab"

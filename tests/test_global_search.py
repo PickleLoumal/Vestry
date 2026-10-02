@@ -8,11 +8,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from vestry.application.services.global_search import GlobalSearchService
-from vestry.infrastructure.rag.global_search import RagGlobalSearchRepository
+from vestry.infrastructure.runtime_store.global_search import RagGlobalSearchRepository
 from vestry.presentation.dependencies import (
     CurrentUser,
     get_current_user,
-    get_memory_service,
+    get_runtime_store,
 )
 from vestry.presentation.routers import search
 
@@ -30,7 +30,7 @@ def _current_user() -> CurrentUser:
 def _search_app() -> FastAPI:
     app = FastAPI()
     app.dependency_overrides[get_current_user] = _current_user
-    app.dependency_overrides[get_memory_service] = lambda: None
+    app.dependency_overrides[get_runtime_store] = lambda: None
     app.include_router(search.router, prefix="/search")
     return app
 
@@ -99,6 +99,10 @@ async def test_rag_global_search_uses_user_visible_automation_title() -> None:
 
 def test_global_search_route_returns_one_grouped_contract(monkeypatch) -> None:
     class _LedgerRepository:
+        def __init__(self, *, market_data_provider, owner_user_id):
+            assert owner_user_id == _current_user().actor
+            assert market_data_provider is not None
+
         async def search(
             self,
             _query: str,
@@ -139,6 +143,10 @@ def test_global_search_route_returns_one_grouped_contract(monkeypatch) -> None:
 
 def test_global_search_returns_recent_content_without_a_query(monkeypatch) -> None:
     class _LedgerRepository:
+        def __init__(self, *, market_data_provider, owner_user_id):
+            assert owner_user_id == _current_user().actor
+            assert market_data_provider is not None
+
         async def search(
             self,
             query: str,
@@ -164,6 +172,10 @@ def test_global_search_does_not_expose_repository_errors(monkeypatch) -> None:
     secret = "postgresql://ledger-user:secret@ledger.internal/vestry"
 
     class _FailingLedgerRepository:
+        def __init__(self, *, market_data_provider, owner_user_id):
+            assert owner_user_id == _current_user().actor
+            assert market_data_provider is not None
+
         async def search(
             self,
             _query: str,

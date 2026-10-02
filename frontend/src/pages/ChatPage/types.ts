@@ -19,6 +19,7 @@ import type {
   AnswerDocument,
   AttributionGraphSnapshot,
   MaterializedToolEvidence,
+  MemoryCitation,
 } from '@vestry/runtime-contracts'
 import type { WebSearchActivityDetails } from '@vestry/runtime-contracts'
 import type { ChatMention } from './mentions/types'
@@ -218,6 +219,7 @@ export interface ChatMessage {
   streamComplete?: boolean
   /** Stable identity of the one assistant item rendered in the answer surface. */
   answerItemId?: string
+  memoryCitation?: MemoryCitation | null
   /**
    * How the next mount of this answer should reveal. `live` typewriters on
    * first presentation of an unsettled identity. Settlement, replay, and

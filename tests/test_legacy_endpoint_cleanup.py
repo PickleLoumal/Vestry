@@ -108,16 +108,13 @@ def test_legacy_transactions_raw_endpoint_is_removed() -> None:
 
 
 def test_charlie_rag_loader_is_removed_in_favor_of_runtime_skill() -> None:
-    loaders_init_source = _read("vestry/infrastructure/rag/loaders/__init__.py")
+    assert not (ROOT / "vestry/infrastructure/rag").exists()
     orchestrator_init_source = _read("vestry/orchestrator/__init__.py")
 
     assert not (ROOT / "vestry/infrastructure/rag/loaders/charlie_loader.py").exists()
     assert not (ROOT / "scripts/load_charlie_knowledge.py").exists()
     assert not (ROOT / "vestry/orchestrator/agent.py").exists()
     assert (ROOT / "vestry/runtime/skills/library/pf-cfo-advisor/SKILL.md").exists()
-    assert "charlie_loader" not in loaders_init_source
-    assert "load_charlie_knowledge" not in loaders_init_source
-    assert "build_charlie_entries" not in loaders_init_source
     assert "vestry.orchestrator.agent" not in orchestrator_init_source
     assert '"Orchestrator"' not in orchestrator_init_source
 

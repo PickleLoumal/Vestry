@@ -1,7 +1,6 @@
 import {
   ArrowUp02Icon,
   Cancel01Icon,
-  Mic01Icon,
   PlusSignIcon,
   SchoolTieIcon,
 } from '@hugeicons/core-free-icons'
@@ -790,7 +789,7 @@ export const ChatInput = memo(function ChatInput({
               ) : null}
             </div>
 
-            {/* Right: Model + Mic + Send */}
+            {/* Right: Model + Send */}
             <div className="flex items-center gap-1.5">
               {contextWindowUsage ? (
                 <ContextWindowIndicator usage={contextWindowUsage} className="-mr-1.5" />
@@ -803,20 +802,6 @@ export const ChatInput = memo(function ChatInput({
                   pillSize="compact"
                 />
               </div>
-
-              {/* Mic */}
-              <button
-                type="button"
-                className="group flex items-center justify-center size-7 rounded-full text-zinc-400 hover:text-zinc-600 hover:bg-zinc-100 transition-colors"
-                aria-label="Voice input"
-              >
-                <HugeiconsIcon
-                  icon={Mic01Icon}
-                  size={16}
-                  strokeWidth={1.5}
-                  className="transition-opacity"
-                />
-              </button>
 
               {/* Active turn: non-empty input follows queue/steer policy; empty input stops. */}
               <div className="ml-1 flex items-center gap-1">

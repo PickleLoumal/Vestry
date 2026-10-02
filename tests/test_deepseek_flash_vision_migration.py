@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from vestry.infrastructure.rag.deepseek_flash_vision_migration import (
+from vestry.infrastructure.runtime_store.deepseek_flash_vision_migration import (
     deepseek_flash_vision_hardcut_sql,
     migrate_deepseek_flash_vision,
 )

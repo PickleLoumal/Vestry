@@ -50,6 +50,19 @@ class ProviderGenerationPolicy:
     fresh_chain_fallback_models: tuple[str, ...] = ()
     thinking_output_token_floor: int | None = None
 
+    def output_budget(
+        self, configured: int | None, options: dict[str, Any]
+    ) -> int | None:
+        # None preserves the provider's native budget. A shared small cap can
+        # spend the entire completion on reasoning before any answer is written.
+        budget = max(0, int(configured)) if configured is not None else None
+        if (
+            options.get("thinking") is True
+            and self.thinking_output_token_floor is not None
+        ):
+            return max(budget or 0, self.thinking_output_token_floor)
+        return budget
+
 
 @dataclass(frozen=True, slots=True)
 class ResolvedProvider:

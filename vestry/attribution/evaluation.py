@@ -628,7 +628,25 @@ def aggregate_shadow_evaluation(
         claims=tuple(claim_results),
         semantic_checks=semantic_checks,
         failures=failures,
-        tags=evaluation.tags,
+        tags={
+            **evaluation.tags,
+            "semantic_check_status": (
+                "not_configured"
+                if checker_version is None
+                else "partial"
+                if semantic_checks
+                and any(f.stage == "semantic_check" for f in failures)
+                else "failed"
+                if any(f.stage == "semantic_check" for f in failures)
+                else "completed"
+                if semantic_checks
+                else "no_eligible_claims"
+            ),
+            "semantic_checks_completed": str(len(semantic_checks)),
+            "semantic_checks_failed": str(
+                sum(f.stage == "semantic_check" for f in failures)
+            ),
+        },
     )
 
 

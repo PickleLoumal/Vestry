@@ -44,7 +44,7 @@ if TYPE_CHECKING:
     import asyncpg
 
     from vestry.attribution.contracts import AttributionRunSnapshot
-    from vestry.infrastructure.rag.memory import MemoryService
+    from vestry.infrastructure.runtime_store.store import RuntimeStore
     from vestry.runtime.contracts import (
         RunCompletedEvent,
         RunFailedEvent,
@@ -139,7 +139,7 @@ class ChatRunEventStore:
     and Automation-originated turns.
     """
 
-    def __init__(self, *, memory: MemoryService) -> None:
+    def __init__(self, *, memory: RuntimeStore) -> None:
         self._memory = memory
 
     async def append_batch(
@@ -388,8 +388,6 @@ class ChatRunEventStore:
             "attribution_frontier",
             None,
         )
-        if terminal_name == "run_failed" and item_payloads:
-            raise ValueError("run_failed cannot commit response items")
         frontier_payload = (
             AttributionFrontierItem(
                 run_id=run_id,
@@ -398,8 +396,6 @@ class ChatRunEventStore:
             if attribution_frontier is not None
             else None
         )
-        if terminal_name != "run_completed" and frontier_payload is not None:
-            raise ValueError(f"{terminal_name} cannot commit an attribution frontier")
 
         await self._lock_run_lifecycle(conn, run_id=run_id)
         existing_terminals = await self._terminal_records_on_connection(
@@ -966,10 +962,10 @@ class ChatRunEventStore:
 
     @staticmethod
     def record_from_row(row: Any) -> ChatRunEventRecord:
-        from vestry.infrastructure.rag.memory import MemoryService
+        from vestry.infrastructure.runtime_store.store import RuntimeStore
 
         data = dict(row)
-        raw_event = MemoryService._parse_jsonb(data.get("event"))
+        raw_event = RuntimeStore._parse_jsonb(data.get("event"))
         event = raw_event if isinstance(raw_event, dict) else {}
         return ChatRunEventRecord(
             global_seq=int(data["global_seq"]),

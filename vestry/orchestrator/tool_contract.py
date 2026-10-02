@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel
 
+from vestry.attribution.contracts import EvidenceSource
 from vestry.attribution.source_snapshot import ToolResultProofRef, ToolResultSnapshot
 from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.runtime.contracts import ExecutionMode, ToolLogicalIdentity
@@ -176,7 +177,6 @@ type EvidenceEmptyResultPredicate = Callable[[dict[str, Any]], bool]
 type ModelOutputProjector = Callable[[Any], Any]
 type ToolResultValidator = Callable[[Any], dict[str, Any] | BaseModel]
 type AutomationCompletionResolver = Callable[[dict[str, Any]], Any | Awaitable[Any]]
-EvidenceSource = Literal["quant", "calc", "market", "ledger", "web", "user"]
 type ToolCapabilityKind = Literal[
     "skill",
     "read",

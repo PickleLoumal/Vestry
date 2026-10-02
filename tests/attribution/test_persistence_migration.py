@@ -14,9 +14,9 @@ def test_fresh_memory_schema_has_only_the_canonical_answer_pair() -> None:
     assert "answer_plain_text text" in sql
     assert "\n    markdown text," not in sql
     assert "rag_conversations_attribution_pair" in sql
-    assert "rag_memory_short_attribution_pair" in sql
-    assert sql.count("document @> '{\"schema_version\": 2}'::jsonb") == 2
-    assert sql.count("attribution @> '{\"schema_version\": 3}'::jsonb") == 2
+    assert "rag_memory_short_attribution_pair" not in sql
+    assert sql.count("document @> '{\"schema_version\": 2}'::jsonb") == 1
+    assert sql.count("attribution @> '{\"schema_version\": 3}'::jsonb") == 1
     for legacy_column in (
         "parts jsonb",
         "facts jsonb",
@@ -27,7 +27,7 @@ def test_fresh_memory_schema_has_only_the_canonical_answer_pair() -> None:
         assert legacy_column not in sql
 
 
-def test_document_store_does_not_also_own_conversation_schema() -> None:
-    document_store = (ROOT / "vestry/infrastructure/rag/store.py").read_text().lower()
-
-    assert "create table if not exists rag_conversations" not in document_store
+def test_memory_files_do_not_own_conversation_schema() -> None:
+    assert not (ROOT / "vestry/infrastructure/rag").exists()
+    store = (ROOT / "vestry/memories/store.py").read_text().lower()
+    assert "rag_conversations" not in store

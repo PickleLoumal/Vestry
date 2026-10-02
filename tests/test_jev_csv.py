@@ -138,11 +138,11 @@ def test_review_code_snapshot_matches_live_contract_without_loading_importer():
     found = {}
     for node in tree.body:
         if (
-            isinstance(node, ast.AnnAssign)
-            and isinstance(node.target, ast.Name)
-            and node.target.id in catalog
+            isinstance(node, ast.TypeAlias)
+            and isinstance(node.name, ast.Name)
+            and node.name.id in catalog
         ):
-            found[node.target.id] = ast.literal_eval(node.value.slice)
+            found[node.name.id] = ast.literal_eval(node.value.slice)
     assert {key: list(value) for key, value in found.items()} == catalog
 
 
@@ -217,10 +217,23 @@ def test_installment_requires_terms_and_supported_frequency():
     assert result["creation_ready"] == 0
 
 
-def test_full_workflow_uses_selected_event_and_report_currency(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "source_date, expected_date",
+    [
+        ("2026-07-01", "2026-07-01"),
+        ("20260701T120000", "2026-07-01"),
+        ("2026W011T120000", "2025-12-29"),
+        ("2026-07-01T00:30:00+08:00", "2026-07-01"),
+        ("2026-02-30", None),
+    ],
+)
+def test_full_workflow_uses_selected_event_and_report_currency(
+    tmp_path, monkeypatch, source_date, expected_date
+):
     source = tmp_path / "bill.csv"
     source.write_text(
-        "date,description,amount,account,merchant,id,status\n2026-07-01,午饭,10.00,余额,餐馆,123,交易成功\n"
+        "date,description,amount,account,merchant,id,status\n"
+        f"{source_date},午饭,10.00,余额,餐馆,123,交易成功\n"
     )
     observed = []
 
@@ -230,7 +243,27 @@ def test_full_workflow_uses_selected_event_and_report_currency(tmp_path, monkeyp
         answers = {}
         for key, q in body["questions"].items():
             candidates = q["criteria"]
-            if key == "header":
+            if "plan_kind" in body["questions"]:
+                if key == "anchor_date":
+                    assert set(candidates) == {"unknown"} | (
+                        {expected_date} if expected_date else set()
+                    )
+                    assert body["state"]["contract"]["source_end"] == expected_date
+                    selected = expected_date or "unknown"
+                else:
+                    selected = {
+                        "plan_kind": "subscription",
+                        "frequency": "monthly",
+                        "proposed_amount": "10.00",
+                        "currency": "CNY",
+                        "account": "余额",
+                        "timezone": "Asia/Shanghai",
+                        "creation_readiness": "needs_confirmation",
+                        "schedule_evidence": "ambiguous",
+                    }.get(key, "unknown")
+            elif key == "0" and "subscription" in candidates:
+                selected = "subscription"
+            elif key == "header":
                 selected = "0"
             elif key in (
                 "date",
@@ -288,6 +321,19 @@ def test_full_workflow_uses_selected_event_and_report_currency(tmp_path, monkeyp
     assert len(result["transactions"]) == 1
     assert result["summary"]["ledger_written"] is False
     assert result["summary"]["csv_importer_used"] is False
+    draft = json.loads((tmp_path / "out" / "vestry-drafts.json").read_text())
+    transaction = draft["transactions"][0]
+    assert transaction["proposed_fields"]["date"] == expected_date
+    assert transaction["source_time"] == source_date
+    assert transaction["ready_to_submit"] is False
+    assert (
+        draft["recurring"][0]["proposed_fields"]["schedule"]["subscription_date"]
+        == expected_date
+    )
+    validation = json.loads((tmp_path / "out" / "validation.json").read_text())
+    assert ("invalid_date" in validation["rows"]["issue_counts"]) == (
+        expected_date is None
+    )
     assert (tmp_path / "out" / "jev-review.json").exists()
     assert all(
         "test-secret" not in p.read_text() for p in (tmp_path / "out").rglob("*.json")

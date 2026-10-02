@@ -1,7 +1,7 @@
 ---
 name: pf-retirement
 display_name: Retirement planning
-version: "2"
+version: "3"
 priority: 72
 description: "Model evidence-backed retirement saving, spending, withdrawal, tax, and portfolio scenarios without mutating the user's source records."
 when_to_use: "Use for retirement readiness, FIRE, target-date planning, withdrawal illustrations, pension or Social Security assumptions, and retirement cash-flow scenarios."
@@ -46,14 +46,8 @@ investment advice.
 
 ## Analysis contract
 
-Use only Vestry tools and current-turn evidence. Resolve searchable reads with
-exact `tool_search` + `use_tool`. Pass required
-`{name, selection, evidence_ref}` inputs to `analysis_exec`, choosing `value`
-for one canonical quantity or literal, `record` for its complete evidence row,
-or `result` for the full immutable tool result. Read selected JSON with
-`$VESTRY_DATA_DIR` and inspect `anchor` for canonical semantics. Publish
-derived results with `$VESTRY_RESULTS_PATH`, including unit, currency when applicable,
-precision, rounding, and comparison scope. The runtime binds the complete
-complete inherited data manifest and execution receipt explicitly. Continue running work with `analysis_write`. Files use
-`$VESTRY_OUTPUTS_DIR` and `$VESTRY_RESULTS_PATH`. Never install packages, use external network access,
-access private storage, or call external providers from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

@@ -29,10 +29,7 @@ risk_per_share = abs(entry_scenario - stop_scenario)
 reward_risk = abs(target_scenario - entry_scenario) / risk_per_share
 ```
 
-Pass current-turn `{name, selection, evidence_ref}` inputs and read them from
-`$VESTRY_DATA_DIR`. Publish each diagnostic with `$VESTRY_RESULTS_PATH`,
-including currency, unit, precision, rounding, observation window, and scenario
-scope.
+Use `analysis_exec` under its tool contract, preserving currency, units, observation window, and scenario scope for each diagnostic.
 
 Thresholds such as a maximum distance above pivot or a minimum relative volume
 are framework assumptions. State them rather than embedding them as product

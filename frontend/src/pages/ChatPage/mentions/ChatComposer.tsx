@@ -15,7 +15,8 @@ import {
   type EditorState,
   KEY_DOWN_COMMAND,
 } from 'lexical'
-import { useEffect, useMemo, useRef } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { $createAccountMentionNode, AccountMentionNode } from './AccountMentionNode'
 import { ChatMentionPlugin } from './AccountMentionPlugin'
 import { $deleteAdjacentMention } from './mentionDeletion'
@@ -24,8 +25,15 @@ import { type ChatMention, chatMentionsEqual } from './types'
 
 const EXTERNAL_TEXT_SYNC_TAG = 'vestry-chat-composer-external-sync'
 
+const WELCOME_PLACEHOLDERS = [
+  'Ask anything about your money',
+  'Type @ to choose an account',
+  'Type @ to choose a plugin',
+  'Shift + Enter for a new line',
+] as const
+
 const COMPOSER_PLACEHOLDER_BY_VARIANT = {
-  welcome: 'Ask anything about your money, @ for accounts and plugins',
+  welcome: WELCOME_PLACEHOLDERS[0],
   followUp: 'Ask a follow-up',
 } as const
 
@@ -40,14 +48,46 @@ function Placeholder({
   text?: string | null
   compact?: boolean
 }) {
+  const [index, setIndex] = useState(0)
+  const reduceMotion = useReducedMotion()
+  const rotates = variant === 'welcome' && text == null
+
+  useEffect(() => {
+    if (!rotates) return
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return
+      setIndex((current) => (current + 1) % WELCOME_PLACEHOLDERS.length)
+    }, 4000)
+    return () => window.clearInterval(timer)
+  }, [rotates])
+
+  const placeholder =
+    text ?? (rotates ? WELCOME_PLACEHOLDERS[index] : COMPOSER_PLACEHOLDER_BY_VARIANT[variant])
+
   return (
     <div
+      aria-hidden="true"
       className={cn(
         'pointer-events-none absolute top-1 text-[14px] leading-[1.5] text-zinc-400',
         compact ? 'left-0 right-0 truncate whitespace-nowrap' : 'left-1.5'
       )}
     >
-      {text ?? COMPOSER_PLACEHOLDER_BY_VARIANT[variant]}
+      {rotates ? (
+        <AnimatePresence initial={false} mode="wait">
+          <motion.span
+            key={placeholder}
+            className="block"
+            initial={{ opacity: 0, y: reduceMotion ? 0 : 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: reduceMotion ? 0 : -4 }}
+            transition={{ duration: reduceMotion ? 0 : 0.16, ease: [0.22, 1, 0.36, 1] }}
+          >
+            {placeholder}
+          </motion.span>
+        </AnimatePresence>
+      ) : (
+        placeholder
+      )}
     </div>
   )
 }

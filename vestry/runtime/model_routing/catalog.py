@@ -34,8 +34,11 @@ class ModelSlot(StrEnum):
     TRANSACTION_DEFAULTS = "transaction_defaults"
     GENUI = "genui"
     SESSION_TITLE = "session_title"
+    CHAT_SUGGESTIONS = "chat_suggestions"
+    SUGGESTION_FACTS = "suggestion_facts"
     ATTRIBUTION_EVALUATOR = "attribution_evaluator"
-    MEMORY_EXTRACTOR = "memory_extractor"
+    MEMORY_EXTRACTION = "memory_extraction"
+    MEMORY_CONSOLIDATION = "memory_consolidation"
     CSV_IMPORT = "csv_import"
     CSV_REVIEW_RESOLUTION = "csv_review_resolution"
 
@@ -140,6 +143,30 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
     """Build slot defaults. Env settings are applied in ``defaults_from_settings``."""
 
     return (
+        SlotDefinition(
+            slot=ModelSlot.SUGGESTION_FACTS,
+            group="Chat",
+            title="Suggestion fact combinations",
+            description="Jev selects ledger facts to explore together.",
+            default_provider="typesafe",
+            default_model="jev-1.13.0",
+            allowed_keys=frozenset({"typesafe:jev-1.13.0"}),
+            user_configurable=False,
+        ),
+        SlotDefinition(
+            slot=ModelSlot.CHAT_SUGGESTIONS,
+            group="Chat",
+            title="Personalized prompts",
+            description=(
+                "Researches timely questions from your finances and conversations "
+                "in the background while Vestry is running."
+            ),
+            default_provider="deepseek",
+            default_model=_DEEPSEEK_FLASH_MODEL,
+            allowed_keys=_SETTINGS_MODEL_KEYS,
+            default_mode=DEFAULT_VISION_MODE,
+            has_enable_flag=True,
+        ),
         # Chat turn model is owned by ChatInput — not a settings slot.
         SlotDefinition(
             slot=ModelSlot.TURN_OPENING,
@@ -194,16 +221,17 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             user_configurable=False,
         ),
         SlotDefinition(
-            slot=ModelSlot.MEMORY_EXTRACTOR,
-            group="Chat",
-            title="Memory extraction",
-            description="Proposes lasting memories after a chat turn finishes.",
-            default_provider="glm",
-            default_model="glm-5.2",
-            allowed_keys=_SETTINGS_MODEL_KEYS,
-            has_enable_flag=True,
-            default_enabled=False,
+            slot=ModelSlot.MEMORY_EXTRACTION, group="Chat", title="Memory extraction",
+            description="Codex Memory V2 extraction.",
+            default_provider="deepseek", default_model=_DEEPSEEK_FLASH_MODEL,
+            allowed_keys=_SETTINGS_MODEL_KEYS, user_configurable=False,
+        ),
+        SlotDefinition(
+            slot=ModelSlot.MEMORY_CONSOLIDATION, group="Chat", title="Memory consolidation",
+            description="Codex Memory V2 consolidation.",
+            default_provider="glm", default_model="glm-5.2",
             default_mode="glm-5.2-effort-high",
+            allowed_keys=_SETTINGS_MODEL_KEYS, user_configurable=False,
         ),
         SlotDefinition(
             slot=ModelSlot.TRANSACTION_PARSE,
@@ -282,7 +310,10 @@ def get_slot_definition(slot: ModelSlot | str) -> SlotDefinition:
         raise KeyError(f"Unknown model slot: {slot}") from exc
 
 
-def defaults_from_settings() -> dict[ModelSlot, SlotSettingsDefault]:
+def defaults_from_settings(
+    *,
+    slot: ModelSlot | None = None,
+) -> dict[ModelSlot, SlotSettingsDefault]:
     """Resolve explicit env/settings values over product catalog defaults.
 
     A field's class default is not an environment override. This distinction
@@ -353,18 +384,18 @@ def defaults_from_settings() -> dict[ModelSlot, SlotSettingsDefault]:
         ):
             candidate_model = _provider_default(candidate_provider)
 
-        if (
-            candidate_provider is not None
-            and candidate_model
-            and get_option(candidate_provider, candidate_model) is not None
-            and option_key(candidate_provider, candidate_model)
-            in definition.allowed_keys
-        ):
-            return candidate_provider, candidate_model, "settings"
-        return definition.default_provider, definition.default_model, "catalog"
+        # Preserve the configured choice. The resolver validates the effective
+        # binding after actor overrides, rather than silently replacing it here.
+        return (
+            candidate_provider or provider or definition.default_provider,
+            candidate_model,
+            "settings",
+        )
 
     out: dict[ModelSlot, SlotSettingsDefault] = {}
     for definition in SLOT_DEFINITIONS:
+        if slot is not None and definition.slot is not slot:
+            continue
         if definition.slot is ModelSlot.TURN_OPENING:
             provider_explicit = _is_explicit("turn_opening_provider")
             model_explicit = _is_explicit("turn_opening_model")
@@ -393,6 +424,18 @@ def defaults_from_settings() -> dict[ModelSlot, SlotSettingsDefault]:
                 model_explicit=model_explicit,
             )
             enabled = bool(getattr(settings, "skill_discovery_enabled", False))
+        elif definition.slot in {ModelSlot.MEMORY_EXTRACTION, ModelSlot.MEMORY_CONSOLIDATION}:
+            selected_model = (
+                settings.memories.extract_model
+                if definition.slot is ModelSlot.MEMORY_EXTRACTION
+                else settings.memories.consolidation_model
+            )
+            provider, model, source = _pick(
+                None, selected_model, definition=definition,
+                configured=selected_model is not None,
+                model_explicit=selected_model is not None,
+            )
+            enabled = True
         elif definition.slot is ModelSlot.SESSION_TITLE:
             provider_explicit = _is_explicit("session_title_provider")
             model_explicit = _is_explicit("session_title_model")
@@ -430,24 +473,6 @@ def defaults_from_settings() -> dict[ModelSlot, SlotSettingsDefault]:
             enabled = bool(settings.attribution_evaluator_enabled)
             if not model_explicit and _is_explicit("attribution_evaluator_enabled"):
                 source = "settings"
-        elif definition.slot is ModelSlot.MEMORY_EXTRACTOR:
-            model_explicit = _is_explicit("extract_memories_model")
-            provider, model, source = _pick(
-                None,
-                settings.extract_memories_model,
-                definition=definition,
-                configured=model_explicit,
-                model_explicit=model_explicit,
-            )
-            enabled = bool(
-                getattr(settings, "extract_memories_enabled", False)
-                and getattr(settings, "use_curated_memory", False)
-            )
-            if not model_explicit and _is_explicit(
-                "extract_memories_enabled",
-                "use_curated_memory",
-            ):
-                source = "settings"
         elif definition.slot is ModelSlot.CSV_IMPORT:
             provider_explicit = _is_explicit("csv_import_provider")
             model_explicit = _is_explicit("csv_import_model")
@@ -476,14 +501,6 @@ def defaults_from_settings() -> dict[ModelSlot, SlotSettingsDefault]:
             enabled = definition.default_enabled
             source = "catalog"
 
-        # Defensive clamp for future slot branches.
-        if (
-            option_key(provider, model) not in definition.allowed_keys
-            or get_option(provider, model) is None
-        ):
-            provider = definition.default_provider
-            model = definition.default_model
-            source = "catalog"
         out[definition.slot] = SlotSettingsDefault(
             provider=provider,
             model=model,

@@ -1,0 +1,47 @@
+{
+  "try_claim_stage1_job": [
+    "SELECT source_updated_at\nFROM stage1_outputs\nWHERE thread_id = ?",
+    "SELECT last_success_watermark\nFROM jobs\nWHERE kind = ? AND job_key = ?",
+    "INSERT INTO jobs (\n    kind,\n    job_key,\n    status,\n    worker_id,\n    ownership_token,\n    started_at,\n    finished_at,\n    lease_until,\n    retry_at,\n    retry_remaining,\n    last_error,\n    input_watermark,\n    last_success_watermark\n)\nSELECT ?, ?, 'running', ?, ?, ?, NULL, ?, NULL, ?, NULL, ?, NULL\nWHERE (\n    SELECT COUNT(*)\n    FROM jobs\n    WHERE kind = ?\n      AND status = 'running'\n      AND lease_until IS NOT NULL\n      AND lease_until > ?\n) < ?\nON CONFLICT(kind, job_key) DO UPDATE SET\n    status = 'running',\n    worker_id = excluded.worker_id,\n    ownership_token = excluded.ownership_token,\n    started_at = excluded.started_at,\n    finished_at = NULL,\n    lease_until = excluded.lease_until,\n    retry_at = NULL,\n    retry_remaining = CASE\n        WHEN excluded.input_watermark > COALESCE(jobs.input_watermark, -1) THEN ?\n        ELSE jobs.retry_remaining\n    END,\n    last_error = NULL,\n    input_watermark = excluded.input_watermark\nWHERE\n    (jobs.status != 'running' OR jobs.lease_until IS NULL OR jobs.lease_until <= excluded.started_at)\n    AND (\n        jobs.retry_at IS NULL\n        OR jobs.retry_at <= excluded.started_at\n        OR excluded.input_watermark > COALESCE(jobs.input_watermark, -1)\n    )\n    AND (\n        jobs.retry_remaining > 0\n        OR excluded.input_watermark > COALESCE(jobs.input_watermark, -1)\n    )\n    AND (\n        SELECT COUNT(*)\n        FROM jobs AS running_jobs\n        WHERE running_jobs.kind = excluded.kind\n          AND running_jobs.status = 'running'\n          AND running_jobs.lease_until IS NOT NULL\n          AND running_jobs.lease_until > excluded.started_at\n          AND running_jobs.job_key != excluded.job_key\n    ) < ?",
+    "SELECT status, lease_until, retry_at, retry_remaining\nFROM jobs\nWHERE kind = ? AND job_key = ?"
+  ],
+  "mark_stage1_job_succeeded": [
+    "UPDATE jobs\nSET\n    status = 'done',\n    finished_at = ?,\n    lease_until = NULL,\n    last_error = NULL,\n    last_success_watermark = input_watermark\nWHERE kind = ? AND job_key = ?\n  AND status = 'running' AND ownership_token = ?",
+    "INSERT INTO stage1_outputs (\n    thread_id,\n    source_updated_at,\n    raw_memory,\n    rollout_summary,\n    rollout_slug,\n    generated_at\n) VALUES (?, ?, ?, ?, ?, ?)\nON CONFLICT(thread_id) DO UPDATE SET\n    source_updated_at = excluded.source_updated_at,\n    raw_memory = excluded.raw_memory,\n    rollout_summary = excluded.rollout_summary,\n    rollout_slug = excluded.rollout_slug,\n    generated_at = excluded.generated_at\nWHERE excluded.source_updated_at >= stage1_outputs.source_updated_at"
+  ],
+  "mark_stage1_job_succeeded_no_output": [
+    "UPDATE jobs\nSET\n    status = 'done',\n    finished_at = ?,\n    lease_until = NULL,\n    last_error = NULL,\n    last_success_watermark = input_watermark\nWHERE kind = ? AND job_key = ?\n  AND status = 'running' AND ownership_token = ?",
+    "SELECT input_watermark\nFROM jobs\nWHERE kind = ? AND job_key = ? AND ownership_token = ?",
+    "DELETE FROM stage1_outputs\nWHERE thread_id = ?"
+  ],
+  "mark_stage1_job_failed": [
+    "UPDATE jobs\nSET\n    status = 'error',\n    finished_at = ?,\n    lease_until = NULL,\n    retry_at = ?,\n    retry_remaining = retry_remaining - 1,\n    last_error = ?\nWHERE kind = ? AND job_key = ?\n  AND status = 'running' AND ownership_token = ?"
+  ],
+  "try_claim_global_phase2_job": [
+    "SELECT status, lease_until, retry_at, input_watermark, finished_at, last_error\nFROM jobs\nWHERE kind = ? AND job_key = ?",
+    "INSERT INTO jobs (\n    kind,\n    job_key,\n    status,\n    worker_id,\n    ownership_token,\n    started_at,\n    finished_at,\n    lease_until,\n    retry_at,\n    retry_remaining,\n    last_error,\n    input_watermark,\n    last_success_watermark\n) VALUES (?, ?, 'running', ?, ?, ?, NULL, ?, NULL, ?, NULL, 0, 0)",
+    "UPDATE jobs\nSET\n    status = 'running',\n    worker_id = ?,\n    ownership_token = ?,\n    started_at = ?,\n    finished_at = NULL,\n    lease_until = ?,\n    retry_at = NULL,\n    last_error = NULL\nWHERE kind = ? AND job_key = ?\n  AND (status != 'running' OR lease_until IS NULL OR lease_until <= ?)\n  AND (retry_at IS NULL OR retry_at <= ?)\n  AND (last_error IS NOT NULL OR finished_at IS NULL OR finished_at <= ?)"
+  ],
+  "heartbeat_global_phase2_job": [
+    "UPDATE jobs\nSET lease_until = ?\nWHERE kind = ? AND job_key = ?\n  AND status = 'running' AND ownership_token = ?"
+  ],
+  "mark_global_phase2_job_succeeded": [
+    "UPDATE stage1_outputs\nSET\n    selected_for_phase2 = 0,\n    selected_for_phase2_source_updated_at = NULL\nWHERE selected_for_phase2 != 0 OR selected_for_phase2_source_updated_at IS NOT NULL",
+    "UPDATE stage1_outputs\nSET\n    selected_for_phase2 = 1,\n    selected_for_phase2_source_updated_at = ?\nWHERE thread_id = ? AND source_updated_at = ?"
+  ],
+  "mark_global_phase2_job_failed": [
+    "UPDATE jobs\nSET\n    status = 'error',\n    finished_at = ?,\n    lease_until = NULL,\n    retry_at = ?,\n    retry_remaining = max(retry_remaining - 1, 0),\n    last_error = ?\nWHERE kind = ? AND job_key = ?\n  AND status = 'running' AND ownership_token = ?"
+  ],
+  "mark_global_phase2_job_failed_if_unowned": [
+    "UPDATE jobs\nSET\n    status = 'error',\n    finished_at = ?,\n    lease_until = NULL,\n    retry_at = ?,\n    retry_remaining = max(retry_remaining - 1, 0),\n    last_error = ?\nWHERE kind = ? AND job_key = ?\n  AND status = 'running'\n  AND (ownership_token = ? OR ownership_token IS NULL)"
+  ],
+  "mark_global_phase2_job_succeeded_row": [
+    "UPDATE jobs\nSET\n    status = 'done',\n    finished_at = ?,\n    lease_until = NULL,\n    last_error = NULL,\n    last_success_watermark = max(COALESCE(last_success_watermark, 0), ?)\nWHERE kind = ? AND job_key = ?\n  AND status = 'running' AND ownership_token = ?"
+  ],
+  "enqueue_global_consolidation_with_executor": [
+    "INSERT INTO jobs (\n    kind,\n    job_key,\n    status,\n    worker_id,\n    ownership_token,\n    started_at,\n    finished_at,\n    lease_until,\n    retry_at,\n    retry_remaining,\n    last_error,\n    input_watermark,\n    last_success_watermark\n) VALUES (?, ?, 'pending', NULL, NULL, NULL, NULL, NULL, NULL, ?, NULL, ?, 0)\nON CONFLICT(kind, job_key) DO UPDATE SET\n    status = CASE\n        WHEN jobs.status = 'running' THEN 'running'\n        ELSE 'pending'\n    END,\n    retry_at = CASE\n        WHEN jobs.status = 'running' THEN jobs.retry_at\n        ELSE NULL\n    END,\n    retry_remaining = max(jobs.retry_remaining, excluded.retry_remaining),\n    input_watermark = CASE\n        WHEN excluded.input_watermark > COALESCE(jobs.input_watermark, 0)\n            THEN excluded.input_watermark\n        ELSE COALESCE(jobs.input_watermark, 0) + 1\n    END"
+  ],
+  "prune_stage1_outputs_for_retention": [
+    "DELETE FROM stage1_outputs\nWHERE thread_id IN (\n    SELECT thread_id\n    FROM stage1_outputs\n    WHERE selected_for_phase2 = 0\n      AND COALESCE(last_usage, source_updated_at) < ?\n    ORDER BY\n      COALESCE(last_usage, source_updated_at) ASC,\n      source_updated_at ASC,\n      thread_id ASC\n    LIMIT ?\n)"
+  ]
+}

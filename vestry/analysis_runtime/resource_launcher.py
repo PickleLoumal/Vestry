@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import fcntl
 import os
 import platform
 import resource
+import signal
+import termios
 
 
 def _limit(kind: int, value: int) -> None:
@@ -24,6 +27,22 @@ def main() -> None:
     arguments = parser.parse_args()
     if not arguments.command or arguments.command[0] != "--":
         parser.error("sandbox command must follow --")
+
+    if os.isatty(0):
+        # Codex utils/pty::configure_child_terminal. Popen has already made
+        # this process a session leader; finish PTY setup here, after exec,
+        # rather than running Python in an unsafe preexec_fn callback.
+        for signum in (
+            signal.SIGCHLD,
+            signal.SIGHUP,
+            signal.SIGINT,
+            signal.SIGQUIT,
+            signal.SIGTERM,
+            signal.SIGALRM,
+        ):
+            signal.signal(signum, signal.SIG_DFL)
+        signal.pthread_sigmask(signal.SIG_SETMASK, set())
+        fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
     _limit(resource.RLIMIT_CPU, arguments.cpu_seconds)
     if platform.system() == "Linux":

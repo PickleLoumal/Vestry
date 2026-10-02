@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -15,6 +15,7 @@ from vestry.attribution.contracts import (
     EvidenceHandle,
     EvidenceItem,
 )
+from vestry.attribution.formula_semantics import map_expression_variables
 
 MODEL_EVIDENCE_REFERENCE_RE = re.compile(r"^v[1-9][0-9]*$")
 MODEL_EVIDENCE_MARKER_RE = re.compile(
@@ -26,36 +27,15 @@ _REFERENCE_FIELDS = frozenset(
 
 
 def model_references_in(value: Any, *, field: str = "") -> frozenset[str]:
-    """Read declared projection refs and authored markers, including JSON outputs."""
+    """Selection and replay traverse the same reference-bearing syntax."""
+    found: set[str] = set()
 
-    if isinstance(value, Mapping):
-        return frozenset().union(
-            *(model_references_in(item, field=key) for key, item in value.items())
-        )
-    if isinstance(value, (list, tuple)):
-        return frozenset().union(
-            *(model_references_in(item, field=field) for item in value)
-        )
-    if not isinstance(value, str):
-        return frozenset()
-    if field in _REFERENCE_FIELDS and MODEL_EVIDENCE_REFERENCE_RE.fullmatch(value):
-        return frozenset({value})
-    if value.lstrip().startswith(("{", "[")):
-        try:
-            decoded = json.loads(value)
-        except ValueError:
-            pass
-        else:
-            return model_references_in(decoded)
-    return frozenset(
-        reference.strip()
-        for match in MODEL_EVIDENCE_MARKER_RE.finditer(value)
-        for reference in match.group("refs").split(",")
-    ) | frozenset(
-        match.group("reference")
-        for match in VALUE_LINK_RE.finditer(value)
-        if MODEL_EVIDENCE_REFERENCE_RE.fullmatch(match.group("reference"))
-    )
+    def collect(reference: str) -> str:
+        found.add(reference)
+        return reference
+
+    _map_model_references(value, collect, field=field)
+    return frozenset(found)
 
 
 def rebind_model_references(
@@ -67,19 +47,105 @@ def rebind_model_references(
     current run's unrelated v1. Ordinary prose and numbers are unchanged.
     """
 
+    return _map_model_references(value, references.__getitem__, field=field)
+
+
+def _map_model_references(
+    value: Any,
+    replace: Callable[[str], str],
+    *,
+    field: str = "",
+    local_names: Mapping[str, str] | None = None,
+) -> Any:
     if isinstance(value, Mapping):
+        if isinstance(value.get("cmd"), str):
+            # A shell program is opaque code. Keep its variable/file names and
+            # rebind sources through the existing named-input contract instead
+            # of substituting identifiers inside scripts or heredocs.
+            inputs = [
+                {"name": item, "selection": "value", "evidence_ref": item}
+                if isinstance(item, str) and MODEL_EVIDENCE_REFERENCE_RE.fullmatch(item)
+                else item
+                for item in value.get("inputs", [])
+            ]
+            bound_names = {
+                item["name"] for item in inputs if isinstance(item, Mapping)
+                and isinstance(item.get("name"), str)
+            }
+            if isinstance(value.get("results"), Mapping):
+                for reference in sorted(model_references_in(value["results"])):
+                    if reference not in bound_names:
+                        inputs.append({
+                            "name": reference, "selection": "value",
+                            "evidence_ref": reference,
+                        })
+                        bound_names.add(reference)
+            value = {**value, "inputs": inputs}
+        recipe = value.get("results", value)
+        if local_names is None and isinstance(recipe, Mapping):
+            values = recipe.get("values", [] if "cmd" in value else None)
+            if isinstance(values, (list, tuple)):
+                # Batch keys and explicit file aliases are lexical locals, not
+                # run refs. Alpha-rename vN-shaped locals so remapping a source
+                # into that ordinal cannot capture a different operand.
+                names = {
+                    item["key"] for item in values
+                    if isinstance(item, Mapping) and isinstance(item.get("key"), str)
+                }
+                inputs = value.get("inputs", [])
+                names.update(
+                    item["name"] for item in inputs
+                    if isinstance(item, Mapping) and isinstance(item.get("name"), str)
+                )
+                names.difference_update(
+                    item for item in inputs if isinstance(item, str)
+                )
+                local_names = {name: name for name in names}
+                for name in sorted(names):
+                    if (
+                        "cmd" not in value
+                        and MODEL_EVIDENCE_REFERENCE_RE.fullmatch(name)
+                    ):
+                        renamed = "local_" + name
+                        while renamed in names:
+                            renamed += "_"
+                        names.add(renamed)
+                        local_names[name] = renamed
         return {
-            key: rebind_model_references(item, references, field=key)
+            key: _map_model_references(
+                item, replace,
+                field=(
+                    "operand" if key == "name" and field == "inputs"
+                    else "definition" if key == "key" and field == "values"
+                    else key
+                ),
+                local_names=local_names,
+            )
             for key, item in value.items()
         }
     if isinstance(value, (list, tuple)):
         return [
-            rebind_model_references(item, references, field=field) for item in value
+            _map_model_references(item, replace, field=field, local_names=local_names)
+            for item in value
         ]
     if not isinstance(value, str):
         return value
+    if field == "cmd":
+        return value
     if field in _REFERENCE_FIELDS and MODEL_EVIDENCE_REFERENCE_RE.fullmatch(value):
-        return references[value]
+        return replace(value)
+    if field == "definition":
+        return (local_names or {}).get(value, value)
+
+    def operand(name: str) -> str:
+        if local_names is not None and name in local_names:
+            return local_names[name]
+        return replace(name) if MODEL_EVIDENCE_REFERENCE_RE.fullmatch(name) else name
+
+    if field in {"inputs", "operand"}:
+        return operand(value)
+    if field == "expression":
+        return map_expression_variables(value, operand)
     if value.lstrip().startswith(("{", "[")):
         try:
             decoded = json.loads(value)
@@ -87,11 +153,12 @@ def rebind_model_references(
             pass
         else:
             return json.dumps(
-                rebind_model_references(decoded, references), ensure_ascii=False
+                _map_model_references(decoded, replace, local_names=local_names),
+                ensure_ascii=False,
             )
     value = VALUE_LINK_RE.sub(
         lambda match: (
-            f"[{match.group('label')}](value:{references[match.group('reference')]})"
+            f"[{match.group('label')}](value:{replace(match.group('reference'))})"
         ),
         value,
     )
@@ -99,7 +166,7 @@ def rebind_model_references(
         lambda match: "["
         + match.group("kind")
         + ":"
-        + ",".join(references[ref.strip()] for ref in match.group("refs").split(","))
+        + ",".join(replace(ref.strip()) for ref in match.group("refs").split(","))
         + "]",
         value,
     )
@@ -108,8 +175,8 @@ def rebind_model_references(
 def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, str]:
     """One authoring interface for a canonical value or source observation.
 
-    A citation selects evidence; a value annotation carries the visible label
-    and the identity to validate. Tool views share this authoring contract.
+    A citation selects evidence; a value marker selects the producer-owned
+    display and quantity. Tool views share this authoring contract.
     """
 
     if MODEL_EVIDENCE_REFERENCE_RE.fullmatch(reference) is None:
@@ -121,22 +188,27 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, st
     }
     quantity = item.get("quantity")
     if isinstance(quantity, Mapping):
+        # A quantitative cell has one identity and one copyable annotation.
+        # Source citations can be composed from ref; repeating both marker
+        # syntaxes and a formula-only alias on every cell adds no information.
+        cell.pop("citation_marker")
         cell.update(
-            formula_ref=reference,
             value_marker=value_anchor(reference, cell["value"]),
         )
-        # Selection and calculation must see the same producer-owned identity.
-        # In particular a period total is not a monthly rate, and 20% resolves
-        # to 20, not .2. Do not make the model infer either from display text.
+        cell.pop("value")
+        # Selection and calculation see the same producer-owned identity.
+        # Display rounding must not hide the exact value, unit, or period.
         for source, target in (
             ("decimal_value", "formula_value"),
             ("dimension", "dimension"),
             ("canonical_unit", "unit"),
             ("per_unit", "per_unit"),
             ("measure", "measure"),
+            ("aggregation", "aggregation"),
             ("temporal_scope", "temporal_scope"),
             ("entity_scope", "entity_scope"),
             ("semantic_role", "semantic_role"),
+            ("scenario_id", "scenario_id"),
         ):
             value = quantity.get(source)
             if value is not None:
@@ -144,6 +216,21 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, st
         metadata = item.get("metadata")
         if isinstance(metadata, Mapping) and metadata.get("ledger_id"):
             cell["ledger_id"] = str(metadata["ledger_id"])
+        if isinstance(metadata, Mapping):
+            if metadata.get("analysis_value_kind"):
+                cell["analysis_value_kind"] = str(metadata["analysis_value_kind"])
+            for field in (
+                "is_partial",
+                "period_state",
+                "value_kind",
+                "exclude_from_ei",
+            ):
+                if metadata.get(field) is not None:
+                    cell[field] = (
+                        str(metadata[field]).lower()
+                        if isinstance(metadata[field], bool)
+                        else str(metadata[field])
+                    )
     return cell
 
 

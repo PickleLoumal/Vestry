@@ -30,7 +30,7 @@ def test_populated_0101_upgrades_with_real_deferred_account_trigger(tmp_path):
             "VESTRY_RUNTIME_MODE": "local_app",
             "VESTRY_DATA_HOME": str(tmp_path / "home"),
             "LEDGER_DB_LOCAL_DSN": runtime.dsn("vestry_ledger"),
-            "RAG_DB_LOCAL_DSN": runtime.dsn("vestry_rag"),
+            "RUNTIME_DB_LOCAL_DSN": runtime.dsn("vestry_rag"),
             "LEDGER_DB_LOCAL_SCHEMA": "public",
             "VESTRY_SESSION_SECRET": "synthetic-migration-test",
             "OTEL_EXPORTER_OTLP_ENDPOINT": "",
@@ -131,7 +131,7 @@ async def test_runtime_hardcut_preserves_history_and_is_idempotent(
 ):
     import asyncpg
     import json
-    from vestry.infrastructure.rag.runtime_persistence_hardcut import (
+    from vestry.infrastructure.runtime_store.runtime_persistence_hardcut import (
         apply_runtime_persistence_hardcut,
     )
 

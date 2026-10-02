@@ -12,7 +12,6 @@ import httpx
 import pytest
 
 from tests.support.responses import assistant_message_events
-from vestry.orchestrator.tool_contract import ToolRuntimeSpec, ExecutionMode
 from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDelta,
     ResponseAssistantMessageDone,
@@ -25,6 +24,7 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseWebSearchActivity,
     ResponseWebSearchSource,
 )
+from vestry.orchestrator.tool_contract import ExecutionMode, ToolRuntimeSpec
 
 
 class _FakeResponsesClient:
@@ -1038,6 +1038,7 @@ async def test_financial_mission_commit_continues_same_turn_with_full_catalog() 
 
     @_runtime_tool_handler
     async def _manage(_arguments: dict[str, object]) -> dict[str, object]:
+        runtime_state.bind_financial_mission(accepted_binding)
         planning_complete.set()
         return {
             "action": "create",
@@ -1052,7 +1053,7 @@ async def test_financial_mission_commit_continues_same_turn_with_full_catalog() 
 
     @_runtime_tool_handler
     async def _analysis(_arguments: dict[str, object]) -> dict[str, object]:
-        raise AssertionError("the provider should answer without another tool call")
+        return {"summary": "Read financial data before Mission creation."}
 
     client = _FakeResponsesClient(
         streams=[
@@ -1060,6 +1061,11 @@ async def test_financial_mission_commit_continues_same_turn_with_full_catalog() 
                 ResponseToolCall(
                     call_id="call-mission-query",
                     tool_name="financial_mission_query",
+                    arguments="{}",
+                ),
+                ResponseToolCall(
+                    call_id="call-read-before-plan",
+                    tool_name="read_financial_data",
                     arguments="{}",
                 ),
                 ResponseCompleted(response_id="resp-query", usage={}),
@@ -1089,18 +1095,13 @@ async def test_financial_mission_commit_continues_same_turn_with_full_catalog() 
             },
             request=ToolPoolRequest(
                 route="vestry_loop",
-                mode="financial_mission_planning",
-                enabled_tool_names=frozenset(
-                    {
-                        "financial_mission_query",
-                        "financial_mission_manage",
-                    }
-                ),
+                mode="financial_mission",
             ),
         ),
         tool_runtime_state=runtime_state,
     )
 
+    initial_snapshot_id = loop._execution_snapshot.snapshot_id
     events = [
         event
         async for event in loop.run(
@@ -1133,14 +1134,14 @@ async def test_financial_mission_commit_continues_same_turn_with_full_catalog() 
     assert [
         tool["name"]
         for tool in client.create_calls[0]["tools"]  # type: ignore[index]
-    ] == ["financial_mission_query", "financial_mission_manage"]
-    assert client.create_calls[0]["parallel_tool_calls"] is False
+    ] == ["financial_mission_query", "financial_mission_manage", "read_financial_data"]
+    assert client.create_calls[0]["parallel_tool_calls"] is True
     assert client.create_calls[1]["previous_response_id"] == "resp-query"
     assert [
         tool["name"]
         for tool in client.create_calls[1]["tools"]  # type: ignore[index]
-    ] == ["financial_mission_query", "financial_mission_manage"]
-    assert client.create_calls[1]["parallel_tool_calls"] is False
+    ] == ["financial_mission_query", "financial_mission_manage", "read_financial_data"]
+    assert client.create_calls[1]["parallel_tool_calls"] is True
     assert client.create_calls[2]["previous_response_id"] == "resp-create"
     assert {
         tool["name"]
@@ -1161,6 +1162,8 @@ async def test_financial_mission_commit_continues_same_turn_with_full_catalog() 
     assert runtime_state.financial_mission_binding.mission_id == (
         "00000000-0000-0000-0000-000000000001"
     )
+
+    assert loop._execution_snapshot.snapshot_id == initial_snapshot_id
 
 
 @pytest.mark.parametrize(
@@ -1718,7 +1721,9 @@ async def test_empty_response_recovery_resumes_with_tools_available() -> None:
     resumed_client = _FakeResponsesClient(
         streams=[
             [
-                ResponseToolCall(call_id="resumed-read", tool_name="read_data", arguments="{}"),
+                ResponseToolCall(
+                    call_id="resumed-read", tool_name="read_data", arguments="{}"
+                ),
                 ResponseCompleted(response_id="resp-resumed-read", usage={}),
             ],
             [
@@ -2457,7 +2462,7 @@ async def test_reasoning_window_protocol_is_ordered_and_complete() -> None:
                 ResponseCompleted(
                     response_id="resp_reasoning",
                     usage={"reasoning_tokens": 5},
-                    finish_reason="length",
+                    finish_reason="stop",
                 ),
             ]
         ]
@@ -2493,8 +2498,8 @@ async def test_reasoning_window_protocol_is_ordered_and_complete() -> None:
     assert [event.chunk_seq for event in reasoning[1:3]] == [0, 1]
     assert isinstance(reasoning[-1], RuntimeReasoningWindowCompleted)
     assert reasoning[-1].provider_response_id == "resp_reasoning"
-    assert reasoning[-1].finish_reason == "length"
-    assert reasoning[-1].status == "truncated"
+    assert reasoning[-1].finish_reason == "stop"
+    assert reasoning[-1].status == "completed"
     assert reasoning[-1].reasoning_tokens == 5
 
 
@@ -2644,7 +2649,10 @@ async def test_missing_answer_recovery_is_bounded_when_provider_stays_empty() ->
 
 
 @pytest.mark.asyncio
-async def test_incomplete_tool_turn_never_crosses_execution_commit_boundary() -> None:
+@pytest.mark.parametrize("terminal_status", ["incomplete", "completed"])
+async def test_incomplete_tool_turn_never_crosses_execution_commit_boundary(
+    terminal_status,
+) -> None:
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         RuntimeToolEnd,
@@ -2672,7 +2680,7 @@ async def test_incomplete_tool_turn_never_crosses_execution_commit_boundary() ->
                     response_id="resp-incomplete-tool",
                     usage={},
                     finish_reason="length",
-                    terminal_status="incomplete",
+                    terminal_status=terminal_status,
                 )
 
             return stream()
@@ -2787,7 +2795,10 @@ async def test_provider_protocol_failure_never_commits_buffered_external_write()
 
 
 @pytest.mark.asyncio
-async def test_incomplete_final_synthesis_is_bounded_and_fails_closed() -> None:
+@pytest.mark.parametrize("terminal_status", ["incomplete", "completed"])
+async def test_incomplete_final_synthesis_is_bounded_and_fails_closed(
+    terminal_status,
+) -> None:
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         ProviderRetryPolicy,
@@ -2803,7 +2814,7 @@ async def test_incomplete_final_synthesis_is_bounded_and_fails_closed() -> None:
                     response_id="resp-incomplete-first",
                     usage={},
                     finish_reason="length",
-                    terminal_status="incomplete",
+                    terminal_status=terminal_status,
                 )
             ],
             [
@@ -2812,7 +2823,7 @@ async def test_incomplete_final_synthesis_is_bounded_and_fails_closed() -> None:
                     response_id="resp-incomplete-closeout",
                     usage={},
                     finish_reason="length",
-                    terminal_status="incomplete",
+                    terminal_status=terminal_status,
                 ),
             ],
         ]
@@ -4784,14 +4795,6 @@ async def test_tool_start_precedes_handler_and_cancel_stops_it() -> None:
     await asyncio.wait_for(handler_cancelled.wait(), timeout=0.5)
 
 
-
-
-
-
-
-
-
-
 @pytest.mark.asyncio
 async def test_tool_cycle_resumes_previous_response() -> None:
     from vestry.runtime.loop.model_loop import (
@@ -4970,6 +4973,7 @@ async def test_permission_request_persists_resume_state() -> None:
     from vestry.orchestrator.tool_contract import ToolDef, ToolSemanticsSpec
     from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
     from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
+    from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         RuntimeToolPermissionRequest,
@@ -5055,10 +5059,12 @@ async def test_permission_request_persists_resume_state() -> None:
         request=build_vestry_loop_tool_pool_request(provider="xai", model="grok-test"),
     )
 
+    tool_state = ToolRuntimeState(active_skills=["pf-finance-manager"])
     loop = ModelToolLoop(
         client=client,
         tool_registry=registry,
         tool_permission_store=permission_store,
+        tool_runtime_state=tool_state,
     )
     resume_state = ResponsesLoopState.create(
         accumulated_usage={
@@ -5156,7 +5162,12 @@ async def test_permission_request_persists_resume_state() -> None:
     assert pending.deferred_calls[0].item_id == "runtime:function-call:3:1"
     assert pending.deferred_calls[0].output_index == 1
     assert pending.deferred_calls[0].provider_turn == 3
-    assert pending.runtime_metadata == runtime_metadata
+    assert pending.runtime_metadata == {
+        **runtime_metadata, "tool_runtime_state": tool_state.to_dict(),
+    }
+    assert ToolRuntimeState.from_dict(
+        pending.runtime_metadata["tool_runtime_state"]
+    ).active_skills == ["pf-finance-manager"]
     assert pending.loop_state is not None
     assert pending.loop_state is not None
     assert pending.loop_state.turn_index == 4
@@ -5289,8 +5300,8 @@ async def test_live_permission_resolution_wakes_turn() -> None:
                 interaction_kind="proposal",
                 result_surface="answer_body",
             ),
-        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
-),
+            runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
+        ),
         ToolDef(
             name="propose_transfer",
             input_schema={
@@ -5310,8 +5321,8 @@ async def test_live_permission_resolution_wakes_turn() -> None:
                 interaction_kind="proposal",
                 result_surface="answer_body",
             ),
-        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
-),
+            runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
+        ),
         ToolDef(
             name="read_after_approval",
             input_schema={
@@ -6240,8 +6251,8 @@ async def test_accepted_steer_after_proposal_can_execute_another_proposal() -> N
             interaction_kind="proposal",
             result_surface="answer_body",
         ),
-    runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
-)
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
+    )
     pending = [
         PendingTurnInput(
             client_user_message_id="lunch-followup",

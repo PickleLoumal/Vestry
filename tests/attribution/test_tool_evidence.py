@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from vestry.attribution.anchors import value_anchor
-
 import asyncio
 import json
 from datetime import date
@@ -14,6 +12,7 @@ from vestry.agents.quant.evidence import extract_quant_evidence
 from vestry.application.services.ledger_transaction_query_contract import (
     make_ledger_transaction_query_scope,
 )
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import (
     DecimalExpressionDerivationDraft,
@@ -25,10 +24,7 @@ from vestry.attribution.run import (
     DerivationResolutionError,
 )
 from vestry.attribution.scope import (
-    canonical_scope_payload,
-    formula_scope_payload,
     scope_fingerprint,
-    scope_payload_with_fingerprint,
 )
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
@@ -71,7 +67,10 @@ def _formula_issue_codes(
         handle for handle in snapshot.handles if handle.evidence_id in output_ids
     ]
     answer = AnswerAttributor.compile(
-        raw_markdown="; ".join(f"Result {value_anchor(handle.alias, handle.display_value)}" for handle in handles),
+        raw_markdown="; ".join(
+            f"Result {value_anchor(handle.alias, handle.display_value)}"
+            for handle in handles
+        ),
         evidence=snapshot,
     )
     return {issue.code for issue in GuardianAgent().validate(answer).issues}
@@ -82,6 +81,22 @@ def _decimal_derivation_for_handles(handles) -> DecimalExpressionDerivationDraft
         expression="x0-x1",
         inputs=tuple(EvidenceDerivationInput(alias=handle.alias) for handle in handles),
     )
+
+
+def test_document_observation_uses_canonical_source_contract() -> None:
+    observation = EvidenceObservation(
+        source="document",
+        kind="observation",
+        label="Imported fact",
+        display_value="42",
+        locator="value",
+    )
+    draft = observation_to_evidence(observation, source_revision="document-v1")
+    assert draft.source == "document"
+    with pytest.raises(ValueError):
+        observation_to_evidence(
+            observation, source_revision="document-v1", source_override="unknown"
+        )
 
 
 def test_model_claim_constraints_do_not_change_source_proof_identity() -> None:
@@ -227,8 +242,6 @@ def test_unresolvable_derivation_is_rejected_without_partial_run_mutation() -> N
 
     assert run.freeze().evidence == ()
     assert run.freeze().formulas == ()
-
-
 
 
 def test_period_comparison_evidence_preserves_producer_scope_and_lineage() -> None:
@@ -417,6 +430,13 @@ def test_monthly_income_and_expense_trends_have_row_level_evidence_identity() ->
         assert by_locator[f"cash_flow.{index}.expense"].measure == "cash_flow_amount"
         assert by_locator[f"cash_flow.{index}.net"].measure == "cash_flow_amount"
     assert by_locator["cash_flow_summary.net_total"].numeric_value == Decimal("60.00")
+    months = by_locator["cash_flow_summary.month_count"]
+    assert months.numeric_value == Decimal("3")
+    assert months.unit == "month"
+    assert months.aggregation == "count"
+    assert months.metadata["is_partial"] is True
+    for field in ("income_total", "expense_total", "net_total"):
+        assert by_locator[f"cash_flow_summary.{field}"].metadata["is_partial"] is True
     assert "FORMULA_QUANTITY_IDENTITY_MISMATCH" not in _formula_issue_codes(
         observations,
         run_id="cash-flow-quantity-identity",
@@ -506,7 +526,7 @@ def test_category_period_comparison_materializes_ranked_change_evidence() -> Non
         "expense_breakdown.categories.dining.amount"
     ].numeric_value == Decimal("150")
     assert by_locator[
-        "expense_breakdown.categories.dining.share_pct"
+        "expense_breakdown.categories.dining.percentage"
     ].numeric_value == Decimal("30.0")
     assert by_locator[f"{base}.previous_amount"].numeric_value == Decimal("100")
     assert by_locator[f"{base}.change_amount"].numeric_value == Decimal("50")
@@ -678,8 +698,6 @@ def test_period_comparison_omits_undefined_rate_when_previous_total_is_zero() ->
     assert "income_breakdown.comparison.prev_total" in locators
     assert "income_breakdown.comparison.change_amount" in locators
     assert "income_breakdown.comparison.change_pct" not in locators
-
-
 
 
 def test_tool_extraction_publishes_only_drafts_with_deterministic_revision() -> None:
@@ -867,6 +885,45 @@ def test_attachment_keeps_replayable_derivation_without_materialized_output() ->
     assert draft.kind == "calculation"
     assert draft.locator == "metrics.expense_share"
     assert draft.derivation is not None
+
+
+@pytest.mark.parametrize("entity_scope", [None, "category:fitness"])
+def test_calculation_does_not_invent_ledger_subject(entity_scope) -> None:
+    source_scope = {
+        "ledger_id": "ledger-1",
+        "entity_scope": "ledger:ledger-1",
+        "start_date": "2026-07-01",
+        "end_date": "2026-09-30",
+    }
+    observation = EvidenceObservation(
+        source="calc",
+        kind="derived",
+        label="Category monthly average",
+        display_value="1,138.00 HKD/month",
+        numeric_value=Decimal("1138"),
+        unit="currency",
+        currency="HKD",
+        per_unit="month",
+        locator="monthly_average",
+        measure="cash_flow_amount",
+        entity_scope=entity_scope,
+        temporal_scope="2026-07-01/2026-09-30",
+        derivation={
+            "expression": "x0 / x1",
+            "inputs": ({"locator": "category_total"}, {"locator": "months"}),
+        },
+        metadata={
+            "scope_payload": source_scope,
+            "scope_fingerprint": scope_fingerprint(source_scope),
+        },
+    )
+    result = observation_to_evidence(observation, source_revision="actual-read")
+    assert result.quantity.entity_scope == entity_scope
+    assert result.quantity.semantic_key.entity_id == entity_scope
+    assert result.quantity.temporal_scope == "2026-07-01/2026-09-30"
+    assert result.metadata["scope_payload"] == source_scope
+    assert result.metadata["scope_fingerprint"] == scope_fingerprint(source_scope)
+    assert result.derivation.expression == "x0 / x1"
 
 
 def test_attachment_owns_tool_identity_and_evidence() -> None:
@@ -1320,3 +1377,67 @@ async def test_runtime_tool_error_keeps_exception_detail_internal() -> None:
     assert output["error"] is True
     assert "field" not in str(output)
     assert outcome.internal_error_type == "InvalidStageDraftError"
+
+
+@pytest.mark.parametrize(
+    "raw, supplied, expected", [(42, None, 1.0), (41, None, None), (42, 0.6, 0.6)]
+)
+def test_source_value_confidence_requires_an_exact_match(raw, supplied, expected):
+    output = attach_tool_evidence(
+        "ledger_value",
+        {"amount": raw},
+        ToolEvidenceSpec(extractors=(lambda _: [EvidenceObservation(
+            source="ledger", kind="metric", label="Amount", display_value="42 HKD",
+            numeric_value=Decimal("42"), currency="HKD", unit="currency",
+            locator="amount", confidence=supplied,
+        )],)),
+    )
+    evidence = output["evidence"][0]
+    assert evidence["confidence"] == expected
+    assert (evidence["metadata"].get("confidence_basis") == "source_value_match") == (
+        raw == 42 and supplied is None
+    )
+
+
+@pytest.mark.parametrize(
+    "source_amount, declared_share, expression, expected",
+    [(1800, "7.2", "x0/x1*100", 1.0),
+     (1801, "7.2", "x0/x1*100", None),
+     (1800, "8", "x0/x1*100", None),
+     (1800, "7.2", "7.2", None)],
+)
+def test_derived_confidence_checks_source_operands_without_a_duplicate_result_field(
+    source_amount, declared_share, expression, expected,
+):
+    from vestry.attribution.tool_evidence import (
+        DerivationInputObservation,
+        VerifiableDerivationObservation,
+    )
+
+    observations = [
+        EvidenceObservation(
+            source="ledger", kind="metric", label=key, display_value=f"{value} HKD",
+            numeric_value=Decimal(value), unit="currency", currency="HKD", locator=key,
+        )
+        for key, value in (("category_amount", "1800"), ("total_amount", "25000"))
+    ]
+    observations.append(EvidenceObservation(
+        source="calc", kind="derived", label="Allocation share",
+        display_value=f"{declared_share}%", numeric_value=Decimal(declared_share),
+        unit="percent", locator="calculated_share",
+        derivation=VerifiableDerivationObservation(
+            expression=expression,
+            inputs=(DerivationInputObservation(locator="category_amount"),
+                    DerivationInputObservation(locator="total_amount")),
+        ),
+    ))
+    output = attach_tool_evidence(
+        "budget_get_plan", {"category_amount": source_amount, "total_amount": 25000},
+        ToolEvidenceSpec(extractors=(lambda _: observations,)),
+    )
+    derived = output["evidence"][-1]
+    assert derived["confidence"] == expected
+    assert derived["metadata"].get("confidence_basis") == (
+        "source_calculation_match" if expected else None
+    )
+    assert "calculated_share" not in output

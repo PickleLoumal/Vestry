@@ -121,10 +121,6 @@ export function PrivacyDiagnosticsPage() {
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-6">
           <header className="mb-2">
             <h1 className="text-2xl font-medium tracking-[-0.03em]">Privacy and diagnostics</h1>
-            <p className="mt-2 text-sm leading-6 text-zinc-500">
-              Your ledger and uploaded files are stored on this Mac. Cloud-dependent features only
-              send the data needed to provide the request you choose to make.
-            </p>
           </header>
 
           <section className={`${GROUPED_FORM_SURFACE_CLASS} ${GROUPED_FORM_DIVIDER_CLASS}`}>
@@ -138,7 +134,7 @@ export function PrivacyDiagnosticsPage() {
             />
             <SettingRow
               title="Send crash reports"
-              description="Share detailed errors linked to your account ID and username, including operation history, API failures, file paths, and stack traces. Credentials, request bodies, local variables, screenshots, and minidumps are excluded."
+              description="Share detailed errors, runtime execution traces, and structured diagnostic logs linked to your account. Includes tool names, call IDs, model usage, timings, file paths, and stack traces. Credentials, request bodies, local variables, screenshots, and minidumps are excluded."
               checked={preferences.crashReports}
               onCheckedChange={(crashReports) =>
                 setPreferences((current) => ({ ...current, crashReports }))

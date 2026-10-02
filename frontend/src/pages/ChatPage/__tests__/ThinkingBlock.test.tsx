@@ -249,6 +249,38 @@ describe('ThinkingBlock', () => {
     expect(screen.queryByText('Analysis command completed.')).not.toBeInTheDocument()
   })
 
+  it('distinguishes failed result validation from a successful process exit', async () => {
+    const user = userEvent.setup()
+    render(
+      <ToolActivityRow
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Completed analysis_exec',
+          metadata: { tool: 'analysis_exec', status: 'error' },
+        }}
+        details={{
+          status: 'error',
+          arguments: { cmd: 'python3 calc.py' },
+          output: {
+            status: 'failed',
+            command: 'python3 calc.py',
+            stdout: { text: '' },
+            stderr: { text: '' },
+            exit_code: 0,
+            error_code: 'analysis_result_invalid',
+            error_message: "derivation input 'aug_gift' is not bound or a result key",
+          },
+        }}
+      />
+    )
+    await user.click(screen.getByRole('button', { name: /analysis_exec/ }))
+    expect(screen.getByText('Command completed; result validation failed')).toBeVisible()
+    expect(screen.getByText("derivation input 'aug_gift' is not bound or a result key")).toBeVisible()
+    expect(screen.queryByText('No output')).not.toBeInTheDocument()
+    expect(screen.queryByText('Exit code 0')).not.toBeInTheDocument()
+  })
+
   it('renders grouped financial indicators through the standard table and MoneyParts', async () => {
     const user = userEvent.setup()
     render(

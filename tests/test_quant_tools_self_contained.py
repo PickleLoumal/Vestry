@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
@@ -151,7 +152,7 @@ def test_quant_balance_contract_accepts_installment_commitments() -> None:
     assert materialized["summary"] == "Checking balance"
     evidence = materialized["evidence"]
     commitment = next(
-        item for item in evidence if item["label"] == "Installment Commitments"
+        item for item in evidence if item["label"] == "Outstanding installments (all due dates)"
     )
     assert commitment["locator"] == (
         "balance.financial_structure.installment_commitments"
@@ -374,7 +375,7 @@ async def test_balance_default_includes_aggregate_financial_structure() -> None:
     commitment = next(
         item
         for item in result["evidence"]
-        if item["label"] == "Installment Commitments"
+        if item["label"] == "Outstanding installments (all due dates)"
     )
     assert commitment["quantity"]["decimal_value"] == "8000.0"
     assert commitment["quantity"]["currency"] == "HKD"
@@ -607,7 +608,7 @@ async def test_expense_tool_compares_calendar_month_to_aligned_trailing_average(
     assert dining["change_pct"] == 50.0
     assert dining["trailing_average"] == 130.0
     assert dining["change_from_trailing_average"] == 170.0
-    assert dining["change_from_trailing_average_pct"] == 130.77
+    assert dining["change_from_trailing_average_pct"] == Decimal(170) / 130 * 100
     assert [row["amount"] for row in dining["trailing_periods"]] == [
         200.0,
         100.0,
@@ -644,11 +645,29 @@ async def test_balance_tool_marks_point_in_time_claim_limit() -> None:
     )
 
     assert out["claim_constraints"] == [
-        "This result is one point-in-time balance observation.",
+        "Balance fields are point-in-time observations.",
         (
             "Do not claim net-worth growth, decline, or income conversion into net "
             "worth unless another dated net-worth observation with the same scope "
             "is available."
+        ),
+        (
+            "Installment commitments cover all outstanding installments, "
+            "not amounts due in a particular payment window."
+        ),
+        (
+            "Cash assets aggregate asset accounts classified as cash; "
+            "this is not an inventory of physical notes and coins."
+        ),
+        (
+            "Liquid assets include positive asset accounts classified as cash, "
+            "marketable, unclassified or unset; restricted and illiquid assets "
+            "and credit-card credit balances are excluded."
+        ),
+        (
+            "Classification determines ledger inclusion, not actual withdrawal "
+            "terms, fees or access. Unclassified means those liquidity properties "
+            "are unknown; account names do not establish them."
         ),
     ]
 
@@ -663,25 +682,31 @@ async def test_cashflow_tool_publishes_monthly_and_window_net_evidence() -> None
     out = _materialize("quant_get_cashflow", out)
 
     assert out["cash_flow_summary"] == {
-        "income_total": 20_000.0,
-        "expense_total": 12_800.0,
-        "net_total": 7_200.0,
+        "income_total": "20000.0",
+        "expense_total": "12800.0",
+        "net_total": "7200.0",
         "month_count": 2,
+        "monthly_average": {"income": "10000.0", "expense": "6400.0", "net": "3600.0"},
     }
     evidence_by_label = {item["label"]: item for item in out["evidence"]}
+    average = evidence_by_label["Average Monthly Expense"]
+    assert average["quantity"]["per_unit"] == "month"
+    assert average["quantity"]["decimal_value"] == "6400.0"
+    assert average["derivation"]["expression"] == "x0 / x1"
     assert (
         evidence_by_label["Monthly Net Cash Flow: 2026-01"]["display_value"]
-        == "USD 4,000.00"
+        == "4,000.00 USD"
     )
     assert evidence_by_label["Cash Flow Window Net"]["display_value"] == (
-        "USD 7,200.00"
+        "7,200.00 USD"
     )
-    assert out["claim_constraints"] == [
-        (
-            "Cash flow can establish income, expense, and net-saving changes; it "
-            "cannot by itself establish a change in net worth."
-        )
-    ]
+    assert any(
+        "cannot by itself establish a change in net worth" in rule
+        for rule in out["claim_constraints"]
+    )
+    assert any(
+        "not a completeness assessment" in rule for rule in out["claim_constraints"]
+    )
 
 
 @pytest.mark.asyncio
@@ -734,7 +759,7 @@ async def test_empty_cashflow_emits_availability_without_zero_facts() -> None:
 
     assert out["health"]["status"] == "empty"
     assert out["availability"] == "empty"
-    assert out["summary_text"] == "No ledger records were available for this analysis."
+    assert "query succeeded with no recorded activity" in out["summary_text"]
     assert [item["label"] for item in out["evidence"]] == ["Data availability"]
     assert out["evidence"][0]["display_value"] == "Empty"
     assert out["evidence"][0]["quantity"] is None
@@ -759,7 +784,7 @@ async def test_missing_account_snapshot_returns_normalized_empty_envelope() -> N
 
 
 @pytest.mark.asyncio
-async def test_zero_filled_cashflow_without_transactions_is_empty() -> None:
+async def test_zero_filled_cashflow_is_available_recorded_activity() -> None:
     from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
 
     class _ZeroFilledRepo(_StubSqlRepo):
@@ -786,9 +811,23 @@ async def test_zero_filled_cashflow_without_transactions_is_empty() -> None:
     ]({"months": 3})
     result = _materialize("quant_get_cashflow", result)
 
-    assert result["availability"] == "empty"
-    assert result["health"]["status"] == "empty"
-    assert [item["label"] for item in result["evidence"]] == ["Data availability"]
+    assert result["availability"] == "available"
+    assert result["health"]["status"] == "healthy"
+    assert result["health"]["user_action_required"] is None
+    quantities = [item for item in result["evidence"] if item["quantity"] is not None]
+    amounts = [
+        item for item in quantities if item["quantity"]["dimension"] == "currency"
+    ]
+    assert len(amounts) == 15  # Three months, window totals and monthly averages.
+    assert all(Decimal(item["quantity"]["decimal_value"]) == 0 for item in amounts)
+    months = next(
+        item
+        for item in quantities
+        if item["locator"] == "cash_flow_summary.month_count"
+    )
+    assert months["quantity"]["decimal_value"] == "3"
+    assert months["quantity"]["canonical_unit"] == "month"
+    assert all("Runway" not in item["label"] for item in result["evidence"])
 
 
 @pytest.mark.asyncio
@@ -799,7 +838,7 @@ async def test_zero_filled_cashflow_without_transactions_is_empty() -> None:
         ("quant_get_income", "total_income", "sources"),
     ],
 )
-async def test_empty_flow_breakdown_has_typed_empty_availability(
+async def test_empty_flow_breakdown_preserves_available_recorded_zero(
     tool_name: str,
     total_key: str,
     list_key: str,
@@ -845,6 +884,20 @@ async def test_empty_flow_breakdown_has_typed_empty_availability(
     ]({"as_of": "2026-07-31"})
     result = _materialize(tool_name, result)
 
-    assert result["availability"] == "empty"
-    assert result["health"]["status"] == "empty"
-    assert [item["label"] for item in result["evidence"]] == ["Data availability"]
+    assert result["availability"] == "available"
+    assert result["health"]["status"] == "healthy"
+    assert result["health"]["user_action_required"] is None
+    totals = [item for item in result["evidence"] if item["quantity"] is not None]
+    assert len(totals) == 1
+    breakdown = (
+        "expense_breakdown" if tool_name == "quant_get_expenses" else "income_breakdown"
+    )
+    assert totals[0]["locator"] == f"{breakdown}.{total_key}"
+    assert totals[0]["quantity"]["decimal_value"] == "0.0"
+    assert totals[0]["display_value"] == "0.00 HKD"
+
+    # An unavailable source must not turn a placeholder zero into evidence.
+    from vestry.agents.quant.evidence import extract_quant_evidence
+
+    unavailable = {**result, "health": {"status": "unavailable"}}
+    assert extract_quant_evidence(unavailable) == []

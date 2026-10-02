@@ -94,18 +94,6 @@ export function formatGoalDecimalValue(
   if (value == null) return null
   const formatted = formatGoalDecimalExact(value)
   if (formatted === null) return null
-  if (unit && /^[A-Z]{3}$/.test(unit)) {
-    const symbol = new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: unit,
-      currencyDisplay: 'symbol',
-    })
-      .formatToParts(0)
-      .find((part) => part.type === 'currency')?.value
-    const negative = formatted.startsWith('-')
-    const unsigned = negative ? formatted.slice(1) : formatted
-    return `${negative ? '-' : ''}${symbol ?? `${unit} `}${unsigned}`
-  }
   if (unit === 'percent') return `${formatted}%`
   if (unit === 'months') return `${formatted} ${options.monthsLabel ?? 'months'}`
   return unit ? `${formatted} ${unit}` : formatted

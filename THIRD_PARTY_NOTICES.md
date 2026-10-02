@@ -5,7 +5,7 @@ Vestry is licensed under the GNU Affero General Public License v3.0 (see [LICENS
 The desktop and server distributions bundle or depend on third-party software.
 The most license-relevant dependencies are listed below. This list covers the
 packages that drive Vestry's licensing posture; the full dependency tree is
-declared in `requirements.txt`, `pyproject.toml`, `frontend/package.json`, and
+declared in `desktop/requirements-runtime.lock`, `pyproject.toml`, `frontend/package.json`, and
 `desktop/package.json`.
 
 ## Copyleft dependencies (drive the AGPL choice)
@@ -22,8 +22,7 @@ project accordingly.
 
 | Component | License | Notes |
 |-----------|---------|-------|
-| PostgreSQL (embedded via `pgembed`; legacy `pgserver` on older Python) | PostgreSQL License | Local ledger + RAG database |
-| pgvector | PostgreSQL License | Vector similarity extension |
+| PostgreSQL (embedded via `pgembed`) | PostgreSQL License | Local ledger + runtime database |
 | CPython (python-build-standalone) | PSF License | Sidecar interpreter |
 | Electron | MIT | Desktop shell |
 | Chromium (via Electron) | BSD-style | Renderer |
@@ -38,7 +37,6 @@ project accordingly.
 | SQLAlchemy, asyncpg, alembic | MIT / PostgreSQL-style |
 | Riskfolio-Lib | BSD-3-Clause |
 | numpy, scipy | BSD-3-Clause |
-| chromadb | Apache-2.0 |
 | langchain-core | MIT |
 | React, Vite, TanStack Query | MIT |
 | electron-builder, electron-updater | MIT |
@@ -54,9 +52,16 @@ runtime dependency; the exact files and applied invariants are recorded in
 | Project | Revision | License |
 |---------|----------|---------|
 | OpenAI Codex (runtime base) | `65ae4c26e088913176a50d6daeb742d00942caee` | Apache-2.0 |
-| OpenAI Codex (context compaction parity) | `95637f7056835fea66bdd0044414af480fc0fd74` | Apache-2.0 |
+| OpenAI Codex (context compaction parity) | `70b465323282e51b8843c6801b72359e6fa32e94` | Apache-2.0 |
 | xAI grok-build | `3af4d5d39897855bdcc74f23e690024a5dc05573` | Apache-2.0 |
 | NousResearch Hermes Agent | `8967e73e67838c8a67cc412e9c8eb9d791cc1f20` | MIT |
+
+Memory V2 ports the lifecycle and SQL from OpenAI Codex revision
+`1cc7e2361237ce7244430ee1d581c77f95c57ac8` (2026-09-28), copyright OpenAI.
+Its templates are copied unchanged; exact source paths and checksums are in
+`vestry/memories/UPSTREAM.json`. The Apache-2.0 license is distributed at
+`vestry/memories/LICENSE-Codex`. The Python implementation maps Codex's local
+thread storage to Vestry's authenticated runtime history and provider configuration.
 
 ## CSV import design references
 
@@ -75,7 +80,7 @@ isolated adapters.
 ## API services (not bundled; user-provided credentials)
 
 The desktop app operates BYOK (bring your own key). Outbound calls to xAI,
-Google Gemini, Voyage AI, and market data providers are made with the user's
+Google Gemini, Z.ai, DeepSeek, Qwen, and market data providers are made with the user's
 own credentials, subject to those providers' terms of service. No third-party
 service code is redistributed for these integrations beyond their permissively
-licensed SDKs (`xai-sdk`, `voyageai`).
+licensed SDKs.

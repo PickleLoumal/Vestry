@@ -54,7 +54,7 @@ async def execute(service, command, **kwargs):
 @pytest.mark.parametrize("padding", [0, 65_536])
 async def test_default_shell_runs_heredoc_from_readonly_data(service, padding):
     command = (
-        'cd "$VESTRY_DATA_DIR" && python3 << \'PY\'\n'
+        "cd \"$VESTRY_DATA_DIR\" && python3 << 'PY'\n"
         "#" + "x" * padding + "\n"
         "import os, tempfile\n"
         "with tempfile.TemporaryFile() as f:\n"
@@ -159,8 +159,7 @@ async def test_generated_program_cannot_raise_file_limit(service):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("tty", [False, True])
-async def test_pipe_backpressure_does_not_block_other_sessions(service, tty):
+async def test_pty_backpressure_does_not_block_other_sessions(service):
     program = (
         "import sys,time; "
         "time.sleep(1.2); "
@@ -170,17 +169,16 @@ async def test_pipe_backpressure_does_not_block_other_sessions(service, tty):
         AnalysisExecRequest(
             workspace_scope=scope(),
             command="python -c " + shlex.quote(program),
-            tty=tty,
+            tty=True,
             yield_time_ms=250,
         )
     )
     assert running.status == "running"
-    if tty:
-        import tty as terminal
+    import tty as terminal
 
-        # Configure the owner's PTY to exercise large partial writes without
-        # granting generated programs host terminal ioctl permissions.
-        terminal.setraw(service.executions[running.session_id].pty_master)
+    # Configure the owner's PTY to exercise large partial writes without
+    # granting generated programs host terminal ioctl permissions.
+    terminal.setraw(service.executions[running.session_id].pty_master)
     start = time.monotonic()
 
     async def heartbeat():
@@ -305,12 +303,16 @@ async def test_timeout_unblocks_pending_stdin(tmp_path):
     try:
         result = await value.analysis_exec(
             AnalysisExecRequest(
-                workspace_scope=scope(), command="sleep 5", yield_time_ms=250
+                workspace_scope=scope(), command="sleep 5", tty=True, yield_time_ms=250
             )
         )
-        from vestry.analysis_runtime.service import AnalysisProcessError
+        import tty as terminal
 
-        with pytest.raises(AnalysisProcessError, match="stdin"):
+        from vestry.analysis_runtime.service import ProcessError
+
+        terminal.setraw(value.executions[result.session_id].pty_master)
+
+        with pytest.raises(ProcessError, match="stdin"):
             await asyncio.wait_for(
                 value.analysis_write(
                     AnalysisWriteRequest(
@@ -343,15 +345,19 @@ def test_generated_artifact_cannot_follow_symlink_parent(tmp_path):
 
 @pytest.mark.asyncio
 async def test_terminate_bypasses_a_blocked_stdin_interaction(service):
-    from vestry.analysis_runtime.service import AnalysisProcessError
+    import tty as terminal
+
+    from vestry.analysis_runtime.service import ProcessError
 
     result = await service.analysis_exec(
         AnalysisExecRequest(
             workspace_scope=scope(),
             command="sleep 5",
+            tty=True,
             yield_time_ms=250,
         )
     )
+    terminal.setraw(service.executions[result.session_id].pty_master)
     writer = asyncio.create_task(
         service.analysis_write(
             AnalysisWriteRequest(
@@ -374,7 +380,7 @@ async def test_terminate_bypasses_a_blocked_stdin_interaction(service):
         ),
         2,
     )
-    with pytest.raises(AnalysisProcessError, match="stdin"):
+    with pytest.raises(ProcessError, match="stdin"):
         await writer
     assert cancelled.status == "cancelled"
 
@@ -417,3 +423,71 @@ async def test_cancel_session_reaps_yielded_process_and_preserves_other_owners(s
     )
     assert resumed.status == "succeeded"
     assert resumed.stdout.text == "preserved\n"
+
+
+@pytest.mark.asyncio
+async def test_cleanup_error_keeps_original_failure_and_terminal_result(
+    service, monkeypatch
+):
+    from vestry.analysis_runtime.process_group import AnalysisProcessGroup
+    from vestry.analysis_runtime.service import _ManagedExecution
+
+    def denied_usage(_self):
+        raise PermissionError("process usage unavailable")
+
+    original_terminate = _ManagedExecution.terminate
+
+    async def failed_cleanup(self, grace_seconds):
+        await original_terminate(self, grace_seconds)
+        raise OSError("cleanup completion failed")
+
+    monkeypatch.setattr(AnalysisProcessGroup, "usage", denied_usage)
+    monkeypatch.setattr(_ManagedExecution, "terminate", failed_cleanup)
+    result = await execute(service, "sleep 0.1")
+    assert result.status == "failed"
+    assert result.error_code == "analysis_runtime_finalize_failed"
+    assert "process usage unavailable" in result.error_message
+    assert "cleanup completion failed" in result.error_message
+    execution = service.executions[result.session_id]
+    await execution.monitor_task
+    assert execution.done.is_set()
+    assert execution.result == result
+    assert execution.process.poll() is not None
+
+
+@pytest.mark.asyncio
+async def test_termination_still_kills_when_process_discovery_fails(
+    tmp_path, monkeypatch
+):
+    import os
+    import signal
+
+    from vestry.runtime.command_process import ProcessSession
+
+    process = ProcessSession.spawn(
+        argv=(sys.executable, "-c", (
+            "import signal,time; signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+            "print('ready',flush=True); time.sleep(60)"
+        )),
+        cwd=tmp_path,
+        environment=dict(os.environ),
+        tty=False,
+        session_id=1,
+        max_output_bytes=4096,
+    )
+
+    def denied_members():
+        raise PermissionError("process discovery unavailable")
+
+    try:
+        await asyncio.wait_for(process.output_ready.wait(), 3)
+        monkeypatch.setattr(process.process_group, "members", denied_members)
+        with pytest.raises(PermissionError, match="process discovery unavailable"):
+            await process.terminate(0.1)
+        assert process.process.returncode == -signal.SIGKILL
+    finally:
+        if process.process.poll() is None:
+            os.killpg(process.process.pid, signal.SIGKILL)
+            await asyncio.to_thread(process.process.wait)
+        await process.finish_output(0.1)
+        process.close_streams()

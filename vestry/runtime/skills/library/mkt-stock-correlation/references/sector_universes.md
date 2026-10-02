@@ -58,9 +58,7 @@ Use `analysis_exec` with current-turn
 - examine lead-lag relationships as exploratory, not causal; and
 - create a heatmap or clustering artifact when requested.
 
-Read every series through `$VESTRY_DATA_DIR` and publish each coefficient or
-diagnostic through `$VESTRY_RESULTS_PATH` with window, pair identity, precision, rounding,
-and comparison scope. The runtime binds the complete inherited data manifest and execution receipt.
+Use `analysis_exec` under its tool contract to publish each coefficient or diagnostic with its window, pair identity, and comparison scope.
 
 A peer universe that is too sparse, stale, or inconsistently aligned should
 produce partial or unavailable results rather than padded comparisons.

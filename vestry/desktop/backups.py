@@ -44,7 +44,7 @@ _SALT_BYTES = 16
 _NONCE_BYTES = 12
 _TAG_BYTES = 16
 _CHUNK_BYTES = 1024 * 1024
-_PORTABLE_PATHS = ("provider_credential_key", "uploads", "automations")
+_PORTABLE_PATHS = ("provider_credential_key", "uploads", "automations", "memory")
 
 
 class DesktopBackupError(RuntimeError):
@@ -645,7 +645,7 @@ def _current_migration_heads(
     return {line.strip() for line in raw.splitlines() if line.strip()}
 
 
-def _pending_rag_data_migrations(
+def _pending_runtime_data_migrations(
     postgres: EmbeddedPostgres,
     runtime: PostgresRuntime,
 ) -> bool:
@@ -692,7 +692,7 @@ def backup_before_pending_migrations(
     ledger_current = _current_migration_heads(
         postgres, runtime
     ) == _target_migration_heads(root)
-    if ledger_current and not _pending_rag_data_migrations(postgres, runtime):
+    if ledger_current and not _pending_runtime_data_migrations(postgres, runtime):
         return None
     snapshot = create_snapshot(
         home,

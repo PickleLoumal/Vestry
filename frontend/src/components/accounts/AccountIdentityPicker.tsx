@@ -1,32 +1,17 @@
 import { formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
-import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
-import { AccountPreviewCard } from '@/components/accounts/AccountPreviewCard'
+import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
 import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestrySelectionOption'
-import { useAccountPreview } from '@/components/accounts/accountPreviewApi'
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import type { AccountOption } from '@/components/transactions/types'
 import { Button } from '@/components/ui/Button'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import {
-  VestrySelectionMenuCascade,
   VestrySelectionMenuContent,
   VestrySelectionMenuSearchInput,
 } from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
 import { HugeiconsIcon } from '@hugeicons/react'
-import {
-  type ComponentProps,
-  type MouseEvent,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-} from 'react'
-
-type PreviewTarget = {
-  account: AccountOption
-  top: number
-}
+import { type ComponentProps, useState } from 'react'
 
 export function uniqueRealAssetAccounts(
   groups: Array<AccountOption[] | undefined>,
@@ -41,7 +26,6 @@ export function uniqueRealAssetAccounts(
 }
 
 export function AccountIdentityMenuContent({
-  open,
   value,
   accounts,
   onSelect,
@@ -52,7 +36,6 @@ export function AccountIdentityMenuContent({
   searchable = false,
   onCloseAutoFocus,
 }: {
-  open: boolean
   value: string
   accounts: AccountOption[]
   onSelect: (account: AccountOption) => void
@@ -75,48 +58,6 @@ export function AccountIdentityMenuContent({
             .includes(normalizedSearch)
         )
       : accounts
-  const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null)
-  const menuBodyRef = useRef<HTMLDivElement | null>(null)
-  const previewCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const previewQuery = useAccountPreview(previewTarget?.account.id ?? '', open && !!previewTarget)
-
-  const cancelPreviewClose = useCallback(() => {
-    if (previewCloseTimerRef.current !== null) {
-      clearTimeout(previewCloseTimerRef.current)
-      previewCloseTimerRef.current = null
-    }
-  }, [])
-
-  const schedulePreviewClose = useCallback(() => {
-    cancelPreviewClose()
-    previewCloseTimerRef.current = setTimeout(() => {
-      previewCloseTimerRef.current = null
-      setPreviewTarget(null)
-    }, 140)
-  }, [cancelPreviewClose])
-
-  const showPreview = useCallback(
-    (account: AccountOption, row: HTMLButtonElement) => {
-      cancelPreviewClose()
-      const bodyRect = menuBodyRef.current?.getBoundingClientRect()
-      const rowRect = row.getBoundingClientRect()
-      setPreviewTarget({
-        account,
-        top: bodyRect ? rowRect.top - bodyRect.top : row.offsetTop,
-      })
-    },
-    [cancelPreviewClose]
-  )
-
-  useEffect(() => {
-    if (!open) {
-      cancelPreviewClose()
-      setPreviewTarget(null)
-    }
-  }, [cancelPreviewClose, open])
-
-  useEffect(() => () => cancelPreviewClose(), [cancelPreviewClose])
-
   return (
     <VestrySelectionMenuContent
       align="start"
@@ -129,11 +70,9 @@ export function AccountIdentityMenuContent({
       }}
       onWheelCapture={(event) => event.stopPropagation()}
       onTouchMoveCapture={(event) => event.stopPropagation()}
-      onMouseEnter={cancelPreviewClose}
-      onMouseLeave={schedulePreviewClose}
       className={cn('w-[210px] overflow-visible pt-1 pb-1', className)}
     >
-      <div ref={menuBodyRef} className="relative flex max-h-72 flex-col">
+      <div className="flex max-h-72 flex-col">
         {searchable && (
           <VestrySelectionMenuSearchInput
             value={search}
@@ -141,15 +80,12 @@ export function AccountIdentityMenuContent({
             aria-label="Search accounts"
             onChange={(event) => {
               setSearch(event.target.value)
-              cancelPreviewClose()
-              setPreviewTarget(null)
             }}
           />
         )}
         <div
           data-testid={listTestId}
           className="-mx-3 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-1 scrollbar-hide"
-          onScroll={() => setPreviewTarget(null)}
         >
           {filteredAccounts.length === 0 ? (
             <p className="px-0.5 py-1.5 text-center text-[12px] text-zinc-400">{emptyMessage}</p>
@@ -164,34 +100,12 @@ export function AccountIdentityMenuContent({
                   disabled={accountDisabled}
                   title={accountDisabled ? 'Already selected as source' : undefined}
                   selected={account.id === value}
-                  active={previewTarget?.account.id === account.id}
-                  onMouseEnter={(event: MouseEvent<HTMLButtonElement>) =>
-                    showPreview(account, event.currentTarget)
-                  }
                   onSelect={() => onSelect(account)}
                 />
               )
             })
           )}
         </div>
-        {previewTarget ? (
-          <VestrySelectionMenuCascade
-            side="right"
-            style={{ top: previewTarget.top }}
-            className="w-[280px] pt-1 pb-1"
-            aria-label={`${previewTarget.account.name} preview`}
-            onMouseEnter={cancelPreviewClose}
-            onMouseLeave={schedulePreviewClose}
-          >
-            <AccountPreviewCard
-              preview={previewQuery.data}
-              labelSnapshot={previewTarget.account.name}
-              unavailable={previewQuery.isError && !previewQuery.data}
-              unavailableDescription="Account preview is temporarily unavailable."
-              pending={previewQuery.isFetching && !previewQuery.data}
-            />
-          </VestrySelectionMenuCascade>
-        ) : null}
       </div>
     </VestrySelectionMenuContent>
   )
@@ -253,7 +167,7 @@ export function AccountIdentityPicker({
         >
           {selected ? (
             <span className="flex min-w-0 flex-1 items-center gap-1.5 text-left">
-              <AccountNetworkMark account={selected} />
+              <AccountCardThumbnail account={selected} width={20} />
               <span className="min-w-0 truncate text-left text-zinc-900">{selected.name}</span>
               {selectedMaskedLast4 ? (
                 <span className="shrink-0 text-[11px] tabular-nums text-zinc-400">
@@ -276,7 +190,6 @@ export function AccountIdentityPicker({
         </Button>
       </PopoverTrigger>
       <AccountIdentityMenuContent
-        open={open}
         value={value}
         accounts={accounts}
         emptyMessage={emptyMessage}

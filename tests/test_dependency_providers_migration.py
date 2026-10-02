@@ -13,13 +13,9 @@ from vestry.presentation.dependencies import providers
 
 
 def _clear_provider_caches() -> None:
-    providers._get_memory_services.cache_clear()
-    providers.get_goal_prompt_service.cache_clear()
+    providers.get_runtime_store.cache_clear()
+    providers.get_memories.cache_clear()
     providers.get_guardian_agent.cache_clear()
-    providers.get_knowledge_store.cache_clear()
-    providers.get_context_retrieval_service.cache_clear()
-    providers.get_memory_extractor.cache_clear()
-    providers.get_onboarding_service.cache_clear()
     providers._get_tool_definition_registry.cache_clear()
     providers.get_vestry_loop.cache_clear()
     providers.get_turn_coordinator.cache_clear()
@@ -28,7 +24,7 @@ def _clear_provider_caches() -> None:
     providers.get_tool_permission_store.cache_clear()
     providers.get_provider_registry.cache_clear()
     providers.get_session_history_service.cache_clear()
-    providers.get_session_read_state_service.cache_clear()
+    providers.get_session_read_state_store.cache_clear()
     providers.get_analysis_workspace_service.cache_clear()
     providers.get_web_search_client.cache_clear()
 
@@ -52,37 +48,17 @@ def test_attribution_evaluator_is_disabled_by_default_for_chat_runtime():
     assert Settings.model_fields["attribution_evaluator_enabled"].default is False
 
 
-def test_memory_composition_reuses_one_curated_service() -> None:
+def test_runtime_composition_has_one_owner_without_rag() -> None:
     _clear_provider_caches()
-    memory = SimpleNamespace(attach_curated_memory_service=Mock())
-    curated = SimpleNamespace(name="curated-memory")
-    settings = SimpleNamespace(
-        default_user_id="owner-1",
-        use_curated_memory=True,
-        use_tiered_memory=True,
-    )
+    runtime = SimpleNamespace()
     try:
         with (
-            patch("vestry.config.get_settings", return_value=settings),
-            patch(
-                "vestry.infrastructure.rag.MemoryService",
-                return_value=memory,
-            ) as memory_cls,
-            patch(
-                "vestry.infrastructure.rag.curated.CuratedMemoryService",
-                return_value=curated,
-            ) as curated_cls,
+            patch("vestry.config.get_settings", return_value=SimpleNamespace(default_user_id="owner-1")),
+            patch("vestry.infrastructure.runtime_store.RuntimeStore", return_value=runtime) as runtime_cls,
         ):
-            assert providers.get_memory_service() is memory
-            assert providers.get_curated_memory_service() is curated
-            assert providers.get_memory_service() is memory
-
-        memory_cls.assert_called_once_with(
-            default_user_id="owner-1",
-            use_curated_memory=True,
-        )
-        curated_cls.assert_called_once_with(memory_service=memory)
-        memory.attach_curated_memory_service.assert_called_once_with(curated)
+            assert providers.get_runtime_store() is runtime
+            assert providers.get_runtime_store() is runtime
+        runtime_cls.assert_called_once_with(default_user_id="owner-1")
     finally:
         _clear_provider_caches()
 
@@ -123,7 +99,7 @@ def test_production_tool_registry_requires_feature_owners(
                 get_quant_agent=Mock(return_value=SimpleNamespace()),
                 get_market_data_engine=Mock(return_value=SimpleNamespace()),
                 get_proposal_service=Mock(return_value=SimpleNamespace()),
-                get_curated_memory_service=Mock(return_value=None),
+                get_memories=Mock(return_value=SimpleNamespace()),
                 get_dream_consolidation_service=Mock(return_value=dream_owner),
                 get_automation_service=Mock(return_value=automation_owner),
             ),
@@ -134,32 +110,21 @@ def test_production_tool_registry_requires_feature_owners(
         _clear_provider_caches()
 
 
-def test_memory_extractor_creation_does_not_read_a_stale_model_property() -> None:
+def test_native_memory_composition_uses_canonical_history_and_configuration(tmp_path) -> None:
     _clear_provider_caches()
-    extractor = SimpleNamespace()
-    settings = SimpleNamespace(
-        use_curated_memory=True,
-        extract_memories_enabled=True,
-    )
+    from vestry.memories.config import MemoryConfig
+    runtime, registry, native = SimpleNamespace(), SimpleNamespace(), SimpleNamespace()
+    config = MemoryConfig(dedicated_tools=True)
     try:
         with (
-            patch("vestry.config.get_settings", return_value=settings),
-            patch.object(
-                providers,
-                "get_curated_memory_service",
-                return_value=SimpleNamespace(),
-            ),
-            patch.object(
-                providers,
-                "get_provider_registry",
-                return_value=SimpleNamespace(),
-            ),
-            patch(
-                "vestry.runtime.post_turn.memory_extractor.PostTurnMemoryExtractor",
-                return_value=extractor,
-            ),
+            patch("vestry.config.get_settings", return_value=SimpleNamespace(memory_root=str(tmp_path), memories=config)),
+            patch.object(providers, "get_runtime_store", return_value=runtime),
+            patch.object(providers, "get_provider_registry", return_value=registry),
+            patch("vestry.memories.service.Memories", return_value=native) as owner,
         ):
-            assert providers.get_memory_extractor() is extractor
+            assert providers.get_memories() is native
+            assert providers.get_memories() is native
+        owner.assert_called_once_with(root=tmp_path, runtime=runtime, control=ANY, providers=registry, config=config)
     finally:
         _clear_provider_caches()
 
@@ -171,6 +136,10 @@ def test_composition_root_exposes_no_legacy_graph_factories() -> None:
         "get_graph_runtime_service",
         "get_langgraph_chat_service",
         "LangGraphChatServiceDep",
+        "get_curated_memory_service",
+        "get_memory_extractor",
+        "get_context_retrieval_service",
+        "get_knowledge_store",
     ):
         assert not hasattr(providers, name)
 
@@ -178,22 +147,21 @@ def test_composition_root_exposes_no_legacy_graph_factories() -> None:
 def test_get_vestry_loop_builds_runtime_from_production_services():
     _clear_provider_caches()
     try:
-        retrieval_service = SimpleNamespace(name="retrieval-service")
+        runtime_store = SimpleNamespace(name="runtime-store")
+        memories = SimpleNamespace(name="native-memories")
         guardian_agent = SimpleNamespace(name="guardian-agent")
         tool_registry = SimpleNamespace(name="tool-registry")
         tool_pool_request = SimpleNamespace(name="vestry-loop-tool-pool-request")
         loop_services = SimpleNamespace(name="loop-services")
         loop = SimpleNamespace(name="vestry-loop")
         provider_registry = SimpleNamespace(name="provider-registry")
-        goal_prompt_service = SimpleNamespace(
-            active_goal_summaries=lambda: (),
-        )
 
         with (
+            patch.object(providers, "get_memories", return_value=memories),
             patch.object(
                 providers,
-                "get_context_retrieval_service",
-                return_value=retrieval_service,
+                "get_runtime_store",
+                return_value=runtime_store,
             ),
             patch.object(
                 providers,
@@ -215,11 +183,6 @@ def test_get_vestry_loop_builds_runtime_from_production_services():
                 "get_provider_registry",
                 return_value=provider_registry,
             ),
-            patch.object(
-                providers,
-                "get_goal_prompt_service",
-                return_value=goal_prompt_service,
-            ),
             patch(
                 "vestry.runtime.loop.execution.build_loop_services",
                 return_value=loop_services,
@@ -233,14 +196,11 @@ def test_get_vestry_loop_builds_runtime_from_production_services():
 
         assert service is loop
         build_kwargs = mock_build_services.call_args.kwargs
-        assert build_kwargs["retrieval_service"] is retrieval_service
+        assert build_kwargs["memory_service"] is runtime_store
+        assert build_kwargs["memories"] is memories
         assert build_kwargs["guardian_agent"] is guardian_agent
         assert build_kwargs["tool_registry"] is tool_registry
         assert callable(build_kwargs["system_prompt_builder"])
-        assert (
-            build_kwargs["active_goal_provider"]
-            is goal_prompt_service.active_goal_summaries
-        )
         mock_compile_tool_snapshot.assert_called_once_with(
             request_ctx=tool_pool_request
         )
@@ -268,13 +228,13 @@ def test_get_turn_coordinator_wires_loop_and_memory_services():
             ),
             patch.object(
                 providers,
-                "get_memory_service",
+                "get_runtime_store",
                 return_value=memory_service,
             ),
             patch.object(
                 providers,
-                "get_memory_extractor",
-                return_value=None,
+                "get_memories",
+                return_value=SimpleNamespace(),
             ),
             patch(
                 "vestry.runtime.turn_coordinator.TurnCoordinator",
@@ -290,8 +250,7 @@ def test_get_turn_coordinator_wires_loop_and_memory_services():
             tool_permission_store=ANY,
             tool_result_store=ANY,
             tool_registry_factory=ANY,
-            memory_extractor=ANY,
-            onboarding_facade=ANY,
+            memories=ANY,
             model_preferences_repository=ANY,
             session_title_service=ANY,
         )
@@ -335,6 +294,9 @@ def test_get_session_manager_injects_the_turn_coordinator() -> None:
             coordinator=coordinator,
             event_store=event_store,
             proposal_service=proposal_service,
+            attachment_workspace=ANY,
+            terminal_commit_participant=ANY,
+            grace_seconds=1800,
         )
     finally:
         _clear_provider_caches()
@@ -482,18 +444,18 @@ def test_get_session_history_service_wraps_memory_service():
         with (
             patch.object(
                 providers,
-                "get_memory_service",
+                "get_runtime_store",
                 return_value=memory_service,
             ),
             patch(
-                "vestry.application.services.session_history.MemorySessionHistoryBackend",
+                "vestry.application.services.session_history.RuntimeSessionHistoryBackend",
                 return_value=history_service,
             ) as mock_history_cls,
         ):
             service = providers.get_session_history_service()
 
         assert service is history_service
-        mock_history_cls.assert_called_once_with(memory_service=memory_service)
+        mock_history_cls.assert_called_once_with(runtime_store=memory_service, memories=ANY)
     finally:
         _clear_provider_caches()
 

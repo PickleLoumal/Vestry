@@ -26,9 +26,7 @@ In `analysis_exec`, compute:
 - breadth changes only from sourced breadth inputs; and
 - recent setup outcomes only from an explicitly supplied, unbiased sample.
 
-Pass current-turn `{name, selection, evidence_ref}` inputs, read data through
-`$VESTRY_DATA_DIR`, and emit diagnostics with `$VESTRY_RESULTS_PATH` including
-window, benchmark, unit, precision, rounding, and comparison scope.
+Use `analysis_exec` under its tool contract, preserving window, benchmark, units, and comparison scope for each diagnostic.
 
 ## Labels
 

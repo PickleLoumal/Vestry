@@ -1,7 +1,7 @@
 ---
 name: fs-unit-economics
 display_name: Unit economics
-version: "2"
+version: "4"
 priority: 52
 description: "Analyze evidenced customer, cohort, retention, acquisition-cost, revenue-quality, and margin data with reproducible Python calculations."
 when_to_use: "Use for ARR bridges, cohort analysis, LTV/CAC, retention, payback, revenue quality, customer concentration, or margin waterfalls."
@@ -46,17 +46,8 @@ platform.
 
 ## Analysis contract
 
-Pass only required current-turn {name, selection, evidence_ref} inputs to
-analysis_exec, choosing value for one canonical quantity or literal, record for
-its complete evidence row, or result for the full immutable tool result. In
-Python read $VESTRY_DATA_DIR and inspect anchor for definition, unit,
-period, and scope. Publish each answerable bridge, rate, ratio, concentration,
-cohort, and margin result with publish a value in `$VESTRY_RESULTS_PATH`, including unit, currency where
-applicable, precision, rounding, and scope_relation="comparison" for genuine
-cross-observation comparisons. The runtime binds the complete inherited data manifest and execution receipt
-and lineage automatically.
-
-Continue with analysis_write. Set terminate: true on analysis_write only to abandon an execution
-that is still running. Create files only through $VESTRY_OUTPUTS_DIR and expose them
-with `$VESTRY_RESULTS_PATH`. Never install packages, use external
-application, access private storage, or call an external provider from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

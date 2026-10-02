@@ -721,7 +721,7 @@ describe('AttributedAnswerRenderer', () => {
   })
 
   it.each([
-    ['Monthly income is 40,000 HKD/月 [value:v1].', '40,000', 1],
+    ['Monthly income is [value:v1].', '40,000', 1],
     ['April [HKD 40,000](value:v1), May [HKD 40,000](value:v1).', '40,000', 2],
     ['Income [HKD 99](value:v1).', '99', 1],
     ['Income [HKD 99](value:v999).', '99', 1],
@@ -789,7 +789,7 @@ describe('AttributedAnswerRenderer', () => {
     expect(valueDialog).toHaveTextContent('HKD 40,000')
     expect(valueDialog).not.toHaveTextContent('accounts.available_cash')
     expect(valueDialog).not.toHaveTextContent('ledger_accounts_read')
-    expect(within(valueDialog).getByLabelText('40,000.00 HKD')).toBeInTheDocument()
+    expect(within(valueDialog).getByText('HKD 40,000')).toBeInTheDocument()
     expect(within(valueDialog).getByRole('button', { name: /Available cash/ })).not.toHaveAttribute(
       'title'
     )
@@ -853,6 +853,62 @@ describe('AttributedAnswerRenderer', () => {
       'data-posthoc-confidence',
       'checked'
     )
+  })
+
+  it.each([1, 0])(
+    'shows claim confidence %s when the ledger source has no confidence',
+    (confidence) => {
+      const ledgerAnswer = structuredClone(answer)
+      ledgerAnswer.attribution.evidence[0].confidence = null
+      ledgerAnswer.attribution.assessments[0].confidence = confidence
+      ledgerAnswer.attribution.assessments[0].reason_codes =
+        confidence === 0 ? ['VALUE_BINDINGS_CHECKED', 'SEMANTIC_CHECK_PENDING'] : []
+
+      render(<AttributedAnswerRenderer source={canonicalSource(ledgerAnswer)} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Inspect evidence for Available cash' }))
+
+      expect(screen.getByLabelText(`Confidence: ${confidence * 100}%`)).toBeInTheDocument()
+      expect(screen.queryByLabelText('Source confidence not provided')).not.toBeInTheDocument()
+      if (confidence === 0) {
+        expect(
+          screen.getByTitle('Generated confidence: 0%. Interpretation has not been checked.')
+        ).toBeInTheDocument()
+      }
+    }
+  )
+
+  it('scopes the indicator to the selected claim when another claim uses the same evidence', () => {
+    const sharedEvidenceAnswer = structuredClone(answer)
+    sharedEvidenceAnswer.attribution.evidence[0].confidence = null
+    sharedEvidenceAnswer.attribution.claims.push({
+      ...sharedEvidenceAnswer.attribution.claims[0],
+      claim_id: 'cl_interpretation',
+      ordinal: 1,
+    })
+    sharedEvidenceAnswer.attribution.edges.push({
+      ...sharedEvidenceAnswer.attribution.edges[0],
+      edge_id: 'edge_interpretation',
+      claim_id: 'cl_interpretation',
+      confidence: 0,
+      bindings: sharedEvidenceAnswer.attribution.edges[0].bindings.map((binding) => ({
+        ...binding,
+        value_mention_ids: [],
+      })),
+    })
+    sharedEvidenceAnswer.attribution.assessments.push({
+      ...sharedEvidenceAnswer.attribution.assessments[0],
+      assessment_id: 'assessment_interpretation',
+      claim_id: 'cl_interpretation',
+      edge_ids: ['edge_interpretation'],
+      confidence: 0,
+      reason_codes: ['VALUE_BINDINGS_CHECKED', 'SEMANTIC_CHECK_PENDING'],
+    })
+
+    render(<AttributedAnswerRenderer source={canonicalSource(sharedEvidenceAnswer)} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect evidence for Available cash' }))
+
+    expect(screen.getByLabelText('Confidence: 100%')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Confidence: 0%')).not.toBeInTheDocument()
   })
 
   it('keeps failed post-hoc evidence out of the verified number state', () => {
@@ -966,6 +1022,14 @@ describe('AttributedAnswerRenderer', () => {
       paid_amount: 250,
       status: 'overdue',
       calculation_method: 'Finalized statement remaining due',
+    }
+    statementAnswer.attribution.evidence[0].presentation = {
+      value: '40,000.00 HKD',
+      amounts: {
+        statement_balance: '920.00 HKD',
+        minimum_payment_due: '230.00 HKD',
+        paid_amount: '250.00 HKD',
+      },
     }
 
     render(<AttributedAnswerRenderer source={canonicalSource(statementAnswer)} />)

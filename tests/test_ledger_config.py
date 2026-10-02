@@ -59,34 +59,34 @@ def test_local_app_runtime_forces_local_ledger_and_rag_profiles() -> None:
         {
             "VESTRY_RUNTIME_MODE": "local_app",
             "LEDGER_DB_MODE": "cloud",
-            "RAG_DB_MODE": "cloud",
+            "RUNTIME_DB_MODE": "cloud",
             "DATABASE_URL": "postgresql://user:pass@database-url.test:5432/postgres",
             "LEDGER_DB_CLOUD_DSN": "postgresql://user:pass@cloud-ledger.test:5432/postgres",
-            "RAG_DB_CLOUD_DSN": "postgresql://user:pass@cloud-rag.test:5432/postgres",
+            "RUNTIME_DB_CLOUD_DSN": "postgresql://user:pass@cloud-rag.test:5432/postgres",
             "LEDGER_DB_LOCAL_DSN": "postgresql://local:pass@localhost:5434/vestry_ledger",
-            "RAG_DB_LOCAL_DSN": "postgresql://local:pass@localhost:5433/vestry_rag",
+            "RUNTIME_DB_LOCAL_DSN": "postgresql://local:pass@localhost:5433/vestry_rag",
         }
     )
 
     assert settings.runtime_mode == "local_app"
     assert settings.is_local_app_runtime is True
     assert settings.ledger_db_mode == "local"
-    assert settings.rag_db_mode == "local"
+    assert settings.runtime_db_mode == "local"
     assert (
         settings.ledger_db_dsn == "postgresql://local:pass@localhost:5434/vestry_ledger"
     )
-    assert settings.rag_dsn == "postgresql://local:pass@localhost:5433/vestry_rag"
-    assert settings.memory_schema_bootstrap_enabled is True
-    assert settings.use_tiered_memory is True
-    assert settings.use_curated_memory is True
+    assert settings.runtime_dsn == "postgresql://local:pass@localhost:5433/vestry_rag"
+    assert settings.runtime_schema_bootstrap_enabled is True
+    assert settings.memories.generate_memories is True
+    assert settings.memories.use_memories is True
 
 
 def test_cloud_rag_requires_session_capable_notification_dsn() -> None:
-    with pytest.raises(ValueError, match="RAG_DB_NOTIFICATION_DSN"):
+    with pytest.raises(ValueError, match="RUNTIME_DB_NOTIFICATION_DSN"):
         _settings_from_clean_env(
             {
-                "RAG_DB_MODE": "cloud",
-                "RAG_DB_CLOUD_DSN": (
+                "RUNTIME_DB_MODE": "cloud",
+                "RUNTIME_DB_CLOUD_DSN": (
                     "postgresql://user:pass@pooler.test:6543/postgres"
                 ),
             }
@@ -94,15 +94,15 @@ def test_cloud_rag_requires_session_capable_notification_dsn() -> None:
 
     settings = _settings_from_clean_env(
         {
-            "RAG_DB_MODE": "cloud",
-            "RAG_DB_CLOUD_DSN": ("postgresql://user:pass@pooler.test:6543/postgres"),
-            "RAG_DB_NOTIFICATION_DSN": (
+            "RUNTIME_DB_MODE": "cloud",
+            "RUNTIME_DB_CLOUD_DSN": ("postgresql://user:pass@pooler.test:6543/postgres"),
+            "RUNTIME_DB_NOTIFICATION_DSN": (
                 "postgresql://user:pass@pooler.test:5432/postgres"
             ),
         }
     )
 
-    assert settings.rag_db_notification_dsn.endswith(":5432/postgres")
+    assert settings.runtime_db_notification_dsn.endswith(":5432/postgres")
 
 
 def test_cors_origins_use_json_list_environment_contract() -> None:

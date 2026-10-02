@@ -124,7 +124,7 @@ if [ "$SKIP_PYTHON" = false ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# 3. PostgreSQL binaries (extracted from the pgembed wheel; pgvector bundled)
+# 3. PostgreSQL binaries (extracted from the pgembed wheel)
 # ---------------------------------------------------------------------------
 if [ "$SKIP_PYTHON" = false ]; then
   echo "==> postgres binaries from pgembed wheel"
@@ -151,7 +151,7 @@ if [ "$SKIP_PYTHON" = false ]; then
   echo "==> installing pg_trgm and pgcrypto into embedded PostgreSQL"
   bash "$SCRIPT_DIR/install-pg-contrib.sh" "$RESOURCES/pg/bin/pg_config" pg_trgm pgcrypto
 
-  # Vestry's embedded databases use pgvector, pg_trgm, and pgcrypto. pgembed
+  # Vestry's embedded databases use pg_trgm and pgcrypto. pgembed
   # also ships large search/analytics extensions plus PostgreSQL build headers
   # and static libraries. None are loaded by the application, but they add
   # ~125 MB to the notarization upload and extra native files to the signing
@@ -161,23 +161,22 @@ if [ "$SKIP_PYTHON" = false ]; then
     \( -name 'pg_duckdb*.dylib' \
        -o -name 'pg_search*.dylib' \
        -o -name 'pg_textsearch*.dylib' \
-       -o -name 'vectorscale*.dylib' \) \
+       -o -name 'vectorscale*.dylib' \
+       -o -name 'vector.dylib' \) \
     -delete
   find "$RESOURCES/pg/share/postgresql/extension" -maxdepth 1 -type f \
     \( -name 'pg_duckdb*' \
        -o -name 'pg_search*' \
        -o -name 'pg_textsearch*' \
-       -o -name 'vectorscale*' \) \
+       -o -name 'vectorscale*' \
+       -o -name 'vector.control' \
+       -o -name 'vector--*' \) \
     -delete
   rm -rf \
     "$RESOURCES/pg/include" \
     "$RESOURCES/pg/lib/pkgconfig" \
     "$RESOURCES/pg/lib/postgresql/pgxs"
   find "$RESOURCES/pg/lib" -maxdepth 1 -type f -name '*.a' -delete
-  test -f "$RESOURCES/pg/lib/postgresql/vector.dylib" || {
-    echo "pgvector missing after PostgreSQL resource pruning" >&2
-    exit 1
-  }
   test -f "$RESOURCES/pg/lib/postgresql/pg_trgm.dylib" || {
     echo "pg_trgm missing after PostgreSQL resource pruning" >&2
     exit 1

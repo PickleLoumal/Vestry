@@ -10,9 +10,12 @@ unknown-purpose flows separate; distinguish posted, pending, and forecast items.
 Use canonical balances and product-owned metrics when available; use transaction
 detail only for a custom grouping or reconciliation.
 
-Classify cash flows consistently into income, essential fixed spending, essential
-variable spending, discretionary spending, debt service, saving/investing, taxes,
-and one-time items. Preserve uncategorized amounts as an explicit bucket.
+Use the ledger's actual categories for a spending breakdown. Fixed obligations,
+essential spending, optional spending and one-time items require transaction or
+contract detail, or the user's confirmation. If those facts are absent, keep the
+classification unknown. Prioritize categories to review by their measured size;
+propose a cut conditionally instead of asserting how much is cancellable. Preserve
+uncategorized amounts as an explicit bucket.
 
 ## Canonical domain definitions
 
@@ -38,27 +41,31 @@ and one-time items. Preserve uncategorized amounts as an explicit bucket.
   of asserting every payment there is dining or household consumption.
 - Canonical balances and stable product metrics retain Vestry's definitions;
   transaction detail supports reconciliation and custom groupings, not redefinition.
-- Emergency reserve, operating float, committed near-term cash, goal balances, and
-  investable excess are mutually exclusive allocations of eligible liquid assets.
 - Plan, actual, variance, normalized run rate, and scenario are distinct measures.
 
-## Ordered analysis workflow
+## Method selection
 
 1. Fix household/account scope, dates, currency, status, and comparison baseline.
-2. Reconcile available export counts and gross totals with parsed rows, then
-   construct separate bridges for net cash and economic categories. Reconcile
-   opening/closing balances only if the source actually supplies them. Preserve
-   status, ownership, refund, currency, and declared-period boundaries.
-3. Classify income and spending with uncategorized amounts visible.
-4. Compare actual cash flow, budget, recurring obligations, reserve, debt, and goals.
-5. Build only requested custom groupings or scenarios and trace them back to the
-   reconciled baseline.
+2. For a recorded-spending breakdown, reconcile canonical categories to the
+   scoped total, including uncategorized amounts. Rank categories to review by
+   measured size; affordability, cancellability and future purpose need their
+   own evidence. For export/import analysis, reconcile counts, gross movements,
+   refunds and ownership before treating the rows as household consumption.
+3. Compute the requested comparison or scenarios from that baseline. A budget
+   variance answers whether a plan was exceeded; a savings gap answers how much
+   income or expense must change. One does not establish the cause of the other.
+4. Return the decision supported by those reads and calculations. Add budget,
+   obligation, reserve, debt or goal-funding analysis only when needed to resolve
+   that decision. Unknown record completeness remains a separate sensitivity,
+   not evidence that receipts are missing or a reason to defer the calculation.
 
 ## Formulas and decision rules
 
-- Net cash flow equals inflows less outflows for the stated scope. Savings rate
-  equals saving and investing divided by the selected net or gross income basis;
-  state the basis and avoid treating debt principal as consumption.
+- Net cash flow equals scoped income less expense. Vestry's Goal and Quant
+  savings rate is net cash flow divided by income, expressed as a percentage;
+  it is unavailable when income is non-positive. Use that same definition when
+  comparing their targets. Savings and investment allocations are separate
+  measures, not a replacement numerator for this product metric.
 - Budget variance equals actual less plan for each comparable period and category.
   Show both amount and percentage only when the plan denominator is nonzero.
 - For recurring obligations, show cadence, next due date, normalized monthly amount,
@@ -96,8 +103,10 @@ commitments, or compare debt/investment options without liquidity and timing eff
 
 ## Evidence-bearing output requirements
 
-Lead with the requested decision or exception, then show scope/date/currency,
-baseline, category and cash bridges, recurring obligations, reserve/idle-cash
-components, scenario effect, and the small number of actions that materially change
-the result. Each derived value identifies formula, period, classification, and
-evidence-backed inputs; unresolved categories remain explicit.
+Lead with the requested decision or exception. Select the relevant methods above;
+a narrow comparison does not require a full household report. Show the scope,
+baseline and calculations that resolve the question, with the assumptions needed
+to interpret them. For spending priorities, distinguish a ranked review of the
+recorded categories from a confirmed plan to cancel particular payments. The
+latter needs transaction or contract details. Each derived value retains its
+formula, period and evidence-backed inputs; unresolved categories remain explicit.

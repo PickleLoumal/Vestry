@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from vestry.config import get_settings
-from vestry.infrastructure.rag.memory import MemoryService
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.presentation.dependencies import (
     CurrentUser,
     get_analysis_service,
@@ -20,17 +20,15 @@ from vestry.presentation.dependencies import (
 from vestry.presentation.routers import agents
 
 
-async def _memory_service_or_skip() -> MemoryService:
-    dsn = get_settings().rag_dsn
+async def _memory_service_or_skip() -> RuntimeStore:
+    dsn = get_settings().runtime_dsn
     try:
         conn = await asyncpg.connect(dsn, timeout=3.0)
         await conn.close()
     except Exception:
         pytest.skip("RAG PostgreSQL not available")
-    service = MemoryService(
+    service = RuntimeStore(
         dsn=dsn,
-        use_voyage_embeddings=False,
-        use_tiered_memory=False,
     )
     await service.initialize()
     return service
@@ -63,7 +61,7 @@ async def test_session_pin_update_is_owner_guarded_and_returns_state() -> None:
                 "updated_at": updated_at,
             }
 
-    memory = MemoryService(use_voyage_embeddings=False)
+    memory = RuntimeStore()
 
     @asynccontextmanager
     async def connection() -> Any:
@@ -108,7 +106,7 @@ async def test_memory_schema_installs_session_organization_columns() -> None:
             executed.append(query)
             return "OK"
 
-    memory = MemoryService(use_voyage_embeddings=False)
+    memory = RuntimeStore()
 
     await memory._create_table_if_needed(Connection())  # type: ignore[arg-type]
 
@@ -151,7 +149,7 @@ async def test_archived_session_summaries_return_organization_state() -> None:
                 }
             ]
 
-    memory = MemoryService(use_voyage_embeddings=False)
+    memory = RuntimeStore()
 
     @asynccontextmanager
     async def connection() -> Any:

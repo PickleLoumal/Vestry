@@ -43,11 +43,7 @@ guidance_midpoint = (guidance_low + guidance_high) / 2
 event_return = post_event_price / last_unaffected_price - 1
 ```
 
-For zero or sign-changing denominators, emit an absolute difference or mark the
-percentage unavailable. Read every input through `$VESTRY_DATA_DIR`, then publish
-answerable results through `$VESTRY_RESULTS_PATH` with unit, currency, precision,
-rounding, fact period, and comparison relation. The runtime binds the complete
-the complete inherited data manifest and execution receipt.
+For zero or sign-changing denominators, emit an absolute difference or mark the percentage unavailable. Use `analysis_exec` under its tool contract, preserving fact periods and comparison scope.
 
 ## Output structure
 

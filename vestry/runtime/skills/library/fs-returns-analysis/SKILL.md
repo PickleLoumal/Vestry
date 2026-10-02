@@ -1,7 +1,7 @@
 ---
 name: fs-returns-analysis
 display_name: Returns analysis
-version: "2"
+version: "3"
 priority: 52
 description: "Calculate evidence-backed PE deal returns, cash-flow waterfalls, scenarios, sensitivities, and value-creation attribution in Python."
 when_to_use: "Use for IRR or MOIC analysis, entry and exit sensitivities, leverage and hold-period cases, returns exhibits, or deal stress tests."
@@ -51,12 +51,9 @@ artifact without overwriting a supplied model.
 
 Pass only required current-turn {name, selection, evidence_ref} inputs to
 analysis_exec. Use value for one canonical quantity or literal, record for its
-complete evidence row, or result for the full immutable tool result. In Python
-read $VESTRY_DATA_DIR and inspect anchor for currency, date, unit, and
-scope. Publish every answerable derived cash flow, multiple, MOIC, IRR, and
-sensitivity value through publish a value in `$VESTRY_RESULTS_PATH` with unit, currency when applicable,
-precision, rounding, and scope_relation="comparison" for genuine
-cross-observation comparisons. The runtime binds the complete workspace source
+complete evidence row, or result for the full immutable tool result. Follow the `analysis_exec` tool declaration for named input access; read the selected file's `data` and inspect `anchor` for semantics. Publish every answerable derived cash flow, multiple, MOIC, IRR, and
+sensitivity value through `$VESTRY_RESULTS_PATH` with unit, currency when applicable,
+decimal precision. The runtime binds the complete workspace source
 lineage automatically.
 
 Continue with analysis_write. Set terminate: true on analysis_write only to abandon an execution

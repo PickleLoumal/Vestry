@@ -5,10 +5,16 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { AssetBreakdownItemAccountType } from './assetBreakdownItemAccountType'
+import type { AssetBreakdownItemDebtClass } from './assetBreakdownItemDebtClass'
+import type { AssetBreakdownItemLiquidityClass } from './assetBreakdownItemLiquidityClass'
 
 export interface AssetBreakdownItem {
   account_id?: string | null
+  account_type?: AssetBreakdownItemAccountType
+  liquidity_class?: AssetBreakdownItemLiquidityClass
+  debt_class?: AssetBreakdownItemDebtClass
   name: string
-  value: number
-  allocation: number
+  value: number | string
+  allocation: number | string
 }

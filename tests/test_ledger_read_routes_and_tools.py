@@ -18,7 +18,6 @@ from vestry.application.services.ledger_transaction_query_contract import (
 )
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.scope import scope_fingerprint, scope_payload_with_fingerprint
-from vestry.ledger.payment_obligations import obligation_scope_fingerprint
 from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.orchestrator.tool_contract import ToolDef
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
@@ -48,6 +47,7 @@ def _obligation_scope(
     source_types: list[str] | None = None,
 ) -> dict[str, object]:
     payload: dict[str, object] = {
+        "ledger_id": "ledger-test",
         "entity_scope": "ledger:ledger-test",
         "as_of": "2026-06-10",
         "horizon_start": "2026-06-10",
@@ -59,7 +59,7 @@ def _obligation_scope(
     }
     return {
         **payload,
-        "scope_fingerprint": obligation_scope_fingerprint(payload),
+        "scope_fingerprint": scope_fingerprint(payload),
     }
 
 
@@ -883,16 +883,16 @@ async def test_card_statement_read_materializes_forecast_evidence(monkeypatch) -
     ]
     first_item = output["evidence"][1]["item"]
     assert first_item["evidence_id"].startswith("ev_run-card_")
-    assert first_item["display_value"] == "HKD 1,200.00"
+    assert first_item["display_value"] == "1,200.00 HKD"
     assert first_item["locator"] == "cards.0.forecast.statement_amount"
     assert first_item["metadata"]["source_record_key"] == "card-1"
     pending_item = output["evidence"][3]["item"]
     assert pending_item["metadata"]["source_record_key"] == "statement-1"
     assert [item.display_value for item in attribution_run.freeze().evidence] == [
         "1",
-        "HKD 1,200.00",
-        "HKD 300.00",
-        "HKD 88.50",
+        "1,200.00 HKD",
+        "300.00 HKD",
+        "88.50 HKD",
     ]
 
 
@@ -1152,6 +1152,7 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
                         "transaction_type": "expense",
                         "amount": "42.5",
                         "currency": "HKD",
+                        "reporting_amount": {"amount": "42.5", "currency": "HKD"},
                         "transaction_date": "2026-06-10",
                         "description": "Coffee",
                         "source_account_id": "acct-1",

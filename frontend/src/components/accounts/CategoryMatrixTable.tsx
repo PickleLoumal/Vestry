@@ -4,7 +4,7 @@ import { ArrowLeft01Icon, ArrowRight01Icon } from '@/components/common/sharpArro
 import type { CategoryMatrixResponse, CategoryMatrixRow } from '@/components/transactions/types'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
-import { cn } from '@/lib/utils'
+import { cn, moneyDisplayString } from '@/lib/utils'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { InformationCircleIcon, PlusSignIcon, TransactionIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -35,26 +35,10 @@ function formatMonthLabel(period: string): string {
   return `${abbr} '${(year ?? '').slice(-2)}`
 }
 
-function currencySymbol(currency: string): string {
-  const part = new Intl.NumberFormat('en-HK', {
-    style: 'currency',
-    currency,
-    currencyDisplay: 'symbol',
-    maximumFractionDigits: 0,
-  })
-    .formatToParts(0)
-    .find((item) => item.type === 'currency')
-  return part?.value ?? currency.toUpperCase()
-}
-
 function formatCompactNumber(value: number, currency: string, signed = false): string {
   if (!Number.isFinite(value) || value === 0) return ''
   const sign = signed ? (value > 0 ? '+' : '-') : ''
-  return new Intl.NumberFormat('en-HK', {
-    ...currencyMoneyOptions(currency),
-  })
-    .format(Math.abs(value))
-    .replace(/^[-+]/, `${sign}`)
+  return moneyDisplayString(Math.abs(value), null, currencyMoneyOptions(currency), sign)
 }
 
 /**
@@ -90,13 +74,15 @@ function AccountingAmount({
 }) {
   const amount = formatCompactNumber(value, currency, signed)
   return (
-    <span className="flex w-full items-baseline justify-between gap-2">
-      <span className={cn('shrink-0 text-zinc-400', !showSymbol && 'invisible', symbolClassName)}>
-        {currencySymbol(currency)}
-      </span>
+    <span className="flex w-full items-baseline justify-end gap-1">
       <span className={cn('min-w-0 text-right', amount ? amountClassName : 'text-zinc-300')}>
         {amount || <AccountValueDash />}
       </span>
+      {showSymbol && (
+        <span className={cn('shrink-0 text-zinc-400', symbolClassName)}>
+          {currency.trim().toUpperCase()}
+        </span>
+      )}
     </span>
   )
 }
@@ -223,7 +209,7 @@ export function CategoryMatrixTable({
         const value = data?.burn_series?.[monthIdx] ?? 0
         return {
           text: value > 0 ? formatCompactNumber(value, currency) : '—',
-          symbol: value > 0 ? currencySymbol(currency) : undefined,
+          symbol: value > 0 ? currency.trim().toUpperCase() : undefined,
           className: value > 0 ? 'text-zinc-700' : 'text-zinc-300',
         }
       }),
@@ -694,9 +680,9 @@ function SummaryComputedRow({
           className={cn('px-3 py-2.5 text-right tabular-nums', c.className)}
         >
           {c.symbol ? (
-            <span className="flex w-full items-baseline justify-between gap-2">
-              <span className="shrink-0 text-zinc-400">{c.symbol}</span>
+            <span className="flex w-full items-baseline justify-end gap-1">
               <span className="min-w-0 text-right">{c.text}</span>
+              <span className="shrink-0 text-zinc-400">{c.symbol}</span>
             </span>
           ) : c.text === '—' ? (
             <AccountValueDash />

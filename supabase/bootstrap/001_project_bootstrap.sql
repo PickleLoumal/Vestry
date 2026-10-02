@@ -13,7 +13,6 @@ create schema if not exists app;
 create schema if not exists memory;
 
 create extension if not exists pgcrypto with schema public;
-create extension if not exists vector with schema public;
 
 select format('create role vestry_app login password %L', :'vestry_app_password')
 where not exists (select 1 from pg_roles where rolname = 'vestry_app')\gexec

@@ -42,7 +42,6 @@ from vestry.runtime.transcript_items import (
     ModelRolloutItem,
     ModelWebSearchCallItem,
     is_contextual_user_message,
-    model_message_text,
     model_visible_answer_text,
     provider_input_from_response_items,
     validate_response_item,
@@ -157,7 +156,7 @@ def _default_component(item: Mapping[str, Any]) -> str:
         return "tool_outputs"
     if item_type == "web_search_call":
         return "native_web_search"
-    if item.get("role") == "system":
+    if item.get("role") in {"system", "developer"}:
         return "system"
     return "messages"
 
@@ -191,14 +190,8 @@ class ContextSnapshot:
         return [dict(item) for item in value if isinstance(item, dict)]
 
 
-@dataclass(frozen=True, slots=True)
-class ConversationTurn:
-    user: str
-    assistant: str
-
-
 class TranscriptStore(Protocol):
-    def history_pairs(self) -> list[ConversationTurn]: ...
+    def history_messages(self) -> list[dict[str, Any]]: ...
 
 
 class CompactionTranscriptStore(TranscriptStore, Protocol):
@@ -243,7 +236,7 @@ def _provider_safe_tool_item_indexes(
     A block is one or more contiguous function calls followed by exactly one
     contiguous output for each call in call order. A role message or malformed
     tool item is a hard boundary; accepting a pair across it would produce an
-    invalid Chat Completions/Gemini projection.
+    invalid tool-history projection.
     """
 
     valid_indexes: set[int] = set()
@@ -261,6 +254,12 @@ def _provider_safe_tool_item_indexes(
             "function_call",
             "function_call_output",
         }:
+            if (
+                cursor > start
+                and items[cursor].get("type") == "function_call"
+                and items[cursor - 1].get("type") == "function_call_output"
+            ):
+                break
             cursor += 1
         block = items[start:cursor]
 
@@ -398,7 +397,9 @@ class ContextAssembler:
         include_web_search_calls: bool = False,
         current_user_message: dict[str, Any] | None = None,
         attribution_snapshot: AttributionRunSnapshot | None = None,
+        developer_context: tuple[dict[str, Any], ...] = (),
     ) -> None:
+        self._developer_context = developer_context
         self._system_prompt = system_prompt
         self._query = query
         self._store = transcript_store
@@ -410,7 +411,8 @@ class ContextAssembler:
         provider_input: list[dict[str, Any]] = [
             {"role": "system", "content": self._system_prompt}
         ]
-        component_labels = ["system"]
+        provider_input.extend(dict(item) for item in self._developer_context)
+        component_labels = ["system", *["memory"] * len(self._developer_context)]
         history, history_labels = _safe_provider_history(
             self._history_messages(),
             include_web_search_calls=self._include_web_search_calls,
@@ -432,17 +434,7 @@ class ContextAssembler:
         project = getattr(self._store, "history_messages_for_attribution", None)
         if self._attribution_snapshot is not None and callable(project):
             return project(self._attribution_snapshot)
-        history_messages = getattr(self._store, "history_messages", None)
-        if callable(history_messages):
-            return [dict(message) for message in history_messages()]
-
-        messages: list[dict[str, Any]] = []
-        for turn in self._store.history_pairs():
-            if not turn.user or not turn.assistant:
-                continue
-            messages.append({"role": "user", "content": turn.user})
-            messages.append({"role": "assistant", "content": turn.assistant})
-        return messages
+        return [dict(message) for message in self._store.history_messages()]
 
 
 @dataclass(frozen=True, slots=True)
@@ -454,47 +446,11 @@ class MessageTranscriptStore:
     def history_messages(self) -> list[dict[str, Any]]:
         return [dict(message) for message in self.messages]
 
-    def history_pairs(self) -> list[ConversationTurn]:
-        items: list[ModelRolloutItem] = []
-        for message in self.messages:
-            if not isinstance(message, dict) or message.get("type") not in {
-                None,
-                "message",
-            }:
-                continue
-            try:
-                items.append(
-                    ModelResponseItem.model_validate({"type": "message", **message})
-                )
-            except Exception:
-                continue
-        return _items_to_turns(items)
-
     def latest_context_checkpoint(self) -> ContextCheckpointItem | None:
         return None
 
     def attribution_snapshots_for_replay(self) -> tuple[AttributionRunSnapshot, ...]:
         return ()
-
-
-def _items_to_turns(items: Sequence[ModelRolloutItem]) -> list[ConversationTurn]:
-    pairs: list[ConversationTurn] = []
-    pending_user: str | None = None
-    for item in items:
-        if not isinstance(item, ModelResponseItem):
-            continue
-        if item.role == "user":
-            pending_user = model_message_text(item.content)
-            continue
-        if item.role == "assistant" and item.phase != "commentary" and pending_user:
-            pairs.append(
-                ConversationTurn(
-                    user=pending_user,
-                    assistant=model_message_text(item.content),
-                )
-            )
-            pending_user = None
-    return pairs
 
 
 def _validated_completed_output(
@@ -544,14 +500,30 @@ def _validated_completed_output(
 def _validated_response_items_for_run(
     run_id: str,
     records: Sequence[Any],
+    *,
+    checkpoint: ContextCheckpointItem | None = None,
 ) -> _CommittedRun | None:
-    output = _validated_completed_output(run_id, records)
-    if output is None:
+    terminals = [
+        record.event
+        for record in records
+        if getattr(record, "item_kind", None) == ITEM_KIND_EMITTED_EVENT
+        and isinstance(getattr(record, "event", None), dict)
+        and record.event.get("event")
+        in {"run_completed", "run_failed", "run_interrupted"}
+    ]
+    if len(terminals) != 1:
         return None
-    document = output.document
-    canonical_answer = model_visible_answer_text(document, output.attribution)
-    if document.visibility != "user" or not canonical_answer:
-        return None
+    completed = terminals[0]["event"] == "run_completed"
+    canonical_answer = None
+    if completed:
+        output = _validated_completed_output(run_id, records)
+        if output is None or output.document.visibility != "user":
+            return None
+        canonical_answer = model_visible_answer_text(
+            output.document, output.attribution
+        )
+        if not canonical_answer:
+            return None
 
     response_items: list[ModelRolloutItem] = []
     for record in records:
@@ -574,6 +546,22 @@ def _validated_response_items_for_run(
                 error=str(exc),
             )
             return None
+        response_items.append(item)
+
+    # Loop snapshots contain the replacement window to support exact resume.
+    # Join that window with its committed suffix once, as Codex rollout replay
+    # does. Only an exact, validated checkpoint prefix can cross run identities.
+    replacement = (
+        checkpoint.replacement_history
+        if checkpoint is not None and checkpoint.created_for_run_id == run_id
+        else []
+    )
+    checkpoint_prefix = (
+        bool(replacement) and response_items[1 : 1 + len(replacement)] == replacement
+    )
+    if checkpoint_prefix:
+        response_items = [response_items[0], *response_items[1 + len(replacement) :]]
+    for item in response_items:
         if item.run_id is not None and item.run_id != run_id:
             logger.warning(
                 "chat_run_events_response_item_run_mismatch",
@@ -581,7 +569,6 @@ def _validated_response_items_for_run(
                 item_run_id=item.run_id,
             )
             return None
-        response_items.append(item)
 
     final_items = [
         item
@@ -596,11 +583,14 @@ def _validated_response_items_for_run(
         if isinstance(item, ModelResponseItem) and item.role == "user"
     ]
     has_canonical_envelope = (
-        len(user_items) == 1
+        bool(user_items)
         and bool(response_items)
         and response_items[0] is user_items[0]
-        and len(final_items) == 1
-        and response_items[-1] is final_items[0]
+        and (
+            (len(final_items) == 1 and response_items[-1] is final_items[0])
+            if completed
+            else not final_items
+        )
     )
     if not has_canonical_envelope:
         logger.warning(
@@ -610,9 +600,18 @@ def _validated_response_items_for_run(
             user_message_count=len(user_items),
         )
         return None
-    if final_items[0].content != canonical_answer:
+    if completed and final_items[0].content != canonical_answer:
         logger.warning("chat_run_events_answer_document_mismatch", run_id=run_id)
         return None
+
+    if checkpoint_prefix and any(
+        isinstance(item, ModelResponseItem)
+        and item.role == "user"
+        and item.content == user_items[0].content
+        for item in replacement
+    ):
+        # The active request is already present in the installed window.
+        response_items = response_items[1:]
 
     provider_items = provider_input_from_response_items(response_items)
     safe_tool_indexes = _provider_safe_tool_item_indexes(provider_items)
@@ -644,7 +643,9 @@ def _validated_response_items_for_run(
     )
 
 
-def _run_grouped_response_items(records: Sequence[Any]) -> list[_CommittedRun]:
+def _run_grouped_response_items(
+    records: Sequence[Any], *, checkpoint: ContextCheckpointItem | None = None
+) -> list[_CommittedRun]:
     grouped: dict[str, list[Any]] = {}
     order: list[str] = []
     for record in records:
@@ -658,7 +659,9 @@ def _run_grouped_response_items(records: Sequence[Any]) -> list[_CommittedRun]:
     for run_id in order:
         if not run_id:
             continue
-        committed = _validated_response_items_for_run(run_id, grouped[run_id])
+        committed = _validated_response_items_for_run(
+            run_id, grouped[run_id], checkpoint=checkpoint
+        )
         if committed is not None:
             runs.append(committed)
     return runs
@@ -784,7 +787,10 @@ def _rollout_response_items(
         start = index + 1
 
     replay_records = records[start:]
-    committed_runs = _run_grouped_response_items(replay_records)
+    committed_runs = _run_grouped_response_items(
+        replay_records,
+        checkpoint=latest_checkpoint[1] if latest_checkpoint is not None else None,
+    )
     latest_run_id = committed_runs[-1].run_id if committed_runs else None
     suffix: list[ModelRolloutItem] = []
     for run in committed_runs:
@@ -1099,11 +1105,6 @@ class CanonicalChatTranscriptStore:
                         return artifact
         return None
 
-    def history_pairs(self) -> list[ConversationTurn]:
-        return _items_to_turns(
-            _rollout_response_items(self.records, policy=self.replay_policy)
-        )
-
     def history_messages(self) -> list[dict[str, Any]]:
         return provider_input_from_response_items(
             _rollout_response_items(self.records, policy=self.replay_policy)
@@ -1166,10 +1167,22 @@ class CanonicalChatTranscriptStore:
                     }
                 )
             elif isinstance(item, ModelFunctionCallItem):
+                references = reference_maps.get(item.run_id or "", {})
+                # Failed historical calls may contain a ref that never existed.
+                # Keep it visibly unresolved instead of binding that ordinal to
+                # new evidence or making the entire next turn fail to assemble.
+                references = {
+                    **{
+                        ref: f"unresolved_{ref}"
+                        for ref in model_references_in(item.arguments)
+                        if ref not in references
+                    },
+                    **references,
+                }
                 item = item.model_copy(
                     update={
                         "arguments": rebind_model_references(
-                            item.arguments, reference_maps.get(item.run_id or "", {})
+                            item.arguments, references
                         )
                     }
                 )
@@ -1257,7 +1270,6 @@ __all__ = [
     "ContextBudget",
     "ContextComponentBudget",
     "ContextSnapshot",
-    "ConversationTurn",
     "MessageTranscriptStore",
     "TranscriptReplayPolicy",
     "TranscriptStore",

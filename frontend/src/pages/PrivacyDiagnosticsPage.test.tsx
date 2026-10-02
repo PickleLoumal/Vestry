@@ -69,7 +69,8 @@ describe('PrivacyDiagnosticsPage', () => {
   it('keeps provider processing inventories out of the diagnostics settings surface', () => {
     render(<PrivacyDiagnosticsPage />)
 
-    expect(screen.getByText(/ledger and uploaded files are stored on this Mac/i)).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Privacy and diagnostics' })).toBeVisible()
+    expect(screen.getByRole('switch', { name: 'Share product analytics' })).toBeVisible()
     expect(screen.queryByText('When data leaves this device')).not.toBeInTheDocument()
     expect(screen.queryByText('Processing details')).not.toBeInTheDocument()
     expect(screen.queryByText('AI and embedding providers')).not.toBeInTheDocument()

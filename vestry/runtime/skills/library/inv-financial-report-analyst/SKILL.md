@@ -1,7 +1,7 @@
 ---
 name: inv-financial-report-analyst
 display_name: Financial report analyst
-version: "2"
+version: "4"
 priority: 58
 description: "Extract cited financial, accounting, risk, governance, and investment insights from company filings and issuer reports."
 when_to_use: "Use to analyze or compare a 10-K, 10-Q, 8-K, proxy, annual report, earnings release, investor presentation, or a specific filing section."
@@ -71,15 +71,8 @@ with `$VESTRY_OUTPUTS_DIR`, validated against the same inputs, and exposed with
 
 ## Analysis contract
 
-Use only Vestry tools and current-turn evidence. Resolve searchable reads by
-exact `tool_search` and `use_tool`. Pass only required inputs shaped as
-`{name, selection, evidence_ref}` to `analysis_exec`, choosing `value` for one
-canonical quantity or literal, `record` for its complete evidence row, or
-`result` for the full immutable tool result. Read selected JSON with
-`$VESTRY_DATA_DIR` and inspect `anchor` for issuer, form, period, unit,
-currency, and source semantics. Publish derived results with `$VESTRY_RESULTS_PATH`,
-including unit, currency when applicable, precision, rounding, period, and
-`scope_relation="comparison"` for cross-period work. The runtime binds the
-complete inherited data manifest and execution receipt explicitly. Continue running work with
-`analysis_write`. Do not depend on runtime package installation or read private
-storage, download filings from Python, or call an external provider from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

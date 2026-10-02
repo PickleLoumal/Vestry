@@ -1,7 +1,7 @@
 ---
 name: fs-audit-xls
 display_name: Spreadsheet audit
-version: "2"
+version: "4"
 priority: 52
 description: "Audit evidenced spreadsheet formulas, data, and financial-model integrity without mutating the source workbook."
 when_to_use: "Use for formula reviews, model-integrity checks, balance-sheet or cash tie-outs, range audits, and workbook issue reports."
@@ -48,18 +48,8 @@ rerun the same checks; never overwrite the source.
 
 ## Analysis contract
 
-Pass only required current-turn `{name, selection, evidence_ref}` inputs to
-`analysis_exec`. Choose `value` for one canonical quantity or literal, `record`
-for its complete evidence row, or `result` for the full immutable tool result.
-In Python read the files listed in `$VESTRY_DATA_DIR/_manifest.json` and inspect `anchor` before relying on
-its scope or semantics. Publish each answerable derived total,
-tie difference, or error count with `$VESTRY_RESULTS_PATH`, including unit, currency when
-applicable, precision, rounding, and `scope_relation="comparison"` for genuine
-cross-observation comparisons. The runtime binds the
-complete inherited data manifest and execution receipt explicitly; never invent or omit lineage.
-
-Continue running work with `analysis_write`. Use `analysis_write` with `terminate: true` only to
-abandon an execution that is still running. Create files only through
-`$VESTRY_OUTPUTS_DIR` and expose them with `$VESTRY_RESULTS_PATH`. Never install
-packages, use external application, access a user path or private
-storage, or call an external provider from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

@@ -80,6 +80,10 @@ class _TransactionRepo:
             rows=tuple(
                 row_by_id[record_key] for record_key in selection.selected_record_keys
             ),
+            reporting_currency="HKD",
+            reporting_amounts=tuple(
+                row_by_id[key].amount for key in selection.selected_record_keys
+            ),
             record_keys=selection.record_keys,
             record_dates=selection.record_dates,
             source_revision=selection.source_revision,
@@ -163,15 +167,14 @@ class _SubscriptionRepo:
             return [row for row in self.rows if row.get("active", True)]
         return self.rows
 
-    async def list_occurrences(
+    async def list_payment_occurrences(
         self,
         *,
         start: date,
         end: date,
         as_of: date,
-        active_only: bool = False,
     ) -> list[dict[str, Any]]:
-        rows = await self.list(as_of=as_of, active_only=active_only)
+        rows = await self.list(as_of=as_of, active_only=False)
         occurrences: list[dict[str, Any]] = []
         for row in rows:
             explicit = row.get("occurrences")
@@ -181,11 +184,7 @@ class _SubscriptionRepo:
                     due_date = date.fromisoformat(str(occurrence["due_date"]))
                     if occurrence.get("status") != "posted":
                         occurrence["status"] = (
-                            "overdue"
-                            if due_date < as_of
-                            else "due"
-                            if due_date == as_of
-                            else "upcoming"
+                            "overdue" if due_date < as_of else "due"
                         )
                     if start <= due_date <= end:
                         occurrences.append(occurrence)
@@ -202,7 +201,7 @@ class _SubscriptionRepo:
                         "occurrence_key": f"subscription:{row['id']}:test:{due_date}",
                         "schedule_revision_id": "test",
                         "due_date": due_date.isoformat(),
-                        "status": "overdue" if due_date < as_of else "upcoming",
+                        "status": "overdue" if due_date < as_of else "due",
                         "transaction_id": None,
                         "amount": row.get("amount"),
                         "currency": row.get("currency"),
@@ -671,6 +670,14 @@ async def test_subscriptions_summary_uses_conservative_duplicate_groups() -> Non
                 "account_id": "card-1",
             },
             {
+                "id": "paused-plan",
+                "name": "Paused plan",
+                "amount": 17.0,
+                "currency": "HKD",
+                "schedule": {"frequency": "monthly"},
+                "active": False,
+            },
+            {
                 "id": "sub-3",
                 "name": "Netflix USD",
                 "source_url": "https://netflix.com/us",
@@ -690,7 +697,7 @@ async def test_subscriptions_summary_uses_conservative_duplicate_groups() -> Non
                 "card_last4": "5678",
             }
         ],
-    ).subscriptions_summary(as_of=date(2026, 6, 10))
+    ).subscriptions_summary(as_of=date(2026, 6, 10), active_only=False)
     validate_ledger_read_tool_result("ledger_subscriptions_read", out)
 
     assert len(out["duplicate_groups"]) == 1
@@ -702,12 +709,21 @@ async def test_subscriptions_summary_uses_conservative_duplicate_groups() -> Non
     assert out["subscriptions"][0]["card_last4"] == "5678"
     assert out["frequency_currency_totals"] == [
         {
+            "active": False,
+            "frequency": "monthly",
+            "currency": "HKD",
+            "amount": 17.0,
+            "count": 1,
+        },
+        {
+            "active": True,
             "frequency": "monthly",
             "currency": "HKD",
             "amount": 177.0,
             "count": 2,
         },
         {
+            "active": True,
             "frequency": "monthly",
             "currency": "USD",
             "amount": 89.0,
@@ -759,45 +775,19 @@ async def test_upcoming_payments_merges_installments_and_subscriptions() -> None
                 "currency": "HKD",
                 "schedule": {
                     "frequency": "monthly",
-                    "effective_from": "2026-01-12",
+                    "revision_id": "rev-1",
+                    "subscription_date": "2026-01-12",
+                    "effective_from": "2026-06-01",
                     "timezone": "Asia/Hong_Kong",
                 },
                 "next_due_date": "2026-06-12",
+                "pause_intervals": [],
+                "occurrence_bindings": [],
                 "account_id": "card-1",
                 "category_id": "cat-cloud",
                 "tags": ["Fixed Expenses"],
                 "auto_post": True,
                 "active": True,
-                "occurrences": [
-                    {
-                        "subscription_id": "sub-1",
-                        "subscription_name": "iCloud",
-                        "occurrence_key": "subscription:sub-1:rev-1:2026-06-12",
-                        "schedule_revision_id": "rev-1",
-                        "due_date": "2026-06-12",
-                        "status": "upcoming",
-                        "transaction_id": None,
-                        "amount": 28.0,
-                        "currency": "HKD",
-                        "account_id": "card-1",
-                        "category_id": "cat-cloud",
-                        "tags": ["Fixed Expenses"],
-                    },
-                    {
-                        "subscription_id": "sub-1",
-                        "subscription_name": "iCloud",
-                        "occurrence_key": "subscription:sub-1:rev-1:2026-07-12",
-                        "schedule_revision_id": "rev-1",
-                        "due_date": "2026-07-12",
-                        "status": "upcoming",
-                        "transaction_id": None,
-                        "amount": 28.0,
-                        "currency": "HKD",
-                        "account_id": "card-1",
-                        "category_id": "cat-cloud",
-                        "tags": ["Fixed Expenses"],
-                    },
-                ],
             }
         ],
         installments=[
@@ -848,6 +838,7 @@ async def test_upcoming_payments_merges_installments_and_subscriptions() -> None
         {"source_type": "subscription", "currency": "HKD", "amount": 56.0, "count": 2},
     ]
     assert out["query_scope"] == {
+        "ledger_id": "ledger-test",
         "entity_scope": "ledger:ledger-test",
         "as_of": "2026-06-10",
         "horizon_start": "2026-06-10",
@@ -931,6 +922,59 @@ async def test_upcoming_installment_uses_contract_remainder_for_final_period() -
 
 
 @pytest.mark.asyncio
+async def test_upcoming_subscription_uses_payable_schedule_not_calendar_history() -> (
+    None
+):
+    out = await _service(
+        subscriptions=[
+            {
+                "id": "sub-revised",
+                "name": "Monthly service",
+                "amount": 108.0,
+                "currency": "HKD",
+                "schedule": {
+                    "revision_id": "current",
+                    "subscription_date": "2026-02-23",
+                    "effective_from": "2026-09-09",
+                    "timezone": "Asia/Hong_Kong",
+                    "frequency": "monthly",
+                },
+                "pause_intervals": [],
+                "occurrence_bindings": [
+                    {
+                        "occurrence_key": (
+                            "subscription:sub-revised:previous:2026-09-23"
+                        ),
+                        "transaction_id": "already-posted",
+                    },
+                ],
+                "account_id": "card-1",
+                "active": True,
+            }
+        ],
+        accounts=[
+            {
+                "id": "card-1",
+                "name": "Visa",
+                "type": "credit_card",
+                "currency_code": "HKD",
+            }
+        ],
+    ).upcoming_payments(
+        as_of=date(2026, 11, 1),
+        horizon_days=30,
+        include_overdue=True,
+        source_types=["subscription"],
+    )
+    assert [
+        (item["due_date"], item["status"]) for item in out["obligations"]
+    ] == [("2026-10-23", "overdue"), ("2026-11-23", "upcoming")]
+    assert out["source_currency_totals"] == [
+        {"source_type": "subscription", "currency": "HKD", "amount": 216.0, "count": 2}
+    ]
+
+
+@pytest.mark.asyncio
 async def test_upcoming_payments_rejects_incomplete_source_snapshots() -> None:
     out = await _service(
         subscriptions=[
@@ -988,10 +1032,14 @@ async def test_upcoming_payments_applies_source_filter_to_scope_and_projection()
                 "currency": "HKD",
                 "schedule": {
                     "frequency": "monthly",
-                    "effective_from": "2026-01-12",
+                    "revision_id": "rev-1",
+                    "subscription_date": "2026-01-12",
+                    "effective_from": "2026-06-01",
                     "timezone": "Asia/Hong_Kong",
                 },
                 "next_due_date": "2026-06-12",
+                "pause_intervals": [],
+                "occurrence_bindings": [],
                 "account_id": "card-1",
                 "active": True,
             }
@@ -1221,7 +1269,7 @@ async def test_payment_occurrences_maps_subscription_posted_due_and_overdue() ->
         ("2026-04-08", "posted"),
         ("2026-05-08", "overdue"),
         ("2026-06-08", "posted"),
-        ("2026-07-08", "upcoming"),
+        ("2026-07-08", "due"),
     ]
     assert all(item["source_type"] == "subscription" for item in items)
     assert items[0]["source_id"] == "sub-1"

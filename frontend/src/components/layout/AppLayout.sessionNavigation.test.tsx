@@ -21,7 +21,7 @@ vi.mock('@/contexts/UserAuthContext', () => ({
   }),
 }))
 
-vi.mock('@/hooks/useCuratedMemory', () => ({
+vi.mock('@/hooks/useDreamProfile', () => ({
   useDreamProfileStatus: () => ({ data: null }),
 }))
 

@@ -632,7 +632,11 @@ class GLMResponsesClient:
         if not isinstance(fmt, Mapping):
             return None
         fmt_type = fmt.get("type")
-        if fmt_type in {"json_schema", "json_object"}:
+        if fmt_type == "json_schema":
+            return {"type": "json_schema", "json_schema": {
+                key: value for key, value in fmt.items() if key != "type"
+            }}
+        if fmt_type == "json_object":
             return {"type": "json_object"}
         return None
 
@@ -798,6 +802,7 @@ class GLMResponsesClient:
             extra_body=extra_body,
             continuation_state=continuation_state,
             instructions=instructions,
+            text=text,
             metadata=metadata,
             provider_account_id=credential.provider_account_id,
         )
@@ -1059,6 +1064,7 @@ class GLMResponsesClient:
         extra_body: Mapping[str, Any] | None,
         continuation_state: dict[str, Any] | None,
         instructions: str | None,
+        text: dict[str, Any] | None,
         metadata: dict[str, str] | None,
         started_at: float,
         attempt: ProviderUsageAttempt,
@@ -1078,7 +1084,7 @@ class GLMResponsesClient:
             stream=True,
             temperature=temperature,
             max_output_tokens=max_output_tokens,
-            text=None,
+            text=text,
             extra_body=extra_body,
         )
         response_id = str(uuid.uuid4())
@@ -1108,9 +1114,11 @@ class GLMResponsesClient:
                 )
             if response.status_code != 200:
                 error_body = await response.aread()
-                raise RuntimeError(
+                raise httpx.HTTPStatusError(
                     f"GLM API error {response.status_code}: "
-                    f"{error_body.decode(errors='replace')[:500]}"
+                    f"{error_body.decode(errors='replace')[:500]}",
+                    request=response.request,
+                    response=response,
                 )
             async for data in _iter_glm_stream_payloads(
                 response,

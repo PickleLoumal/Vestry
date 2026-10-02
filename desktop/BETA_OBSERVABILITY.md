@@ -3,19 +3,26 @@
 The Electron beta keeps ledger, transaction, chat, and RAG content in the local
 PostgreSQL databases. Supabase provides authentication only. User-submitted beta
 feedback is accepted by Vestry's hosted FastAPI service and stored in Vestry
-PostgreSQL, while Sentry receives allowlisted product metrics, privacy-safe AI
-usage aggregates, and scrubbed errors.
+PostgreSQL. With the corresponding opt-in, Sentry receives product/AI metrics,
+scrubbed errors, runtime traces and structured logs. Submitted feedback is also
+copied to Sentry User Feedback when the user includes diagnostics and has crash
+reporting enabled; available session/tool references accompany that copy.
 Product analytics and crash reports are both off by default. The sidecar and
 Electron main process configure dormant Sentry clients at process start so later
 preference changes take effect without restarting the app, local database, or
-API; their send gates read the main-process-owned consent file immediately
-before every metric or crash event. The renderer Sentry client remains
+API; their capture hooks read the main-process-owned consent file for metrics,
+errors, logs and completed transactions. The renderer Sentry client remains
 uninitialized until the corresponding purpose is enabled.
 Detailed error reports retain signed-in identity, original exception text, cause
 chains, source context, paths, operation breadcrumbs, and request/run correlation.
 Only credentials and bulk payloads are stripped at the event boundary. Native
 minidumps, screenshots, local variables, profiling and persisted offline envelopes
 remain disabled. See `SENTRY_DIAGNOSTICS.md` for the offline ablation and limits.
+Handled chat tool failures and recovered runtime warnings also produce error
+events. See `SENTRY_CHAT_COVERAGE.md` for occurrence coverage, correlation queries,
+and the September 28 ablation results.
+See `SENTRY_RUNTIME_OBSERVABILITY.md` for the second-round Agent Tracing, Logs,
+Feedback, release/source-linking implementation and concrete cloud setup checks.
 
 ## Hosted projects
 
@@ -148,8 +155,11 @@ notarization; local builds remain unsigned when signing credentials are absent.
 - Test main, renderer, and sidecar failures against the matching Sentry release.
 - Block Sentry, Supabase Auth, and the Feedback API in a network test. Local finance workflows must
   remain usable and feedback must enter the seven-day outbox.
-- Inspect vendor payloads for amounts, account names, messages, prompts,
-  answers, file paths, tokens, and API bodies; all must be absent.
+- Inspect error envelopes for original error text, source paths, cause chains,
+  account identity and request/run/call correlation. Business values involved in
+  the diagnostic text may remain. Credentials, bulk prompts/answers/API bodies,
+  attachments and local variables must be absent; structured breadcrumbs must
+  not reintroduce a stringified copy of removed bulk fields.
 - Confirm Sentry AI metrics contain only provider, model, scenario, reasoning
   effort, usage kind, token counts, duration, and aggregate cost. Prompt,
   response, tool payload, account-user, session, run, and provider request IDs

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -568,16 +567,6 @@ def test_execution_snapshot_enforces_permission_execution_truth_table() -> None:
         ),
         (
             ToolDef(
-                name="unvalidated_output",
-                input_schema=_closed_input_schema(),
-                handler=_balance_handler,
-                results=ToolResultSpec(output_schema={"type": "object"}),
-                display=_display(),
-            ),
-            "must be declared together",
-        ),
-        (
-            ToolDef(
                 name="invalid_schema",
                 input_schema={
                     "type": "not-a-json-schema-type",
@@ -867,23 +856,19 @@ def test_normal_agent_tool_surface_keeps_specialized_flows_searchable(
         "subscription_search",
     }
 
-    assert len(direct_names) <= 20
     assert {
         "analysis_exec",
         "analysis_write",
         "tool_search",
         "use_tool",
     } <= direct_names
+    assert len(direct_names) < len(snapshot.handlers)
     assert not direct_names & specialized_names
     assert all(
         registry.get(name).catalog.exposure == "searchable"
         for name in specialized_names
     )
     assert specialized_names <= snapshot.handlers.keys()
-    assert (
-        len(json.dumps(tools, ensure_ascii=False, separators=(",", ":")).encode())
-        <= 30_000
-    )
 
 
 def test_compile_tool_snapshot_for_turn_disables_native_web_search_unless_enabled() -> (

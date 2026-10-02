@@ -5,15 +5,15 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { MetricAvailability } from './metricAvailability'
+import type { LiquidityCoverageMetricState } from './liquidityCoverageMetricState'
 
 /**
  * Availability-aware zero-income expense coverage.
  */
 export interface LiquidityCoverageMetric {
-  state: MetricAvailability
-  months: number | null
-  liquid_assets: number | null
-  average_monthly_expense: number | null
+  state: LiquidityCoverageMetricState
+  months: number | string | null
+  liquid_assets?: number | string | null
+  average_monthly_expense?: number | string | null
   reason?: string | null
 }

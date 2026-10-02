@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from datetime import date
 from decimal import Decimal, getcontext
-from types import SimpleNamespace
 
 import pytest
 
@@ -18,7 +17,7 @@ from tests.test_goal_assessment_service import (
     _revision,
 )
 from vestry.application.services.goal_assessment import GoalAssessmentService
-from vestry.attribution.validation import _evaluate_formula
+from vestry.attribution.formula_semantics import evaluate_decimal_expression
 from vestry.domain.goals import GOAL_FACTOR_CATALOG
 from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
 from vestry.presentation.schemas.goals import GoalFactorObservationResponse
@@ -98,13 +97,11 @@ async def test_posted_salary_is_not_extrapolated_and_derivation_replays(
     ]
     for index, (name, _) in enumerate(inputs):
         expression = re.sub(rf"\b{re.escape(name)}\b", f"x{index}", expression)
-    replay, _, _ = _evaluate_formula(
-        SimpleNamespace(
-            expression=expression,
-            precision=getcontext().prec,
-            rounding_mode=getcontext().rounding,
-        ),
+    replay, _, _ = evaluate_decimal_expression(
+        expression,
         tuple(value for _, value in inputs),
+        precision=getcontext().prec,
+        rounding_mode=getcontext().rounding,
     )
     assert replay == observation["canonical_value"]
 

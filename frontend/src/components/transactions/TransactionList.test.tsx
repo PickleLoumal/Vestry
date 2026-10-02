@@ -55,6 +55,10 @@ vi.mock('@/hooks/useProfileTimezone', () => ({
   useProfileTimezone: profileTimezoneMocks.useProfileTimezone,
 }))
 
+vi.mock('@/hooks/useReportingCurrency', () => ({
+  useReportingCurrency: () => ({ currency: 'HKD', isLoading: false }),
+}))
+
 // ─── Fixtures ─────────────────────────────────────────────────────────────────
 
 const BUSINESS_TAGS_PAYLOAD = {
@@ -274,7 +278,8 @@ describe('TransactionList — date range and business tag filters', () => {
     expect(screen.getByRole('button', { name: 'Unexpected Expenses' })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /^Category/ }))
-    // Parent with children drills into a third-level cascade; leaves stay nested.
+    await user.click(screen.getByRole('button', { name: /^Expense/ }))
+    // Category type precedes the parent/child hierarchy.
     expect(screen.getByRole('button', { name: /^Food/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Coffee' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /^Food/ }))
@@ -341,6 +346,7 @@ describe('TransactionList — date range and business tag filters', () => {
 
     await user.click(screen.getByRole('button', { name: /^Filter$/ }))
     await user.click(screen.getByRole('button', { name: /^Category/ }))
+    await user.click(screen.getByRole('button', { name: /^Expense/ }))
     await user.click(screen.getByRole('button', { name: /^Food/ }))
     await user.click(screen.getAllByRole('button', { name: 'Food' }).at(-1)!)
     await user.click(screen.getByRole('button', { name: 'Coffee' }))
@@ -428,6 +434,7 @@ describe('TransactionList — date range and business tag filters', () => {
 
     await user.click(screen.getByRole('button', { name: /^Filter$/ }))
     await user.click(screen.getByRole('button', { name: /^Category/ }))
+    await user.click(screen.getByRole('button', { name: /^Income/ }))
     await user.click(screen.getByRole('button', { name: 'Salary' }))
 
     expect(onCategoryIdsChange).toHaveBeenCalledWith(['cat-salary'])
@@ -450,38 +457,15 @@ describe('TransactionList — date range and business tag filters', () => {
     expect(calendar).toBeInTheDocument()
     expect((screen.getByLabelText('From') as HTMLInputElement).value).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     expect((screen.getByLabelText('To') as HTMLInputElement).value).toMatch(/^\d{4}-\d{2}-\d{2}$/)
-    const rangeStart = calendar.querySelector('button[data-range-start="true"]')
-    const rangeMiddle = calendar.querySelector('button[data-range-middle="true"]')
-    expect(rangeStart).not.toHaveClass('bg-primary')
-    expect(rangeStart?.querySelector('[data-day-highlight]')).toHaveClass('bg-primary')
-    expect(rangeMiddle?.querySelector('[data-day-highlight]')).not.toHaveClass('bg-primary')
-    expect(rangeStart?.querySelector('[data-day-range-highlight]')).toHaveClass(
-      'h-[1.875rem]',
-      'left-[calc(50%-0.875rem)]',
-      '-right-px',
-      'rounded-l-full'
-    )
-    expect(rangeMiddle?.querySelector('[data-day-range-highlight]')).toHaveClass(
-      'h-[1.875rem]',
-      '-inset-x-px'
-    )
-    const rangeMiddleButtons = Array.from(
-      calendar.querySelectorAll<HTMLButtonElement>('button[data-range-middle="true"]')
-    )
-    const weekEndButton = rangeMiddleButtons.find(
-      (button) => button.dataset.day && new Date(button.dataset.day).getDay() === 0
-    )
-    const weekStartButton = rangeMiddleButtons.find(
-      (button) => button.dataset.day && new Date(button.dataset.day).getDay() === 1
-    )
-    expect(weekEndButton?.querySelector('[data-day-range-highlight]')).toHaveClass(
-      'right-0',
-      'rounded-r-full'
-    )
-    expect(weekStartButton?.querySelector('[data-day-range-highlight]')).toHaveClass(
-      'left-0',
-      'rounded-l-full'
-    )
+    const startKey = (screen.getByLabelText('From') as HTMLInputElement).value
+    const [year, month, day] = startKey.split('-').map(Number)
+    const extendedEnd = new Date(year, month - 1, day + 9)
+    const endKey = `${extendedEnd.getFullYear()}-${String(extendedEnd.getMonth() + 1).padStart(2, '0')}-${String(extendedEnd.getDate()).padStart(2, '0')}`
+    await user.clear(screen.getByLabelText('To'))
+    await user.type(screen.getByLabelText('To'), endKey)
+    expect(calendar.querySelector('button[data-range-start="true"]')).toBeInTheDocument()
+    expect(calendar.querySelector('button[data-range-middle="true"]')).toBeInTheDocument()
+    expect(calendar.querySelector('button[data-range-end="true"]')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: 'Apply range' }))
     expect(screen.getByRole('button', { name: /Custom date range:/ })).toHaveAttribute(
@@ -571,12 +555,11 @@ describe('TransactionList — date range and business tag filters', () => {
 
 describe('TransactionCard — reporting currency display', () => {
   it.each([
-    ['installment_charge', 'Installment:'],
-    ['installment_adjustment', 'Installment:'],
-    ['adjustment', 'Installment fee:'],
+    ['installment_charge', 'charge'],
+    ['adjustment', 'fee'],
   ])(
     'renders %s progress as a ring and fraction without parentheses',
-    async (entryKind, prefix) => {
+    async (entryKind, installmentKind) => {
       const { TransactionCard } = await import('./TransactionCard')
 
       const { container } = renderWithClient(
@@ -588,7 +571,10 @@ describe('TransactionCard — reporting currency display', () => {
             currency: 'HKD',
             amount_base: 1200,
             reporting_currency: 'HKD',
-            description: `${prefix} Kyoto/2026 (5/6)`,
+            description: 'Kyoto/2026',
+            installment_kind: installmentKind as 'charge' | 'fee',
+            installment_payment_number: 5,
+            installment_payments_total: 6,
             date: '2026-07-16',
             source_account: 'Visa Gold',
             source_account_id: 'acc-1',
@@ -600,7 +586,7 @@ describe('TransactionCard — reporting currency display', () => {
         />
       )
 
-      expect(screen.getByText(`${prefix} Kyoto/2026`)).toBeInTheDocument()
+      expect(screen.getByText('Kyoto/2026')).toBeInTheDocument()
       expect(screen.getByText('5/6')).toBeInTheDocument()
       expect(screen.queryByText('(5/6)')).not.toBeInTheDocument()
       expect(screen.getByLabelText('Installment progress: 5 of 6')).toBeInTheDocument()
@@ -610,7 +596,7 @@ describe('TransactionCard — reporting currency display', () => {
     }
   )
 
-  it('keeps an installment description unchanged when progress cannot be parsed', async () => {
+  it('does not infer installment progress from a description without source metadata', async () => {
     const { TransactionCard } = await import('./TransactionCard')
 
     renderWithClient(
@@ -622,7 +608,7 @@ describe('TransactionCard — reporting currency display', () => {
           currency: 'HKD',
           amount_base: 1200,
           reporting_currency: 'HKD',
-          description: 'Installment: Kyoto/2026',
+          description: 'Installment: Kyoto/2026 (5/6)',
           date: '2026-07-16',
           source_account: 'Visa Gold',
           source_account_id: 'acc-1',
@@ -634,7 +620,7 @@ describe('TransactionCard — reporting currency display', () => {
       />
     )
 
-    expect(screen.getByText('Installment: Kyoto/2026')).toBeInTheDocument()
+    expect(screen.getByText('Installment: Kyoto/2026 (5/6)')).toBeInTheDocument()
     expect(screen.queryByLabelText(/Installment progress:/)).not.toBeInTheDocument()
   })
 
@@ -664,11 +650,13 @@ describe('TransactionCard — reporting currency display', () => {
     )
 
     expect(screen.getByLabelText('−128.21 USD')).toBeInTheDocument()
-    expect(screen.getByLabelText('1,000.00 HKD')).toBeInTheDocument()
+    expect(screen.queryByLabelText('1,000.00 HKD')).not.toBeInTheDocument()
+    await userEvent.setup().hover(screen.getByLabelText('Original amount in HKD'))
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('1,000.00 HKD')
     expect(screen.queryByText('Original')).not.toBeInTheDocument()
     expect(
       container.querySelector('[data-currency-flag][data-currency-flag-variant="small"]')
-    ).toHaveClass('size-2.5')
+    ).toHaveClass('size-3')
     expect(screen.queryByText(/HK\$/)).not.toBeInTheDocument()
   })
 

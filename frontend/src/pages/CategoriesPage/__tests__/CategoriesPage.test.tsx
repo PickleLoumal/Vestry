@@ -74,7 +74,7 @@ describe('CategoriesPage read states', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load categories')
     expect(screen.queryByText('No categories yet')).not.toBeInTheDocument()
     expect(screen.queryByText(/UndefinedColumnError/)).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'New group' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'New category' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(state.query.refetch).toHaveBeenCalledOnce()
   })

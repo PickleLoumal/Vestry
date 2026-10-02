@@ -13,6 +13,7 @@ import asyncio
 import json
 import secrets
 import time
+from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -32,7 +33,13 @@ from vestry.runtime.durable_intent import (
     IntentFrontierCheckpoint,
     stable_payload_sha256,
 )
-from vestry.runtime.transcript_items import ModelRolloutItem
+from vestry.runtime.transcript_items import (
+    ModelResponseItem,
+    ModelRolloutItem,
+    provider_message_content_from_chat_input,
+    response_item_from_message,
+    validate_response_item,
+)
 
 TurnKind = Literal["regular", "automation"]
 TurnInputState = Literal["pending", "committed", "cancelled"]
@@ -54,6 +61,123 @@ TURN_ABORTED_CONTEXT_MARKER = (
     "tools/commands were aborted, they may have partially executed.\n"
     "</turn_aborted>"
 )
+
+
+TURN_FAILED_CONTEXT_MARKER = (
+    "<turn_failed>\nThe previous turn failed before delivering a final answer. "
+    "Only committed inputs and tool results are retained. Do not assume "
+    "unreported operations succeeded or repeat writes without checking their "
+    "status.\n</turn_failed>"
+)
+
+
+def unfinished_turn_response_items(
+    *,
+    run_id: str,
+    query: str,
+    input_items: tuple[dict[str, Any], ...],
+    committed_inputs: Sequence[ChatTurnInput],
+    rollout: Sequence[dict[str, Any]],
+    marker: str,
+) -> list[ModelRolloutItem]:
+    """Preserve an unfinished turn without publishing its unaccepted draft."""
+    items: list[ModelRolloutItem] = []
+    content = provider_message_content_from_chat_input(input_items, fallback_text=query)
+    if content:
+        items.append(
+            response_item_from_message(role="user", content=content, run_id=run_id)
+        )
+    unlabelled_users: Counter[str] = Counter()
+    for raw in rollout:
+        item = validate_response_item(raw)
+        if isinstance(item, ModelResponseItem) and item.phase == "final_answer":
+            continue
+        items.append(item)
+        if (
+            isinstance(item, ModelResponseItem)
+            and item.role == "user"
+            and not item.client_user_message_id
+        ):
+            unlabelled_users[
+                json.dumps(item.model_dump(mode="json")["content"], sort_keys=True)
+            ] += 1
+    represented = {getattr(item, "client_user_message_id", None) for item in items}
+    for committed in committed_inputs:
+        if committed.ordinal == 0 or (
+            committed.client_user_message_id is not None
+            and committed.client_user_message_id in represented
+        ):
+            continue
+        content = provider_message_content_from_chat_input(
+            committed.input, fallback_text=""
+        )
+        content_key = json.dumps(content, sort_keys=True)
+        if committed.client_user_message_id is None and unlabelled_users[content_key]:
+            unlabelled_users[content_key] -= 1
+            continue
+        if content:
+            items.append(
+                response_item_from_message(
+                    role="user",
+                    content=content,
+                    run_id=run_id,
+                    client_user_message_id=committed.client_user_message_id,
+                )
+            )
+    items.append(response_item_from_message(role="user", content=marker, run_id=run_id))
+    return items
+
+
+def _unfinished_fork_markers(
+    run_id: str,
+    inputs: Sequence[ChatTurnInput],
+    checkpoint: IntentFrontierCheckpoint | None,
+) -> list[dict[str, Any]]:
+    from vestry.attribution.contracts import AttributionRunSnapshot
+    from vestry.runtime.json_types import thaw_json_object
+    from vestry.runtime.transcript_items import AttributionFrontierItem
+
+    initial = next((item.input for item in inputs if item.ordinal == 0), ())
+    items = unfinished_turn_response_items(
+        run_id=run_id,
+        query=checkpoint.query if checkpoint else "",
+        input_items=initial,
+        committed_inputs=inputs,
+        rollout=checkpoint.loop_state.response_items
+        if checkpoint and checkpoint.loop_state
+        else (),
+        marker=TURN_ABORTED_CONTEXT_MARKER,
+    )
+    markers = [
+        {
+            "markerKind": "response_item",
+            "item": item.model_dump(mode="json", exclude_none=True),
+        }
+        for item in items
+    ]
+    if checkpoint and checkpoint.attribution_snapshot is not None:
+        snapshot = AttributionRunSnapshot.model_validate_json(
+            json.dumps(thaw_json_object(checkpoint.attribution_snapshot))
+        )
+        markers.append(
+            {
+                "markerKind": "attribution_frontier",
+                "item": AttributionFrontierItem(
+                    run_id=run_id,
+                    snapshot=snapshot,
+                ).model_dump(mode="json"),
+            }
+        )
+    markers.append(
+        {
+            "markerKind": "emitted_event",
+            "item": RunInterruptedEvent(
+                run_id=run_id,
+                sequence=0,
+            ).model_dump(mode="json", exclude_none=True),
+        }
+    )
+    return markers
 
 
 def new_turn_id() -> str:
@@ -239,6 +363,14 @@ class ChatTurnControl(Protocol):
         thread_id: str,
         turn_id: str,
     ) -> tuple[dict[str, Any], ...]: ...
+
+    async def committed_inputs(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+    ) -> tuple[ChatTurnInput, ...]: ...
 
     async def get_turn(
         self,
@@ -649,6 +781,32 @@ class PostgresChatTurnControl:
                 turn_id,
             )
         return _json_object_array(raw)
+
+    async def committed_inputs(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+    ) -> tuple[ChatTurnInput, ...]:
+        async with self._memory._connection() as conn:
+            rows = await conn.fetch(
+                "SELECT * FROM chat_turn_inputs WHERE user_id = $1 AND session_id = $2 "
+                "AND turn_id = $3 AND state = 'committed' ORDER BY ordinal",
+                user_id,
+                thread_id,
+                turn_id,
+            )
+        return tuple(
+            ChatTurnInput(
+                turn_id=turn_id,
+                ordinal=int(row["ordinal"]),
+                client_user_message_id=row["client_user_message_id"],
+                input=_json_object_array(row["input"]),
+                state="committed",
+            )
+            for row in rows
+        )
 
     async def active_turn(self, *, user_id: str, thread_id: str) -> ChatTurn | None:
         async with self._memory._connection() as conn:
@@ -1220,35 +1378,67 @@ class PostgresChatTurnControl:
                     source_active is not None
                     and str(source_active) in selected_turn_ids
                 ):
-                    await conn.execute(
-                        """
-                        INSERT INTO chat_protocol_records (
-                            user_id, thread_id, turn_id, sequence,
-                            source_key, source_sequence, record_kind,
-                            payload, context_only, created_at
+                    checkpoint_row = await conn.fetchrow(
+                        "SELECT checkpoint, checkpoint_hash "
+                        "FROM rag_intent_checkpoints "
+                        "WHERE user_id = $1 AND session_id = $2 AND run_id = $3",
+                        user_id,
+                        source_thread_id,
+                        str(source_active),
+                    )
+                    checkpoint = (
+                        DurableIntentCheckpointStore(
+                            memory=self._memory
+                        )._validate_checkpoint_row(
+                            checkpoint_row,
+                            user_id=user_id,
+                            session_id=source_thread_id,
+                            run_id=str(source_active),
                         )
-                        SELECT $1, $2, $3, COALESCE(MAX(sequence), 0) + 1,
-                               $4, 0, 'context_marker', $5::jsonb, TRUE, $6
-                        FROM chat_protocol_records
-                        WHERE user_id = $1 AND thread_id = $2
-                        """,
+                        if checkpoint_row is not None
+                        else None
+                    )
+                    committed_rows = await conn.fetch(
+                        "SELECT * FROM chat_turn_inputs "
+                        "WHERE user_id = $1 AND session_id = $2 "
+                        "AND turn_id = $3 AND state = 'committed' ORDER BY ordinal",
                         user_id,
                         new_thread_id,
                         str(source_active),
-                        (
-                            f"fork:{source_thread_id}:{new_thread_id}:"
-                            f"{source_active}:turn_aborted"
-                        ),
-                        json.dumps(
-                            {
-                                "type": "turn_aborted",
-                                "turnId": str(source_active),
-                                "text": TURN_ABORTED_CONTEXT_MARKER,
-                            },
-                            separators=(",", ":"),
-                        ),
-                        created_at,
                     )
+                    inputs = tuple(
+                        ChatTurnInput(
+                            turn_id=str(source_active),
+                            ordinal=int(row["ordinal"]),
+                            client_user_message_id=row["client_user_message_id"],
+                            input=_json_object_array(row["input"]),
+                            state="committed",
+                        )
+                        for row in committed_rows
+                    )
+                    for index, marker in enumerate(
+                        _unfinished_fork_markers(str(source_active), inputs, checkpoint)
+                    ):
+                        await conn.execute(
+                            """
+                            INSERT INTO chat_protocol_records (
+                                user_id, thread_id, turn_id, sequence,
+                                source_key, source_sequence,
+                                record_kind, payload, context_only, created_at
+                            )
+                            SELECT $1, $2, $3, COALESCE(MAX(sequence), 0) + 1,
+                                   $4, $5, 'context_marker', $6::jsonb, TRUE, $7
+                            FROM chat_protocol_records
+                            WHERE user_id = $1 AND thread_id = $2
+                            """,
+                            user_id,
+                            new_thread_id,
+                            str(source_active),
+                            f"fork:{source_thread_id}:{new_thread_id}:{source_active}:turn_aborted",
+                            index,
+                            json.dumps(marker, separators=(",", ":")),
+                            created_at,
+                        )
             await conn.execute(
                 """
                 INSERT INTO chat_protocol_thread_state (
@@ -1798,6 +1988,20 @@ class InMemoryChatTurnControl:
             )
             return tuple(dict(item) for item in initial.input) if initial else ()
 
+    async def committed_inputs(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+    ) -> tuple[ChatTurnInput, ...]:
+        async with self._lock:
+            return tuple(
+                item
+                for item in self._inputs.get((user_id, thread_id, turn_id), ())
+                if item.state == "committed"
+            )
+
     async def active_turn(self, *, user_id: str, thread_id: str) -> ChatTurn | None:
         async with self._lock:
             turn_id = self._active.get((user_id, thread_id))
@@ -2087,28 +2291,37 @@ class InMemoryChatTurnControl:
                 for sequence, record in child_records.items()
             }
             if source_active is not None and source_active in source_turn_ids:
-                marker_sequence = max(child_records, default=0) + 1
+                checkpoint = await self.intent_store.read_checkpoint(
+                    user_id=user_id,
+                    session_id=source_thread_id,
+                    run_id=source_active,
+                )
+                inputs = tuple(
+                    item
+                    for item in self._inputs[(user_id, new_thread_id, source_active)]
+                    if item.state == "committed"
+                )
                 marker_source_key = (
                     f"fork:{source_thread_id}:{new_thread_id}:"
                     f"{source_active}:turn_aborted"
                 )
-                child_records[marker_sequence] = ChatProtocolRecord(
-                    user_id=user_id,
-                    thread_id=new_thread_id,
-                    turn_id=source_active,
-                    sequence=marker_sequence,
-                    source_key=marker_source_key,
-                    source_sequence=0,
-                    record_kind="context_marker",
-                    payload={
-                        "type": "turn_aborted",
-                        "turnId": source_active,
-                        "text": TURN_ABORTED_CONTEXT_MARKER,
-                    },
-                    context_only=True,
-                    created_at=created_at,
-                )
-                child_sources[(marker_source_key, 0)] = marker_sequence
+                for index, marker in enumerate(
+                    _unfinished_fork_markers(source_active, inputs, checkpoint)
+                ):
+                    marker_sequence = max(child_records, default=0) + 1
+                    child_records[marker_sequence] = ChatProtocolRecord(
+                        user_id=user_id,
+                        thread_id=new_thread_id,
+                        turn_id=source_active,
+                        sequence=marker_sequence,
+                        source_key=marker_source_key,
+                        source_sequence=index,
+                        record_kind="context_marker",
+                        payload=marker,
+                        context_only=True,
+                        created_at=created_at,
+                    )
+                    child_sources[(marker_source_key, index)] = marker_sequence
             self._protocol_records[child_thread_key] = child_records
             self._protocol_sources[child_thread_key] = child_sources
             self._protocol_next_sequence[child_thread_key] = (
@@ -2295,16 +2508,15 @@ class InMemoryChatTurnControl:
                     "PENDING_STEER_INPUT",
                     "turn cannot complete before accepted steer input is committed",
                 )
-        records = await self.event_store.commit_terminal(
-            run_id=turn_id,
-            session_id=thread_id,
-            user_id=user_id,
-            items=items,
-            terminal=terminal,
-        )
-        async with self._lock:
-            key = (user_id, thread_id, turn_id)
-            turn = self._turns[key]
+            # Hold the admission lock through journal commit and lifecycle finish.
+            # Otherwise steer can be accepted after the pending-input check.
+            records = await self.event_store.commit_terminal(
+                run_id=turn_id,
+                session_id=thread_id,
+                user_id=user_id,
+                items=items,
+                terminal=terminal,
+            )
             if status != "completed":
                 self._inputs[key] = [
                     ChatTurnInput(

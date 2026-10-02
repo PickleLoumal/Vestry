@@ -25,7 +25,7 @@ from sqlalchemy.orm import selectinload
 
 from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.application.services.users import UserService
-from vestry.infrastructure.rag.memory import MemoryService
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.ledger.db import initialize_ledger_engine, session_scope
 from vestry.ledger.models import (
     AccountModel,
@@ -540,7 +540,7 @@ def daterange(start: date, end: date):
 
 
 async def ensure_user() -> str:
-    memory = MemoryService()
+    memory = RuntimeStore()
     service = UserService(memory)
     user = await service.get_by_username(DEMO_USERNAME)
     if user is None:

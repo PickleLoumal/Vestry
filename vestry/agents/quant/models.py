@@ -9,15 +9,18 @@ Architecture Note:
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any, Final, Literal, cast, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from vestry.application.services.financial_tool_contract import FiniteNumber
 from vestry.domain.financial_metrics import (
-    MetricAvailability,
     RunwayMetric,
     assert_finite_numbers,
 )
+from vestry.ledger.account_classification import DebtClass, LiquidityClass
+from vestry.ledger.currencies import quantize_currency_amount
 
 DeepScanWindow = Literal[3, 6, 12]
 VALID_DEEP_SCAN_WINDOWS: Final[tuple[DeepScanWindow, ...]] = cast(
@@ -230,36 +233,77 @@ class ExpenseChartAverages(BaseModel):
 
 
 class AssetBreakdownItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
     account_id: str | None = None
+    account_type: Literal["asset", "liability", "credit_card"] | None = None
+    liquidity_class: LiquidityClass | None = None
+    debt_class: DebtClass | None = None
     name: str
-    value: float
-    allocation: float
+    value: FiniteNumber
+    allocation: FiniteNumber
 
 
 class LiquidityCoverageMetric(BaseModel):
     """Availability-aware zero-income expense coverage."""
 
-    state: MetricAvailability
-    months: float | None
-    liquid_assets: float | None
-    average_monthly_expense: float | None
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    state: Literal["available", "unavailable", "not_applicable"]
+    months: FiniteNumber | None
+    liquid_assets: FiniteNumber | None = None
+    average_monthly_expense: FiniteNumber | None = None
     reason: str | None = None
 
 
 class FinancialStructure(BaseModel):
     """Financial structure analysis from ledger-derived metrics."""
 
-    liquidity_coverage: LiquidityCoverageMetric
-    mortgage_debt: float | None
-    other_debt: float | None
-    installment_commitments: float = Field(
-        default=0.0,
-        ge=0,
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    liquidity_coverage: LiquidityCoverageMetric | None = None
+    mortgage_debt: FiniteNumber | None = None
+    other_debt: FiniteNumber | None = None
+    installment_commitments: FiniteNumber = Field(
+        default=0,
         description=(
             "Remaining installment commitments not yet posted into account balances"
         ),
     )
-    liquid_assets: float | None
+    liquid_assets: FiniteNumber | None
+    cash_assets: FiniteNumber | None = None
+
+    @model_validator(mode="after")
+    def validate_amounts(self) -> FinancialStructure:
+        assert_finite_numbers(
+            self.model_dump(mode="python"), path="financial_structure"
+        )
+        if Decimal(str(self.installment_commitments)) < 0:
+            raise ValueError("installment commitments cannot be negative")
+        return self
+
+    def in_reporting_currency(self, currency: str) -> FinancialStructure:
+        """Quantize posted amounts, preserving fractional monthly rates."""
+        payload = self.model_dump(mode="python", exclude_unset=True)
+        for name in (
+            "mortgage_debt",
+            "other_debt",
+            "installment_commitments",
+            "liquid_assets",
+            "cash_assets",
+        ):
+            if payload.get(name) is not None:
+                payload[name] = float(
+                    quantize_currency_amount(Decimal(str(payload[name])), currency)
+                )
+        coverage = payload.get("liquidity_coverage")
+        if coverage is not None:
+            for name in ("liquid_assets",):
+                if coverage.get(name) is not None:
+                    coverage[name] = float(
+                        quantize_currency_amount(Decimal(str(coverage[name])), currency)
+                    )
+        return type(self).model_validate(payload)
 
 
 class NetWorth(BaseModel):
@@ -438,9 +482,9 @@ class QuantMetrics(BaseModel):
     top_expenses: list[CategorySummary]
     income_summary: list[CategorySummary]
     net_worth: NetWorth | None = None
-    avg_monthly_income: float | None = None
-    avg_monthly_expense: float | None = None
-    avg_monthly_net_flow: float | None = None
+    avg_monthly_income: FiniteNumber | None = None
+    avg_monthly_expense: FiniteNumber | None = None
+    avg_monthly_net_flow: FiniteNumber | None = None
     resilience_floor: ResilienceFloor | None = None
     savings_rate_ratio: float | None = Field(
         default=None,
@@ -448,7 +492,7 @@ class QuantMetrics(BaseModel):
     )
     savings_rate_percent: float | None = Field(
         default=None,
-        description="Savings divided by income in percentage points (20 means 20%).",
+        description="Savings divided by income as a percentage (20 means 20%).",
     )
     account_activity: AccountActivitySeries | None = None
     expense_overview_1m: ExpenseOverviewOneMonth | None = None

@@ -11,7 +11,7 @@ from vestry.application.services.dream_consolidation import (
     _normalize_consolidation_operations,
     _validate_operation_bases,
 )
-from vestry.infrastructure.rag.dream_profile import (
+from vestry.infrastructure.runtime_store.dream_profile import (
     DreamProfileConflictError,
     DreamProfileService,
 )

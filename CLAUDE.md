@@ -65,10 +65,10 @@ alembic upgrade head  # Apply all pending migrations
 vestry/
 ├── domain/          # Entities + interfaces (no external deps)
 ├── application/     # Business logic and use-case services
-├── infrastructure/  # LLM clients, RAG, market data, DB adapters
+├── infrastructure/  # LLM clients, runtime persistence, market data, DB adapters
 ├── ledger/          # PostgreSQL subsystem (models, repositories, db.py)
 ├── agents/          # 4-agent family: Scout, Quant, Guardian, Strategist
-├── runtime/         # Vestry Loop, turn coordination, sessions, events, providers, retrieval
+├── runtime/         # Vestry Loop, turn coordination, sessions, events, providers, context assembly
 ├── orchestrator/    # Tool contracts, registry, policy, scheduling, runtime prompts
 ├── presentation/    # FastAPI app, routers, Pydantic schemas
 ├── prompts/         # Agent system prompts (runtime vs. registry split)
@@ -82,7 +82,7 @@ packages/
 
 ### Vestry Loop and typed attribution
 
-`SessionActor → TurnCoordinator → VestryLoop → optional retrieval → ModelToolLoop → AnswerVerifier → finalize`
+`SessionActor → TurnCoordinator → VestryLoop → context assembly → ModelToolLoop → AnswerVerifier → finalize`
 
 Canonical ownership invariants and the pinned Codex → grok-build → Hermes
 reference hierarchy live in `docs/architecture/vestry-loop.md`.
@@ -91,12 +91,12 @@ reference hierarchy live in `docs/architecture/vestry-loop.md`.
    persists structural events before fan-out, and durably batches high-frequency
    reasoning; `TurnCoordinator` owns admission, tenant scopes, permission
    continuation, and post-turn work.
-2. **Execution**: `VestryLoop` owns one cancellable turn task. Agentic turns use
-   `ContextRetrievalService` and the dynamic `ModelToolLoop`; the closed-set
-   direct route skips retrieval, history, skill catalog, and tool schemas.
+2. **Execution**: `VestryLoop` owns one cancellable turn task. Skill matching
+   and context assembly precede the dynamic `ModelToolLoop`. Memory V2 injects
+   its summary separately and exposes native file tools, including on direct turns.
 3. **Context**: provider input is assembled from committed events on the active
-   branch. Current-session interactions are not injected again through semantic
-   retrieval, and historical function calls are kept only with matching outputs.
+   branch. `vestry/memories` owns Codex V2 summary generation and history reads;
+   vector retrieval is removed. Historical calls retain their matching outputs.
 4. **Tools** publish run-scoped `EvidenceObservation` records with revisioned
    sources and exact `Decimal` quantity identities. The durable intent frontier
    and tool-execution ledger decide execute/replay/uncertain so completed side
@@ -110,7 +110,7 @@ reference hierarchy live in `docs/architecture/vestry-loop.md`.
    terminal event; producers never restamp envelopes.
 7. **Semantic checking** runs only in the asynchronous shadow evaluator. It
    measures claim support, contradiction, citation necessity, coverage, and
-   retrieval quality without mutating the live answer graph or delaying delivery.
+   evidence quality without mutating the live answer graph or delaying delivery.
 
 ### Frontend Layers (Feature-Sliced Design)
 

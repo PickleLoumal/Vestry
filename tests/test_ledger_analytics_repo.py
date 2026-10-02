@@ -263,7 +263,11 @@ async def test_flow_comparison_returns_exact_current_and_previous_bounds(
             ]
         ),
     )
-    monkeypatch.setattr(repo, "_sum_by_range", AsyncMock(return_value=42279.269))
+    current_rows = repo.load_posted_flow_rows.return_value
+    repo.load_posted_flow_rows.side_effect = [
+        current_rows,
+        [{**current_rows[0], "amount_base": 42279.269}],
+    ]
 
     result = await repo.get_income_by_period(
         start_date="2026-05-01",
@@ -277,13 +281,13 @@ async def test_flow_comparison_returns_exact_current_and_previous_bounds(
         "current_end_date": "2026-07-29",
         "previous_start_date": "2026-01-31",
         "previous_end_date": "2026-04-30",
-        "prev_total": 42279.27,
-        "change_pct": -38.38,
+        "prev_total": Decimal("42279.269"),
+        "change_pct": Decimal("-16227.565") / Decimal("42279.269") * 100,
         "percentage_state": "available",
         "percentage_unavailable_reason": None,
-        "change_amount": -16227.57,
+        "change_amount": Decimal("-16227.565"),
     }
-    assert result["total_income"] == 26051.7
+    assert result["total_income"] == Decimal("26051.704")
 
 
 @pytest.mark.asyncio
@@ -330,7 +334,10 @@ async def test_flow_comparison_marks_zero_baseline_percentage_unavailable(
             ]
         ),
     )
-    monkeypatch.setattr(repo, "_sum_by_range", AsyncMock(return_value=0.0))
+    repo.load_posted_flow_rows.side_effect = [
+        repo.load_posted_flow_rows.return_value,
+        [],
+    ]
 
     result = await repo.get_income_by_period(
         start_date="2026-07-01",
@@ -499,6 +506,7 @@ async def test_daily_expense_output_preserves_kwd_reporting_quantum(monkeypatch)
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("account_id", [None, "account-filter"])
 async def test_transaction_summary_uses_reporting_currency_and_posted_flows(
     monkeypatch,
     account_id,
@@ -1573,3 +1581,74 @@ async def test_category_month_matrix_expense_mom_uses_backend_lookback(monkeypat
     assert food_cell["expense_mom_pct"] == 50.0
 
     assert str(stale_id) not in rows_by_id
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flow", ["income", "expenses"])
+@pytest.mark.parametrize("group_by", ["category", "day"])
+async def test_period_comparison_applies_identical_row_filters(
+    monkeypatch, flow: str, group_by: str
+) -> None:
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+
+    @asynccontextmanager
+    async def scope():
+        yield SimpleNamespace()
+
+    monkeypatch.setattr("vestry.ledger.repositories.analytics.session_scope", scope)
+    monkeypatch.setattr(repo, "_analytics_ledger_id", AsyncMock(return_value=uuid4()))
+    monkeypatch.setattr(repo, "_reporting_currency", AsyncMock(return_value="HKD"))
+
+    def row(amount, category, day):
+        return {
+            "amount_base": amount,
+            "category": category,
+            "category_path": category,
+            "transaction_date": day,
+        }
+
+    periods = {
+        date(2026, 8, 1): [
+            row("250", "Included / Child", date(2026, 8, 5)),
+            row("99.99", "Included / Child", date(2026, 8, 6)),
+            row("5000.01", "Included / Child", date(2026, 8, 7)),
+            row("300", "Included / Excluded", date(2026, 8, 8)),
+        ],
+        date(2026, 7, 1): [
+            row("100", "Included / Child", date(2026, 7, 1)),
+            row("5000", "Included / Child", date(2026, 7, 2)),
+            row("99.99", "Included / Child", date(2026, 7, 3)),
+            row("5000.01", "Included / Child", date(2026, 7, 4)),
+            row("200", "Included / Excluded", date(2026, 7, 5)),
+            row("400", "Other", date(2026, 7, 6)),
+        ],
+    }
+
+    async def load_rows(**kwargs):
+        return periods[kwargs["start_bound"]]
+
+    monkeypatch.setattr(repo, "load_posted_flow_rows", load_rows)
+    read = getattr(repo, f"get_{flow}_by_period")
+    filters = {
+        "categories": ["Included"],
+        "exclude_categories": ["Included / Excluded"],
+        "category_match": "root",
+        "min_amount": 100,
+        "max_amount": 5000,
+        "group_by": group_by,
+    }
+    current = await read(
+        start_date="2026-08-01",
+        end_date="2026-08-31",
+        compare_to="prev_period",
+        **filters,
+    )
+    previous = await read(start_date="2026-07-01", end_date="2026-07-31", **filters)
+    total_key = "total_income" if flow == "income" else "total_expense"
+    assert current[total_key] == 250
+    assert previous[total_key] == 5100
+    assert current["comparison"]["prev_total"] == previous[total_key]
+    assert current["comparison"]["change_amount"] == -4850
+    assert current["comparison"]["change_pct"] == Decimal(-4850) / Decimal(5100) * 100

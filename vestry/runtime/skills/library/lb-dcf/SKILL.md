@@ -1,7 +1,7 @@
 ---
 name: lb-dcf
 display_name: DCF analysis
-version: "2"
+version: "3"
 priority: 46
 description: "Build an evidence-backed discounted cash-flow analysis from public filings and explicit assumptions."
 when_to_use: "Use for DCF, intrinsic value, WACC, terminal value, or margin-of-safety questions about a public company."
@@ -33,11 +33,8 @@ Do not silently fill missing inputs with sector defaults.
 
 ## Execution boundary
 
-Use only Vestry tools for facts. Never install packages, use external network access,
-read private storage, or call external providers from Python. Resolve searchable
-reads by exact name with `tool_search`, invoke them through `use_tool`, and pass
-only needed current-turn `{name, selection, evidence_ref}` inputs to `analysis_exec`, choosing `value` for one canonical quantity or literal, `record` for its complete evidence row, or `result` for the full immutable tool result. Load inputs with
-`$VESTRY_DATA_DIR`; publish results with `$VESTRY_RESULTS_PATH` including unit,
-currency when applicable, precision, rounding, and comparison scope. The runtime
-binds the complete inherited data manifest and execution receipt. Continue running work with
-`analysis_write`. If a required fact is unavailable, narrow the conclusion.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

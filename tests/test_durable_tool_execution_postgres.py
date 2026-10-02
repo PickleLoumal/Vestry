@@ -17,7 +17,7 @@ import asyncpg
 import pytest
 
 from vestry.attribution.run import AttributionRun
-from vestry.infrastructure.rag.memory import MemoryService
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.orchestrator.tool_contract import (
     ExecutionMode,
     ResourceClaim,
@@ -55,14 +55,12 @@ async def test_postgres_audit_distinguishes_logical_dedupe_replay_and_physical()
 
     database = f"vestry_tool_audit_{uuid.uuid4().hex}"
     admin = await asyncpg.connect(admin_dsn, timeout=5.0)
-    service: MemoryService | None = None
+    service: RuntimeStore | None = None
     try:
         await admin.execute(f'CREATE DATABASE "{database}" TEMPLATE template0')
         isolated_dsn = _database_dsn(admin_dsn, database)
-        service = MemoryService(
+        service = RuntimeStore(
             dsn=isolated_dsn,
-            use_voyage_embeddings=False,
-            use_tiered_memory=False,
         )
         await service.initialize()
         async with service._pool.acquire() as conn:  # type: ignore[union-attr]

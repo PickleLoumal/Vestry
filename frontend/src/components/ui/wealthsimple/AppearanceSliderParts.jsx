@@ -338,13 +338,16 @@ function RefractedTrack({
   kick: r,
   filterId: sourceFilterId,
   map: a,
-  page: o,
   glass: s,
   ticks: c,
   children: l
 }) {
   const instanceId = React.useId();
   const i = `${sourceFilterId}-${instanceId.replace(/:/g, "")}`;
+  // Limit refraction to the rounded lens; never paint a rectangular page backdrop.
+  const lensMask = `data:image/svg+xml,${encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${t.w}" height="${t.h}"><rect width="100%" height="100%" rx="${t.rad}" fill="white"/></svg>`
+  )}`;
   let {
       w: u,
       h: d
@@ -359,12 +362,11 @@ function RefractedTrack({
     width: `100%`,
     height: FILTER_HEIGHT,
     transform: `translateY(-50%)`,
-    background: o,
     filter: m ? `url(#${i})` : `none`,
     pointerEvents: `none`
   }}>{m && <svg width={`0`} height={`0`} aria-hidden={`true`} style={{
       position: `absolute`
-    }}><filter id={i} filterUnits={`userSpaceOnUse`} primitiveUnits={`userSpaceOnUse`} x={-FILTER_PADDING} y={-REFRACTION_SCALE} width={n + 2 * FILTER_PADDING} height={FILTER_HEIGHT + 2 * REFRACTION_SCALE} colorInterpolationFilters={`sRGB`}><feFlood floodColor={o} floodOpacity={`1`} x={-FILTER_PADDING} y={0} width={n + 2 * FILTER_PADDING} height={FILTER_HEIGHT} result={`ground`} /><feComposite in={`SourceGraphic`} in2={`ground`} operator={`over`} result={`src`} /><feFlood floodColor={`rgb(128,128,128)`} floodOpacity={`1`} result={`flat`} /><feImage href={a ?? void 0} x={f} y={p} width={u} height={d} preserveAspectRatio={`none`} result={`lens`} /><feComposite in={`lens`} in2={`flat`} operator={`over`} result={`raw`} /><feColorMatrix in={`raw`} type={`matrix`} values={DISPLACEMENT_MATRIX} result={`map`} /><feDisplacementMap in={`src`} in2={`map`} scale={(REFRACTION_SCALE * (1 + 0.2 * CHROMATIC_SHIFT)).toFixed(2)} xChannelSelector={`R`} yChannelSelector={`G`} /><feColorMatrix type={`matrix`} values={`1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0`} result={`dispR`} /><feDisplacementMap in={`src`} in2={`map`} scale={(REFRACTION_SCALE * (1 + 0.1 * CHROMATIC_SHIFT)).toFixed(2)} xChannelSelector={`R`} yChannelSelector={`G`} /><feColorMatrix type={`matrix`} values={`0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0`} result={`dispG`} /><feDisplacementMap in={`src`} in2={`map`} scale={REFRACTION_SCALE.toFixed(2)} xChannelSelector={`R`} yChannelSelector={`G`} /><feColorMatrix type={`matrix`} values={`0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0`} result={`dispB`} /><feComposite in={`dispR`} in2={`dispG`} operator={`arithmetic`} k1={`0`} k2={`1`} k3={`1`} k4={`0`} /><feComposite in2={`dispB`} operator={`arithmetic`} k1={`0`} k2={`1`} k3={`1`} k4={`0`} result={`bent`} /><feColorMatrix in={`map`} type={`matrix`} values={`0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 1 0 ${(-128 / 255).toFixed(4)}`} result={`spec`} /><feComposite in={`spec`} in2={`bent`} operator={`arithmetic`} k1={`0`} k2={SPECULAR_GAIN.toFixed(3)} k3={`1`} k4={`0`} result={`lit`} /><feFlood floodColor={`black`} floodOpacity={`1`} x={f} y={p} width={u} height={d} result={`window`} /><feComposite in={`lit`} in2={`window`} operator={`in`} result={`pane`} /><feComposite in={`SourceGraphic`} in2={`window`} operator={`out`} result={`rest`} /><feComposite in={`pane`} in2={`rest`} operator={`over`} /></filter></svg>}<div style={{
+    }}><filter id={i} filterUnits={`userSpaceOnUse`} primitiveUnits={`userSpaceOnUse`} x={-FILTER_PADDING} y={-REFRACTION_SCALE} width={n + 2 * FILTER_PADDING} height={FILTER_HEIGHT + 2 * REFRACTION_SCALE} colorInterpolationFilters={`sRGB`}><feFlood floodColor={`rgb(128,128,128)`} floodOpacity={`1`} result={`flat`} /><feImage href={a ?? void 0} x={f} y={p} width={u} height={d} preserveAspectRatio={`none`} result={`lens`} /><feComposite in={`lens`} in2={`flat`} operator={`over`} result={`raw`} /><feColorMatrix in={`raw`} type={`matrix`} values={DISPLACEMENT_MATRIX} result={`map`} /><feDisplacementMap in={`SourceGraphic`} in2={`map`} scale={(REFRACTION_SCALE * (1 + 0.2 * CHROMATIC_SHIFT)).toFixed(2)} xChannelSelector={`R`} yChannelSelector={`G`} /><feColorMatrix type={`matrix`} values={`1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0`} result={`dispR`} /><feDisplacementMap in={`SourceGraphic`} in2={`map`} scale={(REFRACTION_SCALE * (1 + 0.1 * CHROMATIC_SHIFT)).toFixed(2)} xChannelSelector={`R`} yChannelSelector={`G`} /><feColorMatrix type={`matrix`} values={`0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0`} result={`dispG`} /><feDisplacementMap in={`SourceGraphic`} in2={`map`} scale={REFRACTION_SCALE.toFixed(2)} xChannelSelector={`R`} yChannelSelector={`G`} /><feColorMatrix type={`matrix`} values={`0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0`} result={`dispB`} /><feComposite in={`dispR`} in2={`dispG`} operator={`arithmetic`} k1={`0`} k2={`1`} k3={`1`} k4={`0`} /><feComposite in2={`dispB`} operator={`arithmetic`} k1={`0`} k2={`1`} k3={`1`} k4={`0`} result={`bent`} /><feColorMatrix in={`map`} type={`matrix`} values={`0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 1 0 ${(-128 / 255).toFixed(4)}`} result={`spec`} /><feComposite in={`spec`} in2={`bent`} operator={`arithmetic`} k1={`0`} k2={SPECULAR_GAIN.toFixed(3)} k3={`1`} k4={`0`} result={`lit`} /><feImage href={lensMask} x={f} y={p} width={u} height={d} preserveAspectRatio={`none`} result={`window`} /><feComposite in={`lit`} in2={`window`} operator={`in`} result={`pane`} /><feComposite in={`SourceGraphic`} in2={`window`} operator={`out`} result={`rest`} /><feComposite in={`pane`} in2={`rest`} operator={`over`} /></filter></svg>}<div style={{
       position: `absolute`,
       left: 0,
       top: `50%`,
@@ -492,6 +494,9 @@ function AppearanceLinearSlider({
   id,
   valueText,
   background,
+  trackColors,
+  glassAtRest = false,
+  disabled = false,
   showTicks = true,
   scheme = `light`
 }) {
@@ -521,6 +526,12 @@ function AppearanceLinearSlider({
     glass = useGlassSupport(),
     lensMap = useLensMap(glass),
     sampleTrack = (e, t) => {
+      if (trackColors?.length >= 2) {
+        const position = clamp(e, 0, 1) * (trackColors.length - 1);
+        const index = Math.min(Math.floor(position), trackColors.length - 2);
+        mixTrackColors(trackColors[index], trackColors[index + 1], position - index, t);
+        return;
+      }
       let n = track.fill,
         r = n > 0 ? clamp((n - e) / FILL_BLEND_WIDTH + 0.5, 0, 1) : 0;
       if (r <= 0) {
@@ -537,6 +548,7 @@ function AppearanceLinearSlider({
   }, []);
   let quantize = (0, React.useCallback)(e => clamp(Math.round((min + e * (max - min)) / step) * step, min, max), [min, max, step]),
     handlePointerDown = e => {
+      if (disabled) return;
       e.preventDefault(), setKeyboardMode(!1), sliderRef.current?.focus();
       let {
           origin: n,
@@ -547,7 +559,7 @@ function AppearanceLinearSlider({
       Math.abs(e.clientX - i) <= a ? grabOffset.current = e.clientX - i : (grabOffset.current = 0, onChange(quantize((e.clientX - n) / r))), held.current = !0, setDragging(!0), e.currentTarget.setPointerCapture?.(e.pointerId);
     },
     handlePointerMove = e => {
-      if (!held.current) return;
+      if (disabled || !held.current) return;
       let {
           origin: n,
           travel: r
@@ -559,6 +571,7 @@ function AppearanceLinearSlider({
       held.current = !1, setDragging(!1), setOverdrag(0);
     },
     handleKeyDown = a => {
+      if (disabled) return;
       let o = a.shiftKey ? 10 * step : step,
         s = {
           ArrowRight: () => value + o,
@@ -578,7 +591,7 @@ function AppearanceLinearSlider({
     },
     stretch = Math.max(clamp(Math.abs(overdrag) / MAX_OVERSHOOT, 0, 1), Math.abs(kick)),
     lens = lensGeometry(press, speed, Math.sign(track.velocity) || 1);
-  return <div ref={sliderRef} id={id} role={`slider`} tabIndex={0} aria-label={label} aria-valuetext={valueText} aria-valuemin={min} aria-valuemax={max} aria-valuenow={Math.round(value)} className={`ws-slider`} data-kb={keyboardMode ? `` : void 0} onKeyDown={handleKeyDown} onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag} style={sliderStyle({
+  return <div ref={sliderRef} id={id} role={`slider`} tabIndex={disabled ? -1 : 0} aria-disabled={disabled || undefined} aria-label={label} aria-valuetext={valueText} aria-valuemin={min} aria-valuemax={max} aria-valuenow={Math.round(value)} className={`ws-slider`} data-kb={keyboardMode ? `` : void 0} onKeyDown={handleKeyDown} onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={endDrag} onPointerCancel={endDrag} onLostPointerCapture={endDrag} style={sliderStyle({
     dragging: dragging,
     overN: stretch,
     stretchDir: overdrag < 0 || kick < 0 ? -1 : 1,
@@ -588,18 +601,18 @@ function AppearanceLinearSlider({
       position: `relative`,
       width: `100%`,
       height: TRACK_HEIGHT
-    }}><RefractedTrack frac={track.thumb} lens={lens} trackW={trackWidth} kick={kick} filterId={`lens-linear`} map={lensMap} page={theme.page} glass={glass} ticks={showTicks ? <TrackTicks count={TICK_COUNT} color={theme.tick} /> : null}><div style={{
+    }}><RefractedTrack frac={track.thumb} lens={lens} trackW={trackWidth} kick={kick} filterId={`lens-linear`} map={lensMap} glass={glass} ticks={showTicks ? <TrackTicks count={TICK_COUNT} color={theme.tick} /> : null}><div style={{
           position: `relative`,
           flex: 1,
           borderRadius: TRACK_RADIUS,
-          background: theme.linear.trackRest
-        }}><div style={{
+          background: trackColors?.length >= 2 ? `linear-gradient(90deg, ${trackColors.join(', ')})` : theme.linear.trackRest
+        }}>{!(trackColors?.length >= 2) && <div style={{
             position: `absolute`,
             inset: 0,
             width: `${track.fill * 100}%`,
             borderRadius: TRACK_RADIUS,
             background: `linear-gradient(90deg, ${theme.linear.fill[0]}, ${theme.linear.fill[1]})`
-          }} /></div></RefractedTrack><GlassThumb frac={track.thumb} lens={lens} kick={kick} press={press} theme={theme} sampleTrack={sampleTrack} glass={glass} /></div><style>{`
+          }} />}</div></RefractedTrack><GlassThumb frac={track.thumb} lens={lens} kick={kick} press={glassAtRest ? 1 : press} theme={theme} sampleTrack={sampleTrack} glass={glass} /></div><style>{`
                 /* An outline again, and it follows the border-radius. It only worked as a
            path while the shape was an svg; the box it would have drawn then was
            square and much bigger than the pill inside it. */
@@ -697,7 +710,7 @@ function AppearanceStepSlider({
       position: `relative`,
       width: `100%`,
       height: TRACK_HEIGHT
-    }}><RefractedTrack frac={track.thumb} lens={lens} trackW={trackWidth} kick={kick} filterId={`lens-stepped`} map={lensMap} page={theme.page} glass={glass}>{Array.from({
+    }}><RefractedTrack frac={track.thumb} lens={lens} trackW={trackWidth} kick={kick} filterId={`lens-stepped`} map={lensMap} glass={glass}>{Array.from({
           length: steps
         }, (e, t) => {
           let n = t * (segmentWidth + SEGMENT_GAP);

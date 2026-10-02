@@ -21,10 +21,7 @@ Premiums are positive quoted amounts in this equation; the side controls whether
 the premium is paid or received. Keep currency and per-unit versus per-contract
 identity explicit.
 
-Use `analysis_exec` to evaluate the equation over a sufficiently wide spot
-grid, locate break-even roots, and determine bounded or unbounded outcomes.
-Publish answerable results with `$VESTRY_RESULTS_PATH` and include expiry, leg set,
-currency, precision, rounding, and scenario scope.
+Use `analysis_exec` under its tool contract to evaluate the equation over a sufficiently wide spot grid, locate break-even roots, and determine bounded or unbounded outcomes. Preserve expiry, leg set, currency, and scenario scope.
 
 ## Common structures
 
@@ -107,6 +104,4 @@ read them with `$VESTRY_DATA_DIR`. Validate:
 - stock coverage or collateral claims; and
 - model-specific assumptions.
 
-The runtime binds the complete inherited data manifest and execution receipt. A payoff chart is a
-registered artifact derived from the same emitted leg and strategy values, not a
-separate calculation path.
+A payoff chart is a registered artifact derived from the same emitted leg and strategy values, not a separate calculation path.

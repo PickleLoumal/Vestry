@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from vestry.attribution.anchors import value_anchor
-
 import json
 import re
 from copy import deepcopy
@@ -29,6 +27,7 @@ from vestry.application.services.ledger_transaction_query_contract import (
     validate_ledger_transaction_query_materialized_result,
     validate_ledger_transaction_query_result,
 )
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.authoring import EvidenceAuthoringResolver
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import EvidenceDraft
@@ -63,6 +62,8 @@ def _transaction(
     category_id: str,
     category_name: str,
     tags: list[str] | None = None,
+    subscription_id: str | None = None,
+    subscription_name: str | None = None,
 ) -> Transaction:
     return Transaction(
         id=transaction_id,
@@ -78,6 +79,8 @@ def _transaction(
         category_id=category_id,
         category_name=category_name,
         tags=tags or ["Daily Expenses"],
+        subscription_id=subscription_id,
+        subscription_name=subscription_name,
     )
 
 
@@ -139,6 +142,10 @@ class _TransactionRepository:
             rows=tuple(
                 row_by_id[record_key] for record_key in selection.selected_record_keys
             ),
+            reporting_currency="HKD",
+            reporting_amounts=tuple(
+                row_by_id[key].amount for key in selection.selected_record_keys
+            ),
             record_keys=selection.record_keys,
             record_dates=selection.record_dates,
             source_revision=selection.source_revision,
@@ -176,6 +183,8 @@ class _CanonicalTransactionRepository:
         return SimpleNamespace(
             ledger_id="ledger-test",
             rows=tuple(self.rows[: request.limit]),
+            reporting_currency="HKD",
+            reporting_amounts=tuple(row.amount for row in self.rows[: request.limit]),
             record_keys=tuple(row.id for row in self.rows),
             record_dates=tuple(row.date.isoformat() for row in self.rows),
             source_revision="a" * 64,
@@ -379,7 +388,9 @@ async def test_transaction_query_finds_person_across_categories_and_binds_scope(
         for item in enriched["evidence"]
         if item["locator"] == "returned_period_totals.0.amount"
     )
-    assert total["quantity"]["measure"] == "transaction_amount"
+    assert total["quantity"]["measure"] == "cash_flow_amount"
+    assert transport["quantity"]["measure"] == "cash_flow_amount"
+    assert transport["quantity"]["semantic_key"]["metric_id"] == "transaction_amount"
     assert total["quantity"]["semantic_key"]["metric_id"] == (
         "transaction_amount_total"
     )
@@ -564,7 +575,10 @@ def test_registry_exposes_one_transaction_detail_query_without_quant_overlap() -
     assert detail.results.model_view == "evidence_only"
     assert detail.results.validate_output is not None
     assert "source transactions and match counts only" in detail.render_description()
-    assert "Expense aggregation" in aggregate.render_description()
+    assert (
+        "spending totals, category breakdowns and comparisons"
+        in aggregate.render_description()
+    )
 
 
 @pytest.mark.asyncio
@@ -1096,6 +1110,8 @@ async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
                     amount="275.63",
                     category_id="cat-transport",
                     category_name="交通",
+                    subscription_id="sub-transport",
+                    subscription_name="Transport plan",
                 ),
                 _transaction(
                     "dining",
@@ -1153,35 +1169,45 @@ async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
 
     projected_by_id = {item["transaction_id"]: item for item in projected["items"]}
     assert set(projected_by_id) == {"transport", "dining"}
+    assert projected_by_id["transport"]["subscription_id"] == "sub-transport"
+    assert projected_by_id["transport"]["subscription_name"] == "Transport plan"
+    assert projected_by_id["dining"]["subscription_id"] is None
     fields = projected_by_id["transport"]["record"]["fields"]
     assert [
         {
             "field_id": field["field_id"],
             "label": field["label"],
-            "value": field["value"],
+            "content": (
+                field["value_marker"]
+                if field["field_id"] == "amount" else field["value"]
+            ),
         }
         for field in fields
     ] == [
-        {"field_id": "transaction_date", "label": "Date", "value": "2026-07-09"},
+        {"field_id": "transaction_date", "label": "Date", "content": "2026-07-09"},
         {
             "field_id": "description",
             "label": "Description",
-            "value": "Uber打车送Lydia",
+            "content": "Uber打车送Lydia",
         },
-        {"field_id": "amount", "label": "Amount", "value": "HKD 275.63"},
+        {
+            "field_id": "amount", "label": "Amount",
+            "content": value_anchor(fields[2]["ref"], "275.63 HKD"),
+        },
     ]
     assert all(field["ref"].startswith("v") for field in fields)
     assert fields[2]["value_marker"] == value_anchor(
-        fields[2]["ref"], fields[2]["value"]
+        fields[2]["ref"], "275.63 HKD"
     )
-    assert fields[2]["formula_ref"] == fields[2]["ref"]
+    assert "formula_ref" not in fields[2]
+    assert "citation_marker" not in fields[2]
     assert fields[1]["citation_marker"] == f"[cite:{fields[1]['ref']}]"
     assert "amount" not in projected_by_id["transport"]
     assert "description" not in projected_by_id["transport"]
     assert "transaction_date" not in projected_by_id["transport"]
     assert projected["matched_count"]["ref"].startswith("v")
     assert projected["matched_count"]["value_marker"] == value_anchor(
-        projected["matched_count"]["ref"], projected["matched_count"]["value"]
+        projected["matched_count"]["ref"], "2"
     )
     assert re.search(r"\be_[a-f0-9]{20}\b", json.dumps(projected)) is None
     assert '"amount": "275.63"' not in json.dumps(projected)
@@ -1199,9 +1225,9 @@ async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
     authored = EvidenceAuthoringResolver.from_snapshot(snapshot).normalize_draft(
         model_draft
     )
-    assert authored.used_model_references is True
+    assert "](value:e_" in authored.markdown
     assert authored.issues == ()
-    answer = AnswerAttributor.compile_model_draft(
+    answer = AnswerAttributor.compile(
         raw_markdown=authored.markdown,
         evidence=snapshot,
     )
@@ -1232,6 +1258,7 @@ def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
                     "transaction_date": "2026-07-07",
                     "amount": 118.0,
                     "currency": "HKD",
+                    "reporting_amount": {"amount": "118.00", "currency": "HKD"},
                 }
             ],
             "evidence": [
@@ -1313,28 +1340,19 @@ def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
 
     assert projected["matched_count"] == {
         "ref": "v1",
-        "value": "4",
-        "citation_marker": "[cite:v1]",
         "dimension": "count",
-        "formula_ref": "v1",
         "value_marker": value_anchor("v1", "4"),
     }
     assert projected["pagination"]["continuation_tool"] == ("ledger_transactions_query")
     assert "Evidence refs" in projected["pagination"]["instruction"]
     assert projected["items"][0]["amount"] == {
         "ref": "v2",
-        "value": "HKD 118.00",
-        "citation_marker": "[cite:v2]",
         "dimension": "currency",
-        "formula_ref": "v2",
         "value_marker": value_anchor("v2", "HKD 118.00"),
     }
     assert projected["activity_dates"]["count"] == {
         "ref": "v3",
-        "value": "1",
-        "citation_marker": "[cite:v3]",
         "dimension": "count",
-        "formula_ref": "v3",
         "value_marker": value_anchor("v3", "1"),
     }
     assert projected["activity_dates"]["dates"] == [
@@ -1426,9 +1444,9 @@ async def test_transaction_query_binds_multiple_unique_amounts_and_date_total() 
     }
     projected = project_transactions_query_for_model(materialized)
 
-    assert projected["date_totals"][0]["amount"]["value"] == "HKD 1,750.00"
+    assert "value" not in projected["date_totals"][0]["amount"]
     assert projected["date_totals"][0]["amount"]["value_marker"] == (
-        value_anchor(refs["returned_date_totals.0.amount"], "HKD 1,750.00")
+        value_anchor(refs["returned_date_totals.0.amount"], "1,750.00 HKD")
     )
 
     projected_by_id = {item["transaction_id"]: item for item in projected["items"]}
@@ -1441,9 +1459,9 @@ async def test_transaction_query_binds_multiple_unique_amounts_and_date_total() 
     authored = EvidenceAuthoringResolver.from_snapshot(snapshot).normalize_draft(
         model_draft
     )
-    assert authored.used_model_references is True
+    assert "](value:e_" in authored.markdown
     assert authored.issues == ()
-    answer = AnswerAttributor.compile_model_draft(
+    answer = AnswerAttributor.compile(
         raw_markdown=authored.markdown,
         evidence=snapshot,
     )

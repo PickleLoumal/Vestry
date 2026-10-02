@@ -21,6 +21,7 @@ from vestry.attribution.financial_evidence import (
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
 )
+from vestry.ledger.account_classification import is_liquid_asset
 
 
 def _payload_currency(payload: dict[str, Any]) -> str:
@@ -36,119 +37,116 @@ def _payload_currency(payload: dict[str, Any]) -> str:
     )
 
 
-# ---------------------------------------------------------------------------
-# Balance (used by quant_get_balance exclusively — deep_scan no longer emits these)
-# ---------------------------------------------------------------------------
-
-
-def extract_balance_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
-    rows: list[dict[str, Any]] = []
-    bal = payload.get("balance")
-    if not isinstance(bal, dict):
-        return _materialize_observations(rows)
-
-    currency = str(bal.get("currency") or _payload_currency(payload))
-
-    nw = _coerce_decimal(bal.get("net_worth"))
-    if nw is not None:
-        rows.append(
-            {
-                "source": "quant",
-                "kind": "metric",
-                "label": "Net Worth",
-                "numeric_value": nw,
-                "display_value": _fmt_currency(nw, currency),
-                "unit": "currency",
-                "currency": currency,
-                "scope": "user_financial",
-                "locator": "balance.net_worth",
-                "api_endpoint": "ledger_sql/get_net_worth",
-                "group": "balance",
-                "metadata": {"metric_type": "net_worth"},
-            }
-        )
-
-    ta = _coerce_decimal(bal.get("total_assets"))
-    if ta is not None:
-        rows.append(
-            {
-                "source": "quant",
-                "kind": "metric",
-                "label": "Total Assets",
-                "numeric_value": ta,
-                "display_value": _fmt_currency(ta, currency),
-                "unit": "currency",
-                "currency": currency,
-                "scope": "user_financial",
-                "locator": "balance.total_assets",
-                "api_endpoint": "ledger_sql/get_net_worth",
-                "group": "balance",
-                "metadata": {"metric_type": "total_assets"},
-            }
-        )
-
-    tl = _coerce_decimal(bal.get("total_liabilities"))
-    if tl is not None:
-        rows.append(
-            {
-                "source": "quant",
-                "kind": "metric",
-                "label": "Total Liabilities",
-                "numeric_value": tl,
-                "display_value": _fmt_currency(tl, currency),
-                "unit": "currency",
-                "currency": currency,
-                "scope": "user_financial",
-                "locator": "balance.total_liabilities",
-                "api_endpoint": "ledger_sql/get_net_worth",
-                "group": "balance",
-                "metadata": {"metric_type": "total_liabilities"},
-            }
-        )
-
-    la = _coerce_decimal(bal.get("liquid_assets"))
-    if la is not None:
-        rows.append(
-            {
-                "source": "quant",
-                "kind": "metric",
-                "label": "Liquid Assets",
-                "numeric_value": la,
-                "display_value": _fmt_currency(la, currency),
-                "unit": "currency",
-                "currency": currency,
-                "scope": "user_financial",
-                "locator": "balance.liquid_assets",
-                "api_endpoint": "ledger_sql/get_net_worth",
-                "group": "balance",
-                "metadata": {"metric_type": "liquid_assets"},
-            }
-        )
-
-    structure = bal.get("financial_structure")
-    commitments = _coerce_decimal(
-        structure.get("installment_commitments")
-        if isinstance(structure, dict)
-        else None
+def extract_balance_evidence(
+    payload: dict[str, Any], *, balance_path: tuple[str, ...] = ("balance",)
+) -> list[EvidenceObservation]:
+    """Project the same canonical position fields from a balance or full scan."""
+    balance: Any = payload
+    for part in balance_path:
+        balance = balance.get(part) if isinstance(balance, dict) else None
+    if not isinstance(balance, dict):
+        return []
+    currency = str(
+        balance.get("currency")
+        or balance.get("reporting_currency")
+        or _payload_currency(payload)
     )
-    if commitments is not None:
+    scope = payload.get("query_scope") or {}
+    as_of = scope.get("as_of") if isinstance(scope, dict) else None
+    fields = [
+        ("net_worth", "Net Worth"),
+        ("total_assets", "Total Assets"),
+        ("total_liabilities", "Total Liabilities"),
+        (
+            "liquid_assets"
+            if "liquid_assets" in balance
+            else "financial_structure.liquid_assets",
+            "Liquid Assets",
+        ),
+        ("financial_structure.cash_assets", "Cash Assets"),
+        (
+            "financial_structure.installment_commitments",
+            "Outstanding installments (all due dates)",
+        ),
+    ]
+    rows = []
+    for field, label in fields:
+        value: Any = balance
+        for part in field.split("."):
+            value = value.get(part) if isinstance(value, dict) else None
+        amount = _coerce_decimal(value)
+        if amount is None:
+            continue
         rows.append(
             {
                 "source": "quant",
                 "kind": "metric",
-                "label": "Installment Commitments",
-                "numeric_value": commitments,
-                "display_value": _fmt_currency(commitments, currency),
+                "label": label,
+                "numeric_value": amount,
+                "display_value": _fmt_currency(amount, currency),
                 "unit": "currency",
                 "currency": currency,
                 "scope": "user_financial",
-                "locator": "balance.financial_structure.installment_commitments",
+                "locator": ".".join((*balance_path, field)),
                 "api_endpoint": "ledger_sql/get_net_worth",
                 "group": "balance",
-                "metadata": {"metric_type": "installment_commitments"},
+                "temporal_scope": as_of,
+                "period_id": as_of,
+                "metadata": {"metric_type": field.rsplit(".", 1)[-1]},
             }
         )
-
+    for position, account in enumerate(balance.get("assets_breakdown") or []):
+        if not isinstance(account, dict):
+            continue
+        amount = _coerce_decimal(account.get("value"))
+        if amount is None:
+            continue
+        rows.append(
+            {
+                "source": "quant",
+                "kind": "metric",
+                "label": f"{account['name']} asset position",
+                "numeric_value": amount,
+                "display_value": _fmt_currency(amount, currency),
+                "unit": "currency",
+                "currency": currency,
+                "scope": "user_financial",
+                "locator": ".".join(
+                    (*balance_path, "assets_breakdown", str(position), "value")
+                ),
+                "api_endpoint": "ledger_sql/get_net_worth",
+                "group": "balance",
+                "temporal_scope": as_of,
+                "period_id": as_of,
+                "metadata": {
+                    "metric_type": "account_asset_position",
+                    **(
+                        {
+                            "included_in_liquid_assets": (
+                                account["account_type"] == "asset"
+                                and is_liquid_asset(account.get("liquidity_class"))
+                            ),
+                            "included_in_cash_assets": (
+                                account["account_type"] == "asset"
+                                and account.get("liquidity_class") == "cash"
+                            ),
+                        }
+                        if account.get("account_type") is not None
+                        else {}
+                    ),
+                    **{
+                        key: account[key]
+                        for key in (
+                            "account_id",
+                            "account_type",
+                            "liquidity_class",
+                            "debt_class",
+                        )
+                        if account.get(key) is not None
+                    },
+                },
+            }
+        )
     return _materialize_observations(rows)
 
 

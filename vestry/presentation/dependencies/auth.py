@@ -564,9 +564,9 @@ async def _resolve_current_user(
             )
 
         from vestry.application.services.users import UserService
-        from vestry.presentation.dependencies.providers import get_memory_service
+        from vestry.presentation.dependencies.providers import get_runtime_store
 
-        memory = get_memory_service()
+        memory = get_runtime_store()
         if memory is None:
             raise HTTPException(status_code=503, detail="memory service unavailable")
         user = await UserService(memory).get_by_id(user_id)

@@ -150,9 +150,7 @@ def test_card_posting_controls_cross_currency_payment_and_manual_close_boundary(
         minimum_payment_fixed_amount=Decimal("0"),
         as_of=date(2026, 5, 20),
         first_cycle_start=date(2026, 4, 16),
-        manual_close_dates_by_closing_date={
-            date(2026, 5, 16): date(2026, 5, 10)
-        },
+        manual_close_dates_by_closing_date={date(2026, 5, 16): date(2026, 5, 10)},
         flows=[
             {
                 "date": date(2026, 4, 20),
@@ -298,13 +296,16 @@ def test_custom_card_payment_preserves_iso_minor_units(
     currency: str,
     amount: Decimal,
 ) -> None:
-    assert resolve_payment_amount(
-        mode="custom",
-        custom_amount=amount,
-        minimum_due=Decimal("0"),
-        statement_balance=amount,
-        currency=currency,
-    ) == amount
+    assert (
+        resolve_payment_amount(
+            mode="custom",
+            custom_amount=amount,
+            minimum_due=Decimal("0"),
+            statement_balance=amount,
+            currency=currency,
+        )
+        == amount
+    )
 
 
 def test_custom_card_payment_rejects_invalid_jpy_fraction() -> None:
@@ -919,9 +920,7 @@ def test_build_statement_drafts_manual_close_moves_later_charge_to_next_cycle() 
     june_statement = next(
         d for d in drafts if d.cycle.closing_date == date(2026, 6, 14)
     )
-    open_draft = next(
-        d for d in drafts if d.cycle.closing_date == date(2026, 7, 14)
-    )
+    open_draft = next(d for d in drafts if d.cycle.closing_date == date(2026, 7, 14))
     assert june_statement.new_charges == Decimal("800.00")
     assert open_draft.new_charges == Decimal("200.00")
 
@@ -960,9 +959,7 @@ def test_build_statement_drafts_manual_close_of_open_cycle_opens_next_cycle() ->
     july_statement = next(
         d for d in drafts if d.cycle.closing_date == date(2026, 7, 14)
     )
-    open_draft = next(
-        d for d in drafts if d.cycle.closing_date == date(2026, 8, 14)
-    )
+    open_draft = next(d for d in drafts if d.cycle.closing_date == date(2026, 8, 14))
     assert july_statement.is_open is False
     assert july_statement.new_charges == Decimal("800.00")
     assert open_draft.is_open is True
@@ -1110,7 +1107,7 @@ def test_bound_payment_manual_close_preserves_currency_precision_and_carry(
     )
 
 
-def test_explicit_late_payment_keeps_date_owned_cash_and_fifo_settlement():
+def test_explicit_late_payment_keeps_target_statement_ownership():
     drafts = _build_statement_drafts(
         statement_day=19,
         payment_due_day=3,
@@ -1129,6 +1126,6 @@ def test_explicit_late_payment_keeps_date_owned_cash_and_fifo_settlement():
             }
         ],
     )
-    assert drafts[0].cash_payments == 0
+    assert drafts[0].cash_payments == 300
     assert drafts[0].paid_amount == 300
-    assert drafts[1].cash_payments == 300
+    assert drafts[1].cash_payments == 0

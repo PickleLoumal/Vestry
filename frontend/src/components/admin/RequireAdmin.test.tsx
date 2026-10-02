@@ -54,7 +54,6 @@ describe('RequireAdmin', () => {
   it('renders children after a successful login', async () => {
     let mePayload = {
       authenticated: false,
-      curated_enabled: false,
     } as Record<string, unknown>
 
     globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
@@ -65,7 +64,6 @@ describe('RequireAdmin', () => {
           authenticated: true,
           via: 'cookie',
           expires_in_seconds: 1800,
-          curated_enabled: true,
         }
         return makeJsonResponse(200, { ok: true })
       }
@@ -95,25 +93,4 @@ describe('RequireAdmin', () => {
     expect(await screen.findByText('secret')).toBeInTheDocument()
   })
 
-  it('shows the disabled-feature card when requireFlag is off', async () => {
-    globalThis.fetch = vi.fn(async () =>
-      makeJsonResponse(200, {
-        authenticated: true,
-        via: 'cookie',
-        expires_in_seconds: 1800,
-        curated_enabled: false,
-      })
-    ) as unknown as typeof globalThis.fetch
-
-    render(
-      <AdminAuthProvider>
-        <RequireAdmin requireFlag="curated_enabled">
-          <div>secret</div>
-        </RequireAdmin>
-      </AdminAuthProvider>
-    )
-
-    expect(await screen.findByTestId('admin-feature-disabled')).toBeInTheDocument()
-    expect(screen.queryByText('secret')).not.toBeInTheDocument()
-  })
 })

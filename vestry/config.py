@@ -15,6 +15,8 @@ from typing import Literal
 from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from vestry.memories.config import MemoryConfig
+
 # Repo root (parent of `vestry/`). Keeps env_file loading valid even when the
 # current working directory is outside the project root.
 _REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -75,6 +77,15 @@ class Settings(BaseSettings):
         description=(
             "Explicit emergency switch for the tenant-scoped destructive ledger "
             "reset endpoint. It is disabled in every runtime mode by default."
+        ),
+    )
+    financial_missions_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices(
+            "financial_missions_enabled", "VESTRY_FINANCIAL_MISSIONS_ENABLED"
+        ),
+        description=(
+            "Enable Financial Mission routing, tools and background processing."
         ),
     )
 
@@ -873,6 +884,32 @@ class Settings(BaseSettings):
         ),
     )
 
+    # Historical cost reconciliation only; no Voyage inference or embedding client.
+    voyage_provider_account_id: str = Field(
+        default="voyage-platform-default",
+        validation_alias=AliasChoices(
+            "voyage_provider_account_id",
+            "VOYAGE_PROVIDER_ACCOUNT_ID",
+        ),
+        description="Stable account identity used for Voyage usage telemetry.",
+    )
+    voyage_provider_billing_timezone: str = Field(
+        default="UTC",
+        validation_alias=AliasChoices(
+            "voyage_provider_billing_timezone",
+            "VOYAGE_PROVIDER_BILLING_TIMEZONE",
+        ),
+        description="IANA billing timezone used by the Voyage provider account.",
+    )
+
+    memories: MemoryConfig = Field(
+        default_factory=lambda: MemoryConfig(dedicated_tools=True),
+        validation_alias=AliasChoices("memories", "VESTRY_MEMORIES"),
+        description="Codex Memory V2 configuration; dedicated tools are enabled for the Vestry host.",
+    )
+
+    memory_root: str = Field(default="~/.vestry/memory", alias="VESTRY_MEMORY_ROOT")
+
     analysis_workspace_root: str = Field(
         default="~/.vestry/analysis-workspaces",
         validation_alias=AliasChoices(
@@ -962,15 +999,15 @@ class Settings(BaseSettings):
         ),
         description="Polling interval for the hosted feedback notification outbox.",
     )
-    memory_schema_bootstrap_override: bool | None = Field(
+    runtime_schema_bootstrap_override: bool | None = Field(
         default=None,
         validation_alias=AliasChoices(
-            "memory_schema_bootstrap_enabled",
-            "MEMORY_SCHEMA_BOOTSTRAP_ENABLED",
+            "runtime_schema_bootstrap_enabled",
+            "RUNTIME_SCHEMA_BOOTSTRAP_ENABLED",
         ),
         description=(
-            "Legacy/custom override for MemoryService startup table bootstrap. "
-            "When None, resolves from rag_db_mode "
+            "Legacy/custom override for RuntimeStore startup table bootstrap. "
+            "When None, resolves from runtime_db_mode "
             "(local=True, cloud=False, custom=True)."
         ),
     )
@@ -1007,253 +1044,116 @@ class Settings(BaseSettings):
         description="Default FX rates to reporting currency",
     )
 
-    # =====================================================
-    # Voyage AI Configuration (Semantic Router)
-    # =====================================================
+    # Canonical chat, approvals and application state in PostgreSQL.
 
-    voyage_api_key: str | None = Field(
-        default=None,
-        description="Voyage AI API key for semantic embeddings",
-    )
-    voyage_model: str = Field(
-        default="voyage-finance-2",
-        description="Voyage embedding model.",
-    )
-    voyage_timeout_seconds: float = Field(
-        default=15.0,
-        gt=0,
+    runtime_db_mode: Literal["local", "cloud", "custom"] = Field(
+        default="local",
         validation_alias=AliasChoices(
-            "voyage_timeout_seconds",
-            "VOYAGE_TIMEOUT_SECONDS",
-        ),
-        description="Total timeout for one Voyage embedding request.",
-    )
-    voyage_provider_account_id: str = Field(
-        default="voyage-platform-default",
-        validation_alias=AliasChoices(
-            "voyage_provider_account_id",
-            "VOYAGE_PROVIDER_ACCOUNT_ID",
-        ),
-        description="Stable account identity used for Voyage usage telemetry.",
-    )
-    voyage_provider_billing_timezone: str = Field(
-        default="UTC",
-        validation_alias=AliasChoices(
-            "voyage_provider_billing_timezone",
-            "VOYAGE_PROVIDER_BILLING_TIMEZONE",
-        ),
-        description="IANA billing timezone used by the Voyage provider account.",
-    )
-
-    # =====================================================
-    # RAG Configuration (PostgreSQL + pgvector)
-    # =====================================================
-
-    # =====================================================
-    # RAG / Memory PostgreSQL Configuration (mirrors Ledger profile)
-    # =====================================================
-
-    rag_db_mode: Literal["local", "cloud", "custom"] = Field(
-        default="custom",
-        validation_alias=AliasChoices(
-            "rag_db_mode",
-            "RAG_DB_MODE",
-            "VESTRY_RAG_DB_MODE",
+            "runtime_db_mode",
+            "RUNTIME_DB_MODE",
+            "VESTRY_RUNTIME_DB_MODE",
         ),
         description=(
-            "RAG/memory database profile. local uses RAG_DB_LOCAL_DSN, cloud uses "
-            "RAG_DB_CLOUD_DSN, custom preserves the legacy RAG_POSTGRES_DSN / "
-            "RAG_POSTGRES_HOST style overrides."
+            "runtime database profile. local uses RUNTIME_DB_LOCAL_DSN, cloud uses "
+            "RUNTIME_DB_CLOUD_DSN, custom uses RUNTIME_DB_DSN."
         ),
     )
-    rag_db_dsn_override: str | None = Field(
+    runtime_db_dsn_override: str | None = Field(
         default=None,
         validation_alias=AliasChoices(
-            "rag_db_dsn_override",
-            "rag_postgres_dsn",
-            "RAG_POSTGRES_DSN",
-            "RAG_DB_DSN",
+            "runtime_db_dsn_override",
+            "RUNTIME_DB_DSN",
         ),
         description=(
-            "Legacy/custom PostgreSQL DSN override for RAG/memory. Active only "
-            "when rag_db_mode=custom."
+            "Explicit PostgreSQL DSN for runtime. Active only "
+            "when runtime_db_mode=custom."
         ),
     )
-    rag_db_local_dsn: str = Field(
+    runtime_db_local_dsn: str = Field(
         default="postgresql://vestry:vestry_password@localhost:5433/vestry_rag",
-        validation_alias=AliasChoices("rag_db_local_dsn", "RAG_DB_LOCAL_DSN"),
+        validation_alias=AliasChoices("runtime_db_local_dsn", "RUNTIME_DB_LOCAL_DSN"),
         description=(
-            "Local PostgreSQL DSN for the RAG/memory database (pgvector container)."
+            "Local PostgreSQL DSN for the runtime database (PostgreSQL)."
         ),
     )
-    rag_db_cloud_dsn: str | None = Field(
+    runtime_db_cloud_dsn: str | None = Field(
         default=None,
-        validation_alias=AliasChoices("rag_db_cloud_dsn", "RAG_DB_CLOUD_DSN"),
+        validation_alias=AliasChoices("runtime_db_cloud_dsn", "RUNTIME_DB_CLOUD_DSN"),
         description=(
-            "Cloud PostgreSQL DSN for the RAG/memory database. Typically Supabase's "
+            "Cloud PostgreSQL DSN for the runtime database. Typically Supabase's "
             "transaction-mode pooler (port 6543) connecting as vestry_memory."
         ),
     )
-    rag_db_notification_dsn: str | None = Field(
+    runtime_db_notification_dsn: str | None = Field(
         default=None,
         validation_alias=AliasChoices(
-            "rag_db_notification_dsn",
-            "RAG_DB_NOTIFICATION_DSN",
+            "runtime_db_notification_dsn",
+            "RUNTIME_DB_NOTIFICATION_DSN",
         ),
         description=(
             "Session-capable PostgreSQL DSN used by LISTEN/NOTIFY transports. "
-            "Required in cloud mode when RAG_DB_CLOUD_DSN uses a transaction-mode "
-            "pooler; local and custom modes reuse their primary RAG DSN."
+            "Required in cloud mode when RUNTIME_DB_CLOUD_DSN uses a transaction-mode "
+            "pooler; local and custom modes reuse their primary runtime DSN."
         ),
     )
-    rag_db_local_schema_bootstrap: bool = Field(
+    runtime_db_local_schema_bootstrap: bool = Field(
         default=True,
         validation_alias=AliasChoices(
-            "rag_db_local_schema_bootstrap",
-            "RAG_DB_LOCAL_SCHEMA_BOOTSTRAP",
+            "runtime_db_local_schema_bootstrap",
+            "RUNTIME_DB_LOCAL_SCHEMA_BOOTSTRAP",
         ),
         description=(
-            "Whether MemoryService should create/alter RAG tables at startup in "
+            "Whether RuntimeStore should create/alter runtime tables at startup in "
             "local mode. Local Docker uses the vestry superuser, so True is safe."
         ),
     )
-    rag_db_cloud_schema_bootstrap: bool = Field(
+    runtime_db_cloud_schema_bootstrap: bool = Field(
         default=False,
         validation_alias=AliasChoices(
-            "rag_db_cloud_schema_bootstrap",
-            "RAG_DB_CLOUD_SCHEMA_BOOTSTRAP",
+            "runtime_db_cloud_schema_bootstrap",
+            "RUNTIME_DB_CLOUD_SCHEMA_BOOTSTRAP",
         ),
         description=(
-            "Whether MemoryService should create/alter RAG tables at startup in "
+            "Whether RuntimeStore should create/alter runtime tables at startup in "
             "cloud mode. Supabase's vestry_memory has no CREATE rights; keep False."
         ),
     )
-    rag_db_statement_cache_size_override: int | None = Field(
+    runtime_db_statement_cache_size_override: int | None = Field(
         default=None,
         ge=0,
         validation_alias=AliasChoices(
-            "rag_db_statement_cache_size",
-            "RAG_DB_STATEMENT_CACHE_SIZE",
+            "runtime_db_statement_cache_size",
+            "RUNTIME_DB_STATEMENT_CACHE_SIZE",
         ),
         description=(
-            "Legacy/custom asyncpg statement cache size override for RAG pools."
+            "Legacy/custom asyncpg statement cache size override for runtime pools."
         ),
     )
-    rag_db_cloud_statement_cache_size: int = Field(
+    runtime_db_cloud_statement_cache_size: int = Field(
         default=0,
         ge=0,
         validation_alias=AliasChoices(
-            "rag_db_cloud_statement_cache_size",
-            "RAG_DB_CLOUD_STATEMENT_CACHE_SIZE",
+            "runtime_db_cloud_statement_cache_size",
+            "RUNTIME_DB_CLOUD_STATEMENT_CACHE_SIZE",
         ),
         description=(
-            "asyncpg statement cache size for the cloud RAG pool. Supabase's "
+            "asyncpg statement cache size for the cloud runtime pool. Supabase's "
             "transaction-mode pooler requires 0."
         ),
     )
 
-    # Custom-mode fallback fields (legacy RAG_POSTGRES_HOST / PORT / USER / ... shape).
-    # Only consulted when rag_db_mode=custom AND rag_db_dsn_override is unset.
-    rag_postgres_host: str = Field(
-        default="localhost",
-        description="PostgreSQL host for RAG (custom-mode fallback)",
-    )
-    rag_postgres_port: int = Field(
-        default=5432,
-        description="PostgreSQL port for RAG (custom-mode fallback)",
-    )
-    rag_postgres_user: str = Field(
-        default="vestry",
-        description="PostgreSQL user for RAG (custom-mode fallback)",
-    )
-    rag_postgres_password: str = Field(
-        default="vestry_password",
-        description="PostgreSQL password for RAG (custom-mode fallback)",
-    )
-    rag_postgres_database: str = Field(
-        default="vestry_rag",
-        description="PostgreSQL database name for RAG (custom-mode fallback)",
-    )
-    rag_retrieval_k: int = Field(
-        default=12,
-        ge=1,
-        le=30,
-        description=(
-            "Top-K tool documents to retrieve for RAG. "
-            "Balance between coverage and relevance."
-        ),
-    )
-    rag_embedding_dim: int = Field(
-        default=1024,
-        description="Embedding dimension (Voyage AI voyage-3 = 1024)",
-    )
-    use_tiered_memory: bool = Field(
-        default=False,
-        description="Enable three-tier memory (short/long/entity). "
-        "When False, falls back to flat rag_conversations table.",
-    )
     default_user_id: str = Field(
         default="default",
         min_length=1,
         max_length=64,
         validation_alias=AliasChoices("default_user_id", "VESTRY_DEFAULT_USER_ID"),
         description=(
-            "Single-tenant identity that owns conversation history, "
-            "curated memories, and entity rows. Plumbed into "
-            "MemoryService(default_user_id=…) and surfaced via "
-            "GET /admin/auth/me so the SPA can pre-select it in the "
-            "memory manager. Set VESTRY_DEFAULT_USER_ID to a real name "
-            "(e.g. your handle) so future multi-tenant data isn't all "
-            "stuck under the literal string 'default'."
+            "Single-tenant identity used by RuntimeStore for conversation history "
+            "and ordinary application state. Memory V2 files and jobs are scoped "
+            "to the authenticated actor."
         ),
-    )
-    use_curated_memory: bool = Field(
-        default=False,
-        description="Enable agent-curated long-term memory (PR2). When True, "
-        "MemoryService creates the rag_memory_curated table on startup and "
-        "the orchestrator surfaces curated memories in MemoryContext. "
-        "Requires use_tiered_memory=True; opt-in until PR3 wires writes.",
     )
 
-    # =====================================================
-    # Curated memory write layer (PR3) + organization layer (PR4)
-    # =====================================================
-
-    extract_memories_enabled: bool = Field(
-        default=False,
-        validation_alias=AliasChoices(
-            "extract_memories_enabled", "EXTRACT_MEMORIES_ENABLED"
-        ),
-        description=(
-            "Enable the post-turn MemoryExtractorNode that proposes "
-            "curated-memory writes from the just-finished interaction. "
-            "Independent of `use_curated_memory` so the `remember` tool "
-            "can ship without auto-extraction."
-        ),
-    )
-    extract_memories_throttle_turns: int = Field(
-        default=1,
-        ge=1,
-        le=20,
-        validation_alias=AliasChoices(
-            "extract_memories_throttle_turns",
-            "EXTRACT_MEMORIES_THROTTLE_TURNS",
-        ),
-        description=(
-            "Run the post-turn extractor every N eligible turns. N=1 means "
-            "every turn (matches CC's default `tengu_bramble_lintel`)."
-        ),
-    )
-    extract_memories_model: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices(
-            "extract_memories_model", "EXTRACT_MEMORIES_MODEL"
-        ),
-        description=(
-            "Model id for the extractor LLM. When None, falls back to the "
-            "AI critic model (cheap, JSON-friendly)."
-        ),
-    )
     # =====================================================
     # OpenTelemetry Configuration (Observability)
     # =====================================================
@@ -1371,37 +1271,19 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def _enforce_curated_memory_prereqs(self) -> "Settings":
-        """Auto-promote `use_tiered_memory` when curated memory is on.
-
-        Without this, setting only ``USE_CURATED_MEMORY=true`` (or
-        silently downgrades:
-        ``get_curated_memory_service()`` returns ``None`` and every
-        ``/admin/memory/*`` route 503s with "curated memory or memory
-        service unavailable" — a footgun we hit in prod once already.
-        Tiered memory is the documented prerequisite, so we just turn
-        it on instead of crashing the process.
-        """
-        if self.use_curated_memory and not self.use_tiered_memory:
-            object.__setattr__(self, "use_tiered_memory", True)
+    def _local_runtime_databases(self) -> "Settings":
         if self.runtime_mode == "local_app":
             object.__setattr__(self, "ledger_db_mode", "local")
-            object.__setattr__(self, "rag_db_mode", "local")
-            object.__setattr__(self, "rag_db_local_schema_bootstrap", True)
-            # The signed desktop bundle intentionally ships without repository
-            # .env files. Memory and Dream are core local-product surfaces, so
-            # local_app must not silently inherit the server-safe opt-in
-            # defaults and advertise both capabilities as unavailable.
-            object.__setattr__(self, "use_tiered_memory", True)
-            object.__setattr__(self, "use_curated_memory", True)
+            object.__setattr__(self, "runtime_db_mode", "local")
+            object.__setattr__(self, "runtime_db_local_schema_bootstrap", True)
         return self
 
     @model_validator(mode="after")
     def _require_session_notifications_for_cloud_rag(self) -> "Settings":
-        if self.rag_db_mode == "cloud" and not self.rag_db_notification_dsn:
+        if self.runtime_db_mode == "cloud" and not self.runtime_db_notification_dsn:
             raise ValueError(
-                "RAG_DB_NOTIFICATION_DSN is required in cloud mode because "
-                "RAG_DB_CLOUD_DSN may use a transaction-mode pooler"
+                "RUNTIME_DB_NOTIFICATION_DSN is required in cloud mode because "
+                "RUNTIME_DB_CLOUD_DSN may use a transaction-mode pooler"
             )
         return self
 
@@ -1442,10 +1324,6 @@ class Settings(BaseSettings):
         """Check if x.ai Agent Tools is configured."""
         return bool(self.xai_api_key)
 
-    @property
-    def is_voyage_configured(self) -> bool:
-        """Check if Voyage AI is configured for semantic routing."""
-        return bool(self.voyage_api_key)
 
     @property
     def is_otel_configured(self) -> bool:
@@ -1523,57 +1401,53 @@ class Settings(BaseSettings):
         return None
 
     @property
-    def rag_dsn(self) -> str:
-        """Resolve the active RAG/memory DSN from the selected DB profile.
+    def runtime_dsn(self) -> str:
+        """Resolve the active runtime DSN from the selected DB profile.
 
-        - local: ``rag_db_local_dsn`` (Docker pgvector on port 5433 by default).
-        - cloud: ``rag_db_cloud_dsn`` (Supabase pooler); required when chosen.
-        - custom: ``rag_db_dsn_override`` if set, else composed from the legacy
-          ``RAG_POSTGRES_HOST``/``PORT``/``USER``/``PASSWORD``/``DATABASE`` block.
+        - local: ``runtime_db_local_dsn`` (local PostgreSQL).
+        - cloud: ``runtime_db_cloud_dsn`` (Supabase pooler); required when chosen.
+        - custom: ``runtime_db_dsn_override`` is required.
         """
-        if self.rag_db_mode == "local":
-            return self.rag_db_local_dsn
-        if self.rag_db_mode == "cloud":
-            if not self.rag_db_cloud_dsn:
-                raise ValueError("RAG_DB_MODE=cloud requires RAG_DB_CLOUD_DSN")
-            return self.rag_db_cloud_dsn
-        if self.rag_db_dsn_override:
-            return self.rag_db_dsn_override
-        return (
-            f"postgresql://{self.rag_postgres_user}:{self.rag_postgres_password}"
-            f"@{self.rag_postgres_host}:{self.rag_postgres_port}/{self.rag_postgres_database}"
-        )
+        if self.runtime_db_mode == "local":
+            return self.runtime_db_local_dsn
+        if self.runtime_db_mode == "cloud":
+            if not self.runtime_db_cloud_dsn:
+                raise ValueError("RUNTIME_DB_MODE=cloud requires RUNTIME_DB_CLOUD_DSN")
+            return self.runtime_db_cloud_dsn
+        if self.runtime_db_dsn_override:
+            return self.runtime_db_dsn_override
+        raise ValueError("RUNTIME_DB_MODE=custom requires RUNTIME_DB_DSN")
 
     @property
-    def memory_schema_bootstrap_enabled(self) -> bool:
-        """Resolve whether MemoryService may CREATE/ALTER RAG tables at startup.
+    def runtime_schema_bootstrap_enabled(self) -> bool:
+        """Resolve whether RuntimeStore may CREATE/ALTER runtime tables at startup.
 
         Cloud mode defaults to False because ``vestry_memory`` has no CREATE
         rights on Supabase. Local and custom modes default to True so the
         first-run experience on Docker keeps the table-bootstrap convenience.
         """
-        if self.memory_schema_bootstrap_override is not None:
-            return self.memory_schema_bootstrap_override
-        if self.rag_db_mode == "cloud":
-            return self.rag_db_cloud_schema_bootstrap
-        if self.rag_db_mode == "local":
-            return self.rag_db_local_schema_bootstrap
+        if self.runtime_schema_bootstrap_override is not None:
+            return self.runtime_schema_bootstrap_override
+        if self.runtime_db_mode == "cloud":
+            return self.runtime_db_cloud_schema_bootstrap
+        if self.runtime_db_mode == "local":
+            return self.runtime_db_local_schema_bootstrap
         return True
 
     @property
-    def rag_statement_cache_size(self) -> int | None:
-        """Resolve asyncpg statement cache size for RAG pools.
+    def runtime_statement_cache_size(self) -> int | None:
+        """Resolve asyncpg statement cache size for runtime pools.
 
         Local mode returns None (asyncpg default; prepared statements are fine
         against a normal PG connection). Cloud mode returns 0 because Supabase's
         transaction-mode pooler rotates physical connections per txn. Custom
         mode also defaults to 0 to preserve the pre-profile hardcoded behavior.
         """
-        if self.rag_db_statement_cache_size_override is not None:
-            return self.rag_db_statement_cache_size_override
-        if self.rag_db_mode == "cloud":
-            return self.rag_db_cloud_statement_cache_size
-        if self.rag_db_mode == "local":
+        if self.runtime_db_statement_cache_size_override is not None:
+            return self.runtime_db_statement_cache_size_override
+        if self.runtime_db_mode == "cloud":
+            return self.runtime_db_cloud_statement_cache_size
+        if self.runtime_db_mode == "local":
             return None
         return 0
 

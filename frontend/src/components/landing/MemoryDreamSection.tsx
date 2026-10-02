@@ -3,7 +3,7 @@ import { AppWindow, BigTile, SectionTitle, SmallTile } from './primitives'
 
 /**
  * The memory + Dream subsystem, given its own section. Two ideas, made
- * concrete: (1) a curated memory of who you are, editable and sourced; and
+ * concrete: (1) source-linked preferences and decisions from past conversations; and
  * (2) "Dream" — an Automation that keeps a living financial profile sharp.
  * The example document below follows one user's Instruction; it is not a
  * product-level profile schema.
@@ -41,15 +41,15 @@ const DREAM_RUNS: { when: string; candidates: number; updated: number; needsEvid
     { when: 'Jun 4 · 03:14', candidates: 2, updated: 0, needsEvidence: true },
   ]
 
-/** Curated memory rows by type — editable, deletable, and source-aware. */
-function CuratedMemoryVignette() {
+/** Examples of source-linked context across conversations. */
+function MemoryVignette() {
   return (
     <AppWindow>
       <div className="flex items-baseline justify-between gap-3 mb-3.5">
         <span className="text-[11px] text-zinc-400 tracking-tight">
           What Vestry knows about you
         </span>
-        <span className="text-[11px] text-zinc-400 tracking-tight">4 types</span>
+        <span className="text-[11px] text-zinc-400 tracking-tight">4 examples</span>
       </div>
       <ul className="space-y-3">
         {DEMO_MEMORY.map((m) => (
@@ -65,7 +65,7 @@ function CuratedMemoryVignette() {
       </ul>
       <div className="mt-4 pt-3 border-t border-zinc-100">
         <span className="text-[11px] text-zinc-500 tracking-tight">
-          Typed memory, short fields, source-aware updates
+          Your preferences and decisions, linked to their sources
         </span>
       </div>
     </AppWindow>
@@ -147,7 +147,7 @@ export function MemoryDreamSection() {
             title="Memory, curated — not hoarded."
             body="Your risk tolerance, the rent date, the way deadlines move your spending. Kept as short, typed memory fields with source-aware updates — never an opaque pile of logs."
           >
-            <CuratedMemoryVignette />
+            <MemoryVignette />
           </BigTile>
           <BigTile
             delay={0.06}

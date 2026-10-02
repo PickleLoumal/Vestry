@@ -16,7 +16,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useReducedMotion } from 'framer-motion'
 import { ChevronRight } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useOutletContext, useParams } from 'react-router'
+import { Link, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 
 import { AccountCardDesignControl } from '@/components/accounts/AccountCardArtPicker'
@@ -27,6 +27,7 @@ import {
   CreditCardRepaymentDialog,
   type CreditCardRepaymentDraft,
   type CreditCardRepaymentResult,
+  type CreditCardRepaymentPreview,
 } from '@/components/accounts/CreditCardRepaymentDialog'
 import { StatementBreakdownDialog } from '@/components/accounts/StatementBreakdownDialog'
 import { StatementStatusIcon } from '@/components/accounts/StatementStatusIcon'
@@ -36,7 +37,6 @@ import {
   MoneyParts,
   moneyDisplayString,
 } from '@/components/common/MoneyParts'
-import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import { AccountTransactionDetailSidebar } from '@/components/transactions/AccountTransactionDetailSidebar'
 import { TransactionActivityTable } from '@/components/transactions/TransactionActivityTable'
 import { invalidateLedgerDerivedQueries, useTransactionsList } from '@/components/transactions/api'
@@ -82,7 +82,7 @@ import {
 } from '@/components/ui/vestry-selection-menu'
 import { WORKSPACE_FORM_OVERLAY_CLASS } from '@/components/ui/workspace-form-dialog'
 import { useCategories } from '@/features/categories/hooks'
-import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import {
@@ -102,7 +102,6 @@ import {
   currencyAmountInputToWire,
   currencyInputStep,
   currencyMoneyOptions,
-  currencyTolerance,
   formatCurrencyAmountForWire,
 } from '@/shared/currencyMoney'
 
@@ -186,37 +185,6 @@ function setsEqual<T>(a: Set<T>, b: Set<T>): boolean {
   return true
 }
 
-/**
- * List API maps DB `account_id` → `source_account_id`. For income, the receiving account is stored
- * as `account_id`, so inflow must use source + type income (not destination).
- */
-function accountTransactionFlowSplit(
-  tx: {
-    type: string
-    amount: number
-    source_account_id?: string | null
-    destination_account_id?: string | null
-  },
-  accountId: string
-): { inflow: number; outflow: number } {
-  const amt = tx.amount
-  const src = tx.source_account_id ?? null
-  const dst = tx.destination_account_id ?? null
-  const kind = (tx.type || '').toLowerCase()
-
-  if (kind === 'income') {
-    return src === accountId ? { inflow: amt, outflow: 0 } : { inflow: 0, outflow: 0 }
-  }
-  if (kind === 'expense') {
-    return src === accountId ? { inflow: 0, outflow: amt } : { inflow: 0, outflow: 0 }
-  }
-  let inflow = 0
-  let outflow = 0
-  if (dst === accountId) inflow += amt
-  if (src === accountId) outflow += amt
-  return { inflow, outflow }
-}
-
 function parseTxLocalDate(isoDate: string): Date {
   const [y, m, d] = isoDate.split('T')[0].split('-').map(Number)
   return new Date(y, m - 1, d)
@@ -228,125 +196,6 @@ function isoDateOnly(value: string): string {
 
 function localIsoDate(value: Date, timeZone: string): string {
   return getLocalDateKey(value, timeZone)
-}
-
-function statementEffectiveStart(
-  statement: CreditCardStatement,
-  previousStatement?: CreditCardStatement
-): string {
-  return previousStatement?.manual_close_date ?? statement.cycle_start_date
-}
-
-function statementEffectiveEnd(statement: CreditCardStatement): string {
-  return statement.manual_close_date ?? statement.closing_date
-}
-
-function earlyManualCloseDate(statement?: CreditCardStatement): string | null {
-  const manualCloseDate = statement?.manual_close_date
-  if (!statement || !manualCloseDate) return null
-  return manualCloseDate <= statement.closing_date ? manualCloseDate : null
-}
-
-function statementChargeStart(
-  statement: CreditCardStatement,
-  previousStatement?: CreditCardStatement
-): { date: string; includesStart: boolean } {
-  const priorEarlyClose = earlyManualCloseDate(previousStatement)
-  if (priorEarlyClose) return { date: priorEarlyClose, includesStart: true }
-  if (!previousStatement) return { date: statement.cycle_start_date, includesStart: true }
-  return { date: statement.cycle_start_date, includesStart: false }
-}
-
-function statementChargeEnd(statement: CreditCardStatement): {
-  date: string
-  includesEnd: boolean
-} {
-  const earlyClose = earlyManualCloseDate(statement)
-  if (earlyClose) return { date: earlyClose, includesEnd: false }
-  return { date: statement.closing_date, includesEnd: true }
-}
-
-function transactionFallsInCreditCycle(
-  tx: TransactionResponse,
-  statement: CreditCardStatement,
-  previousStatement?: CreditCardStatement
-): boolean {
-  const day = isoDateOnly(tx.date)
-  const startsOn = statementEffectiveStart(statement, previousStatement)
-  const endsOn = statementEffectiveEnd(statement)
-  return day >= startsOn && day < endsOn
-}
-
-function transactionFallsInChargeCycle(
-  tx: TransactionResponse,
-  statement: CreditCardStatement,
-  previousStatement?: CreditCardStatement
-): boolean {
-  const day = isoDateOnly(tx.date)
-  const startsOn = statementChargeStart(statement, previousStatement)
-  const endsOn = statementChargeEnd(statement)
-  if (day < startsOn.date || day > endsOn.date) return false
-  if (day === startsOn.date && !startsOn.includesStart) return false
-  if (day === endsOn.date && !endsOn.includesEnd) return false
-  return true
-}
-
-/** Money flowing INTO the card: a repayment/transfer-in or income booked on the card. */
-function isCardCreditTransaction(tx: TransactionResponse, accountId: string): boolean {
-  const kind = (tx.type || '').toLowerCase()
-  if (kind === 'income') return tx.source_account_id === accountId
-  return tx.destination_account_id === accountId && tx.source_account_id !== accountId
-}
-
-function isCardChargeTransaction(tx: TransactionResponse, accountId: string): boolean {
-  return (tx.type || '').toLowerCase() === 'expense' && tx.source_account_id === accountId
-}
-
-/**
- * Use the server-owned payment binding first; unbound credits mirror backend
- * `credit_cycle` allocation: a payment in the grace window (closing..due) pays the prior statement first,
- * otherwise it falls into the cycle that contains its date.
- */
-function creditOwningStatement(
-  tx: TransactionResponse,
-  statements: CreditCardStatement[]
-): CreditCardStatement | null {
-  const boundStatement = statements.find((statement) =>
-    statement.cash_payment_transaction_ids?.includes(tx.id)
-  )
-  if (boundStatement) return boundStatement
-  const day = isoDateOnly(tx.date)
-  for (const statement of statements) {
-    if (day >= statement.closing_date && day <= statement.due_date) {
-      const manualCloseDate = statement.manual_close_date
-      if (manualCloseDate && day >= manualCloseDate) continue
-      return statement
-    }
-  }
-  for (const [index, statement] of statements.entries()) {
-    if (transactionFallsInCreditCycle(tx, statement, statements[index + 1])) {
-      return statement
-    }
-  }
-  return null
-}
-
-function statementCashPaid(statement: CreditCardStatement): number {
-  return Math.max(statement.cash_paid_amount ?? statement.paid_amount, 0)
-}
-
-function statementRemainingDue(statement: CreditCardStatement): number {
-  if (typeof statement.remaining_due === 'number' && Number.isFinite(statement.remaining_due)) {
-    return Math.max(statement.remaining_due, 0)
-  }
-  return Math.max(statement.statement_balance - statementCashPaid(statement), 0)
-}
-
-function statementMinimumRemaining(statement: CreditCardStatement): number {
-  return Math.min(
-    Math.max(statement.minimum_payment_due - statementCashPaid(statement), 0),
-    statementRemainingDue(statement)
-  )
 }
 
 function resolveStatementDisplayStatus(statement: CreditCardStatement): StatementDisplayStatus {
@@ -376,22 +225,8 @@ function dueAmountUnderlineClassName(state?: TimelineState | null): string {
   return 'decoration-zinc-300 group-hover:decoration-zinc-700'
 }
 
-function clampProgressPercent(value?: number | null): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return 0
-  return Math.max(0, Math.min(100, value))
-}
-
-function normalizedOverpaidPercent(kind: PaymentProgressKind, value?: number | null): number {
-  if (kind !== 'overpaid' || typeof value !== 'number' || !Number.isFinite(value)) {
-    return 0
-  }
-  return Math.max(0, value)
-}
-
 function PaymentProgressRing({
-  kind,
   paidPercent,
-  overpaidPercent,
   state,
 }: {
   kind: PaymentProgressKind
@@ -399,75 +234,27 @@ function PaymentProgressRing({
   overpaidPercent?: number | null
   state?: TimelineState | null
 }) {
-  const paidArc = clampProgressPercent(paidPercent)
-  const extraPercent = normalizedOverpaidPercent(kind, overpaidPercent)
-  const extraFullTurns = Math.min(Math.floor(extraPercent / 100), 2)
-  const extraRemainder = extraPercent % 100
-  const isActive = state === 'active'
-  const paidStroke =
-    kind === 'overpaid'
-      ? isActive
-        ? 'stroke-emerald-300'
-        : 'stroke-zinc-300'
-      : isActive
-        ? 'stroke-emerald-500'
-        : 'stroke-zinc-500'
-  const extraFullStroke = isActive ? 'stroke-emerald-500' : 'stroke-zinc-500'
-  const extraStroke = isActive ? 'stroke-emerald-600' : 'stroke-zinc-800'
-
   return (
-    <span className="relative inline-flex size-4 shrink-0 items-center justify-center">
-      <svg className="size-4 overflow-visible" viewBox="0 0 16 16" aria-hidden>
-        <title>Payment progress</title>
-        <circle cx="8" cy="8" r="5.8" fill="none" strokeWidth="1.4" className="stroke-zinc-200" />
-        <g transform="rotate(-90 8 8)">
-          {paidArc > 0 ? (
-            <circle
-              cx="8"
-              cy="8"
-              r="5.8"
-              fill="none"
-              pathLength="100"
-              strokeDasharray={`${paidArc} 100`}
-              strokeLinecap="round"
-              strokeWidth="1.7"
-              className={paidStroke}
-            />
-          ) : null}
-          {Array.from({ length: extraFullTurns }).map((_, turn) => (
-            <circle
-              key={`overpaid-full-${turn}`}
-              cx="8"
-              cy="8"
-              r={5.25 - turn * 0.45}
-              fill="none"
-              pathLength="100"
-              strokeDasharray="100 100"
-              strokeWidth={1.8 - turn * 0.15}
-              className={cn(extraFullStroke, turn > 0 && 'opacity-70')}
-            />
-          ))}
-          {extraRemainder > 0 ? (
-            <circle
-              cx="8"
-              cy="8"
-              r="5.25"
-              fill="none"
-              pathLength="100"
-              strokeDasharray={`${extraRemainder} 100`}
-              strokeLinecap="round"
-              strokeWidth="2.1"
-              className={extraStroke}
-            />
-          ) : null}
-        </g>
-      </svg>
-    </span>
+    <svg className="size-4" viewBox="0 0 16 16" aria-hidden>
+      <title>Payment progress</title>
+      <circle cx="8" cy="8" r="5.8" fill="none" strokeWidth="1.4" className="stroke-zinc-200" />
+      <circle
+        cx="8"
+        cy="8"
+        r="5.8"
+        fill="none"
+        strokeWidth="1.7"
+        pathLength="100"
+        strokeDasharray={`${paidPercent} 100`}
+        transform="rotate(-90 8 8)"
+        className={state === 'active' ? 'stroke-emerald-500' : 'stroke-zinc-500'}
+      />
+    </svg>
   )
 }
 
 function UtilizationProgressRing({ value }: { value: number }) {
-  const arc = clampProgressPercent(value)
+  const arc = value
   const strokeClassName = value >= 80 ? 'stroke-zinc-900' : 'stroke-zinc-500'
 
   return (
@@ -492,44 +279,6 @@ function UtilizationProgressRing({ value }: { value: number }) {
       </svg>
     </span>
   )
-}
-
-/** Backend-authored signed carry: positive owing, negative overpaid credit. */
-function statementCarryForward(
-  statement: CreditCardStatement,
-  currency: string
-): {
-  signed: number
-  magnitude: number
-  kind: 'owing' | 'overpaid' | 'settled'
-} {
-  const signed = statement.signed_remainder ?? 0
-  if (Math.abs(signed) < currencyTolerance(currency)) {
-    return { signed: 0, magnitude: 0, kind: 'settled' }
-  }
-  return {
-    signed,
-    magnitude: Math.abs(signed),
-    kind: signed > 0 ? 'owing' : 'overpaid',
-  }
-}
-
-/** Implied balance at start of current calendar month (before this month’s activity). */
-function impliedBalanceAtMonthStart(
-  currentBalance: number,
-  accountId: string,
-  transactions: Array<Parameters<typeof accountTransactionFlowSplit>[0] & { date: string }>,
-  now: Date
-): number {
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
-  let monthToDateNet = 0
-  for (const tx of transactions) {
-    const d = parseTxLocalDate(tx.date)
-    if (d < monthStart) continue
-    const { inflow, outflow } = accountTransactionFlowSplit(tx, accountId)
-    monthToDateNet += inflow - outflow
-  }
-  return currentBalance - monthToDateNet
 }
 
 export function TransactionTableRow({
@@ -645,9 +394,9 @@ export function TransactionTableRow({
               </div>
               {fxGainLossCurrency && fxGainLossAmount != null ? (
                 <div className="mt-0.5 text-[10px] text-zinc-400">
-                  FX {fxGainLossAmount < 0 ? 'loss' : 'gain'}{' '}
+                  FX difference{' '}
                   <MoneyParts
-                    amount={Math.abs(fxGainLossAmount)}
+                    amount={fxGainLossAmount}
                     currency={fxGainLossCurrency}
                     options={currencyMoneyOptions(fxGainLossCurrency)}
                   />
@@ -728,11 +477,13 @@ function formatStatementTitle(statement: CreditCardStatement): string {
  */
 function StatementActivityRow({
   transaction,
-  direction,
+  signedAmount,
+  currencyCode,
   onEdit,
 }: {
   transaction: TransactionResponse
-  direction: 'in' | 'out'
+  signedAmount: number
+  currencyCode: string
   onEdit?: (transaction: TransactionResponse) => void
 }) {
   const readOnly = isBalanceReconciliationTransaction(transaction)
@@ -747,7 +498,6 @@ function StatementActivityRow({
     transaction.source_account || transaction.destination_account
       ? [transaction.source_account, transaction.destination_account].filter(Boolean).join(' → ')
       : '—'
-  const transactionMoneyOptions = currencyMoneyOptions(transaction.currency)
 
   const showOriginal =
     transaction.original_amount != null &&
@@ -766,7 +516,7 @@ function StatementActivityRow({
         if (canActivate) onEdit?.(transaction)
       }}
     >
-      <TableCell className="w-[30%] min-w-0 py-1.5 pl-4 pr-3 align-middle">
+      <TableCell className="min-w-0 py-1.5 pl-4 pr-3 align-middle">
         <div
           className={cn(
             'truncate text-[13px] font-normal leading-snug',
@@ -776,20 +526,20 @@ function StatementActivityRow({
           {transaction.description || (readOnly ? 'Balance reconciliation' : '—')}
         </div>
       </TableCell>
-      <TableCell className="w-24 py-1.5 pl-3 pr-3 align-middle text-[13px] tabular-nums text-zinc-900">
+      <TableCell className="py-1.5 pl-3 pr-3 align-middle text-[13px] tabular-nums text-zinc-900">
         {formatActivityDate(transaction.date)}
       </TableCell>
-      <TableCell className="w-[24%] py-1.5 pl-3 pr-3 align-middle">
+      <TableCell className="py-1.5 pl-3 pr-3 align-middle">
         <span className="block truncate text-[13px] leading-snug text-zinc-900">
           {categoryLabel ?? '—'}
         </span>
       </TableCell>
-      <TableCell className="w-[22%] py-1.5 pl-3 pr-3 align-middle">
+      <TableCell className="py-1.5 pl-3 pr-3 align-middle">
         <span className="block truncate text-[13px] leading-snug text-zinc-900">
           {accountLabel}
         </span>
       </TableCell>
-      <TableCell className="w-36 py-1.5 pl-3 pr-4 text-right align-middle">
+      <TableCell className="py-1.5 pl-3 pr-4 text-right align-middle">
         <div className="flex items-baseline justify-end gap-1.5 whitespace-nowrap tabular-nums">
           {originalAmount != null && originalCurrency ? (
             <MoneyParts
@@ -806,10 +556,10 @@ function StatementActivityRow({
             )}
           >
             <MoneyParts
-              amount={transaction.amount}
-              currency={transaction.currency}
-              sign={direction === 'in' ? '+' : '−'}
-              options={transactionMoneyOptions}
+              amount={signedAmount}
+              currency={currencyCode}
+              sign={signedAmount > 0 ? '+' : ''}
+              options={currencyMoneyOptions(currencyCode)}
             />
           </span>
         </div>
@@ -824,29 +574,23 @@ function StatementActivityRow({
  */
 function StatementActivityGroup({
   label,
-  direction,
-  accountId,
+  subtotal,
+  amounts,
   transactions,
   currencyCode,
-  subtotalAmount,
   onEdit,
   defaultOpen = true,
 }: {
   label: string
-  direction: 'in' | 'out'
-  accountId: string
+  subtotal: number
+  amounts: Record<string, number>
   transactions: TransactionResponse[]
   currencyCode: string
-  subtotalAmount?: number
   onEdit?: (transaction: TransactionResponse) => void
   defaultOpen?: boolean
 }) {
   const [open, setOpen] = useState(defaultOpen)
   if (transactions.length === 0) return null
-  const subtotal =
-    subtotalAmount == null
-      ? transactions.reduce((sum, tx) => sum + Math.abs(tx.amount), 0)
-      : Math.abs(subtotalAmount)
 
   return (
     <div className="py-1">
@@ -871,26 +615,33 @@ function StatementActivityGroup({
         <MoneyParts
           amount={subtotal}
           currency={currencyCode}
-          sign={direction === 'in' ? '+' : '−'}
+          sign={subtotal > 0 ? '+' : ''}
           options={currencyMoneyOptions(currencyCode)}
           className="text-[12px] text-zinc-500"
         />
       </button>
       {open ? (
-        <Table className="mt-1">
+        <Table className="mt-1 table-fixed">
+          <colgroup>
+            <col className="w-[30%]" />
+            <col className="w-[10%]" />
+            <col className="w-[24%]" />
+            <col className="w-[22%]" />
+            <col className="w-[14%]" />
+          </colgroup>
           <TableHeader className="[&_tr]:border-0">
             <TableRow className="border-0 hover:bg-transparent">
-              <TableHead className="h-7 w-[30%] pl-4 text-[11px] font-normal text-zinc-400">
+              <TableHead className="h-7 pl-4 pr-3 text-[11px] font-normal text-zinc-400">
                 Description
               </TableHead>
-              <TableHead className="h-7 w-24 text-[11px] font-normal text-zinc-400">Date</TableHead>
-              <TableHead className="h-7 w-[24%] text-[11px] font-normal text-zinc-400">
+              <TableHead className="h-7 px-3 text-[11px] font-normal text-zinc-400">Date</TableHead>
+              <TableHead className="h-7 px-3 text-[11px] font-normal text-zinc-400">
                 Category
               </TableHead>
-              <TableHead className="h-7 w-[22%] text-[11px] font-normal text-zinc-400">
+              <TableHead className="h-7 px-3 text-[11px] font-normal text-zinc-400">
                 Account
               </TableHead>
-              <TableHead className="h-7 w-36 pr-4 text-right text-[11px] font-normal text-zinc-400">
+              <TableHead className="h-7 pl-3 pr-4 text-right text-[11px] font-normal text-zinc-400">
                 Amount
               </TableHead>
             </TableRow>
@@ -900,7 +651,8 @@ function StatementActivityGroup({
               <StatementActivityRow
                 key={tx.id}
                 transaction={tx}
-                direction={isCardCreditTransaction(tx, accountId) ? 'in' : 'out'}
+                signedAmount={amounts[tx.id]}
+                currencyCode={currencyCode}
                 onEdit={onEdit}
               />
             ))}
@@ -978,7 +730,6 @@ export function AccountDetailPage() {
   } | null>(null)
 
   const { data: accountsRes } = useListAccountsAccountsGet()
-  const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
   const categoriesQuery = useCategories()
   const updateAccount = useUpdateAccountAccountsAccountIdPut()
   const deleteAccount = useDeleteAccountAccountsAccountIdDelete()
@@ -1013,7 +764,10 @@ export function AccountDetailPage() {
   }
 
   const { data: transactionsRes, isLoading: transactionsLoading } = useTransactionsList({
-    limit: 5000,
+    accountId: accountId ?? undefined,
+    limit: 500,
+    allPages: true,
+    enabled: Boolean(accountId),
   })
   const allTransactions = transactionsRes?.transactions ?? []
   const accountTransactions = useMemo(
@@ -1048,48 +802,18 @@ export function AccountDetailPage() {
         (a, b) =>
           Number(b.is_open) - Number(a.is_open) || b.closing_date.localeCompare(a.closing_date)
       )
-    const buckets = new Map<
-      string,
-      {
-        credits: TransactionResponse[]
-        charges: TransactionResponse[]
-        corrections: TransactionResponse[]
-      }
-    >()
-    for (const statement of sorted) {
-      buckets.set(statementKeyFor(statement), { credits: [], charges: [], corrections: [] })
-    }
-
-    for (const tx of accountTransactions) {
-      const isCorrection = isBalanceReconciliationTransaction(tx)
-      const isCredit = accountId ? isCardCreditTransaction(tx, accountId) : false
-      const isCharge = accountId ? isCardChargeTransaction(tx, accountId) : false
-      const owner = isCorrection || isCharge
-        ? (sorted.find((statement, index) =>
-            transactionFallsInChargeCycle(tx, statement, sorted[index + 1])
-          ) ?? null)
-        : isCredit
-          ? creditOwningStatement(tx, sorted)
-          : null
-      if (!owner) continue
-      const bucket = buckets.get(statementKeyFor(owner))
-      if (!bucket) continue
-      if (isCorrection) bucket.corrections.push(tx)
-      else if (isCredit) bucket.credits.push(tx)
-      else if (isCharge) bucket.charges.push(tx)
-    }
-
-    const byDateDesc = (a: TransactionResponse, b: TransactionResponse) =>
-      isoDateOnly(b.date).localeCompare(isoDateOnly(a.date))
-    return sorted.map((statement) => {
-      const bucket = buckets.get(statementKeyFor(statement))!
-      return {
-        statement,
-        credits: bucket.credits.slice().sort(byDateDesc),
-        charges: bucket.charges.slice().sort(byDateDesc),
-        corrections: bucket.corrections.slice().sort(byDateDesc),
-      }
-    })
+    const transactionsById = new Map(accountTransactions.map((tx) => [tx.id, tx]))
+    const rows = (ids: string[]) =>
+      ids
+        .map((id) => transactionsById.get(id))
+        .filter((tx): tx is TransactionResponse => tx !== undefined)
+        .sort((a, b) => isoDateOnly(b.date).localeCompare(isoDateOnly(a.date)))
+    return sorted.map((statement) => ({
+      statement,
+      credits: rows(statement.credit_transaction_ids ?? []),
+      charges: rows(statement.charge_transaction_ids ?? []),
+      corrections: rows(statement.correction_transaction_ids ?? []),
+    }))
   }, [accountId, accountTransactions, statements])
 
   const statementCollapseDefaultSignature = useMemo(
@@ -1128,18 +852,14 @@ export function AccountDetailPage() {
     if (next !== activeTransaction) setActiveTransaction(next)
   }, [accountTransactions, activeTransaction])
 
-  const accountFlowTotals = useMemo(() => {
-    if (!accountId) return { inflow: 0, outflow: 0 }
-    let inf = 0
-    let out = 0
-    for (const tx of accountTransactions) {
-      const s = accountTransactionFlowSplit(tx, accountId)
-      inf += s.inflow
-      out += s.outflow
-    }
-    return { inflow: inf, outflow: out }
-  }, [accountId, accountTransactions])
-
+  const { data: activitySummary } = useQuery({
+    queryKey: ['accounts', accountId, 'activity-summary'],
+    enabled: Boolean(accountId),
+    queryFn: () =>
+      customFetch<{ inflow: number; outflow: number; month_change_percent: number | null }>(
+        `/accounts/${accountId}/activity-summary`
+      ),
+  })
   const statementCollapseDefaultSignatureRef = useRef<string | null>(null)
   const expectedBalanceSnapshotStrRef = useRef<string | null>(null)
   const targetAmountInputRef = useRef<HTMLInputElement | null>(null)
@@ -1180,30 +900,7 @@ export function AccountDetailPage() {
     return () => window.cancelAnimationFrame(frame)
   }, [balanceEditOpen])
 
-  const momChange = useMemo(() => {
-    if (!account) return { pct: null as number | null, label: 'MoM' as const }
-    const creditCard = account.credit_card as CreditCardDetailMetrics | null | undefined
-    const installmentOutstanding = Math.max(creditCard?.installment_outstanding_amount ?? 0, 0)
-    if (
-      account.type === 'credit_card' &&
-      installmentOutstanding > currencyTolerance(account.currency_code)
-    ) {
-      return { pct: null as number | null, label: 'MoM' as const }
-    }
-    const now = dateFromLocalDateKey(getLocalDateKey(new Date(), timezone))
-    const prior = impliedBalanceAtMonthStart(
-      account.current_balance,
-      account.id,
-      accountTransactions,
-      now
-    )
-    const denom = Math.abs(prior)
-    if (denom < 1e-9) {
-      return { pct: null as number | null, label: 'MoM' as const }
-    }
-    const pct = ((account.current_balance - prior) / denom) * 100
-    return { pct, label: 'MoM' as const }
-  }, [account, accountTransactions, timezone])
+  const momChange = { pct: activitySummary?.month_change_percent ?? null }
 
   if (!account) {
     return (
@@ -1220,17 +917,15 @@ export function AccountDetailPage() {
   const isSystemAccount = account.is_system === true
   const isGoalFundingAccount = isSystemAccount && account.system_purpose === 'goal_funding'
   const creditCard = account.credit_card as CreditCardDetailMetrics | null | undefined
-  const accountMoneyTolerance = currencyTolerance(account.currency_code)
   const accountInputStep = currencyInputStep(account.currency_code)
   const fundingAccounts = accounts.filter(
     (candidate) =>
       candidate.type === 'asset' && candidate.id !== account.id && candidate.is_system !== true
   )
-  const { inflow, outflow } = accountFlowTotals
+  const inflow = activitySummary?.inflow
+  const outflow = activitySummary?.outflow
   const utilizationPct =
-    typeof creditCard?.utilization_pct === 'number'
-      ? Math.max(0, Math.min(100, creditCard.utilization_pct))
-      : null
+    typeof creditCard?.utilization_pct === 'number' ? creditCard.utilization_pct : null
   const reconcileButtonLabel = isCreditCard ? 'Adjust current balance' : 'Reconcile balance'
   const reconcileTitle = isCreditCard ? 'Adjust current card balance' : 'Reconcile current balance'
   const reconcileDescription = isCreditCard
@@ -1280,7 +975,9 @@ export function AccountDetailPage() {
     setDeleteError(null)
     try {
       await deleteAccount.mutateAsync({ accountId: account.id })
-      await queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() })
+      await queryClient.invalidateQueries({
+        queryKey: getListAccountsAccountsGetQueryKey(),
+      })
       await invalidateLedgerDerivedQueries(queryClient)
       toast.success('Account deleted.', { description: account.name })
       setDeleteOpen(false)
@@ -1301,7 +998,9 @@ export function AccountDetailPage() {
     setArchiveBusy(true)
     try {
       await customFetch(`/accounts/${account.id}/archive`, { method: 'POST' })
-      await queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() })
+      await queryClient.invalidateQueries({
+        queryKey: getListAccountsAccountsGetQueryKey(),
+      })
       await invalidateLedgerDerivedQueries(queryClient)
       toast.success('Account archived.', { description: account.name })
       navigate('/accounts', { replace: true })
@@ -1342,17 +1041,25 @@ export function AccountDetailPage() {
           },
         }
       )
-      await queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() })
+      await queryClient.invalidateQueries({
+        queryKey: getListAccountsAccountsGetQueryKey(),
+      })
       await invalidateLedgerDerivedQueries(queryClient)
-      await queryClient.invalidateQueries({ queryKey: ['accounts', account.id, 'reconciliations'] })
+      await queryClient.invalidateQueries({
+        queryKey: ['accounts', account.id, 'reconciliations'],
+      })
       setReconcileFlash('Balance reconciled.')
       setBalanceEditOpen(false)
       setReconcileNotes('')
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
-        const body = e.body as { detail?: { error?: string; current_balance?: number } }
+        const body = e.body as {
+          detail?: { error?: string; current_balance?: number }
+        }
         const cur = body?.detail?.current_balance
-        await queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() })
+        await queryClient.invalidateQueries({
+          queryKey: getListAccountsAccountsGetQueryKey(),
+        })
         await invalidateLedgerDerivedQueries(queryClient)
         setReconcileError(
           typeof cur === 'number'
@@ -1381,12 +1088,6 @@ export function AccountDetailPage() {
     draft: CreditCardRepaymentDraft
   ): Promise<CreditCardRepaymentResult | null> {
     if (!account || !statementToPay?.id) return null
-    const remainingDue = statementRemainingDue(statementToPay)
-    const tolerance = currencyTolerance(account.currency_code)
-    if (remainingDue <= tolerance) {
-      setPayError('This statement is already fully paid.')
-      return null
-    }
     const paymentIdempotencyKey = payIdempotencyKeyRef.current ?? crypto.randomUUID()
     payIdempotencyKeyRef.current = paymentIdempotencyKey
     setPayBusy(true)
@@ -1401,14 +1102,17 @@ export function AccountDetailPage() {
             custom_amount: draft.mode === 'custom' ? draft.paymentAmount : null,
             funding_account_id: draft.fundingAccountId,
             funding_amount: draft.fundingAmount,
-            over_under_decision: draft.decision,
+            expected_snapshot_fingerprint: draft.snapshotFingerprint,
+            approved_payment_amount: draft.paymentAmount,
             idempotency_key: paymentIdempotencyKey,
           },
         }
       )
       // A refresh failure must never turn an accepted payment into a retryable write.
       const refreshes = await Promise.allSettled([
-        queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() }),
+        queryClient.invalidateQueries({
+          queryKey: getListAccountsAccountsGetQueryKey(),
+        }),
         queryClient.invalidateQueries({ queryKey: statementsQueryKey }),
         invalidateLedgerDerivedQueries(queryClient),
       ])
@@ -1416,7 +1120,7 @@ export function AccountDetailPage() {
       if (refreshes.some((refresh) => refresh.status === 'rejected')) {
         toast.warning('Payment recorded. Some balances could not refresh; reload to update them.')
       }
-      return { remainingAmount: statementRemainingDue(posted.statement) }
+      return { remainingAmount: posted.statement.remaining_due }
     } catch (error) {
       setPayError(error instanceof Error ? error.message : 'Payment failed.')
       return null
@@ -1445,7 +1149,9 @@ export function AccountDetailPage() {
           },
         }
       )
-      await queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() })
+      await queryClient.invalidateQueries({
+        queryKey: getListAccountsAccountsGetQueryKey(),
+      })
       await queryClient.invalidateQueries({ queryKey: statementsQueryKey })
       await invalidateLedgerDerivedQueries(queryClient)
       if (disabled) {
@@ -1478,7 +1184,9 @@ export function AccountDetailPage() {
           },
         }
       )
-      await queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() })
+      await queryClient.invalidateQueries({
+        queryKey: getListAccountsAccountsGetQueryKey(),
+      })
       await queryClient.invalidateQueries({ queryKey: statementsQueryKey })
       await invalidateLedgerDerivedQueries(queryClient)
     } catch (error) {
@@ -1548,20 +1256,20 @@ export function AccountDetailPage() {
 
             <div className="flex gap-12">
               <div>
-                <div className="text-zinc-500 text-xs mb-1.5 font-normal">Income</div>
+                <div className="text-zinc-500 text-xs mb-1.5 font-normal">Money in</div>
                 <div className="font-normal text-zinc-900">
                   <MoneyParts
-                    amount={inflow}
+                    amount={inflow ?? '—'}
                     currency={account.currency_code}
                     options={currencyMoneyOptions(account.currency_code)}
                   />
                 </div>
               </div>
               <div>
-                <div className="text-zinc-500 text-xs mb-1.5 font-normal">Expenses</div>
+                <div className="text-zinc-500 text-xs mb-1.5 font-normal">Money out</div>
                 <div className="font-normal text-zinc-900">
                   <MoneyParts
-                    amount={outflow}
+                    amount={outflow ?? '—'}
                     currency={account.currency_code}
                     options={currencyMoneyOptions(account.currency_code)}
                   />
@@ -1587,7 +1295,7 @@ export function AccountDetailPage() {
 
                 <dl className="flex flex-col">
                   <div className="flex items-baseline justify-between gap-6 py-2">
-                    <dt className="text-sm text-zinc-500">Current cycle owed</dt>
+                    <dt className="text-sm text-zinc-500">Current cycle forecast</dt>
                     <dd className="text-right text-2xl font-normal tracking-tight text-zinc-900 tabular-nums">
                       {typeof creditCard?.next_statement_amount === 'number' ? (
                         <MoneyParts
@@ -1749,6 +1457,7 @@ export function AccountDetailPage() {
                           />
                         }
                         label={archiveBusy ? 'Archiving…' : 'Archive account'}
+                        selected={false}
                         disabled={archiveBusy}
                         onSelect={() => {
                           setAccountActionsOpen(false)
@@ -1765,6 +1474,7 @@ export function AccountDetailPage() {
                           />
                         }
                         label="Delete account"
+                        selected={false}
                         className="text-red-600 hover:text-red-700"
                         onSelect={() => {
                           setAccountActionsOpen(false)
@@ -2007,31 +1717,24 @@ export function AccountDetailPage() {
                                           )}
                                         >
                                           <MoneyParts
-                                            amount={statement.statement_balance}
+                                            amount={statement.remaining_due}
                                             currency={account.currency_code}
                                             options={currencyMoneyOptions(account.currency_code)}
                                           />
                                         </span>{' '}
-                                        <span className="font-normal">due</span>
+                                        <span className="font-normal">
+                                          {statement.is_open ? 'forecast' : 'due'}
+                                        </span>
                                       </button>
-                                      {statement.id &&
-                                      statementRemainingDue(statement) > accountMoneyTolerance ? (
+                                      {statement.id ? (
                                         <Button
                                           type="button"
                                           variant="ghost"
                                           size="sm"
                                           className="size-7 p-0 text-zinc-500 shadow-none hover:text-zinc-900"
                                           onClick={() => openPayDialog(statement)}
-                                          aria-label={
-                                            statement.is_open
-                                              ? 'Pay current balance'
-                                              : 'Pay statement'
-                                          }
-                                          title={
-                                            statement.is_open
-                                              ? 'Pay current balance'
-                                              : 'Pay statement'
-                                          }
+                                          aria-label="Record statement payment"
+                                          title="Record statement payment"
                                         >
                                           <HugeiconsIcon
                                             icon={CreditCardIcon}
@@ -2055,33 +1758,26 @@ export function AccountDetailPage() {
                                     <div className="flex flex-col">
                                       <StatementActivityGroup
                                         label="Payments & credits"
-                                        direction="in"
-                                        accountId={account.id}
+                                        subtotal={statement.credit_activity_total}
+                                        amounts={statement.activity_amounts}
                                         transactions={credits}
                                         currencyCode={account.currency_code}
-                                        subtotalAmount={statement.payments_credits}
                                         onEdit={activateTransaction}
                                       />
                                       <StatementActivityGroup
                                         label="Charges"
-                                        direction="out"
-                                        accountId={account.id}
+                                        subtotal={statement.new_charges_display}
+                                        amounts={statement.activity_amounts}
                                         transactions={charges}
                                         currencyCode={account.currency_code}
-                                        subtotalAmount={statement.new_charges}
                                         onEdit={activateTransaction}
                                       />
                                       <StatementActivityGroup
                                         label="Balance corrections"
-                                        direction={
-                                          (statement.balance_correction_amount ?? 0) >= 0
-                                            ? 'in'
-                                            : 'out'
-                                        }
-                                        accountId={account.id}
+                                        subtotal={statement.correction_activity_total}
+                                        amounts={statement.activity_amounts}
                                         transactions={corrections}
                                         currencyCode={account.currency_code}
-                                        subtotalAmount={statement.balance_correction_amount ?? 0}
                                         onEdit={activateTransaction}
                                       />
                                     </div>
@@ -2203,10 +1899,24 @@ export function AccountDetailPage() {
               closingDate={statementToPay.closing_date}
               dueDate={statementToPay.due_date}
               paymentDate={localIsoDate(new Date(), timezone)}
-              minimumAmount={statementMinimumRemaining(statementToPay)}
-              remainingAmount={statementRemainingDue(statementToPay)}
-              fxRates={layoutContext?.marketData?.fx_rates}
-              fxRatesLoading={layoutContext?.marketLoading}
+              minimumAmount={statementToPay.minimum_remaining_due}
+              minimumAvailable={statementToPay.minimum_payment_available}
+              remainingAmount={statementToPay.remaining_due}
+              remainingAvailable={statementToPay.full_payment_available}
+              onPreview={(draft) =>
+                customFetch<CreditCardRepaymentPreview>(
+                  `/accounts/${account.id}/statements/${statementToPay.id}/payment-preview`,
+                  {
+                    method: 'POST',
+                    body: {
+                      mode: draft.mode === 'remaining' ? 'full' : draft.mode,
+                      custom_amount: draft.mode === 'custom' ? draft.paymentAmount : null,
+                      funding_account_id: draft.fundingAccountId,
+                      funding_amount: draft.fundingAmount,
+                    },
+                  }
+                )
+              }
               busy={payBusy}
               error={payError}
               onOpenChange={(next) => {
@@ -2290,10 +2000,7 @@ export function AccountDetailPage() {
               {carryForwardDialogStatement ? (
                 <div className="flex flex-col gap-4">
                   {(() => {
-                    const carry = statementCarryForward(
-                      carryForwardDialogStatement,
-                      account.currency_code
-                    )
+                    const carry = carryForwardDialogStatement
                     return (
                       <div className="rounded-xl border border-zinc-200/70 bg-zinc-50/70 p-3 text-sm">
                         <div className="font-normal text-zinc-900">
@@ -2303,11 +2010,9 @@ export function AccountDetailPage() {
                         <div className="mt-1 text-zinc-500 tabular-nums">
                           Would carry{' '}
                           <MoneyParts
-                            amount={carry.magnitude}
+                            amount={carry.carry_forward_balance}
                             currency={account.currency_code}
-                            sign={
-                              carry.kind === 'settled' ? '' : carry.kind === 'overpaid' ? '+' : '−'
-                            }
+                            sign={carry.carry_forward_kind === 'overpaid' ? '+' : ''}
                             options={currencyMoneyOptions(account.currency_code)}
                           />
                         </div>
@@ -2387,7 +2092,7 @@ export function AccountDetailPage() {
                   currencyCode: account.currency_code,
                   openingBalance:
                     account.type === 'credit_card'
-                      ? Math.max(-account.current_balance, 0)
+                      ? (account.credit_card?.total_exposure_amount ?? 0)
                       : account.current_balance,
                   includeNetWorth: account.include_net_worth,
                   liquidityClass: account.liquidity_class,

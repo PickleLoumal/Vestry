@@ -34,7 +34,7 @@ export function PaymentMoney({
   size = 26,
   color = '#0D0D0D',
 }: {
-  amount: number
+  amount: number | string
   currency: string
   className?: string
   shared?: boolean
@@ -83,13 +83,13 @@ export function PaymentPanel({ children, stage }: { children: ReactNode; stage: 
     <motion.div
       initial={false}
       animate={{ height }}
+      className="rounded-[14px] supports-[corner-shape:squircle]:rounded-[25.2px] supports-[corner-shape:squircle]:[corner-shape:squircle]"
       transition={{
         height: mounted && !reduceMotion ? PAYMENT_PANEL_SPRING : { duration: 0 },
       }}
       style={{
         position: 'relative',
         marginBottom: 18,
-        borderRadius: 14,
         background: '#FFFFFF',
         border: '1px solid rgba(0,0,0,0.05)',
         boxShadow: '0px 0px 6px rgba(0,0,0,0.06)',
@@ -403,7 +403,6 @@ export function PaymentFundingAccount({
               </button>
             </PopoverTrigger>
             <AccountIdentityMenuContent
-              open={open}
               value={account?.id ?? ''}
               accounts={accounts}
               searchable

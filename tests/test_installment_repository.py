@@ -384,7 +384,7 @@ async def test_installment_create_posts_balance_transfer_adjustment_excluded_fro
             "amount": Decimal("2914.00"),
             "currency": "HKD",
             "entry_kind": "transfer",
-            "description": "Installment adjustment: Pluse HKD",
+            "description": "Pluse HKD",
             "date": "2026-06-18",
             "transaction_date": "2026-06-18",
             "source_account_id": str(contra_account_id),
@@ -824,7 +824,9 @@ async def test_amendment_preserves_posted_history_and_recomputes_future_payments
     async def scope():
         yield session
 
-    repo = LedgerInstallmentRepository()
+    repo = LedgerInstallmentRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr("vestry.ledger.repositories.installment.session_scope", scope)
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
     monkeypatch.setattr(repo, "_get_transaction_module", lambda: writer)

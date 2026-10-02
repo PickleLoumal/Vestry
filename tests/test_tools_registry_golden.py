@@ -276,7 +276,7 @@ def test_card_payment_tools_forbid_advice_from_suppressed_statements():
     assert "exact payable statement_id" in payment_write_description
     assert "creates no ledger transaction until approved" in (payment_write_description)
     assert defs_by_name["propose_credit_card_payment"].tool_ref == (
-        "propose_credit_card_payment@3"
+        "propose_credit_card_payment@4"
     )
     assert (
         by_name["propose_credit_card_payment"]["parameters"]["properties"][

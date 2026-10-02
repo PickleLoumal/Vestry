@@ -31,6 +31,7 @@ from vestry.presentation.dependencies.ledger import (
 )
 from vestry.presentation.dependencies.providers import get_market_data_engine
 from vestry.presentation.schemas.accounts import (
+    AccountActivitySummaryResponse,
     AccountArchiveResponse,
     AccountCreateRequest,
     AccountCreateResponse,
@@ -42,6 +43,8 @@ from vestry.presentation.schemas.accounts import (
     AccountUpdateResponse,
     CreditCardStatementCarryForwardRequest,
     CreditCardStatementManualCloseRequest,
+    CreditCardStatementPaymentPreviewRequest,
+    CreditCardStatementPaymentPreviewResponse,
     CreditCardStatementPaymentRequest,
     CreditCardStatementPaymentResponse,
     CreditCardStatementResponse,
@@ -53,6 +56,8 @@ from vestry.presentation.schemas.ledger_reads import (
 )
 from vestry.presentation.schemas.reconciliations import (
     ReconciliationRecordResponse,
+    TargetBalancePreviewRequest,
+    TargetBalancePreviewResponse,
     TargetBalanceReconcileRequest,
     TargetBalanceReconcileResponse,
 )
@@ -92,6 +97,24 @@ def _account_response_from_dict(account_data: dict[str, Any]) -> AccountResponse
         balance_changes=account_data.get("balance_changes"),
         purchase_count_90d=account_data.get("purchase_count_90d"),
     )
+
+
+@router.post(
+    "/{account_id}/reconciliations/preview", response_model=TargetBalancePreviewResponse
+)
+async def preview_account_reconciliation(
+    request: TargetBalancePreviewRequest,
+    svc: AccountReconciliationServiceDep,
+    account_id: str,
+) -> TargetBalancePreviewResponse:
+    try:
+        return TargetBalancePreviewResponse.model_validate(
+            await svc.preview_target_balance(
+                account_id=account_id, target_balance=request.target_balance
+            )
+        )
+    except (ReconciliationError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post(
@@ -173,6 +196,20 @@ async def get_account_reconciliation(
     if row is None:
         raise HTTPException(status_code=404, detail="Reconciliation not found")
     return ReconciliationRecordResponse.model_validate(row)
+
+
+@router.get(
+    "/{account_id}/activity-summary", response_model=AccountActivitySummaryResponse
+)
+async def account_activity_summary(
+    repo: AccountRepositoryDep, account_id: str
+) -> AccountActivitySummaryResponse:
+    try:
+        return AccountActivitySummaryResponse.model_validate(
+            await repo.get_activity_summary(account_id)
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get(
@@ -288,6 +325,30 @@ async def list_credit_card_statements(
 
 
 @router.post(
+    "/{account_id}/statements/{statement_id}/payment-preview",
+    response_model=CreditCardStatementPaymentPreviewResponse,
+)
+async def preview_credit_card_payment(
+    request: CreditCardStatementPaymentPreviewRequest,
+    payment_service: CreditCardPaymentServiceDep,
+    account_id: str,
+    statement_id: str,
+) -> CreditCardStatementPaymentPreviewResponse:
+    try:
+        result = await payment_service.preview_payment(
+            account_id=account_id,
+            statement_id=statement_id,
+            mode=request.mode,
+            custom_amount=request.custom_amount,
+            funding_account_id=request.funding_account_id,
+            funding_amount=request.funding_amount,
+        )
+        return CreditCardStatementPaymentPreviewResponse.model_validate(result)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post(
     "/{account_id}/statements/{statement_id}/pay",
     response_model=CreditCardStatementPaymentResponse,
 )
@@ -309,7 +370,8 @@ async def pay_credit_card_statement(
             funding_amount=(
                 None if request.funding_amount is None else str(request.funding_amount)
             ),
-            decision=request.over_under_decision,
+            approved_payment_amount=request.approved_payment_amount,
+            expected_snapshot_fingerprint=request.expected_snapshot_fingerprint,
             idempotency_key=request.idempotency_key,
         )
         return CreditCardStatementPaymentResponse.model_validate(result)

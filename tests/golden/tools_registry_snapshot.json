@@ -184,6 +184,13 @@
       "source_override": null,
       "summary": "Income breakdown"
     },
+    "subscription_search": {
+      "extractors": [
+        "extract_subscriptions_read_evidence"
+      ],
+      "source_override": null,
+      "summary": "Matching subscriptions"
+    },
     "tool_result_fetch": {
       "extractors": [],
       "source_override": null,
@@ -391,14 +398,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "10",
+        "contract_version": "54",
         "exposure": "direct",
         "namespace": "analysis",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:94a57a5fd4cf716a564d87a5cd8721bc439e1689c3cfce0ab713e84e747f0930",
-        "tool_ref": "analysis_exec@10"
+        "schema_digest": "sha256:0b17ac7a945c10d0465e79da99cb3e9c95e9242eb0aed7d2eb49f909db6370f0",
+        "tool_ref": "analysis_exec@54"
       },
       "display": {
         "activity_surface": "work",
@@ -432,45 +439,343 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Run installed languages or CLIs in the Chat session's persistent analysis workspace. Canonical Vestry data and Chat attachments are immutable files under $VESTRY_DATA_DIR, available to later commands. Stdout and stderr are incremental diagnostic channels only. Every numeric result intended for the final answer, plus any generated artifact, must be declared in $VESTRY_RESULTS_PATH as JSON: {\"values\":[{\"key\":\"...\",\"value\":\"123.45\",\"currency\":\"HKD\",\"kind\":\"derived\",\"measure\":\"...\",\"calculation_method\":\"...\",\"precision\":2,\"rounding\":\"ROUND_HALF_EVEN\",\"temporal_scope\":\"...\",\"entity_scope\":\"...\",\"aggregation\":\"...\",\"scenario_id\":\"...\",\"scope_relation\":\"same_scope\"}],\"artifacts\":[{\"artifact_id\":\"...\",\"relative_path\":\"...\",\"mime_type\":\"...\"}]}. Currency accepts canonical ISO 4217 codes only. Use unit instead of currency for non-money values; never set both. A percentage uses unit=percent, a ratio uses unit=scalar, and a record count uses unit=count; these measures cannot carry currency. Every value requires measure, calculation_method, and exactly one of currency or unit (use unit=scalar for dimensionless values).",
+        "description": "Publish source calculations with results, or run installed languages and CLIs with cmd in the Chat session's persistent analysis workspace. The host reads bound source values and computes exact Decimal results. Stdout/stderr are diagnostics, not published values. Complete example (replace example refs with actual tool refs): {\"results\":{\"values\":[{\"key\":\"change_percent\",\"unit\":\"percent\",\"expression\":\"(v1-v2)/v2*100\"}]}}. The example is a tool call. A program instead writes only its results object to $VESTRY_RESULTS_PATH: {\"values\":[{\"key\":\"change_percent\", \"unit\":\"percent\",\"expression\":\"(v1-v2)/v2*100\"}]}, without an outer results key. In results, vN identifiers resolve actual evidence directly; no repeated inputs list is needed. Names also resolve named files and other values[].key entries in this batch, including forward references. The host supplies value, currency and units; do not repeat source numbers or write a second calculation in Python. Arithmetic supports +, -, *, /, parentheses and round(expression, places). Declare the result currency/unit and per_unit when a numeric factor represents time: 6 * monthly_expense - liquid_assets with currency=HKD is a six-month reserve gap; assets / (quarter_expense / 3) with unit=month is coverage in months. A total divided by a period count with per_unit=month is a monthly average or allocation. Bind a returned duration ref when available. An annual rate divided by 12 converts to per_unit=month; a monthly rate multiplied by 12 converts to per_unit=year. Rates added together must share a cadence. An explicitly kind=simulation formula may include inline monetary assumptions; additive constants inherit the source amount's currency and cadence. For a separately citable assumption, publish kind=simulation with value and currency or unit; monthly assumptions also set per_unit=month. Their dependent results retain the scenario identity. Currency is an ISO 4217 code; non-money uses unit (percent, scalar, month, count). Percent values store 15, not 0.15: divide a percent input by 100 before applying it to money, or multiply a ratio by 100 and declare unit=percent. General file analysis reads json.load(open(paths['name']))['data'], where paths=json.loads(os.environ['VESTRY_INPUTS_JSON']). This map is per command; To derive from a field in a record/result file, bind it once in that value: expression:'x0/2', inputs:[{name:'rows',locator:'items.0.amount'}]. immutable files persist in $VESTRY_DATA_DIR. The manifest lists attachments and other data. The working directory is already $VESTRY_WORKSPACE_DIR. Generated files are declared in the same JSON's artifacts array with artifact_id, relative_path and mime_type. Observations describe program outputs without asserting financial derivation proof. Preserve full precision and consistent aggregation inputs; display rounding is automatic. Chain dependent shell steps with && so failures retain their exit status.",
         "name": "analysis_exec",
         "parameters": {
+          "$defs": {
+            "AnalysisArtifactRegistration": {
+              "additionalProperties": false,
+              "properties": {
+                "artifact_id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "title": "Artifact Id",
+                  "type": "string"
+                },
+                "mime_type": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "title": "Mime Type",
+                  "type": "string"
+                },
+                "relative_path": {
+                  "maxLength": 512,
+                  "minLength": 1,
+                  "title": "Relative Path",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "artifact_id",
+                "relative_path",
+                "mime_type"
+              ],
+              "title": "AnalysisArtifactRegistration",
+              "type": "object"
+            },
+            "AnalysisDerivationInput": {
+              "additionalProperties": false,
+              "description": "A field in a host-bound input, never a program-authored evidence identity.",
+              "properties": {
+                "locator": {
+                  "anyOf": [
+                    {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Locator"
+                },
+                "name": {
+                  "minLength": 1,
+                  "title": "Name",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "title": "AnalysisDerivationInput",
+              "type": "object"
+            },
+            "AnalysisValue": {
+              "additionalProperties": false,
+              "description": "A numeric output and, when supplied, its source-bound Decimal derivation.",
+              "properties": {
+                "aggregation": {
+                  "anyOf": [
+                    {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Aggregation"
+                },
+                "currency": {
+                  "anyOf": [
+                    {
+                      "maxLength": 3,
+                      "minLength": 3,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Currency"
+                },
+                "entity_id": {
+                  "anyOf": [
+                    {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Entity Id"
+                },
+                "entity_scope": {
+                  "anyOf": [
+                    {
+                      "maxLength": 512,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Entity Scope"
+                },
+                "expression": {
+                  "minLength": 1,
+                  "title": "Expression",
+                  "type": "string"
+                },
+                "group": {
+                  "anyOf": [
+                    {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Group"
+                },
+                "inputs": {
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "$ref": "#/$defs/AnalysisDerivationInput"
+                      }
+                    ]
+                  },
+                  "title": "Inputs",
+                  "type": "array"
+                },
+                "key": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "title": "Key",
+                  "type": "string"
+                },
+                "kind": {
+                  "default": "derived",
+                  "enum": [
+                    "derived",
+                    "simulation",
+                    "observation"
+                  ],
+                  "title": "Kind",
+                  "type": "string"
+                },
+                "label": {
+                  "anyOf": [
+                    {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Label"
+                },
+                "per_unit": {
+                  "anyOf": [
+                    {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Per Unit"
+                },
+                "period_id": {
+                  "anyOf": [
+                    {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Period Id"
+                },
+                "precision": {
+                  "default": 28,
+                  "minimum": 1,
+                  "title": "Precision",
+                  "type": "integer"
+                },
+                "rounding_mode": {
+                  "default": "ROUND_HALF_EVEN",
+                  "title": "Rounding Mode",
+                  "type": "string"
+                },
+                "scenario_id": {
+                  "anyOf": [
+                    {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Scenario Id"
+                },
+                "temporal_scope": {
+                  "anyOf": [
+                    {
+                      "maxLength": 512,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Temporal Scope"
+                },
+                "unit": {
+                  "anyOf": [
+                    {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "description": "For a percent result use percent (15 means 15%); differences between percent values are published in percentage points (pp). for other non-money quantities use scalar, month, day or count. Currency and cadence can be inferred from bound arithmetic.",
+                  "title": "Unit"
+                },
+                "value": {
+                  "title": "Value",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key"
+              ],
+              "title": "AnalysisValue",
+              "type": "object"
+            }
+          },
           "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": [
+                "cmd"
+              ]
+            },
+            {
+              "required": [
+                "results"
+              ]
+            }
+          ],
           "properties": {
             "cmd": {
-              "description": "Shell command to execute.",
+              "description": "For file analysis or other programs pass a shell command in the persistent workspace. For source calculations use results. Use relative paths or $TMPDIR for scratch files; /tmp is not writable on macOS. Programs write the recipe object {values: [...], artifacts: [...]} directly to $VESTRY_RESULTS_PATH, without an outer results key. Stdout is diagnostic, not a published calculation result.",
               "maxLength": 1048576,
               "minLength": 1,
               "type": "string"
             },
             "inputs": {
               "default": [],
+              "description": "For results, source vN identifiers in expressions bind automatically. For shell programs list numeric evidence refs, e.g. ['v1','v2']; those exact names are the expression variables. No second name/locator declaration is needed for scalars. For general file analysis, an object binds a named value, record or full result to a file. $VESTRY_INPUTS_JSON maps each name to its immutable JSON file path. A results.json expression resolves these names directly; no file-reading or duplicate calculation code is needed. For general file analysis, read the file's 'data' member: value selects the canonical scalar, record selects its row, result selects the full tool result. Use result for transaction lists. Do not match display labels.",
               "items": {
-                "additionalProperties": false,
-                "properties": {
-                  "evidence_ref": {
+                "anyOf": [
+                  {
                     "pattern": "^v[1-9][0-9]*$",
                     "type": "string"
                   },
-                  "name": {
-                    "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,95}$",
-                    "type": "string"
-                  },
-                  "selection": {
-                    "enum": [
-                      "value",
-                      "record",
-                      "result"
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "evidence_ref": {
+                        "pattern": "^v[1-9][0-9]*$",
+                        "type": "string"
+                      },
+                      "name": {
+                        "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,95}$",
+                        "type": "string"
+                      },
+                      "selection": {
+                        "enum": [
+                          "value",
+                          "record",
+                          "result"
+                        ],
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "selection",
+                      "evidence_ref"
                     ],
-                    "type": "string"
+                    "type": "object"
                   }
-                },
-                "required": [
-                  "name",
-                  "selection",
-                  "evidence_ref"
-                ],
-                "type": "object"
+                ]
               },
               "type": "array"
             },
@@ -484,17 +789,42 @@
               "minimum": 1,
               "type": "integer"
             },
+            "results": {
+              "additionalProperties": false,
+              "description": "Publish source-bound calculations directly, without shell code. If cmd is also supplied, publish this recipe after it succeeds.",
+              "properties": {
+                "artifacts": {
+                  "default": [],
+                  "items": {
+                    "$ref": "#/$defs/AnalysisArtifactRegistration"
+                  },
+                  "title": "Artifacts",
+                  "type": "array"
+                },
+                "values": {
+                  "default": [],
+                  "items": {
+                    "$ref": "#/$defs/AnalysisValue"
+                  },
+                  "title": "Values",
+                  "type": "array"
+                }
+              },
+              "title": "AnalysisStructuredOutput",
+              "type": "object"
+            },
             "shell": {
-              "description": "Shell path or name.",
+              "description": "Shell path or name; omit to use the configured default.",
               "type": "string"
             },
             "tty": {
               "default": false,
+              "description": "Allocate a PTY for interactive stdin; otherwise stdin is closed.",
               "type": "boolean"
             },
             "workdir": {
               "default": ".",
-              "description": "Directory relative to the persistent workspace.",
+              "description": "Relative to $VESTRY_WORKSPACE_DIR, which is already the default current directory. Use '.' or a created subdirectory, not 'work/'.",
               "type": "string"
             },
             "yield_time_ms": {
@@ -504,9 +834,6 @@
               "type": "integer"
             }
           },
-          "required": [
-            "cmd"
-          ],
           "type": "object"
         },
         "strict": false,
@@ -516,14 +843,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "9",
+        "contract_version": "44",
         "exposure": "direct",
         "namespace": "analysis",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:416c9127005f63bee70f0b0318e8f7253197a83b2fea3b1aa6bcde5bd4993f7d",
-        "tool_ref": "analysis_write@9"
+        "schema_digest": "sha256:cfff1781b98d0c3d30a2ec5cabe21e0043972b786d30131760f23ecc9ea4831f",
+        "tool_ref": "analysis_write@44"
       },
       "display": {
         "activity_surface": "work",
@@ -564,7 +891,7 @@
           "properties": {
             "chars": {
               "default": "",
-              "description": "Characters to write; empty input polls for output.",
+              "description": "Characters to write to a tty=true process; empty input polls. Use Ctrl-C (\\u0003) to interrupt even a non-interactive process.",
               "type": "string"
             },
             "max_output_tokens": {
@@ -836,14 +1163,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "3",
         "exposure": "direct",
         "namespace": "budget",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:0bf4db0ed4cc852b15753c0036765395283618958868116405ed05ed20817d8b",
-        "tool_ref": "budget_analyze_execution@2"
+        "tool_ref": "budget_analyze_execution@3"
       },
       "display": {
         "activity_surface": "work",
@@ -928,14 +1255,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "6",
         "exposure": "direct",
         "namespace": "budget",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:5e7cb2b81aba8c1c62d07a4c7e39cc85f8e374142d83ca0320b24d29395ccd1d",
-        "tool_ref": "budget_get_plan@2"
+        "tool_ref": "budget_get_plan@6"
       },
       "display": {
         "activity_surface": "work",
@@ -969,7 +1296,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read the canonical authored monthly budget definition at a stated as-of date. Returns source identity plus complete category and budget-tag allocations, but no spend, utilization, pace, forecast, or historical statistics. Use this before approval-gated replacement proposals; use budget_analyze_execution for current-month performance and budget_history_read plus analysis_exec for historical fit.",
+        "description": "Read the canonical authored monthly budget definition at a stated as-of date. Returns source identity plus complete category and budget-tag allocations, but no spend, utilization, pace, forecast, or historical statistics. Use this before approval-gated replacement proposals; use budget_analyze_execution for current-month performance and budget_history_read plus analysis_exec for historical fit. All planned amounts are spending rates per calendar month, with the selected plan month retained as their scope. Repeating this allocation in future months is a scenario, not a saved plan.",
         "name": "budget_get_plan",
         "parameters": {
           "additionalProperties": false,
@@ -1067,14 +1394,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "4",
         "exposure": "searchable",
         "namespace": "goals",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:3c42e643fb209c563d3c054a589bd59af00396af6dcf44d14bde233f0396cf0d",
-        "tool_ref": "goal_definition_read@1"
+        "tool_ref": "goal_definition_read@4"
       },
       "display": {
         "activity_surface": "work",
@@ -1184,14 +1511,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "3",
+        "contract_version": "4",
         "exposure": "searchable",
         "namespace": "goals",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:85ff2c402717bc0832c02bd6604f996c446b85451f95e9cc3fc1af1610795501",
-        "tool_ref": "goal_health_series_read@3"
+        "tool_ref": "goal_health_series_read@4"
       },
       "display": {
         "activity_surface": "work",
@@ -1288,14 +1615,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "4",
         "exposure": "searchable",
         "namespace": "goals",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:8c130150d390976b37b6ce4aeb5eeb2427a46f3acc8074339454704646a214d0",
-        "tool_ref": "goal_portfolio_read@1"
+        "tool_ref": "goal_portfolio_read@4"
       },
       "display": {
         "activity_surface": "work",
@@ -1712,14 +2039,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:9ce9808fd021d5f019c0100a108e7efbd9d3c01fe092a34610bd589a47d8289b",
-        "tool_ref": "ledger_subscriptions_read@1"
+        "tool_ref": "ledger_subscriptions_read@2"
       },
       "display": {
         "activity_surface": "work",
@@ -1778,14 +2105,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "5",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:80162ea433cf7164f78ff24842738b515c63e215fc65d06baeea0ed0dbe0dfab",
-        "tool_ref": "ledger_transactions_query@2"
+        "tool_ref": "ledger_transactions_query@5"
       },
       "display": {
         "activity_surface": "work",
@@ -1819,7 +2146,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "The sole read-only tool for transaction-level ledger lookup. Use it to search descriptions (including people or merchants), filter exact ledger fields, sort rows, and paginate across categories. Do not pre-filter by category when the user asks about a person or free-text description. When pagination.has_more is true, call this same tool again with the exact pagination.next_cursor and unchanged filters; tool_result_fetch does not accept evidence refs and is not a transaction pagination mechanism. For cross-currency queries, keep sort_by='transaction_date'; amount sorting or filtering requires exactly one currencies_any value. This tool returns source transactions and match counts only; use its evidence-backed period_totals for monthly sums/counts when the match set is complete, quant_get_expenses for category aggregation, and analysis_exec for any remaining arithmetic. It also returns an evidence-backed count of distinct calendar dates containing matches. Those are transaction activity dates—not verified meetings—and must not be reported as a meeting count unless the user explicitly supplies that assumption.",
+        "description": "The sole read-only tool for transaction-level ledger lookup. Use it to search descriptions (including people or merchants), filter exact ledger fields, sort rows, and paginate across categories. Do not pre-filter by category when the user asks about a person or free-text description. When pagination.has_more is true, call this same tool again with the exact pagination.next_cursor and unchanged filters; tool_result_fetch does not accept evidence refs and is not a transaction pagination mechanism. For cross-currency queries, keep sort_by='transaction_date'; amount sorting or filtering requires exactly one currencies_any value. This tool returns source transactions and match counts only; use its evidence-backed period_totals for monthly sums/counts when the match set is complete, quant_get_expenses for category aggregation, and analysis_exec for any remaining arithmetic. It also returns an evidence-backed count of distinct calendar dates containing matches. Those are transaction activity dates—not verified meetings—and must not be reported as a meeting count unless the user explicitly supplies that assumption. subscription_id identifies a ledger-linked subscription charge. A null link means unlinked, not a one-off purchase or proof of cancellation. Foreign-currency records include reporting_amount using the same transaction-date FX valuation as Quant; use it to reconcile historical totals. amount remains the original currency amount.",
         "name": "ledger_transactions_query",
         "parameters": {
           "additionalProperties": false,
@@ -1948,14 +2275,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "3",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:6f1601eb88ede120dfaaf032c20bce411f91cada89d07258d988b3dd125b3bed",
-        "tool_ref": "ledger_upcoming_payments_read@1"
+        "tool_ref": "ledger_upcoming_payments_read@3"
       },
       "display": {
         "activity_surface": "work",
@@ -2775,14 +3102,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "3",
+        "contract_version": "4",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:ea8d1bd9de4de3c3155877d8f49f4f270b3101adbb4ea53bcbe924a4a78584b5",
-        "tool_ref": "propose_credit_card_payment@3"
+        "schema_digest": "sha256:cf69e7d661ef276fc2bcd0dd6af038078a61715b2f76462f3725d9db30b08756",
+        "tool_ref": "propose_credit_card_payment@4"
       },
       "display": {
         "activity_surface": "work",
@@ -2814,7 +3141,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare one credit-card statement payment for explicit approval. Always call ledger_credit_card_payment_options_read first and use its exact payable statement_id, card account_id, and asset funding_account_id. Finalized statements and the accruing open cycle are both payable; an open-cycle payment is a mid-cycle prepayment against the live forecast. The approved amount and statement snapshot are immutable; approval fails if the statement changes (an open cycle keeps accruing, so approve promptly or refresh options). Custom mode requires custom_amount. For cross-currency funding, funding_amount is the exact amount debited in the funding account currency and must come from the user, not an estimate. Underpayment requires carry or reconcile; overpayment requires overpay or reconcile. Reconcile treats the approved payment as authoritative and posts a balance correction for the statement variance, so neither an unpaid remainder nor excess card credit carries forward. The proposal creates no ledger transaction until approved.",
+        "description": "Prepare one credit-card statement payment for explicit approval. Always call ledger_credit_card_payment_options_read first and use its exact payable statement_id, card account_id, and asset funding_account_id. Finalized statements and the accruing open cycle are both payable; an open-cycle payment is a mid-cycle prepayment against the live forecast. The approved amount and statement snapshot are immutable; approval fails if the statement changes (an open cycle keeps accruing, so approve promptly or refresh options). Custom mode requires custom_amount. For cross-currency funding, funding_amount is the exact amount debited in the funding account currency and must come from the user, not an estimate. Partial payments leave the unpaid remainder; extra payments leave card credit. Correct an erroneous balance separately with reconciliation. The proposal creates no ledger transaction until approved.",
         "name": "propose_credit_card_payment",
         "parameters": {
           "additionalProperties": false,
@@ -2846,15 +3173,6 @@
                 "minimum",
                 "full",
                 "custom"
-              ],
-              "type": "string"
-            },
-            "over_under_decision": {
-              "description": "For underpayment, carry preserves the unpaid remainder; for overpayment, overpay preserves excess card credit. Reconcile instead treats the approved payment as authoritative and posts a balance correction for the variance.",
-              "enum": [
-                "carry",
-                "overpay",
-                "reconcile"
               ],
               "type": "string"
             },
@@ -5428,14 +5746,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "8",
         "exposure": "searchable",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:289273784eab18b62a98cd322d51f1b899ade40280a324a12c103aa2fa89a329",
-        "tool_ref": "quant_deep_scan@2"
+        "schema_digest": "sha256:b074c329934eced8294b42dbc1b0b8679472a42aba4ebf8607e6049f157b0a6b",
+        "tool_ref": "quant_deep_scan@8"
       },
       "display": {
         "activity_surface": "work",
@@ -5469,19 +5787,19 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Ledger-driven financial health scan: balance sheet, burn rate, runway, savings rate, and expense/income patterning. Derives cash-flow behavior from recorded activity—not a substitute for custom scenario analysis. Use analysis_exec with evidence-backed inputs for temporary projections, stress cases, and comparisons.",
+        "description": "Read the financial health scan that produces zero-income coverage and net-burn runway, using the prior complete calendar months (default six), excluding the current month. Includes balance sheet, burn rate, savings rate, and expense/income patterning. Derives cash-flow behavior from recorded activity—not a substitute for custom scenario analysis. Use analysis_exec with evidence-backed inputs for temporary projections, stress cases, and comparisons.",
         "name": "quant_deep_scan",
         "parameters": {
           "additionalProperties": false,
           "properties": {
             "as_of": {
-              "description": "Required user-local YYYY-MM-DD analysis date. It anchors cash flow, balances, MTD comparisons, and scope.",
+              "description": "Data cutoff date, YYYY-MM-DD, requested by the user. This is not the execution date. Use the current local date only if the request has no explicit cutoff.",
               "format": "date",
               "type": "string"
             },
             "cash_flow_months": {
               "default": "3",
-              "description": "Look-back window (months) for cash-flow and trend inputs.",
+              "description": "Number of prior complete calendar months; the current month is excluded.",
               "enum": [
                 "3",
                 "6",
@@ -5502,14 +5820,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "4",
         "exposure": "direct",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:aecf0bb4b8093e3e9328d82632a2200b0a91f3359935190934019c8015047610",
-        "tool_ref": "quant_get_balance@2"
+        "schema_digest": "sha256:5290dd03972e71f7469a9c3d2419af22c2d4864c1bd946e27a933f7a80885abe",
+        "tool_ref": "quant_get_balance@4"
       },
       "display": {
         "activity_surface": "work",
@@ -5549,7 +5867,7 @@
           "additionalProperties": false,
           "properties": {
             "as_of": {
-              "description": "Required user-local YYYY-MM-DD position date. It is passed to the ledger query and persisted in query_scope for replay.",
+              "description": "Data cutoff date, YYYY-MM-DD, requested by the user. This is not the execution date. Use the current local date only if the request has no explicit cutoff.",
               "format": "date",
               "type": "string"
             },
@@ -5571,14 +5889,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "6",
         "exposure": "direct",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:19ea542ca4b53b7286f5f6c43fff3bc49b39b38652f58108cb222a25ffaac1b4",
-        "tool_ref": "quant_get_cashflow@2"
+        "schema_digest": "sha256:255a669c5d4dacfec4e4bcb8cbffbbf22148c5d0036ca1f2ed300c45f0dede4b",
+        "tool_ref": "quant_get_cashflow@6"
       },
       "display": {
         "activity_surface": "work",
@@ -5612,14 +5930,23 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Consecutive monthly income, expense, and net series from the ledger for burn trend, savings cadence, and runway-style intuition.",
+        "description": "Read monthly income, expense and net cash flow together in one call, including each month's evidence and the window totals. Use this for month-by-month comparisons instead of separate income/expense reads. Select mode=complete_months to match the DeepScan window; trailing_months includes the current month through as_of. Use income/expense breakdown tools only when source/category detail is needed.",
         "name": "quant_get_cashflow",
         "parameters": {
           "additionalProperties": false,
           "properties": {
             "as_of": {
-              "description": "Required user-local YYYY-MM-DD analysis cut-off. It anchors both the ledger window and persisted query_scope.",
+              "description": "Data cutoff date, YYYY-MM-DD, requested by the user. This is not the execution date. Use the current local date only if the request has no explicit cutoff.",
               "format": "date",
+              "type": "string"
+            },
+            "mode": {
+              "default": "trailing_months",
+              "description": "Trailing includes the current month; complete excludes it.",
+              "enum": [
+                "trailing_months",
+                "complete_months"
+              ],
               "type": "string"
             },
             "months": {
@@ -5642,14 +5969,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "8",
         "exposure": "direct",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:49f570d8ef81b1c3ada26ae4d12485458cd5d713afd5bd32293b6e0b7fa78c60",
-        "tool_ref": "quant_get_expenses@2"
+        "schema_digest": "sha256:90f6c33692629a0fa631b544876fd68b2d93ce4b2afc196ff16f77c175eaa039",
+        "tool_ref": "quant_get_expenses@8"
       },
       "display": {
         "activity_surface": "work",
@@ -5683,13 +6010,13 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Expense aggregation from the ledger: totals, category (or time-bucket) breakdown, and optional period-over-period comparison. With compare_to and group_by=category, returns ranked category amounts, rates, and period shares for equal-length windows. compare_to=calendar_month additionally returns the prior aligned calendar period, a trailing aligned monthly average, and both changes for each category in one result. Use group_by day/week/month for spend trends; category for ranking. Do not use this for merchant/item-specific transaction questions like '麦当劳呢', 'how many times did I eat pizza', or 'list recent expenses'; use ledger_transactions_query with text_query instead.",
+        "description": "Read spending totals, category breakdowns and comparisons. For a category comparison, use compare_to in one call instead of separately reading both periods and reconstructing the category join. With compare_to and group_by=category, returns ranked category amounts, rates, and period shares for equal-length windows. For a single month starting on day 1, compare_to=calendar_month returns the prior aligned calendar period, a trailing aligned monthly average, and both changes for each category. Use group_by day/week/month for spend trends; category for ranking. Do not use this for merchant/item-specific transaction questions like '麦当劳呢', 'how many times did I eat pizza', or 'list recent expenses'; use ledger_transactions_query with text_query instead.",
         "name": "quant_get_expenses",
         "parameters": {
           "additionalProperties": false,
           "properties": {
             "as_of": {
-              "description": "Required user-local YYYY-MM-DD cut-off. It anchors relative periods and is persisted in query_scope for replay.",
+              "description": "Data cutoff date, YYYY-MM-DD, requested by the user. This is not the execution date. Use the current local date only if the request has no explicit cutoff.",
               "format": "date",
               "type": "string"
             },
@@ -5719,7 +6046,7 @@
               "type": "string"
             },
             "compare_to": {
-              "description": "Comparison baseline: prev_period for the immediately preceding equal-length window, yoy for the prior-year same window, or calendar_month for the previous aligned calendar month plus a trailing aligned monthly average. Requires a bounded relative period or both start_date and end_date. Omit to disable comparison.",
+              "description": "Comparison baseline: prev_period for the immediately preceding equal-length window, yoy for the prior-year same window, or calendar_month for a window starting on day 1 and ending in that same month, compared with aligned prior months. calendar_month does not accept multi-month or year-to-date windows. Requires a bounded relative period or both start_date and end_date. Omit to disable comparison.",
               "type": "string"
             },
             "end_date": {
@@ -5737,6 +6064,14 @@
               "default": "category",
               "description": "category | day | week | month. Time buckets populate trend; category returns top_n ranks.",
               "type": "string"
+            },
+            "max_amount": {
+              "description": "Inclusive maximum per posted flow in the ledger reporting currency, before grouping. Applies to both current and comparison periods. Omit for no upper bound.",
+              "type": "number"
+            },
+            "min_amount": {
+              "description": "Inclusive minimum per posted flow after conversion to the ledger reporting currency, before grouping. Applies to both current and comparison periods. Omit for no lower bound.",
+              "type": "number"
             },
             "period": {
               "default": "last_month",
@@ -5779,14 +6114,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "7",
         "exposure": "direct",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:6a75feb0c5b3111c8170dab18e4a7356344df09dcef18cadb2d8f855258cc205",
-        "tool_ref": "quant_get_income@2"
+        "schema_digest": "sha256:aff775f6bfd5ff8a8e38a3d8ce69e58bfbc2f6c6429c3242153d7b78a97b7a4d",
+        "tool_ref": "quant_get_income@7"
       },
       "display": {
         "activity_surface": "work",
@@ -5820,13 +6155,13 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Income aggregation from the ledger by source/category for a chosen window, with ranked top contributors. Same period tokens as quant_get_expenses.",
+        "description": "Income aggregation from the ledger by source/category for a chosen window, with ranked top contributors. Same period tokens as quant_get_expenses. For monthly income, expense and net totals together, use quant_get_cashflow.",
         "name": "quant_get_income",
         "parameters": {
           "additionalProperties": false,
           "properties": {
             "as_of": {
-              "description": "Required user-local YYYY-MM-DD cut-off. It anchors relative periods and is persisted in query_scope for replay.",
+              "description": "Data cutoff date, YYYY-MM-DD, requested by the user. This is not the execution date. Use the current local date only if the request has no explicit cutoff.",
               "format": "date",
               "type": "string"
             },
@@ -5875,6 +6210,14 @@
               "description": "category | day | week | month.",
               "type": "string"
             },
+            "max_amount": {
+              "description": "Inclusive maximum per posted flow in the ledger reporting currency, before grouping. Applies to both current and comparison periods. Omit for no upper bound.",
+              "type": "number"
+            },
+            "min_amount": {
+              "description": "Inclusive minimum per posted flow after conversion to the ledger reporting currency, before grouping. Applies to both current and comparison periods. Omit for no lower bound.",
+              "type": "number"
+            },
             "period": {
               "default": "last_month",
               "description": "Relative window: last_month, this_month, ytd, last_<N>_months, last_<N>_complete_months, last_year, or all_time (matching quant_get_expenses).",
@@ -5891,9 +6234,9 @@
             },
             "top_n": {
               "default": 10,
-              "description": "Maximum number of income sources to return, by amount.",
+              "description": "Maximum ranked income sources. Use 0 for all sources. Ignored for pure time-series group_by.",
               "maximum": 50,
-              "minimum": 1,
+              "minimum": 0,
               "type": "integer"
             }
           },
@@ -5909,14 +6252,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "proposal_lookup",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:740d13e2c34d71d09b364eaa1c3c1c1f131c0933e83cc82a2f758b55e544eb74",
-        "tool_ref": "subscription_search@1"
+        "tool_ref": "subscription_search@2"
       },
       "display": {
         "activity_surface": "work",
@@ -5929,8 +6272,10 @@
         "user_facing_name": "Subscription Search"
       },
       "evidence": {
-        "default_summary": "",
-        "extractors": [],
+        "default_summary": "Matching subscriptions",
+        "extractors": [
+          "extract_subscriptions_read_evidence"
+        ],
         "source_override": null
       },
       "is_native": false,
@@ -5942,7 +6287,7 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "model_view": "full",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": null,
         "reference_kind": "json_ref"

@@ -1,6 +1,7 @@
 import { getSupabaseAccessToken } from '@/lib/supabaseClient'
 import {
   captureTelemetryEvent,
+  captureTelemetryFeedback,
   getInstallationId,
   getLastSentryEventId,
   getRecentTelemetryEvents,
@@ -48,6 +49,8 @@ export interface BetaFeedbackContext {
   sessionId?: string
   interactionId?: string
   messageId?: string
+  callId?: string
+  toolName?: string
 }
 
 export interface BetaFeedbackSubmission {
@@ -320,6 +323,12 @@ export async function submitBetaFeedback(
   const idempotencyKey = crypto.randomUUID()
   const { payload, policy } = await toPayload(submission, idempotencyKey)
   if (!policy.enabled) throw new Error('Beta feedback is disabled in this build')
+  if (submission.includeDiagnostics) {
+    captureTelemetryFeedback(submission.message.trim(), {
+      feedbackId: idempotencyKey,
+      ...submission.context,
+    })
+  }
   try {
     const receipt = await invoke(payload)
     captureTelemetryEvent('feedback_submitted', {

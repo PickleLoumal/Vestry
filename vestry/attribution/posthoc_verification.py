@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from vestry.attribution.quantity_parser import parse_visible_quantities, normalize_visible_unit
-
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
 from datetime import date, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any, Literal
 
 from pydantic import Field
@@ -24,6 +22,10 @@ from vestry.attribution.contracts import (
     TextEvidenceSpan,
 )
 from vestry.attribution.formula_constants import normalize_typed_formula_constant
+from vestry.attribution.quantity_parser import (
+    normalize_visible_unit,
+    parse_visible_quantities,
+)
 from vestry.attribution.scope import (
     canonical_scope_payload,
     is_ledger_independent_formula_scope,
@@ -36,10 +38,11 @@ from vestry.attribution.source_locator import (
     source_record_identifier,
 )
 from vestry.attribution.source_snapshot import ToolResultProofRef, ToolResultSnapshot
+from vestry.attribution.tool_evidence import source_value_matches
 from vestry.attribution.validation import validate_attribution
 from vestry.canonical_json import canonical_json_bytes
 
-POSTHOC_ALGORITHM_VERSION = "snapshot-source-v17"
+POSTHOC_ALGORITHM_VERSION = "snapshot-source-v19"
 
 VerificationStatus = Literal["passed", "failed", "unverifiable", "not_applicable"]
 CheckStatus = Literal["passed", "failed", "unverifiable", "not_applicable"]
@@ -357,8 +360,33 @@ def _count_source_check(
                 ),
             )
     identity_field = str(item.metadata.get("count_source_identity") or "").strip()
+    source_filter = item.metadata.get("count_source_filter", {})
+    if not isinstance(source_filter, Mapping) or any(
+        not isinstance(path, str)
+        or not path
+        or not isinstance(accepted, list | tuple)
+        or not accepted
+        or any(not isinstance(state, str) for state in accepted)
+        for path, accepted in source_filter.items()
+    ):
+        return _check(
+            "COUNT_SOURCE_INVALID_FILTER",
+            "failed",
+            "The count source filter must map source fields to accepted states.",
+        )
     normalized_keys: list[str] = []
     for value in raw_values:
+        selected = True
+        for path, accepted in source_filter.items():
+            try:
+                state, _ = resolve_source_locator(value, path)
+            except (IndexError, KeyError, TypeError):
+                state = None
+            if state not in accepted:
+                selected = False
+                break
+        if not selected:
+            continue
         if isinstance(value, Mapping):
             identity = (
                 value.get(identity_field)
@@ -501,11 +529,7 @@ def _scope_check(
         or snapshot.canonical_payload.get("scope_fingerprint")
         or ""
     )
-    recomputed = (
-        scope_fingerprint(source_scope_payload)
-        if expected
-        else ""
-    )
+    recomputed = scope_fingerprint(source_scope_payload) if expected else ""
     evidence_fingerprint = str(item.metadata.get("scope_fingerprint") or "")
     record_fingerprint = (
         str(source_scope_owner.get("scope_fingerprint") or "")
@@ -628,48 +652,6 @@ def _issue_applies_to_evidence(
     if issue.span_id is not None and issue.span_id in item.source_span_ids:
         return True
     return issue.code in {"DOCUMENT_DIGEST_MISMATCH", "ATTRIBUTION_HASH_MISMATCH"}
-
-
-def _decimal_from_raw(value: Any) -> Decimal:
-    if isinstance(value, bool):
-        raise InvalidOperation
-    if isinstance(value, Mapping):
-        for key in ("amount", "value", "decimal_value"):
-            if key in value:
-                return _decimal_from_raw(value[key])
-        raise InvalidOperation
-    try:
-        candidate = Decimal(str(value))
-    except InvalidOperation:
-        if not isinstance(value, str):
-            raise
-        quantities = parse_visible_quantities(value)
-        if len(quantities) != 1:
-            raise
-        candidate = quantities[0].decimal_value
-    if not candidate.is_finite():
-        raise InvalidOperation
-    return candidate
-
-
-def _matches_canonical(raw_value: Any, item: EvidenceItem) -> bool:
-    if item.literal is not None:
-        if isinstance(raw_value, bool):
-            candidate = "true" if raw_value else "false"
-        else:
-            candidate = str(raw_value).strip()
-        return candidate == item.literal.lexical_value
-    if item.quantity is None:
-        if isinstance(raw_value, bool):
-            expected = "yes" if raw_value else "no"
-        else:
-            expected = str(raw_value).strip().casefold()
-        return expected == item.display_value.strip().casefold()
-    try:
-        raw_decimal = _decimal_from_raw(raw_value)
-        return raw_decimal == item.quantity.decimal_value
-    except (InvalidOperation, TypeError, ValueError):
-        return False
 
 
 def _source_checks(
@@ -839,7 +821,7 @@ def _source_checks(
     raw_value = resolved_source.value
     field_parent = resolved_source.field_parent
     source_record = resolved_source.source_record
-    value_matches = _matches_canonical(raw_value, item)
+    value_matches = source_value_matches(raw_value, item)
     value_code = "QUANTITY" if item.quantity is not None else "VALUE"
     checks.append(
         _check(
@@ -1077,7 +1059,12 @@ def verify_answer_snapshot(
             (
                 _raw_fields_check(item, source_record=source_record),
                 _count_source_check(item, snapshot=source_snapshot),
-                _period_check(item, source_record=field_parent),
+                _period_check(
+                    item,
+                    source_record=(
+                        source_record if source_record is not None else field_parent
+                    ),
+                ),
                 _scope_check(
                     item,
                     snapshot=source_snapshot,
