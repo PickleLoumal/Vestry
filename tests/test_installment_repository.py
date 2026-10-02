@@ -824,7 +824,9 @@ async def test_amendment_preserves_posted_history_and_recomputes_future_payments
     async def scope():
         yield session
 
-    repo = LedgerInstallmentRepository()
+    repo = LedgerInstallmentRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr("vestry.ledger.repositories.installment.session_scope", scope)
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
     monkeypatch.setattr(repo, "_get_transaction_module", lambda: writer)

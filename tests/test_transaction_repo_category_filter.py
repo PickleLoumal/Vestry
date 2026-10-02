@@ -148,7 +148,11 @@ class _TransactionQuerySession:
         raise AssertionError("an empty match page must not hydrate transaction rows")
 
     async def scalar(self, _stmt):
-        return None
+        return (
+            self._ledger.reporting_currency
+            if _stmt.column_descriptions[0].get("entity") is LedgerModel
+            else None
+        )
 
 
 @pytest.mark.asyncio
@@ -390,6 +394,13 @@ async def test_query_snapshot_guard_compares_source_not_display(
         async def execute(self, _stmt):
             self.calls += 1
             return _Result([frontier] if self.calls == 1 else [row])
+
+        async def scalar(self, _stmt):
+            return (
+                "HKD"
+                if _stmt.column_descriptions[0].get("entity") is LedgerModel
+                else None
+            )
 
     @asynccontextmanager
     async def scope():
