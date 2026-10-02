@@ -181,6 +181,7 @@ export class SidecarManager {
     lastError: null,
   }
   private readyResolvers: Array<(status: SidecarStatus) => void> = []
+  private restartPromise: Promise<void> | null = null
 
   constructor(
     private readonly paths: RuntimePaths,
@@ -474,7 +475,7 @@ export class SidecarManager {
             state,
             lastError:
               state === 'failed'
-                ? `Backend exited unexpectedly (code ${code})`
+                ? `Backend exited unexpectedly (code ${code}, signal ${signal ?? 'none'})`
                 : null,
             pid: null,
           })
@@ -571,16 +572,23 @@ export class SidecarManager {
     }
   }
 
-  async restart(secretsEnv: Record<string, string | undefined>): Promise<void> {
-    await this.stopOwnedOrKillPort()
-    this.transition({
-      state: 'stopped',
-      apiPort: null,
-      pgPort: null,
-      pid: null,
-      lastError: null,
+  restart(secretsEnv: Record<string, string | undefined>): Promise<void> {
+    if (this.restartPromise) return this.restartPromise
+    this.restartPromise = (async () => {
+      await this.stopOwnedOrKillPort()
+      this.transition({
+        state: 'stopped',
+        apiPort: null,
+        pgPort: null,
+        pid: null,
+        lastError: null,
+      })
+      this.start(secretsEnv)
+      await this.waitUntilReady()
+    })().finally(() => {
+      this.restartPromise = null
     })
-    this.start(secretsEnv)
+    return this.restartPromise
   }
 
   async exportEncryptedBackup(
@@ -733,6 +741,9 @@ export class SidecarManager {
       return
     }
     const port = this.status.apiPort ?? this.preferredApiPort()
+    // An exited backend has no listener to identify or stop. Still refuse to
+    // terminate another application's process if the port has been reused.
+    if (!(await isPortListening(port))) return
     const probe = await probeSidecar(`http://127.0.0.1:${port}/health`)
     if (!probe.isVestry || probe.protocol !== DESKTOP_SIDECAR_PROTOCOL) {
       throw new Error(`Refusing to stop an unidentified process on port ${port}`)

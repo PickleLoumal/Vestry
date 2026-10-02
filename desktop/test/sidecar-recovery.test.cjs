@@ -1,0 +1,109 @@
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const http = require('node:http')
+const { stripTypeScriptTypes } = require('node:module')
+const { setTimeout: delay } = require('node:timers/promises')
+const test = require('node:test')
+
+async function fixture() {
+  const source = fs.readFileSync(path.join(__dirname, '../src/sidecar.ts'), 'utf8')
+  const { SidecarManager, findAvailableLoopbackPort } = await import(`data:text/javascript;base64,${Buffer.from(`${stripTypeScriptTypes(source, { mode: 'transform' })}\n//# sourceURL=sidecar-recovery-source.mjs`).toString('base64')}`)
+  const port = await findAvailableLoopbackPort()
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-recovery-'))
+  const packageDirectory = path.join(directory, 'vestry/desktop')
+  fs.mkdirSync(packageDirectory, { recursive: true })
+  fs.writeFileSync(path.join(directory, 'vestry/__init__.py'), '')
+  fs.writeFileSync(path.join(packageDirectory, '__init__.py'), '')
+  fs.writeFileSync(path.join(packageDirectory, 'serve.py'), `
+from pathlib import Path
+import sys
+import time
+root = Path.cwd()
+with (root / 'starts').open('a') as log:
+    log.write('start\\n')
+while not (root / 'release').exists():
+    time.sleep(0.01)
+if (root / 'fail').exists():
+    sys.exit(7)
+print('VESTRY_DESKTOP_READY port=${port}', flush=True)
+while True:
+    if (root / 'crash').exists():
+        sys.exit(9)
+    time.sleep(0.1)
+`)
+  const manager = new SidecarManager({
+    python: path.resolve(__dirname, '../../venv/bin/python'),
+    backendRoot: directory, staticDir: directory, pgBinDir: null, appConfigFile: '',
+  }, directory, { onStateChange() {}, onLog() {} }, path.join(directory, 'backend.log'), port, false)
+  return { manager, directory, port, async cleanup() {
+    await manager.stop(2_000)
+    fs.rmSync(directory, { recursive: true, force: true })
+  } }
+}
+
+test('concurrent recovery waits for readiness and starts only one child', { timeout: 10_000 }, async () => {
+  const f = await fixture()
+  try {
+    let settled = false
+    const first = f.manager.restart({ VESTRY_DESKTOP_DEV: '1' })
+    const second = f.manager.restart({ VESTRY_DESKTOP_DEV: '1' })
+    const recovered = Promise.all([first, second])
+    recovered.catch(() => {})
+    first.then(() => { settled = true }, () => {})
+    await delay(150)
+    assert.equal(settled, false, 'restart must not resolve while the backend is starting')
+    fs.writeFileSync(path.join(f.directory, 'release'), '')
+    await recovered
+    assert.equal(f.manager.getStatus().state, 'ready')
+    assert.equal(fs.readFileSync(path.join(f.directory, 'starts'), 'utf8'), 'start\n')
+  } finally { await f.cleanup() }
+})
+
+test('recovery refuses to stop a foreign listener', async () => {
+  const f = await fixture()
+  const server = http.createServer((_req, res) => res.end('{}'))
+  try {
+    await new Promise(resolve => server.listen(f.port, '127.0.0.1', resolve))
+    await assert.rejects(f.manager.restart({ VESTRY_DESKTOP_DEV: '1' }), /unidentified process/)
+    assert.equal(server.listening, true)
+    assert.equal(fs.existsSync(path.join(f.directory, 'starts')), false)
+  } finally {
+    await new Promise(resolve => server.close(resolve))
+    await f.cleanup()
+  }
+})
+
+test('failed recovery rejects and allows another recovery attempt', { timeout: 10_000 }, async () => {
+  const f = await fixture()
+  try {
+    fs.writeFileSync(path.join(f.directory, 'fail'), '')
+    fs.writeFileSync(path.join(f.directory, 'release'), '')
+    await assert.rejects(f.manager.restart({ VESTRY_DESKTOP_DEV: '1' }), /exited unexpectedly/)
+    fs.unlinkSync(path.join(f.directory, 'fail'))
+    await f.manager.restart({ VESTRY_DESKTOP_DEV: '1' })
+    assert.equal(f.manager.getStatus().state, 'ready')
+  } finally { await f.cleanup() }
+})
+
+test('an already running child can crash and be recovered on the same port', { timeout: 10_000 }, async () => {
+  const f = await fixture()
+  try {
+    fs.writeFileSync(path.join(f.directory, 'release'), '')
+    f.manager.start({})
+    await f.manager.waitUntilReady(3_000)
+    const originalPid = f.manager.getStatus().pid
+    fs.writeFileSync(path.join(f.directory, 'crash'), '')
+    for (let attempt = 0; attempt < 100 && f.manager.getStatus().state !== 'failed'; attempt++) {
+      await delay(20)
+    }
+    assert.equal(f.manager.getStatus().state, 'failed')
+    assert.match(f.manager.getStatus().lastError, /code 9/)
+    fs.unlinkSync(path.join(f.directory, 'crash'))
+    await f.manager.restart({})
+    assert.equal(f.manager.getStatus().state, 'ready')
+    assert.equal(f.manager.getStatus().apiPort, f.port)
+    assert.notEqual(f.manager.getStatus().pid, originalPid)
+  } finally { await f.cleanup() }
+})
