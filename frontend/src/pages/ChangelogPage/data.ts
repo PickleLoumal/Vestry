@@ -5555,4 +5555,52 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.2.95',
+    'Oct 02, 2026',
+    ['Memory', 'Chat', 'Analysis', 'Ledger', 'Workspace'],
+    'Personal context you can inspect, financial work you can resume',
+    'Vestry connects file-based personal memory with recoverable conversations, source-bound analysis and clearer financial actions. You can inspect the context behind a suggestion, continue after an interrupted turn, and review card payments or imported rows against the same ledger facts that power your financial workspace.',
+    [
+      group('Highlights', [
+        item('Inspect and edit personal memory', 'Memory is now a collection of private files with source links, an inspectable summary and explicit editing. Dream remains a separate profile, while current financial balances continue to come from the ledger.'),
+        item('Resume work after a failed turn', 'Submitted inputs and completed tool steps survive failed or interrupted conversations. Reconnects and retries retain the committed execution boundary rather than silently discarding useful work.'),
+        item('Review a card payment before recording it', 'Choose a funding account and payment amount, inspect the server preview, and confirm the payment. Statement dues, credits and account history follow one ledger projection.'),
+        item('Discover worthwhile questions from your own sources', 'Chat suggestions use recent conversations, memory and available financial evidence. Everyday-life and professional research remain independent, with selected facts supporting the final question.'),
+      ]),
+      group('Added', [
+        item('A source-linked memory workspace', 'Open memory files, inspect their origins, review the current processing state and maintain explicit notes. The memory view and Dream profile keep their own navigation and purpose.'),
+        item('Background memory organization', 'Useful context is extracted and organized through actor-isolated background work. Explicit notes can request organization; interrupted leases can be reclaimed without mixing users.'),
+        item('Evidence-bound analysis commands', 'Analysis commands carry their input evidence into the sandboxed workspace. Interactive processes and generated calculations retain the inputs and derivations needed to inspect their results.'),
+        item('Separate card balance reconciliation', 'Compare the recorded card balance with the bank balance and review the difference independently of a repayment. A payment no longer silently doubles as a balance correction.'),
+        item('Explicit installment progress in transactions', 'Journal rows expose installment identity, payment number and total from source metadata. Editing a description does not erase or invent installment progress.'),
+        item('Daily personalized Chat suggestions', 'A successful suggestion batch remains visible while a refresh is pending or unavailable. Suggestions can be consumed as prompts without losing the source-grounded research boundary.'),
+        item('Focused category creation and color selection', 'Create a category through a dedicated dialog and choose its color through the shared picker. Tree editing retains group identity, selection and contextual actions.'),
+        item('Persistent navigation preferences', 'Sidebar preferences persist, workspace tabs support switching and closing, and keyboard interactions follow the same navigation state.'),
+      ]),
+      group('Changed', [
+        item('One quantity and citation presentation', 'Answers, source details, streaming and copied text use the same exact-value presentation. Currency, dimension and financial scope remain part of the evidence instead of being inferred from a matching number.'),
+        item('History-preserving conversation compaction', 'Local summaries retain original tool evidence and structured history, so a shorter context does not replace the identity of the underlying facts.'),
+        item('Financial Missions complete with the conversation', 'Mission progress follows the canonical Chat result. A transient preview or intermediate step cannot independently mark the mission complete.'),
+        item('Wealth advice begins with your purpose', 'Financial skills organize recommendations around the user goal and available evidence, keeping assumptions and missing information visible.'),
+        item('Consistent transaction reporting currency', 'Primary transaction amounts use the ledger reporting currency. When the original currency differs, its amount is available from the currency marker without crowding the journal row.'),
+        item('Shared money and selection surfaces', 'Proposal cards use the shared amount-first formatting and ISO currency precision. Account previews and currency pickers share the same selection surfaces.'),
+        item('CSV actions follow actionable rows', 'Bulk progress and unresolved states reflect the rows that can actually be processed. Opening row details does not automatically select the row for a bulk action.'),
+        item('Clearer workspace headings and account loading', 'Settings and ledger pages use simpler headings, while account surfaces distinguish loading from a ready empty result.'),
+      ]),
+      group('Fixed', [
+        item('Keep CSV acceptance tied to its source snapshot', 'Date normalization and joint category resolution retain the accepted source snapshot, preventing display changes from changing the record being approved.'),
+        item('Preserve provider budgets and admission failures', 'Provider output budgets and structured tool arguments remain explicit. Invalid model configuration, skill admission errors and malformed arguments no longer silently change the intended execution.'),
+        item('Coalesce desktop backend recovery', 'Concurrent recovery requests share one backend restart and wait for actual readiness. Failed starts can retry without accepting a foreign listener or spawning duplicate children.'),
+        item('Correlate consent-controlled diagnostics', 'Runtime and tool diagnostics retain the correct user, session and call identity under concurrent work. Optional telemetry still follows the saved consent settings and redacts credentials.'),
+        item('Finish shared market requests after cancellation', 'A shared market-history producer completes its cache and inflight cleanup even if every waiting caller cancels, preventing finished tasks from remaining stuck.'),
+        item('Keep cloud parsing independent of the desktop composition root', 'Requests carrying device context do not load the Chat composition root. Desktop account context is resolved only when that local context is needed.'),
+        item('Preserve financial scope in ledger and Quant reads', 'Financial observations retain their account, period, reporting currency and payment-calendar meaning through downstream analysis.'),
+      ]),
+      group('Security', [
+        item('Update a vulnerable networking dependency', 'The spreadsheet dependency tree uses a patched compatible gRPC version, correcting how certificate authorization is reported without changing the spreadsheet workflow.'),
+      ]),
+    ]
+  ),
+
 ]
