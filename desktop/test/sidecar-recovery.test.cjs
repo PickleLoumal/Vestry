@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict')
+const { spawnSync } = require('node:child_process')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
@@ -6,6 +7,23 @@ const http = require('node:http')
 const { stripTypeScriptTypes } = require('node:module')
 const { setTimeout: delay } = require('node:timers/promises')
 const test = require('node:test')
+
+function fixturePython() {
+  const candidates = [
+    process.env.VESTRY_TEST_PYTHON,
+    path.resolve(__dirname, '../../venv/bin/python'),
+    'python3',
+  ].filter(Boolean)
+  for (const candidate of candidates) {
+    const result = spawnSync(candidate, ['-c', 'import sys; print(sys.executable)'], {
+      encoding: 'utf8', timeout: 5_000,
+    })
+    if (result.status === 0 && fs.existsSync(result.stdout.trim())) {
+      return result.stdout.trim()
+    }
+  }
+  throw new Error('Recovery fixtures require a working Python 3 interpreter')
+}
 
 async function fixture() {
   const source = fs.readFileSync(path.join(__dirname, '../src/sidecar.ts'), 'utf8')
@@ -34,7 +52,7 @@ while True:
     time.sleep(0.1)
 `)
   const manager = new SidecarManager({
-    python: path.resolve(__dirname, '../../venv/bin/python'),
+    python: fixturePython(),
     backendRoot: directory, staticDir: directory, pgBinDir: null, appConfigFile: '',
   }, directory, { onStateChange() {}, onLog() {} }, path.join(directory, 'backend.log'), port, false)
   return { manager, directory, port, async cleanup() {
