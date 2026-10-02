@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from datetime import date as Date
 from decimal import Decimal, InvalidOperation
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -47,7 +48,7 @@ class TargetBalanceReconcileRequest(BaseModel):
     expected_current_balance: str = Field(
         ...,
         description=(
-            'Balance the client saw when starting reconcile; decimal string. '
+            "Balance the client saw when starting reconcile; decimal string. "
             "Mismatch with server yields 409 stale_balance."
         ),
     )
@@ -113,3 +114,13 @@ class TargetBalanceReconcileResponse(BaseModel):
 
     reconciliation: ReconciliationRecordResponse
     idempotent_retry: bool = False
+
+
+class TargetBalancePreviewRequest(BaseModel):
+    target_balance: str
+
+
+class TargetBalancePreviewResponse(BaseModel):
+    amount: str
+    direction: Literal["increase", "decrease"]
+    current_balance: str

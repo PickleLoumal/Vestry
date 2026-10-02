@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import uuid
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -27,6 +27,7 @@ from vestry.ledger.models import (
     CreditCardStatementPaymentModel,
     CurrentTransactionModel,
     FxExecutionContextModel,
+    FxRateModel,
     InstallmentModel,
     LedgerModel,
     PostingModel,
@@ -150,7 +151,9 @@ async def _create_reconciliation_payment_case(
         new_charges=statement_balance,
         payments_credits=Decimal("0"),
         statement_balance=statement_balance,
+        confirmed_balance=statement_balance,
         minimum_payment_due=statement_balance / Decimal("10"),
+        confirmed_minimum_payment_due=statement_balance / Decimal("10"),
         paid_amount=Decimal("0"),
         cash_paid_amount=Decimal("0"),
         status="unpaid",
@@ -192,7 +195,8 @@ async def test_proposal_approval_persists_credit_card_payment_result_as_json() -
                         _payload: dict[str, object],
                     ) -> dict[str, object]:
                         return await CreditCardPaymentService(
-                            owner_user_id=owner_user_id
+                            owner_user_id=owner_user_id,
+                            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
                         ).pay_statement(
                             account_id=card_id,
                             statement_id=statement_id,
@@ -266,6 +270,23 @@ async def test_cross_currency_statement_payment_records_sent_and_received_money(
             ledger_id = await LedgerRepository(
                 owner_user_id=owner_user_id
             ).ensure_primary_ledger()
+            async with session_scope() as db:
+                db.add_all(
+                    [
+                        FxRateModel(
+                            ledger_id=ledger_id,
+                            base_currency=base,
+                            quote_currency="HKD",
+                            rate=rate,
+                            as_of=datetime.now(UTC) - timedelta(days=1),
+                            source="test_fixture",
+                        )
+                        for base, rate in (
+                            ("USD", Decimal("7.8")),
+                            ("KWD", Decimal("25.4")),
+                        )
+                    ]
+                )
             closing_date = date.today() - timedelta(days=1)
             async with session_scope() as db:
                 funding = AccountModel(
@@ -296,7 +317,9 @@ async def test_cross_currency_statement_payment_records_sent_and_received_money(
                     new_charges=Decimal("1000.00"),
                     payments_credits=Decimal("0.00"),
                     statement_balance=Decimal("1000.00"),
+                    confirmed_balance=Decimal("1000.00"),
                     minimum_payment_due=Decimal("100.00"),
+                    confirmed_minimum_payment_due=Decimal("100.00"),
                     paid_amount=Decimal("0.00"),
                     cash_paid_amount=Decimal("0.00"),
                     status="unpaid",
@@ -319,7 +342,6 @@ async def test_cross_currency_statement_payment_records_sent_and_received_money(
                 custom_amount=Decimal("780.00"),
                 funding_account_id=funding_id,
                 funding_amount=Decimal("100.00"),
-                decision="carry",
                 idempotency_key=idempotency_key,
             )
 
@@ -367,6 +389,23 @@ async def test_statement_payment_posts_once_through_real_journal_on_retry() -> N
             ledger_id = await LedgerRepository(
                 owner_user_id=owner_user_id
             ).ensure_primary_ledger()
+            async with session_scope() as db:
+                db.add_all(
+                    [
+                        FxRateModel(
+                            ledger_id=ledger_id,
+                            base_currency=base,
+                            quote_currency="HKD",
+                            rate=rate,
+                            as_of=datetime.now(UTC) - timedelta(days=1),
+                            source="test_fixture",
+                        )
+                        for base, rate in (
+                            ("USD", Decimal("7.8")),
+                            ("KWD", Decimal("25.4")),
+                        )
+                    ]
+                )
             closing_date = date.today() - timedelta(days=1)
             async with session_scope() as db:
                 funding = AccountModel(
@@ -407,7 +446,9 @@ async def test_statement_payment_posts_once_through_real_journal_on_retry() -> N
                     new_charges=Decimal("1000.00"),
                     payments_credits=Decimal("0.00"),
                     statement_balance=Decimal("1000.00"),
+                    confirmed_balance=Decimal("1000.00"),
                     minimum_payment_due=Decimal("100.00"),
+                    confirmed_minimum_payment_due=Decimal("100.00"),
                     paid_amount=Decimal("0.00"),
                     status="unpaid",
                     source="confirmed",
@@ -468,7 +509,7 @@ async def test_statement_payment_posts_once_through_real_journal_on_retry() -> N
                 await _delete_test_ledger(ledger_id)
 
 
-async def test_installment_card_correction_is_atomic_and_idempotent() -> None:
+async def test_installment_card_payment_keeps_unpaid_debt_without_correction() -> None:
     owner_user_id = f"card-payment-correction-{uuid.uuid4().hex[:12]}"
     idempotency_key = f"card-payment-correction-{uuid.uuid4()}"
     ledger_id = None
@@ -478,6 +519,23 @@ async def test_installment_card_correction_is_atomic_and_idempotent() -> None:
             ledger_id = await LedgerRepository(
                 owner_user_id=owner_user_id
             ).ensure_primary_ledger()
+            async with session_scope() as db:
+                db.add_all(
+                    [
+                        FxRateModel(
+                            ledger_id=ledger_id,
+                            base_currency=base,
+                            quote_currency="HKD",
+                            rate=rate,
+                            as_of=datetime.now(UTC) - timedelta(days=1),
+                            source="test_fixture",
+                        )
+                        for base, rate in (
+                            ("USD", Decimal("7.8")),
+                            ("KWD", Decimal("25.4")),
+                        )
+                    ]
+                )
             closing_date = date.today() - timedelta(days=1)
             async with session_scope() as db:
                 (
@@ -495,6 +553,7 @@ async def test_installment_card_correction_is_atomic_and_idempotent() -> None:
                 )
                 row = await db.get(CreditCardStatementModel, uuid.UUID(statement_id))
                 row.minimum_payment_due = Decimal("1000")
+                row.confirmed_minimum_payment_due = Decimal("1000")
 
             service = CreditCardPaymentService(
                 owner_user_id=owner_user_id,
@@ -506,7 +565,6 @@ async def test_installment_card_correction_is_atomic_and_idempotent() -> None:
                 mode="custom",
                 custom_amount=Decimal("800.00"),
                 funding_account_id=funding_id,
-                decision="reconcile",
                 idempotency_key=idempotency_key,
             )
             retried = await service.pay_statement(
@@ -515,7 +573,6 @@ async def test_installment_card_correction_is_atomic_and_idempotent() -> None:
                 mode="custom",
                 custom_amount=Decimal("800.00"),
                 funding_account_id=funding_id,
-                decision="reconcile",
                 idempotency_key=idempotency_key,
             )
 
@@ -529,28 +586,23 @@ async def test_installment_card_correction_is_atomic_and_idempotent() -> None:
             ).list_reconciliations(account_id=card_id)
 
             assert first["transaction"]["id"] == retried["transaction"]["id"]
-            assert first["statement"]["statement_balance"] == 800.0
-            assert first["statement"]["remaining_due"] == 0.0
-            assert retried["statement"]["statement_balance"] == 800.0
-            assert retried["statement"]["minimum_payment_due"] == 800.0
-            assert retried["statement"]["balance_correction_amount"] == 200.0
-            assert retried["statement"]["signed_remainder"] == 0.0
+            assert first["statement"]["statement_balance"] == 1000.0
+            assert first["statement"]["remaining_due"] == 200.0
+            assert retried["statement"]["statement_balance"] == 1000.0
+            assert retried["statement"]["minimum_payment_due"] == 1000.0
+            assert retried["statement"]["balance_correction_amount"] == 0.0
+            assert retried["statement"]["signed_remainder"] == 200.0
             assert retried["statement"]["is_confirmed"] is True
-            assert retried["statement"]["source"] == "reconciled"
+            assert retried["statement"]["source"] == "confirmed"
             assert account is not None
-            assert account["current_balance"] == -200.0
-            assert len(reconciliations) == 1
-            assert reconciliations[0]["balance_before"] == -400.0
-            assert reconciliations[0]["difference_amount"] == 200.0
-            assert reconciliations[0]["balance_after"] == -200.0
+            assert account["current_balance"] == -400.0
+            assert reconciliations == []
         finally:
             if ledger_id is not None:
                 await _delete_test_ledger(ledger_id)
 
 
-async def test_payment_idempotency_rejects_a_different_reconciliation_decision() -> (
-    None
-):
+async def test_payment_idempotency_rejects_a_different_amount() -> None:
     owner_user_id = f"card-payment-action-id-{uuid.uuid4().hex[:12]}"
     ledger_id = None
     with ledger_owner_scope(owner_user_id):
@@ -558,6 +610,23 @@ async def test_payment_idempotency_rejects_a_different_reconciliation_decision()
             ledger_id = await LedgerRepository(
                 owner_user_id=owner_user_id
             ).ensure_primary_ledger()
+            async with session_scope() as db:
+                db.add_all(
+                    [
+                        FxRateModel(
+                            ledger_id=ledger_id,
+                            base_currency=base,
+                            quote_currency="HKD",
+                            rate=rate,
+                            as_of=datetime.now(UTC) - timedelta(days=1),
+                            source="test_fixture",
+                        )
+                        for base, rate in (
+                            ("USD", Decimal("7.8")),
+                            ("KWD", Decimal("25.4")),
+                        )
+                    ]
+                )
             closing_date = date.today() - timedelta(days=1)
             async with session_scope() as db:
                 (
@@ -584,7 +653,6 @@ async def test_payment_idempotency_rejects_a_different_reconciliation_decision()
                 mode="custom",
                 custom_amount=Decimal("800.00"),
                 funding_account_id=funding_id,
-                decision="carry",
                 idempotency_key=key,
             )
             with pytest.raises(ValueError, match="different payload"):
@@ -592,9 +660,8 @@ async def test_payment_idempotency_rejects_a_different_reconciliation_decision()
                     account_id=card_id,
                     statement_id=statement_id,
                     mode="custom",
-                    custom_amount=Decimal("800.00"),
+                    custom_amount=Decimal("700.00"),
                     funding_account_id=funding_id,
-                    decision="reconcile",
                     idempotency_key=key,
                 )
         finally:
@@ -602,7 +669,7 @@ async def test_payment_idempotency_rejects_a_different_reconciliation_decision()
                 await _delete_test_ledger(ledger_id)
 
 
-async def test_backdated_payment_and_correction_share_one_accounting_date() -> None:
+async def test_backdated_payment_posts_only_one_transfer_on_actual_date() -> None:
     owner_user_id = f"card-payment-date-{uuid.uuid4().hex[:12]}"
     ledger_id = None
     with ledger_owner_scope(owner_user_id):
@@ -610,6 +677,23 @@ async def test_backdated_payment_and_correction_share_one_accounting_date() -> N
             ledger_id = await LedgerRepository(
                 owner_user_id=owner_user_id
             ).ensure_primary_ledger()
+            async with session_scope() as db:
+                db.add_all(
+                    [
+                        FxRateModel(
+                            ledger_id=ledger_id,
+                            base_currency=base,
+                            quote_currency="HKD",
+                            rate=rate,
+                            as_of=datetime.now(UTC) - timedelta(days=1),
+                            source="test_fixture",
+                        )
+                        for base, rate in (
+                            ("USD", Decimal("7.8")),
+                            ("KWD", Decimal("25.4")),
+                        )
+                    ]
+                )
             payment_date = date.today() - timedelta(days=3)
             async with session_scope() as db:
                 (
@@ -634,7 +718,6 @@ async def test_backdated_payment_and_correction_share_one_accounting_date() -> N
                 mode="custom",
                 custom_amount=Decimal("800.00"),
                 funding_account_id=funding_id,
-                decision="reconcile",
                 payment_date=payment_date,
                 idempotency_key=f"card-payment-date-{uuid.uuid4()}",
             )
@@ -651,7 +734,7 @@ async def test_backdated_payment_and_correction_share_one_accounting_date() -> N
                         )
                     ).scalars()
                 )
-            assert dates == [payment_date, payment_date]
+            assert dates == [payment_date]
         finally:
             if ledger_id is not None:
                 await _delete_test_ledger(ledger_id)
@@ -665,7 +748,24 @@ async def test_payment_baseline_unions_date_owned_and_explicit_transactions() ->
             ledger_id = await LedgerRepository(
                 owner_user_id=owner_user_id
             ).ensure_primary_ledger()
-            closing_date = date.today() - timedelta(days=10)
+            async with session_scope() as db:
+                db.add_all(
+                    [
+                        FxRateModel(
+                            ledger_id=ledger_id,
+                            base_currency=base,
+                            quote_currency="HKD",
+                            rate=rate,
+                            as_of=datetime.now(UTC) - timedelta(days=1),
+                            source="test_fixture",
+                        )
+                        for base, rate in (
+                            ("USD", Decimal("7.8")),
+                            ("KWD", Decimal("25.4")),
+                        )
+                    ]
+                )
+            closing_date = date.today() - timedelta(days=40)
             async with session_scope() as db:
                 (
                     card_id,
@@ -684,8 +784,22 @@ async def test_payment_baseline_unions_date_owned_and_explicit_transactions() ->
                     CreditCardStatementModel, uuid.UUID(statement_id)
                 )
                 assert statement is not None
-                statement.cash_paid_amount = Decimal("300.00")
-                statement.paid_amount = Decimal("300.00")
+                await LedgerTransactionModule(
+                    ledger_id=str(ledger_id),
+                    market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+                ).create(
+                    {
+                        "type": "transfer",
+                        "source_account_id": funding_id,
+                        "destination_account_id": card_id,
+                        "amount": "300.00",
+                        "currency": "HKD",
+                        "date": closing_date.isoformat(),
+                        "description": "Date-owned repayment",
+                    },
+                    session=db,
+                    ledger_id=ledger_id,
+                )
                 explicit = await LedgerTransactionModule(
                     ledger_id=str(ledger_id),
                     market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
@@ -741,6 +855,23 @@ async def test_consecutive_late_statement_payments_are_not_double_counted() -> N
                 owner_user_id=owner_user_id
             ).ensure_primary_ledger()
             async with session_scope() as db:
+                db.add_all(
+                    [
+                        FxRateModel(
+                            ledger_id=ledger_id,
+                            base_currency=base,
+                            quote_currency="HKD",
+                            rate=rate,
+                            as_of=datetime.now(UTC) - timedelta(days=1),
+                            source="test_fixture",
+                        )
+                        for base, rate in (
+                            ("USD", Decimal("7.8")),
+                            ("KWD", Decimal("25.4")),
+                        )
+                    ]
+                )
+            async with session_scope() as db:
                 (
                     card_id,
                     funding_id,
@@ -748,7 +879,7 @@ async def test_consecutive_late_statement_payments_are_not_double_counted() -> N
                 ) = await _create_reconciliation_payment_case(
                     db,
                     ledger_id=ledger_id,
-                    closing_date=date.today() - timedelta(days=20),
+                    closing_date=date.today() - timedelta(days=40),
                     currency="HKD",
                     card_opening_balance=Decimal("-1000.00"),
                     statement_balance=Decimal("1000.00"),
@@ -771,7 +902,6 @@ async def test_consecutive_late_statement_payments_are_not_double_counted() -> N
                 mode="custom",
                 custom_amount=Decimal("300.00"),
                 funding_account_id=funding_id,
-                decision="carry",
                 payment_date=late_payment_date,
                 idempotency_key=f"late-payment-one-{uuid.uuid4()}",
             )
@@ -792,14 +922,14 @@ async def test_consecutive_late_statement_payments_are_not_double_counted() -> N
                     uuid.UUID(statement_id),
                 )
                 assert statement is not None
-                assert statement.cash_paid_amount == Decimal("0.00")
+                assert statement.cash_paid_amount == Decimal("1000.00")
                 assert statement.paid_amount == Decimal("1000.00")
         finally:
             if ledger_id is not None:
                 await _delete_test_ledger(ledger_id)
 
 
-async def test_kwd_overpayment_correction_preserves_installment_exposure() -> None:
+async def test_kwd_overpayment_preserves_card_credit_and_installment_exposure() -> None:
     owner_user_id = f"card-payment-correction-kwd-{uuid.uuid4().hex[:12]}"
     ledger_id = None
 
@@ -808,6 +938,23 @@ async def test_kwd_overpayment_correction_preserves_installment_exposure() -> No
             ledger_id = await LedgerRepository(
                 owner_user_id=owner_user_id
             ).ensure_primary_ledger()
+            async with session_scope() as db:
+                db.add_all(
+                    [
+                        FxRateModel(
+                            ledger_id=ledger_id,
+                            base_currency=base,
+                            quote_currency="HKD",
+                            rate=rate,
+                            as_of=datetime.now(UTC) - timedelta(days=1),
+                            source="test_fixture",
+                        )
+                        for base, rate in (
+                            ("USD", Decimal("7.8")),
+                            ("KWD", Decimal("25.4")),
+                        )
+                    ]
+                )
             closing_date = date.today() - timedelta(days=1)
             async with session_scope() as db:
                 (
@@ -833,7 +980,6 @@ async def test_kwd_overpayment_correction_preserves_installment_exposure() -> No
                 mode="custom",
                 custom_amount=Decimal("1.123"),
                 funding_account_id=funding_id,
-                decision="reconcile",
                 idempotency_key=f"card-payment-correction-kwd-{uuid.uuid4()}",
             )
             account = await LedgerAccountRepository(
@@ -846,102 +992,14 @@ async def test_kwd_overpayment_correction_preserves_installment_exposure() -> No
             ).list_reconciliations(account_id=card_id)
 
             assert Decimal(str(result["statement"]["statement_balance"])) == Decimal(
-                "1.123"
+                "1.000"
             )
-            assert account is not None
-            assert Decimal(str(account["current_balance"])) == Decimal("-0.200")
-            assert len(reconciliations) == 1
-            assert Decimal(str(reconciliations[0]["balance_before"])) == Decimal(
-                "-0.077"
-            )
-            assert Decimal(str(reconciliations[0]["difference_amount"])) == Decimal(
+            assert Decimal(str(result["statement"]["signed_remainder"])) == Decimal(
                 "-0.123"
             )
-            assert Decimal(str(reconciliations[0]["balance_after"])) == Decimal(
-                "-0.200"
-            )
-        finally:
-            if ledger_id is not None:
-                await _delete_test_ledger(ledger_id)
-
-
-async def test_statement_payment_rolls_back_when_correction_fails(
-    monkeypatch,
-) -> None:
-    owner_user_id = f"card-payment-correction-rollback-{uuid.uuid4().hex[:12]}"
-    ledger_id = None
-
-    async def _fail_correction(*_args, **_kwargs):
-        raise RuntimeError("forced reconciliation failure")
-
-    monkeypatch.setattr(
-        AccountReconciliationService,
-        "apply_balance_correction",
-        _fail_correction,
-    )
-    with ledger_owner_scope(owner_user_id):
-        try:
-            ledger_id = await LedgerRepository(
-                owner_user_id=owner_user_id
-            ).ensure_primary_ledger()
-            closing_date = date.today() - timedelta(days=1)
-            async with session_scope() as db:
-                (
-                    card_id,
-                    funding_id,
-                    statement_id,
-                ) = await _create_reconciliation_payment_case(
-                    db,
-                    ledger_id=ledger_id,
-                    closing_date=closing_date,
-                    currency="HKD",
-                    card_opening_balance=Decimal("-1000.00"),
-                    statement_balance=Decimal("1000.00"),
-                    installment_remaining=Decimal("200.00"),
-                )
-
-            with pytest.raises(RuntimeError, match="forced reconciliation failure"):
-                await CreditCardPaymentService(
-                    owner_user_id=owner_user_id,
-                    market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
-                ).pay_statement(
-                    account_id=card_id,
-                    statement_id=statement_id,
-                    mode="custom",
-                    custom_amount=Decimal("800.00"),
-                    funding_account_id=funding_id,
-                    decision="reconcile",
-                    idempotency_key=f"card-payment-rollback-{uuid.uuid4()}",
-                )
-
-            async with session_scope() as db:
-                statement = await db.get(
-                    CreditCardStatementModel,
-                    uuid.UUID(statement_id),
-                )
-                payment_count = await db.scalar(
-                    select(func.count(CreditCardStatementPaymentModel.id)).where(
-                        CreditCardStatementPaymentModel.statement_id
-                        == uuid.UUID(statement_id)
-                    )
-                )
-                transaction_count = await db.scalar(
-                    select(func.count(CurrentTransactionModel.id)).where(
-                        CurrentTransactionModel.ledger_id == ledger_id
-                    )
-                )
-                reconciliation_count = await db.scalar(
-                    select(func.count(AccountReconciliationModel.id)).where(
-                        AccountReconciliationModel.ledger_id == ledger_id
-                    )
-                )
-
-            assert statement is not None
-            assert statement.paid_amount == Decimal("0.00")
-            assert statement.cash_paid_amount == Decimal("0.00")
-            assert payment_count == 0
-            assert transaction_count == 0
-            assert reconciliation_count == 0
+            assert account is not None
+            assert Decimal(str(account["current_balance"])) == Decimal("-0.077")
+            assert reconciliations == []
         finally:
             if ledger_id is not None:
                 await _delete_test_ledger(ledger_id)
@@ -958,6 +1016,23 @@ async def test_kwd_custom_payment_persists_three_minor_units_and_remaining_due()
             ledger_id = await LedgerRepository(
                 owner_user_id=owner_user_id
             ).ensure_primary_ledger()
+            async with session_scope() as db:
+                db.add_all(
+                    [
+                        FxRateModel(
+                            ledger_id=ledger_id,
+                            base_currency=base,
+                            quote_currency="HKD",
+                            rate=rate,
+                            as_of=datetime.now(UTC) - timedelta(days=1),
+                            source="test_fixture",
+                        )
+                        for base, rate in (
+                            ("USD", Decimal("7.8")),
+                            ("KWD", Decimal("25.4")),
+                        )
+                    ]
+                )
             closing_date = date.today() - timedelta(days=1)
             async with session_scope() as db:
                 funding = AccountModel(
@@ -998,7 +1073,9 @@ async def test_kwd_custom_payment_persists_three_minor_units_and_remaining_due()
                     new_charges=Decimal("1.234"),
                     payments_credits=Decimal("0.000"),
                     statement_balance=Decimal("1.234"),
+                    confirmed_balance=Decimal("1.234"),
                     minimum_payment_due=Decimal("0.100"),
+                    confirmed_minimum_payment_due=Decimal("0.100"),
                     paid_amount=Decimal("0.000"),
                     cash_paid_amount=Decimal("0.000"),
                     statement_credit_amount=Decimal("0.000"),
@@ -1021,7 +1098,6 @@ async def test_kwd_custom_payment_persists_three_minor_units_and_remaining_due()
                 mode="custom",
                 custom_amount=Decimal("0.123"),
                 funding_account_id=funding_id,
-                decision="carry",
                 idempotency_key=f"card-payment-kwd-{uuid.uuid4()}",
             )
             refreshed = next(
@@ -1076,6 +1152,23 @@ async def test_clf_confirmed_statement_persists_four_minor_units() -> None:
             ledger_id = await LedgerRepository(
                 owner_user_id=owner_user_id
             ).ensure_primary_ledger()
+            async with session_scope() as db:
+                db.add_all(
+                    [
+                        FxRateModel(
+                            ledger_id=ledger_id,
+                            base_currency=base,
+                            quote_currency="HKD",
+                            rate=rate,
+                            as_of=datetime.now(UTC) - timedelta(days=1),
+                            source="test_fixture",
+                        )
+                        for base, rate in (
+                            ("USD", Decimal("7.8")),
+                            ("KWD", Decimal("25.4")),
+                        )
+                    ]
+                )
             closing_date = date.today() - timedelta(days=1)
             async with session_scope() as db:
                 card = AccountModel(
@@ -1137,6 +1230,23 @@ async def test_jpy_fractional_statement_is_rejected_without_persisting_a_row() -
             ledger_id = await LedgerRepository(
                 owner_user_id=owner_user_id
             ).ensure_primary_ledger()
+            async with session_scope() as db:
+                db.add_all(
+                    [
+                        FxRateModel(
+                            ledger_id=ledger_id,
+                            base_currency=base,
+                            quote_currency="HKD",
+                            rate=rate,
+                            as_of=datetime.now(UTC) - timedelta(days=1),
+                            source="test_fixture",
+                        )
+                        for base, rate in (
+                            ("USD", Decimal("7.8")),
+                            ("KWD", Decimal("25.4")),
+                        )
+                    ]
+                )
             closing_date = date.today() - timedelta(days=1)
             async with session_scope() as db:
                 card = AccountModel(
@@ -1195,6 +1305,23 @@ async def test_statement_day_change_preserves_closed_and_replaces_open() -> None
             ledger_id = await LedgerRepository(
                 owner_user_id=owner_user_id
             ).ensure_primary_ledger()
+            async with session_scope() as db:
+                db.add_all(
+                    [
+                        FxRateModel(
+                            ledger_id=ledger_id,
+                            base_currency=base,
+                            quote_currency="HKD",
+                            rate=rate,
+                            as_of=datetime.now(UTC) - timedelta(days=1),
+                            source="test_fixture",
+                        )
+                        for base, rate in (
+                            ("USD", Decimal("7.8")),
+                            ("KWD", Decimal("25.4")),
+                        )
+                    ]
+                )
             async with session_scope() as db:
                 card = AccountModel(
                     ledger_id=ledger_id,
@@ -1275,6 +1402,23 @@ async def test_overdue_status_persists_through_real_statement_constraint() -> No
             ledger_id = await LedgerRepository(
                 owner_user_id=owner_user_id
             ).ensure_primary_ledger()
+            async with session_scope() as db:
+                db.add_all(
+                    [
+                        FxRateModel(
+                            ledger_id=ledger_id,
+                            base_currency=base,
+                            quote_currency="HKD",
+                            rate=rate,
+                            as_of=datetime.now(UTC) - timedelta(days=1),
+                            source="test_fixture",
+                        )
+                        for base, rate in (
+                            ("USD", Decimal("7.8")),
+                            ("KWD", Decimal("25.4")),
+                        )
+                    ]
+                )
             closing_date = date.today() - timedelta(days=30)
             due_date = closing_date + timedelta(days=21)
             draft = DraftStatement(
@@ -1389,13 +1533,15 @@ async def test_payment_close_reopen_close_preserves_binding_and_next_cycle(
             repo = CreditCardStatementRepository(owner_user_id=owner)
             september = (await repo.list_statements(card_id, as_of=today))[0]
             statement_id = september["id"]
-            payment = await CreditCardPaymentService(owner_user_id=owner).pay_statement(
+            payment = await CreditCardPaymentService(
+                owner_user_id=owner,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+            ).pay_statement(
                 account_id=card_id,
                 statement_id=statement_id,
                 mode="custom",
                 custom_amount=Decimal("893.71"),
                 funding_account_id=funding_id,
-                decision="carry",
                 payment_date=today,
                 idempotency_key=f"close-reopen-{uuid.uuid4()}",
             )
@@ -1424,18 +1570,19 @@ async def test_payment_close_reopen_close_preserves_binding_and_next_cycle(
                 assert original["payments_credits"] == Decimal("893.71")
                 assert original["payment_progress_paid_percent"] == 60
                 assert original["remaining_due"] == Decimal("591.30")
-                assert original["cash_payment_transaction_ids"] == [tx_id]
+                assert original["credit_transaction_ids"] == [tx_id]
                 if closed:
                     next_cycle = rows[0]
                     assert next_cycle["id"] != statement_id
                     assert next_cycle["statement_balance"] == Decimal("591.30")
                     assert next_cycle["cash_paid_amount"] == 0
                     assert next_cycle["payment_progress_paid_percent"] == 0
-                    assert next_cycle["cash_payment_transaction_ids"] == []
+                    assert next_cycle["credit_transaction_ids"] == []
                     async with session_scope() as db:
                         card = await repo._load_credit_card_account(db, card_id)
                         summary = await LedgerAccountRepository(
-                            owner_user_id=owner
+                            owner_user_id=owner,
+                            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
                         )._statement_summary_for_accounts_batch(db, [card])
                         assert Decimal(
                             str(summary[card.id]["next_statement_amount"])
@@ -1455,6 +1602,200 @@ async def test_payment_close_reopen_close_preserves_binding_and_next_cycle(
                 )
                 assert len(links) == 1
                 assert str(links[0].transaction_id) == tx_id
+        finally:
+            if ledger_id is not None:
+                await _delete_test_ledger(ledger_id)
+
+
+@pytest.mark.parametrize("currency,amount", [("HKD", "100.00"), ("JPY", "100")])
+async def test_zero_due_can_record_an_actual_custom_payment(currency, amount):
+    owner = f"zero-due-payment-{uuid.uuid4().hex}"
+    ledger_id = None
+    with ledger_owner_scope(owner):
+        try:
+            ledger_id = await LedgerRepository(
+                owner_user_id=owner
+            ).ensure_primary_ledger()
+            async with session_scope() as db:
+                if currency != "HKD":
+                    db.add(
+                        FxRateModel(
+                            ledger_id=ledger_id,
+                            base_currency=currency,
+                            quote_currency="HKD",
+                            rate=Decimal("0.05"),
+                            as_of=datetime.now(UTC),
+                            source="test",
+                        )
+                    )
+                card, funding, statement = await _create_reconciliation_payment_case(
+                    db,
+                    ledger_id=ledger_id,
+                    closing_date=date.today() - timedelta(days=1),
+                    currency=currency,
+                    card_opening_balance=Decimal("0"),
+                    statement_balance=Decimal("0"),
+                    installment_remaining=None,
+                )
+            service = CreditCardPaymentService(
+                owner_user_id=owner,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+            )
+            for mode in ("full", "minimum"):
+                with pytest.raises(ValueError, match="fully paid"):
+                    await service.preview_payment(
+                        account_id=card,
+                        statement_id=statement,
+                        mode=mode,
+                        funding_account_id=funding,
+                    )
+            preview = await service.preview_payment(
+                account_id=card,
+                statement_id=statement,
+                mode="custom",
+                custom_amount=Decimal(amount),
+                funding_account_id=funding,
+            )
+            assert Decimal(preview["remaining_due"]) == 0
+            assert Decimal(preview["card_credit"]) == Decimal(amount)
+            command = {
+                "account_id": card,
+                "statement_id": statement,
+                "mode": "custom",
+                "custom_amount": Decimal(amount),
+                "funding_account_id": funding,
+                "expected_snapshot_fingerprint": preview["snapshot_fingerprint"],
+                "approved_payment_amount": Decimal(amount),
+                "idempotency_key": f"zero-due-{uuid.uuid4()}",
+            }
+            posted = await service.pay_statement(**command)
+            retry = await service.pay_statement(**command)
+            assert retry["transaction"]["id"] == posted["transaction"]["id"]
+            assert posted["statement"]["remaining_due"] == 0
+            assert posted["statement"]["cash_paid_amount"] == Decimal(amount)
+            assert posted["statement"]["carry_forward_balance"] == Decimal(amount)
+            assert posted["statement"]["full_payment_available"] is False
+            async with session_scope() as db:
+                assert (
+                    await db.scalar(
+                        select(func.count(CurrentTransactionModel.id)).where(
+                            CurrentTransactionModel.ledger_id == ledger_id
+                        )
+                    )
+                    == 1
+                )
+                assert (
+                    await db.scalar(
+                        select(func.count(AccountReconciliationModel.id)).where(
+                            AccountReconciliationModel.ledger_id == ledger_id
+                        )
+                    )
+                    == 0
+                )
+        finally:
+            if ledger_id is not None:
+                await _delete_test_ledger(ledger_id)
+
+
+async def test_server_preview_stale_approval_and_retry_do_not_create_corrections():
+    from vestry.application.services.credit_card_payment import (
+        CreditCardPaymentSnapshotConflictError,
+    )
+
+    owner = f"card-preview-{uuid.uuid4().hex}"
+    ledger_id = None
+    with ledger_owner_scope(owner):
+        try:
+            ledger_id = await LedgerRepository(
+                owner_user_id=owner
+            ).ensure_primary_ledger()
+            async with session_scope() as db:
+                card, funding, statement = await _create_reconciliation_payment_case(
+                    db,
+                    ledger_id=ledger_id,
+                    closing_date=date.today() - timedelta(days=1),
+                    currency="HKD",
+                    card_opening_balance=Decimal("-1000"),
+                    statement_balance=Decimal("1000"),
+                    installment_remaining=None,
+                )
+            service = CreditCardPaymentService(
+                owner_user_id=owner,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+            )
+            preview = await service.preview_payment(
+                account_id=card,
+                statement_id=statement,
+                mode="custom",
+                custom_amount=Decimal("800"),
+                funding_account_id=funding,
+            )
+            assert preview["remaining_due"] == "200.00"
+            assert preview["funding_amount"] == preview["payment_amount"] == "800.00"
+            over = await service.preview_payment(
+                account_id=card,
+                statement_id=statement,
+                mode="custom",
+                custom_amount=Decimal("1200"),
+                funding_account_id=funding,
+            )
+            assert over["remaining_due"] == "0.00" and over["card_credit"] == "200.00"
+            with pytest.raises(ValueError, match="minor units"):
+                await service.preview_payment(
+                    account_id=card,
+                    statement_id=statement,
+                    mode="custom",
+                    custom_amount=Decimal("1.001"),
+                    funding_account_id=funding,
+                )
+            command = {
+                "account_id": card,
+                "statement_id": statement,
+                "mode": "custom",
+                "custom_amount": Decimal("100"),
+                "funding_account_id": funding,
+                "idempotency_key": "preview-test-" + uuid.uuid4().hex,
+            }
+            first = await service.pay_statement(**command)
+            with pytest.raises(CreditCardPaymentSnapshotConflictError):
+                await service.pay_statement(
+                    account_id=card,
+                    statement_id=statement,
+                    mode="custom",
+                    custom_amount=Decimal("800"),
+                    funding_account_id=funding,
+                    approved_payment_amount=Decimal(preview["payment_amount"]),
+                    expected_snapshot_fingerprint=preview["snapshot_fingerprint"],
+                )
+            retry = await service.pay_statement(**command)
+            assert retry["transaction"]["id"] == first["transaction"]["id"]
+            assert retry["statement"]["remaining_due"] == Decimal("900")
+            correction = await AccountReconciliationService(
+                owner_user_id=owner,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+            ).preview_target_balance(account_id=card, target_balance="-800")
+            assert correction == {
+                "amount": "100.00",
+                "direction": "increase",
+                "current_balance": "-900.00",
+            }
+            async with session_scope() as db:
+                assert (
+                    await db.scalar(
+                        select(func.count(CurrentTransactionModel.id)).where(
+                            CurrentTransactionModel.ledger_id == ledger_id
+                        )
+                    )
+                    == 1
+                )
+                assert (
+                    await db.scalar(
+                        select(func.count(AccountReconciliationModel.id)).where(
+                            AccountReconciliationModel.ledger_id == ledger_id
+                        )
+                    )
+                    == 0
+                )
         finally:
             if ledger_id is not None:
                 await _delete_test_ledger(ledger_id)

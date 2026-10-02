@@ -393,21 +393,24 @@ describe('AccountDetailPage', () => {
     )
   })
 
-  it('shows one muted original balance and previews the adjustment difference', async () => {
+  it('shows the original balance and the server adjustment preview', async () => {
+    vi.mocked(customFetch).mockImplementation((url: string) =>
+      Promise.resolve(
+        url.endsWith('/reconciliations/preview') ? { direction: 'increase', amount: '265.44' } : []
+      )
+    )
     renderAccountDetailPage()
     await userEvent.click(screen.getByRole('button', { name: 'Reconcile balance' }))
 
     const dialog = screen.getByRole('dialog')
     const targetInput = within(dialog).getByRole('textbox', { name: 'New balance' })
     expect(targetInput).toHaveValue('1234.56')
-    expect(targetInput).toHaveClass('text-zinc-400')
     expect(within(dialog).queryByLabelText(/Current balance/)).not.toBeInTheDocument()
 
     await userEvent.clear(targetInput)
     await userEvent.type(targetInput, '1500')
-    expect(targetInput).not.toHaveClass('text-zinc-400')
 
-    const adjustmentPill = within(dialog).getByLabelText('Increase adjustment of 265.44 HKD')
+    const adjustmentPill = await within(dialog).findByLabelText('Increase adjustment of 265.44 HKD')
     expect(adjustmentPill.closest('footer')).not.toBeNull()
     expect(adjustmentPill.querySelector('svg')).not.toBeNull()
     expect(within(dialog).queryByText('Adjustment')).not.toBeInTheDocument()
@@ -438,7 +441,15 @@ describe('AccountDetailPage', () => {
       vi.mocked(customFetch).mockImplementation((url: string) =>
         Promise.resolve(
           url === '/accounts/acct_cash/statements'
-            ? [statementFixture({ is_open: true, balance_correction_amount: correction })]
+            ? [
+                statementFixture({
+                  is_open: true,
+                  balance_correction_amount: correction,
+                  correction_activity_total: correction,
+                  correction_transaction_ids: ['tx-1'],
+                  activity_amounts: { 'tx-1': correction },
+                }),
+              ]
             : []
         )
       )
@@ -451,7 +462,7 @@ describe('AccountDetailPage', () => {
       await openStatementBreakdown()
       const line = screen.getByText('Balance correction', { selector: 'dt' })
       expect(line.parentElement?.nextElementSibling).toHaveTextContent(
-        `${correction > 0 ? '+' : '−'}200.00 HKD`
+        `${correction > 0 ? '+' : '-'}200.00 HKD`
       )
     }
   )
@@ -483,6 +494,14 @@ describe('AccountDetailPage', () => {
       if (url === '/accounts/acct_cash/statements/stmt-1/carry-forward') {
         return Promise.resolve(statementFixture({ carry_forward_disabled: true }))
       }
+      if (url.endsWith('/payment-preview'))
+        return Promise.resolve({
+          payment_amount: '1000.00',
+          funding_amount: '200.00',
+          remaining_due: '500.00',
+          card_credit: '0.00',
+          snapshot_fingerprint: 'snapshot',
+        })
       return Promise.resolve([])
     })
 
@@ -534,6 +553,14 @@ describe('AccountDetailPage', () => {
       if (url === '/accounts/acct_cash/statements/stmt-1/carry-forward') {
         return Promise.resolve(statementFixture({ carry_forward_disabled: false }))
       }
+      if (url.endsWith('/payment-preview'))
+        return Promise.resolve({
+          payment_amount: '1000.00',
+          funding_amount: '200.00',
+          remaining_due: '500.00',
+          card_credit: '0.00',
+          snapshot_fingerprint: 'snapshot',
+        })
       return Promise.resolve([])
     })
 
@@ -604,6 +631,14 @@ describe('AccountDetailPage', () => {
           }),
         ])
       }
+      if (url.endsWith('/payment-preview'))
+        return Promise.resolve({
+          payment_amount: '1000.00',
+          funding_amount: '200.00',
+          remaining_due: '500.00',
+          card_credit: '0.00',
+          snapshot_fingerprint: 'snapshot',
+        })
       return Promise.resolve([])
     })
 
@@ -647,6 +682,14 @@ describe('AccountDetailPage', () => {
           }),
         ])
       }
+      if (url.endsWith('/payment-preview'))
+        return Promise.resolve({
+          payment_amount: '1000.00',
+          funding_amount: '200.00',
+          remaining_due: '500.00',
+          card_credit: '0.00',
+          snapshot_fingerprint: 'snapshot',
+        })
       return Promise.resolve([])
     })
 
@@ -693,6 +736,14 @@ describe('AccountDetailPage', () => {
           }),
         ])
       }
+      if (url.endsWith('/payment-preview'))
+        return Promise.resolve({
+          payment_amount: '1000.00',
+          funding_amount: '200.00',
+          remaining_due: '500.00',
+          card_credit: '0.00',
+          snapshot_fingerprint: 'snapshot',
+        })
       return Promise.resolve([])
     })
 
@@ -734,6 +785,14 @@ describe('AccountDetailPage', () => {
           })
         )
       }
+      if (url.endsWith('/payment-preview'))
+        return Promise.resolve({
+          payment_amount: '1000.00',
+          funding_amount: '200.00',
+          remaining_due: '500.00',
+          card_credit: '0.00',
+          snapshot_fingerprint: 'snapshot',
+        })
       return Promise.resolve([])
     })
 
@@ -786,6 +845,7 @@ describe('AccountDetailPage', () => {
             cycle_start_date: '2026-06-14',
             closing_date: '2026-07-14',
             due_date: '2026-08-08',
+            charge_transaction_ids: ['tx-post-close-charge'],
             new_charges: 36,
             statement_balance: 36,
             is_open: true,
@@ -815,6 +875,14 @@ describe('AccountDetailPage', () => {
           }),
         ])
       }
+      if (url.endsWith('/payment-preview'))
+        return Promise.resolve({
+          payment_amount: '1000.00',
+          funding_amount: '200.00',
+          remaining_due: '500.00',
+          card_credit: '0.00',
+          snapshot_fingerprint: 'snapshot',
+        })
       return Promise.resolve([])
     })
 
@@ -865,6 +933,8 @@ describe('AccountDetailPage', () => {
               ? [
                   statementFixture({
                     id: 'october',
+                    credit_transaction_ids: ['unbound-credit'],
+                    activity_amounts: { 'unbound-credit': 10 },
                     cycle_start_date: '2026-09-19',
                     closing_date: '2026-10-19',
                     due_date: '2026-11-03',
@@ -884,7 +954,10 @@ describe('AccountDetailPage', () => {
               is_open: !closed,
               manually_closed: closed,
               cycle_state: closed ? 'manually_closed' : 'open',
-              cash_payment_transaction_ids: ['bound-payment'],
+              credit_transaction_ids: closed
+                ? ['bound-payment']
+                : ['bound-payment', 'unbound-credit'],
+              activity_amounts: { 'bound-payment': 893.71, 'unbound-credit': 10 },
               cash_paid_amount: 893.71,
               paid_amount: 893.71,
               payments_credits: 893.71,
@@ -893,6 +966,14 @@ describe('AccountDetailPage', () => {
               statement_balance: 1485.01,
             }),
           ])
+        if (url.endsWith('/payment-preview'))
+          return Promise.resolve({
+            payment_amount: '1000.00',
+            funding_amount: '200.00',
+            remaining_due: '500.00',
+            card_credit: '0.00',
+            snapshot_fingerprint: 'snapshot',
+          })
         return Promise.resolve([])
       })
       renderAccountDetailPage()
@@ -1067,6 +1148,44 @@ describe('AccountDetailPage', () => {
     expect(accountHooks.updateAccount.mutateAsync).not.toHaveBeenCalled()
   })
 
+  it('keeps manual recording available for a zero forecast and exposes settings directly', async () => {
+    Object.assign(accountHooks.account, {
+      name: 'Visa Gold',
+      type: 'credit_card',
+      account_role: 'liability',
+      credit_card: {
+        statement_day: 14,
+        payment_due_day: 8,
+        minimum_payment_rule: 'issuer_default',
+      },
+    })
+    vi.mocked(customFetch).mockImplementation((url: string) =>
+      Promise.resolve(
+        url.endsWith('/statements')
+          ? [
+              statementFixture({
+                statement_balance: 0,
+                remaining_due: 0,
+                full_payment_available: false,
+                is_open: true,
+                cycle_state: 'open',
+                obligation_state: 'forecast',
+              }),
+            ]
+          : []
+      )
+    )
+    renderAccountDetailPage()
+    expect(await screen.findByText('forecast', { exact: true })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Record statement payment' }))
+    expect(screen.getByLabelText('Payment amount in HKD')).toHaveValue('')
+    await userEvent.click(screen.getByRole('button', { name: 'Close statement payment' }))
+    await openStatementBreakdown()
+    expect(screen.getByRole('button', { name: 'Disable carry forward' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Close statement' })).toBeVisible()
+    expect(screen.getByRole('dialog').querySelector('details')).toBeNull()
+  })
+
   it('offers asset accounts in every currency for statement payment', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
@@ -1101,13 +1220,21 @@ describe('AccountDetailPage', () => {
       if (url === '/accounts/acct_cash/statements' && init?.method === 'GET') {
         return Promise.resolve([statementFixture()])
       }
+      if (url.endsWith('/payment-preview'))
+        return Promise.resolve({
+          payment_amount: '1000.00',
+          funding_amount: '200.00',
+          remaining_due: '500.00',
+          card_credit: '0.00',
+          snapshot_fingerprint: 'snapshot',
+        })
       return Promise.resolve([])
     })
 
     renderAccountDetailPage()
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Pay statement' }))
-    await userEvent.click(screen.getByRole('button', { name: /From account:/ }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Record statement payment' }))
+    await userEvent.click(screen.getByRole('button', { name: /Pay from:/ }))
 
     expect(screen.getByText('HKD current account')).toBeInTheDocument()
     expect(screen.getByText('USD current account')).toBeInTheDocument()
@@ -1143,31 +1270,31 @@ describe('AccountDetailPage', () => {
       if (url === '/accounts/acct_cash/statements/stmt-1/pay') {
         return Promise.resolve({ statement: statementFixture(), transaction: {} })
       }
+      if (url.endsWith('/payment-preview'))
+        return Promise.resolve({
+          payment_amount: '1000.00',
+          funding_amount: '200.00',
+          remaining_due: '500.00',
+          card_credit: '0.00',
+          snapshot_fingerprint: 'snapshot',
+        })
       return Promise.resolve([])
     })
 
     renderAccountDetailPage()
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Pay statement' }))
-    expect(screen.getByTestId('transfer-money-panel')).toBeInTheDocument()
-    expect(screen.queryByLabelText('Description')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Received amount')).toHaveAttribute('readonly')
-    expect(screen.getByLabelText('Received amount')).toHaveClass('read-only:text-zinc-400')
-
-    await userEvent.click(screen.getByRole('button', { name: 'Payment amount: Minimum due' }))
-    await userEvent.click(screen.getByText('Custom amount'))
-    expect(screen.getByLabelText('Received amount')).not.toHaveAttribute('readonly')
-    await userEvent.click(screen.getByRole('button', { name: /From account:/ }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Record statement payment' }))
+    expect(screen.getByLabelText('Payment amount in CNY')).toHaveValue('1500.00')
+    await userEvent.click(screen.getByRole('button', { name: /Pay from:/ }))
     await userEvent.click(screen.getByText('USD current account'))
-
-    await userEvent.type(screen.getByLabelText('Amount'), '200')
-    await userEvent.clear(screen.getByLabelText('Received amount'))
-    await userEvent.type(screen.getByLabelText('Received amount'), '1000')
-    expect(
-      screen.getByRole('button', { name: 'Underpayment handling: Carry unpaid balance' })
-    ).toBeInTheDocument()
-    expect(screen.queryByText('Choose how to handle the unpaid remainder.')).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Post payment' }))
+    await userEvent.type(screen.getByLabelText('Account debit in USD'), '200')
+    await userEvent.clear(screen.getByLabelText('Payment amount in CNY'))
+    await userEvent.type(screen.getByLabelText('Payment amount in CNY'), '1000')
+    expect(screen.queryByRole('button', { name: /Underpayment handling/ })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Review payment', exact: true }))
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Record payment', exact: true })
+    )
 
     const paymentCall = vi
       .mocked(customFetch)
@@ -1175,10 +1302,10 @@ describe('AccountDetailPage', () => {
     expect(paymentCall?.[1]?.body).toEqual(
       expect.objectContaining({
         mode: 'custom',
-        custom_amount: 1000,
+        custom_amount: '1000.00',
         funding_account_id: 'acct-usd',
-        funding_amount: 200,
-        over_under_decision: 'carry',
+        funding_amount: '200.00',
+        expected_snapshot_fingerprint: 'snapshot',
       })
     )
   })
@@ -1212,20 +1339,30 @@ describe('AccountDetailPage', () => {
           statementFixture({
             statement_balance: 2000,
             minimum_payment_due: 500,
+            minimum_remaining_due: 300,
             paid_amount: 200,
             cash_paid_amount: 200,
             remaining_due: 1800,
           }),
         ])
       }
+      if (url.endsWith('/payment-preview'))
+        return Promise.resolve({
+          payment_amount: '1000.00',
+          funding_amount: '200.00',
+          remaining_due: '500.00',
+          card_credit: '0.00',
+          snapshot_fingerprint: 'snapshot',
+        })
       return Promise.resolve([])
     })
 
     renderAccountDetailPage()
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Pay statement' }))
-    expect(screen.getByLabelText('Amount')).toHaveValue('300.00')
-    expect(screen.getByLabelText('Received amount')).toHaveValue('300.00')
+    await userEvent.click(await screen.findByRole('button', { name: 'Record statement payment' }))
+    expect(screen.getByLabelText('Payment amount in HKD')).toHaveValue('1800.00')
+    await userEvent.click(screen.getByRole('button', { name: /Minimum amount due/ }))
+    expect(screen.getByLabelText('Payment amount in HKD')).toHaveValue('300.00')
   })
 
   it('prefills the full-balance minimum fallback in the shared details step', async () => {
@@ -1287,15 +1424,26 @@ describe('AccountDetailPage', () => {
         if (paymentAttempts === 1) return Promise.reject(new Error('Network response lost'))
         return Promise.resolve({ statement: statementFixture(), transaction: {} })
       }
+      if (url.endsWith('/payment-preview'))
+        return Promise.resolve({
+          payment_amount: '1000.00',
+          funding_amount: '200.00',
+          remaining_due: '500.00',
+          card_credit: '0.00',
+          snapshot_fingerprint: 'snapshot',
+        })
       return Promise.resolve([])
     })
 
     renderAccountDetailPage()
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Pay statement' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Post payment' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Record statement payment' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Review payment', exact: true }))
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Record payment', exact: true })
+    )
     expect(await screen.findByText('Network response lost')).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Post payment' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Record payment', exact: true }))
 
     const paymentCalls = vi
       .mocked(customFetch)
@@ -1324,6 +1472,22 @@ function statementFixture(
     minimum_payment_due: 1500,
     paid_amount: 0,
     cash_paid_amount: 0,
+    effective_paid_amount: 0,
+    minimum_remaining_due: 1500,
+    minimum_payment_available: true,
+    full_payment_available: true,
+    remaining_due: 1500,
+    previous_balance_display: -1000,
+    new_charges_display: -500,
+    carry_forward_balance: -1500,
+    carry_forward_kind: 'owing',
+    later_applied_amount: 0,
+    credit_activity_total: 0,
+    correction_activity_total: 0,
+    activity_amounts: { 'tx-1': -10, 'tx-post-close-charge': -36 },
+    charge_transaction_ids: [],
+    credit_transaction_ids: [],
+    correction_transaction_ids: [],
     statement_credit_amount: 0,
     signed_remainder: 1500,
     payment_progress_label: '0% paid',

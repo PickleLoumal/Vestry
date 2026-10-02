@@ -30,7 +30,6 @@ from vestry.ledger.models import (
     AccountReconciliationModel,
     CreditCardProfileModel,
     CreditCardStatementModel,
-    CreditCardStatementPaymentModel,
     CurrentTransactionModel,
     GoalFundingBindingModel,
     GoalFundingSourceModel,
@@ -52,10 +51,6 @@ from vestry.ledger.services.account_balance_view import (
     compute_account_balance_views,
 )
 from vestry.ledger.services.account_write_lock import lock_ledger_accounts_for_write
-from vestry.ledger.services.credit_card_statements import (
-    build_statement_drafts,
-    first_statement_cycle_start,
-)
 from vestry.market.tools import MarketDataProvider
 
 _CARD_NETWORKS = frozenset({"generic", "visa", "mastercard", "amex", "unionpay", "jcb"})
@@ -102,58 +97,6 @@ def current_credit_card_statement_window(
     )
     previous_statement = _day_in_month(previous_year, previous_month, statement_day)
     return previous_statement, next_statement
-
-
-def compute_credit_card_statement_summary(
-    *,
-    statement_day: int | None,
-    payment_due_day: int | None,
-    as_of: date,
-    flows: list[dict[str, Any]],
-    first_cycle_start: date,
-    opening_owed: Decimal = Decimal("0.00"),
-    minimum_payment_rule: str | None = None,
-    minimum_payment_fixed_amount: Decimal | None = None,
-    carry_forward_disabled_closing_dates: set[date] | None = None,
-    manual_close_dates_by_closing_date: dict[date, date] | None = None,
-    currency: str,
-) -> dict[str, Any] | None:
-    # Single source of truth: derive the open-cycle headline from the same
-    # draft pipeline the statement list uses, so the top-of-page number and the
-    # open statement card can never diverge.
-    if statement_day is None or payment_due_day is None:
-        return None
-
-    drafts = build_statement_drafts(
-        statement_day=statement_day,
-        payment_due_day=payment_due_day,
-        opening_owed=opening_owed,
-        minimum_payment_fixed_amount=minimum_payment_fixed_amount,
-        as_of=as_of,
-        flows=flows,
-        first_cycle_start=first_cycle_start,
-        minimum_payment_rule=minimum_payment_rule,
-        carry_forward_disabled_closing_dates=carry_forward_disabled_closing_dates,
-        manual_close_dates_by_closing_date=manual_close_dates_by_closing_date,
-        currency=currency,
-    )
-    open_draft = next((draft for draft in drafts if draft.is_open), None)
-    if open_draft is None:
-        return None
-
-    # Current balance incl. carryover is the open draft statement_balance.
-    # "This cycle new" is gross cycle spend; positive inflows are paid_amount,
-    # never a reduction to this owed/spend figure.
-    this_cycle_new = quantize_currency_amount(
-        max(open_draft.new_charges, Decimal("0")),
-        currency,
-    )
-    return {
-        "next_statement_amount": float(open_draft.statement_balance),
-        "next_statement_new_charges": float(this_cycle_new),
-        "next_statement_cycle_start": open_draft.cycle.cycle_start.isoformat(),
-        "next_statement_cycle_end": open_draft.cycle.closing_date.isoformat(),
-    }
 
 
 def _normalize_card_network(value: str | None) -> str:
@@ -397,7 +340,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         )
         if confirmed_statements_only:
             statement_ids = statement_ids.where(
-                CreditCardStatementModel.is_confirmed.is_(True)
+                CreditCardStatementModel.confirmed_balance.is_not(None)
             )
 
         posting_ids = select(PostingModel.id).where(
@@ -505,7 +448,6 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         seed_statement: dict[str, Any] | None = None,
         business_date: date | None = None,
     ) -> dict[str, Any]:
-
         account_type = _normalize_account_type(account_type)
         liquidity_class, debt_class = account_classifications(
             account_type,
@@ -737,6 +679,62 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 last_activity_date=activity_by_id.get(account.id),
                 managed_by_goal_id=managed_goal_ids.get(account.id),
             )
+
+    async def get_activity_summary(self, account_id: str) -> dict[str, Any]:
+        """Account-currency activity and month change from posted ledger entries."""
+        async with session_scope() as session:
+            query = self._scope_to_owner(
+                select(AccountModel).where(
+                    AccountModel.id == self._coerce_uuid(account_id),
+                    self._account_visibility_predicate(
+                        include_goal_virtual=True, archived=False
+                    ),
+                )
+            )
+            account = await session.scalar(query)
+            if account is None:
+                raise ValueError("Account not found")
+            today = ledger_business_date()
+            amounts = (
+                await session.scalars(
+                    select(PostingModel.amount_signed)
+                    .join(
+                        JournalEntryModel,
+                        JournalEntryModel.id == PostingModel.journal_entry_id,
+                    )
+                    .where(
+                        PostingModel.account_id == account.id,
+                        PostingModel.ledger_id == account.ledger_id,
+                        JournalEntryModel.ledger_id == account.ledger_id,
+                        JournalEntryModel.status == "posted",
+                        JournalEntryModel.occurred_at <= today,
+                    )
+                )
+            ).all()
+            current = (
+                await self._balance_views_for_accounts_batch(
+                    session, [account], as_of=today
+                )
+            )[account.id].current_balance
+            month_start = today.replace(day=1)
+            previous = (
+                await self._balance_views_for_accounts_batch(
+                    session, [account], as_of=month_start - timedelta(days=1)
+                )
+            )[account.id].current_balance
+            return {
+                "inflow": sum(
+                    (amount for amount in amounts if amount > 0), Decimal("0")
+                ),
+                "outflow": -sum(
+                    (amount for amount in amounts if amount < 0), Decimal("0")
+                ),
+                "month_change_percent": float(
+                    (current - previous) / abs(previous) * 100
+                )
+                if previous
+                else None,
+            }
 
     async def get_account_preview(self, account_id: str) -> dict[str, Any] | None:
         async with session_scope() as session:
@@ -1371,157 +1369,30 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         if not credit_accounts:
             return summaries
 
-        account_ids = {account.id for account in credit_accounts}
-        # Each card's home ledger; flows are scoped per-card to this ledger so
-        # the summary headline matches the statement list (CreditCardStatement
-        # repository scopes the same way).
-        account_ledger: dict[Any, Any] = {
-            account.id: account.ledger_id for account in credit_accounts
-        }
-        ledger_ids = set(account_ledger.values())
-        first_cycle_starts: dict[Any, date] = {}
+        from vestry.ledger.repositories.credit_card_statement import (
+            CreditCardStatementRepository,
+        )
+        from vestry.ledger.services.credit_card_statements import (
+            remaining_statement_due,
+        )
+
+        repository = CreditCardStatementRepository(owner_user_id=self._owner_user_id)
         for account in credit_accounts:
-            created_at = account.created_at
-            created_on = (
-                created_at.date() if isinstance(created_at, datetime) else today
-            )
-            first_cycle_starts[account.id] = first_statement_cycle_start(
-                created_on,
-                account.credit_card_profile.statement_day,
-            )
-        if not first_cycle_starts:
-            return summaries
-
-        # Carryover requires every prior cycle's flows, so read back to the
-        # earliest first_cycle_start across cards (not just the current window).
-        min_start = min(first_cycle_starts.values())
-        rows = (
-            await session.execute(
-                select(
-                    CurrentTransactionModel.date,
-                    CurrentTransactionModel.ledger_id,
-                    CurrentTransactionModel.entry_kind,
-                    CurrentTransactionModel.source_type,
-                    PostingModel.account_id.label("touch_account_id"),
-                    PostingModel.amount_signed.label("card_amount_signed"),
-                    PostingModel.currency.label("card_currency"),
-                    CreditCardStatementModel.closing_date.label("payment_closing_date"),
-                )
-                .join(
-                    PostingModel,
-                    (PostingModel.ledger_id == CurrentTransactionModel.ledger_id)
-                    & (
-                        PostingModel.journal_entry_id
-                        == CurrentTransactionModel.journal_entry_id
+            drafts = await repository._build_drafts(session, account, today)
+            draft = next((row for row in drafts if row.is_open), None)
+            if draft is not None:
+                summaries[account.id] = {
+                    "next_statement_amount": float(
+                        remaining_statement_due(
+                            statement_balance=draft.statement_balance,
+                            paid_amount=draft.paid_amount,
+                            currency=account.currency,
+                        )
                     ),
-                )
-                .outerjoin(
-                    CreditCardStatementPaymentModel,
-                    CreditCardStatementPaymentModel.transaction_id
-                    == CurrentTransactionModel.id,
-                )
-                .outerjoin(
-                    CreditCardStatementModel,
-                    (
-                        CreditCardStatementModel.id
-                        == CreditCardStatementPaymentModel.statement_id
-                    )
-                    & (CreditCardStatementModel.account_id == PostingModel.account_id)
-                    & (
-                        CreditCardStatementModel.ledger_id
-                        == CurrentTransactionModel.ledger_id
-                    ),
-                )
-                .where(
-                    CurrentTransactionModel.date >= min_start,
-                    CurrentTransactionModel.date <= today,
-                    CurrentTransactionModel.ledger_id.in_(ledger_ids),
-                    PostingModel.account_id.in_(account_ids),
-                    PostingModel.posting_role.in_(
-                        ("source", "destination", "settlement", "primary")
-                    ),
-                )
-            )
-        ).all()
-
-        flows_by_account: dict[Any, list[dict[str, Any]]] = {
-            account.id: [] for account in credit_accounts
-        }
-        no_carry_by_account: dict[Any, set[date]] = {
-            account.id: set() for account in credit_accounts
-        }
-        manual_close_by_account: dict[Any, dict[date, date]] = {
-            account.id: {} for account in credit_accounts
-        }
-        for row in rows:
-            flow = {
-                "date": row.date,
-                "card_amount_signed": row.card_amount_signed,
-                "card_currency": row.card_currency,
-                "entry_kind": row.entry_kind,
-                "source_type": row.source_type,
-                "payment_closing_date": row.payment_closing_date,
-            }
-            if (
-                row.touch_account_id in flows_by_account
-                and row.ledger_id == account_ledger[row.touch_account_id]
-            ):
-                flows_by_account[row.touch_account_id].append(flow)
-
-        no_carry_rows = (
-            await session.execute(
-                select(
-                    CreditCardStatementModel.account_id,
-                    CreditCardStatementModel.closing_date,
-                ).where(
-                    CreditCardStatementModel.account_id.in_(account_ids),
-                    CreditCardStatementModel.carry_forward_disabled.is_(True),
-                )
-            )
-        ).all()
-        for account_id, closing_date in no_carry_rows:
-            no_carry_by_account.setdefault(account_id, set()).add(closing_date)
-
-        manual_close_rows = (
-            await session.execute(
-                select(
-                    CreditCardStatementModel.account_id,
-                    CreditCardStatementModel.closing_date,
-                    CreditCardStatementModel.manual_close_date,
-                ).where(
-                    CreditCardStatementModel.account_id.in_(account_ids),
-                    CreditCardStatementModel.manual_close_date.is_not(None),
-                )
-            )
-        ).all()
-        for account_id, closing_date, manual_close_date in manual_close_rows:
-            if manual_close_date is not None:
-                manual_close_by_account.setdefault(account_id, {})[closing_date] = (
-                    manual_close_date
-                )
-
-        for account in credit_accounts:
-            profile = account.credit_card_profile
-            opening_owed = max(
-                -Decimal(str(account.opening_balance or 0)), Decimal("0.00")
-            )
-            summaries[account.id] = compute_credit_card_statement_summary(
-                statement_day=profile.statement_day,
-                payment_due_day=profile.payment_due_day,
-                as_of=today,
-                flows=flows_by_account.get(account.id, []),
-                first_cycle_start=first_cycle_starts[account.id],
-                opening_owed=opening_owed,
-                minimum_payment_rule=profile.minimum_payment_rule,
-                minimum_payment_fixed_amount=profile.minimum_payment_fixed_amount,
-                carry_forward_disabled_closing_dates=no_carry_by_account.get(
-                    account.id
-                ),
-                manual_close_dates_by_closing_date=manual_close_by_account.get(
-                    account.id
-                ),
-                currency=account.currency,
-            )
+                    "next_statement_new_charges": float(draft.new_charges),
+                    "next_statement_cycle_start": draft.cycle.cycle_start.isoformat(),
+                    "next_statement_cycle_end": draft.cycle.closing_date.isoformat(),
+                }
         return summaries
 
     def _to_account_dict(

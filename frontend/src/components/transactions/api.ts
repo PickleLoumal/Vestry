@@ -190,6 +190,7 @@ export function useQuantOverviewPeriod(
  */
 type TransactionsListQueryParams = {
   accountId?: string
+  allPages?: boolean
   page?: number
   limit?: number
   startDate?: string
@@ -221,7 +222,7 @@ function transactionsListQueryOptions(params: TransactionsListQueryParams = {}) 
 
   return {
     queryKey: transactionKeys.list(params),
-    queryFn: async () => {
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
       const searchParams = new URLSearchParams({
         page: String(page),
         limit: String(Math.min(limit, 500)), // Respect backend max
@@ -239,9 +240,26 @@ function transactionsListQueryOptions(params: TransactionsListQueryParams = {}) 
         searchParams.set('category_operator', categoryOperator)
       }
 
-      return customFetch<TransactionListResponse>(`/transactions/list?${searchParams.toString()}`, {
-        method: 'GET',
-      })
+      const result = await customFetch<TransactionListResponse>(
+        `/transactions/list?${searchParams.toString()}`,
+        {
+          method: 'GET',
+          signal,
+        }
+      )
+      if (!params.allPages) return result
+      const transactions = [...result.transactions]
+      let nextPage = result.page + 1
+      while (transactions.length < result.total) {
+        searchParams.set('page', String(nextPage++))
+        const next = await customFetch<TransactionListResponse>(
+          `/transactions/list?${searchParams.toString()}`,
+          { method: 'GET', signal }
+        )
+        if (next.transactions.length === 0) break
+        transactions.push(...next.transactions)
+      }
+      return { ...result, transactions }
     },
     staleTime: 30_000, // 30 seconds
   }

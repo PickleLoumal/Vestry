@@ -1,3 +1,5 @@
+import { useQuery } from '@tanstack/react-query'
+import { customFetch } from '@/shared/api'
 import { VestryAccountPill } from '@/components/accounts/VestryAccountPill'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
@@ -11,12 +13,7 @@ import type { AccountOption } from '@/components/transactions/types'
 import { Button } from '@/components/ui/Button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
-import {
-  currencyAmountInputToWire,
-  currencyMoneyOptions,
-  currencyTolerance,
-  formatCurrencyAmountForWire,
-} from '@/shared/currencyMoney'
+import { currencyMoneyOptions, formatCurrencyAmountForWire } from '@/shared/currencyMoney'
 import {
   Calendar03Icon,
   Cancel01Icon,
@@ -26,30 +23,6 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { ReactNode, RefObject } from 'react'
-
-export type BalanceAdjustment = {
-  direction: 'increase' | 'decrease'
-  amount: number
-}
-
-export function resolveBalanceAdjustment(
-  currentBalance: number,
-  targetBalanceValue: string,
-  currency: string
-): BalanceAdjustment | null {
-  const targetWire = currencyAmountInputToWire(targetBalanceValue, currency)
-  if (targetWire == null) return null
-
-  const difference = Number(targetWire) - currentBalance
-  if (!Number.isFinite(difference) || Math.abs(difference) <= currencyTolerance(currency)) {
-    return null
-  }
-
-  return {
-    direction: difference > 0 ? 'increase' : 'decrease',
-    amount: Math.abs(difference),
-  }
-}
 
 type BalanceReconciliationDialogProps = {
   open: boolean
@@ -294,7 +267,24 @@ export function BalanceReconciliationDialog({
   onNoteChange,
   onSubmit,
 }: BalanceReconciliationDialogProps) {
-  const adjustment = resolveBalanceAdjustment(currentBalance, targetBalanceValue, currency)
+  const {
+    data: adjustment,
+    isFetching: previewBusy,
+    error: previewError,
+  } = useQuery({
+    queryKey: ['accounts', account.id, 'reconciliation-preview', targetBalanceValue],
+    enabled: open && targetBalanceValue.trim() !== '',
+    retry: false,
+    queryFn: ({ signal }) =>
+      customFetch<{ amount: string; direction: 'increase' | 'decrease' }>(
+        `/accounts/${account.id}/reconciliations/preview`,
+        {
+          method: 'POST',
+          signal,
+          body: { target_balance: targetBalanceValue },
+        }
+      ),
+  })
   const currentBalanceInputValue = formatCurrencyAmountForWire(currentBalance, currency)
 
   return (
@@ -313,10 +303,10 @@ export function BalanceReconciliationDialog({
           inputStep={inputStep}
           date={date}
           note={note}
-          adjustment={adjustment}
+          adjustment={adjustment ?? null}
           inputRef={inputRef}
           busy={busy}
-          error={error}
+          error={error ?? (previewError instanceof Error ? previewError.message : null)}
           headerEnd={
             <button
               type="button"
@@ -333,7 +323,7 @@ export function BalanceReconciliationDialog({
               type="button"
               size="sm"
               className="ml-auto h-7 shrink-0 px-[13px] text-[12px]"
-              disabled={busy}
+              disabled={busy || previewBusy || !adjustment || !!previewError}
               onClick={() => void onSubmit()}
             >
               {busy ? 'Reconciling…' : 'Reconcile'}

@@ -476,6 +476,10 @@ class CreditCardStatementModel(Base):
     closing_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     due_date: Mapped[date] = mapped_column(Date, nullable=False, index=True)
     previous_balance: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
+    confirmed_balance: Mapped[Decimal | None] = mapped_column(Numeric(24, 4))
+    confirmed_minimum_payment_due: Mapped[Decimal | None] = mapped_column(
+        Numeric(24, 4)
+    )
     new_charges: Mapped[Decimal] = mapped_column(
         Numeric(24, 4),
         nullable=False,
@@ -1240,6 +1244,12 @@ class AccountReconciliationModel(Base):
         ),
     )
 
+    statement_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("credit_card_statements.id", ondelete="RESTRICT"),
+        index=True,
+    )
+
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
@@ -1455,8 +1465,12 @@ class SubscriptionModel(Base):
 class SubscriptionScheduleRevisionModel(Base):
     __tablename__ = "subscription_schedule_revisions"
     __table_args__ = (
-        Index("uq_subscription_schedule_open_revision", "subscription_id",
-              unique=True, postgresql_where=text("effective_until IS NULL")),
+        Index(
+            "uq_subscription_schedule_open_revision",
+            "subscription_id",
+            unique=True,
+            postgresql_where=text("effective_until IS NULL"),
+        ),
         CheckConstraint(
             "effective_until IS NULL OR effective_until >= effective_from",
             name="ck_subscription_schedule_revision_window",
@@ -1532,8 +1546,12 @@ class SubscriptionOccurrenceBindingModel(Base):
 class SubscriptionPauseModel(Base):
     __tablename__ = "subscription_pauses"
     __table_args__ = (
-        Index("uq_subscription_open_pause", "subscription_id",
-              unique=True, postgresql_where=text("resumed_on IS NULL")),
+        Index(
+            "uq_subscription_open_pause",
+            "subscription_id",
+            unique=True,
+            postgresql_where=text("resumed_on IS NULL"),
+        ),
         CheckConstraint(
             "resumed_on IS NULL OR resumed_on >= paused_from",
             name="ck_subscription_pause_window",

@@ -47,9 +47,7 @@ describe('undoCreatedTransaction', () => {
 
   it('reports an unsuccessful void as a failed undo', async () => {
     apiMocks.customFetch.mockResolvedValue({ success: false, message: 'Transaction changed' })
-    await expect(undoCreatedTransaction('tx-1', 'journal-1')).rejects.toThrow(
-      'Transaction changed'
-    )
+    await expect(undoCreatedTransaction('tx-1', 'journal-1')).rejects.toThrow('Transaction changed')
   })
 })
 
@@ -75,10 +73,13 @@ describe('undoUpdatedTransaction', () => {
   })
 
   it('does not claim success when the revision has moved', async () => {
-    apiMocks.customFetch.mockResolvedValue({ success: false, message: 'Transaction revision conflict' })
-    await expect(undoUpdatedTransaction('tx', 'revision', { amount: 100 }, ['amount'])).rejects.toThrow(
-      'Transaction revision conflict'
-    )
+    apiMocks.customFetch.mockResolvedValue({
+      success: false,
+      message: 'Transaction revision conflict',
+    })
+    await expect(
+      undoUpdatedTransaction('tx', 'revision', { amount: 100 }, ['amount'])
+    ).rejects.toThrow('Transaction revision conflict')
   })
 })
 
@@ -157,7 +158,7 @@ describe('invalidateLedgerDerivedQueries', () => {
         kind === 'list'
           ? '/transactions/list?page=1&limit=10&account_id=account-a'
           : '/transactions/summary?account_id=account-a',
-        { method: 'GET' }
+        expect.objectContaining({ method: 'GET' })
       )
       rerender({ accountId: 'account-b' })
       expect(result.current.data).toBeUndefined()
@@ -167,7 +168,7 @@ describe('invalidateLedgerDerivedQueries', () => {
         kind === 'list'
           ? '/transactions/list?page=1&limit=10&account_id=account-b'
           : '/transactions/summary?account_id=account-b',
-        { method: 'GET' }
+        expect.objectContaining({ method: 'GET' })
       )
     }
   )
@@ -367,4 +368,21 @@ describe('useBookkeepingSuggestions', () => {
     await waitFor(() => expect(result.current.isError).toBe(true))
     expect(apiMocks.customFetch).toHaveBeenCalledTimes(1)
   })
+})
+
+it('loads every account-scoped page instead of truncating statement activity at 500 ledger rows', async () => {
+  apiMocks.customFetch.mockReset()
+  apiMocks.customFetch
+    .mockResolvedValueOnce({ page: 1, total: 3, transactions: [{ id: 'first' }, { id: 'second' }] })
+    .mockResolvedValueOnce({ page: 2, total: 3, transactions: [{ id: 'third' }] })
+  const { result } = renderHook(
+    () => useTransactionsList({ accountId: 'card', limit: 2, allPages: true }),
+    { wrapper: queryWrapper }
+  )
+  await waitFor(() => expect(result.current.data?.transactions).toHaveLength(3))
+  expect(apiMocks.customFetch.mock.calls.map(([url]) => url)).toEqual([
+    '/transactions/list?page=1&limit=2&account_id=card',
+    '/transactions/list?page=2&limit=2&account_id=card',
+  ])
+  expect(apiMocks.customFetch.mock.calls[1][1].signal).toBeInstanceOf(AbortSignal)
 })
