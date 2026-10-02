@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from vestry.attribution.references import model_evidence_cell
+from vestry.domain.goals import GOAL_FACTOR_CATALOG
 
 _MAX_EXECUTION_CATEGORIES = 64
 _MAX_EXECUTION_TAGS = 24
@@ -407,12 +408,14 @@ def _goal_factor_projection(
         assessment.get("observation") if isinstance(assessment, dict) else None
     )
     observation = observation if isinstance(observation, dict) else {}
+    definition = GOAL_FACTOR_CATALOG.get(str(factor.get("metric_key") or ""))
     projected: dict[str, Any] = {
         "factor_rule_id": factor.get("id"),
         "identity_key": factor.get("identity_key"),
         "metric_key": factor.get("metric_key"),
         "enabled": factor.get("enabled", True),
         "label": factor.get("label"),
+        "description": definition.description if definition else None,
         "window": factor.get("window"),
         "presentation_role": factor.get("presentation_role"),
         "health_effect": factor.get("health_effect"),
@@ -452,20 +455,13 @@ def _goal_factor_projection(
     if assessment_locator:
         references.update(
             {
-                "health": evidence_by_locator.get(f"{assessment_locator}.health"),
-                "availability": evidence_by_locator.get(
-                    f"{assessment_locator}.observation.availability"
-                ),
-                "unavailable_reason": evidence_by_locator.get(
-                    f"{assessment_locator}.observation.unavailable_reason"
-                ),
                 "actual": evidence_by_locator.get(
                     f"{assessment_locator}.observation.canonical_value"
                 ),
                 "special_state": evidence_by_locator.get(
                     f"{assessment_locator}.observation.special_state"
                 ),
-                "signed_gap": evidence_by_locator.get(
+                "signed_gap_to_healthy": evidence_by_locator.get(
                     f"{assessment_locator}.signed_gap"
                 ),
                 "normalized_margin": evidence_by_locator.get(
@@ -476,6 +472,20 @@ def _goal_factor_projection(
     projected["evidence"] = {
         name: cell for name, cell in references.items() if cell is not None
     }
+    derivation = observation.get("derivation")
+    if assessment_locator and isinstance(derivation, dict):
+        # Preserve the producer's operation with its operands. A duration alone
+        # cannot distinguish expense coverage from net-burn runway.
+        projected["derivation"] = {
+            "operation": derivation.get("operation"),
+            "expression": derivation.get("expression"),
+            "inputs": {
+                name: evidence_by_locator.get(
+                    f"{assessment_locator}.observation.derivation.inputs.{name}"
+                )
+                for name in derivation.get("inputs") or {}
+            },
+        }
     return projected
 
 
@@ -514,6 +524,9 @@ def _goal_projection(
                 evidence_by_locator=evidence_by_locator,
             )
         )
+        factors[-1]["is_weakest"] = str(factor.get("id")) == str(
+            assessment.get("weakest_factor_rule_id")
+        )
     funding_plan = definition.get("funding_plan")
     funding_plan_projection = None
     if isinstance(funding_plan, dict):
@@ -538,6 +551,9 @@ def _goal_projection(
             ),
             "as_of": funding.get("as_of"),
             "evaluator_version": funding.get("evaluator_version"),
+            "include_account_balance": evidence_by_locator.get(
+                f"{goal_locator}.funding.include_account_balance"
+            ),
             "account_id": evidence_by_locator.get(
                 f"{goal_locator}.funding.funding_account.id"
             ),
@@ -558,6 +574,12 @@ def _goal_projection(
                     ),
                     "current": evidence_by_locator.get(
                         f"{goal_locator}.funding.current_amount"
+                    ),
+                    "attributed_contributions": evidence_by_locator.get(
+                        f"{goal_locator}.funding.attributed_amount"
+                    ),
+                    "account_total_balance": evidence_by_locator.get(
+                        f"{goal_locator}.funding.funding_account.current_balance"
                     ),
                 }.items()
                 if cell is not None
@@ -587,126 +609,6 @@ def _goal_projection(
         ),
         "factors": factors,
         "funding_plan": funding_plan_projection,
-        "funding": funding_projection,
-    }
-
-
-def _goal_portfolio_projection(
-    *,
-    goal: dict[str, Any],
-    goal_locator: str,
-    evidence_by_locator: dict[str, dict[str, str]],
-) -> dict[str, Any]:
-    """Compact portfolio row; full revision detail belongs to definition read."""
-
-    definition = (
-        goal.get("definition") if isinstance(goal.get("definition"), dict) else {}
-    )
-    assessment = (
-        goal.get("assessment") if isinstance(goal.get("assessment"), dict) else {}
-    )
-    factors = [
-        factor
-        for factor in definition.get("factors") or []
-        if isinstance(factor, dict) and bool(factor.get("enabled", True))
-    ]
-    assessment_rows = [
-        factor for factor in assessment.get("factors") or [] if isinstance(factor, dict)
-    ]
-    assessment_index = {
-        str(factor.get("factor_rule_id") or ""): (index, factor)
-        for index, factor in enumerate(assessment_rows)
-    }
-    primary_rule_id = next(
-        (
-            str(factor.get("id") or "")
-            for factor in factors
-            if factor.get("presentation_role") == "primary"
-        ),
-        "",
-    )
-    weakest_rule_id = str(assessment.get("weakest_factor_rule_id") or "")
-    selected_rule_ids = tuple(
-        dict.fromkeys(
-            rule_id for rule_id in (primary_rule_id, weakest_rule_id) if rule_id
-        )
-    )
-    compact_factors: list[dict[str, Any]] = []
-    for factor in factors:
-        factor_rule_id = str(factor.get("id") or "")
-        if factor_rule_id not in selected_rule_ids:
-            continue
-        assessment_match = assessment_index.get(factor_rule_id)
-        assessment_locator = (
-            f"{goal_locator}.assessment.factors.{assessment_match[0]}"
-            if assessment_match is not None
-            else None
-        )
-        compact_factors.append(
-            {
-                "factor_rule_id": factor_rule_id,
-                "metric_key": factor.get("metric_key"),
-                "role": (
-                    "primary_and_weakest"
-                    if factor_rule_id == primary_rule_id == weakest_rule_id
-                    else ("primary" if factor_rule_id == primary_rule_id else "weakest")
-                ),
-                "health": (
-                    evidence_by_locator.get(f"{assessment_locator}.health")
-                    if assessment_locator is not None
-                    else None
-                ),
-                "availability": (
-                    evidence_by_locator.get(
-                        f"{assessment_locator}.observation.availability"
-                    )
-                    if assessment_locator is not None
-                    else None
-                ),
-            }
-        )
-
-    funding_plan = (
-        definition.get("funding_plan")
-        if isinstance(definition.get("funding_plan"), dict)
-        else None
-    )
-    funding = goal.get("funding") if isinstance(goal.get("funding"), dict) else None
-    funding_projection = None
-    if funding_plan is not None:
-        funding_projection = {
-            "currency": funding_plan.get("currency"),
-            "target_amount": evidence_by_locator.get(
-                f"{goal_locator}.definition.funding_plan.target_amount"
-            ),
-            "current_amount": (
-                evidence_by_locator.get(f"{goal_locator}.funding.current_amount")
-                if funding is not None
-                else None
-            ),
-            "status": (
-                evidence_by_locator.get(f"{goal_locator}.funding.status")
-                if funding is not None
-                else None
-            ),
-        }
-    return {
-        "goal_id": goal.get("id"),
-        "definition_revision_id": definition.get("id"),
-        "title": definition.get("title"),
-        "priority": definition.get("priority"),
-        "lifecycle_state": goal.get("lifecycle_state"),
-        "allowed_lifecycle_targets": goal.get("allowed_lifecycle_targets"),
-        "factor_monitoring": bool(factors),
-        "enabled_factor_keys": [factor.get("metric_key") for factor in factors],
-        "health": evidence_by_locator.get(f"{goal_locator}.assessment.health"),
-        "completeness": evidence_by_locator.get(
-            f"{goal_locator}.assessment.completeness"
-        ),
-        "availability": evidence_by_locator.get(
-            f"{goal_locator}.assessment.availability"
-        ),
-        "primary_and_weakest_factors": compact_factors,
         "funding": funding_projection,
     }
 
@@ -802,7 +704,7 @@ def project_goal_result_for_model(output: Any) -> Any:
             for state in ("healthy", "at_risk", "critical", "unknown")
         }
         projected["goals"] = [
-            _goal_portfolio_projection(
+            _goal_projection(
                 goal=goal,
                 goal_locator=f"goals.{index}",
                 evidence_by_locator=evidence_by_locator,
@@ -1385,10 +1287,26 @@ def project_subscriptions_for_model(output: Any) -> Any:
         subscription_id = str(item.get("id") or "").strip()
         subscriptions.append(
             {
+                # Both search and summary use the same charge evidence. Keep
+                # producer-owned state and schedule beside it: absence from a
+                # simplified amount view must not imply an active commitment.
+                **{
+                    key: value
+                    for key, value in item.items()
+                    if key
+                    not in {
+                        "id",
+                        "amount",
+                        "currency",
+                        "frequency",
+                        # These exact keys already occur in occurrence_bindings,
+                        # alongside the posted transaction identity.
+                        "posted_occurrence_keys",
+                    }
+                },
                 "subscription_id": subscription_id,
-                "name": item.get("name"),
-                "frequency": item.get("frequency"),
-                "source_url": item.get("source_url"),
+                "frequency": item.get("frequency")
+                or (item.get("schedule") or {}).get("frequency"),
                 "current_charge": index.get(
                     (
                         f"subscription:{subscription_id}",
@@ -1420,11 +1338,17 @@ def project_subscriptions_for_model(output: Any) -> Any:
             or "Recurring subscription records were retrieved from the ledger."
         ),
         "availability": "available",
-        "scope": {"active_only": output.get("active_only")},
+        "scope": output.get("query_scope")
+        or {
+            "active_only": output.get("active_only"),
+            "as_of": output.get("as_of"),
+            "query": output.get("query"),
+        },
         "count": locators.get("count"),
         "subscriptions": subscriptions,
         "frequency_currency_totals": [
             {
+                "active": total["active"],
                 "frequency": total.get("frequency"),
                 "currency": total.get("currency"),
                 "count": locators.get(f"frequency_currency_totals.{position}.count"),
@@ -1550,7 +1474,7 @@ def project_transactions_query_for_model(output: Any) -> Any:
                 ),
                 (
                     "Use a real Markdown table, never a fenced code block. "
-                    "formula_ref is for typed calculation-tool arguments."
+                    "Use ref for analysis input evidence_ref."
                 ),
             ],
         },
@@ -1560,8 +1484,19 @@ def project_transactions_query_for_model(output: Any) -> Any:
                 "journal_entry_id": item.get("journal_entry_id"),
                 "entry_kind": item.get("entry_kind"),
                 "transaction_type": item.get("transaction_type"),
+                "subscription_id": item.get("subscription_id"),
+                "subscription_name": item.get("subscription_name"),
                 "record": records.get(record_key_by_position.get(position, "")),
                 "currency": item.get("currency"),
+                **(
+                    {
+                        "reporting_amount": locators.get(
+                            f"items.{position}.reporting_amount.amount"
+                        )
+                    }
+                    if item["currency"] != item["reporting_amount"]["currency"]
+                    else {}
+                ),
                 "category": item.get("category"),
                 "category_id": item.get("category_id"),
                 "account_id": item.get("account_id"),
@@ -1912,28 +1847,10 @@ def project_upcoming_payments_for_model(output: Any) -> Any:
                 "account_name": item.get("account_name"),
                 "amount": locators.get(f"obligations.{position}.amount"),
                 "detail": {
-                    key: value
-                    for key, value in (
-                        item.get("detail_snapshot")
-                        if isinstance(item.get("detail_snapshot"), dict)
-                        else {}
-                    ).items()
-                    if key
-                    in {
-                        "frequency",
-                        "source_status",
-                        "category_id",
-                        "category_name",
-                        "category_path",
-                        "tags",
-                        "auto_post",
-                        "schedule",
-                        "source_url",
-                        "active",
-                        "statement_id",
-                        "closing_date",
-                        "amount_kind",
-                    }
+                    key: locators.get(
+                        f"obligations.{position}.detail_snapshot.{key}", value
+                    )
+                    for key, value in (item.get("detail_snapshot") or {}).items()
                 },
             }
             for position, item in enumerate(output.get("obligations") or [])

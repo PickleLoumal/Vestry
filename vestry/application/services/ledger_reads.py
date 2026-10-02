@@ -711,8 +711,16 @@ class LedgerReadService:
         date_totals: dict[tuple[str, str], Decimal] = defaultdict(lambda: Decimal("0"))
         date_counts: dict[tuple[str, str], int] = defaultdict(int)
         items = [
-            self._transaction_query_payload(tx, account_by_id=accounts)
-            for tx in page.rows
+            {
+                **self._transaction_query_payload(tx, account_by_id=accounts),
+                "reporting_amount": {
+                    "amount": format(reporting_amount, "f"),
+                    "currency": page.reporting_currency,
+                },
+            }
+            for tx, reporting_amount in zip(
+                page.rows, page.reporting_amounts, strict=True
+            )
         ]
         for item in items:
             key = (
@@ -886,6 +894,8 @@ class LedgerReadService:
             "category_id": tx.category_id,
             "category": tx.category_path or tx.category_name or tx.category,
             "tags": normalize_tags_for_api(tx.tags),
+            "subscription_id": tx.subscription_id,
+            "subscription_name": tx.subscription_name,
         }
 
     async def accounts_summary(self) -> dict[str, Any]:
@@ -953,17 +963,6 @@ class LedgerReadService:
             )
             for row in rows
         ]
-        totals: dict[tuple[str, str], Decimal] = defaultdict(lambda: Decimal("0"))
-        counts: dict[tuple[str, str], int] = defaultdict(int)
-        for row in rows:
-            frequency = str(row.get("frequency") or "").strip().lower()
-            currency = str(row.get("currency") or "").strip().upper()
-            amount = row.get("amount")
-            if not frequency or not currency or amount is None:
-                continue
-            key = (frequency, currency)
-            totals[key] += Decimal(str(amount))
-            counts[key] += 1
         return {
             "subscriptions": rows,
             "query_scope": query_scope,
@@ -972,16 +971,38 @@ class LedgerReadService:
             "active_only": active_only,
             "as_of": as_of.isoformat(),
             "duplicate_groups": self._subscription_duplicate_groups(rows),
-            "frequency_currency_totals": [
-                {
-                    "frequency": frequency,
-                    "currency": currency,
-                    "amount": float(amount),
-                    "count": counts[(frequency, currency)],
-                }
-                for (frequency, currency), amount in sorted(totals.items())
-            ],
+            "frequency_currency_totals": self.subscription_frequency_totals(rows),
         }
+
+    @staticmethod
+    def subscription_frequency_totals(
+        rows: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Aggregate the selected plans without mixing active and paused costs."""
+        totals: dict[tuple[bool, str, str], Decimal] = defaultdict(lambda: Decimal("0"))
+        counts: dict[tuple[bool, str, str], int] = defaultdict(int)
+        for row in rows:
+            frequency = str(
+                row.get("frequency") or (row.get("schedule") or {}).get("frequency")
+                or ""
+            ).strip().lower()
+            currency = str(row.get("currency") or "").strip().upper()
+            amount = row.get("amount")
+            if not frequency or not currency or amount is None:
+                continue
+            key = (row.get("active", True) is not False, frequency, currency)
+            totals[key] += Decimal(str(amount))
+            counts[key] += 1
+        return [
+            {
+                "active": active,
+                "frequency": frequency,
+                "currency": currency,
+                "amount": float(amount),
+                "count": counts[(active, frequency, currency)],
+            }
+            for (active, frequency, currency), amount in sorted(totals.items())
+        ]
 
     async def card_statement_preview(
         self,
@@ -1170,7 +1191,7 @@ class LedgerReadService:
     ) -> dict[str, Any]:
         ledger_id = await self._account_repo.resolved_ledger_id()
         scope = ObligationQueryScope.create(
-            entity_scope=f"ledger:{ledger_id}",
+            ledger_id=str(ledger_id),
             as_of=as_of,
             horizon_days=horizon_days,
             timezone=get_actor_timezone() or DEFAULT_LEDGER_TIMEZONE,
@@ -1220,28 +1241,12 @@ class LedgerReadService:
                 as_of=as_of,
                 active_only=True,
             )
-            occurrence_rows = await self._subscription_repo.list_occurrences(
-                start=date.min if scope.include_overdue else scope.horizon_start,
-                end=scope.horizon_date,
-                as_of=as_of,
-                active_only=True,
-            )
-            occurrences_by_subscription: dict[str, list[dict[str, Any]]] = defaultdict(
-                list
-            )
-            for occurrence in occurrence_rows:
-                occurrences_by_subscription[occurrence["subscription_id"]].append(
-                    occurrence
-                )
             for row in subscription_rows:
                 account_id = str(row.get("account_id") or "")
                 try:
                     obligations.extend(
                         project_subscription_obligations(
                             row,
-                            occurrences=occurrences_by_subscription.get(
-                                str(row.get("id") or ""), []
-                            ),
                             scope=scope,
                             account_name=str(
                                 account_by_id.get(account_id, {}).get("name") or ""
@@ -1368,11 +1373,10 @@ class LedgerReadService:
         today = as_of or self._today()
         items: list[dict[str, Any]] = []
 
-        for occurrence in await self._subscription_repo.list_occurrences(
+        for occurrence in await self._subscription_repo.list_payment_occurrences(
             start=start,
             end=end,
             as_of=today,
-            active_only=False,
         ):
             items.append(
                 self._payment_occurrence_payload(

@@ -142,6 +142,11 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
         summary="Ledger subscriptions",
         fail_on_unresolved_locator=True,
     ),
+    "subscription_search": ToolEvidenceConfig(
+        extractors=(extract_subscriptions_read_evidence,),
+        summary="Matching subscriptions",
+        fail_on_unresolved_locator=True,
+    ),
     "ledger_card_statement_read": ToolEvidenceConfig(
         extractors=(extract_card_statement_read_evidence,),
         summary="Card statement preview",

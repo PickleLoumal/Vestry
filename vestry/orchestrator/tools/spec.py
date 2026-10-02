@@ -105,11 +105,6 @@ from vestry.orchestrator.tools.model_projection import (
     project_transactions_query_for_model,
     project_upcoming_payments_for_model,
 )
-from vestry.orchestrator.tools_remember import (
-    REMEMBER_TOOL_NAME,
-    REMEMBER_TOOL_SCHEMA,
-    render_remember_tool_description,
-)
 from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 
 ToolHandler = Callable[..., Awaitable[Any]]
@@ -310,7 +305,10 @@ _BUDGET_TOOLS: list[dict[str, Any]] = [
             "allocations, but no spend, utilization, pace, forecast, or historical "
             "statistics. Use this before approval-gated replacement proposals; use "
             "budget_analyze_execution for current-month performance and "
-            "budget_history_read plus analysis_exec for historical fit."
+            "budget_history_read plus analysis_exec for historical fit. "
+            "All planned amounts are spending rates per calendar month, with "
+            "the selected plan month retained as their scope. Repeating "
+            "this allocation in future months is a scenario, not a saved plan."
         ),
         parameters={
             "type": "object",
@@ -420,7 +418,11 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="ledger_categories_read",
         description="Read the complete, fresh category tree with stable IDs, parent IDs, paths, income/expense types and archive state. No truncation. Use IDs from this read before proposing category changes; archived categories cannot receive new transactions.",
-        parameters={"type": "object", "properties": {"include_archived": {"type": "boolean", "default": False}}, "additionalProperties": False},
+        parameters={
+            "type": "object",
+            "properties": {"include_archived": {"type": "boolean", "default": False}},
+            "additionalProperties": False,
+        },
     ),
     _function_tool(
         name="ledger_transactions_query",
@@ -440,7 +442,12 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
             "and analysis_exec for any remaining arithmetic. It also returns an evidence-backed "
             "count of distinct calendar dates containing matches. Those are transaction "
             "activity dates—not verified meetings—and must not be reported as a meeting "
-            "count unless the user explicitly supplies that assumption."
+            "count unless the user explicitly supplies that assumption. "
+            "subscription_id identifies a ledger-linked subscription charge. "
+            "A null link means unlinked, not a one-off purchase or proof of cancellation. "
+            "Foreign-currency records include reporting_amount using the same "
+            "transaction-date FX valuation as Quant; use it to reconcile historical "
+            "totals. amount remains the original currency amount."
         ),
         parameters={
             "type": "object",
@@ -820,7 +827,9 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="quant_deep_scan",
         description=(
-            "Ledger-driven financial health scan: balance sheet, burn rate, runway, "
+            "Read the financial health scan that produces zero-income coverage and "
+            "net-burn runway, using the prior complete calendar months (default six), "
+            "excluding the current month. Includes balance sheet, burn rate, "
             "savings rate, and expense/income patterning. "
             "Derives cash-flow behavior from recorded activity—not a substitute for "
             "custom scenario analysis. Use analysis_exec with evidence-backed inputs "
@@ -833,14 +842,15 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "type": "string",
                     "enum": [str(window) for window in VALID_DEEP_SCAN_WINDOWS],
                     "default": str(DEFAULT_DEEP_SCAN_WINDOW),
-                    "description": "Look-back window (months) for cash-flow and trend inputs.",
+                    "description": "Number of prior complete calendar months; the current month is excluded.",
                 },
                 "as_of": {
                     "type": "string",
                     "format": "date",
                     "description": (
-                        "Required user-local YYYY-MM-DD analysis date. It anchors "
-                        "cash flow, balances, MTD comparisons, and scope."
+                        "Data cutoff date, YYYY-MM-DD, requested by the user. "
+                        "This is not the execution date. Use the current local date "
+                        "only if the request has no explicit cutoff."
                     ),
                 },
             },
@@ -870,8 +880,9 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "type": "string",
                     "format": "date",
                     "description": (
-                        "Required user-local YYYY-MM-DD position date. It is passed "
-                        "to the ledger query and persisted in query_scope for replay."
+                        "Data cutoff date, YYYY-MM-DD, requested by the user. "
+                        "This is not the execution date. Use the current local date "
+                        "only if the request has no explicit cutoff."
                     ),
                 },
             },
@@ -882,12 +893,14 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="quant_get_expenses",
         description=(
-            "Expense aggregation from the ledger: totals, category (or time-bucket) "
-            "breakdown, and optional period-over-period comparison. With compare_to and "
+            "Read spending totals, category breakdowns and comparisons. For a "
+            "category comparison, use compare_to in one call instead of separately "
+            "reading both periods and reconstructing the category join. With compare_to and "
             "group_by=category, returns ranked category amounts, rates, and period shares "
-            "for equal-length windows. compare_to=calendar_month additionally returns "
-            "the prior aligned calendar period, a trailing aligned monthly average, and "
-            "both changes for each category in one result. Use group_by day/week/month for spend trends; "
+            "for equal-length windows. For a single month starting on day 1, "
+            "compare_to=calendar_month returns the prior aligned calendar period, "
+            "a trailing aligned monthly average, and both changes for each category. "
+            "Use group_by day/week/month for spend trends; "
             "category for ranking. "
             "Do not use this for merchant/item-specific transaction questions like "
             "'麦当劳呢', 'how many times did I eat pizza', or 'list recent expenses'; "
@@ -900,8 +913,9 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "type": "string",
                     "format": "date",
                     "description": (
-                        "Required user-local YYYY-MM-DD cut-off. It anchors relative "
-                        "periods and is persisted in query_scope for replay."
+                        "Data cutoff date, YYYY-MM-DD, requested by the user. "
+                        "This is not the execution date. Use the current local date "
+                        "only if the request has no explicit cutoff."
                     ),
                 },
                 "period": {
@@ -927,8 +941,9 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "description": (
                         "Comparison baseline: prev_period for the immediately preceding "
                         "equal-length window, yoy for the prior-year same window, or "
-                        "calendar_month for the previous aligned calendar month plus a "
-                        "trailing aligned monthly average. "
+                        "calendar_month for a window starting on day 1 and ending "
+                        "in that same month, compared with aligned prior months. "
+                        "calendar_month does not accept multi-month or year-to-date windows. "
                         "Requires a bounded relative period or both start_date and "
                         "end_date. Omit to disable comparison."
                     ),
@@ -955,6 +970,22 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "type": "array",
                     "items": {"type": "string"},
                     "description": "Exclude these category names (case-insensitive).",
+                },
+                "min_amount": {
+                    "type": "number",
+                    "description": (
+                        "Inclusive minimum per posted flow after conversion to the "
+                        "ledger reporting currency, before grouping. Applies to both "
+                        "current and comparison periods. Omit for no lower bound."
+                    ),
+                },
+                "max_amount": {
+                    "type": "number",
+                    "description": (
+                        "Inclusive maximum per posted flow in the ledger reporting "
+                        "currency, before grouping. Applies to both current and "
+                        "comparison periods. Omit for no upper bound."
+                    ),
                 },
                 "group_by": {
                     "type": "string",
@@ -1005,7 +1036,8 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
         name="quant_get_income",
         description=(
             "Income aggregation from the ledger by source/category for a chosen window, "
-            "with ranked top contributors. Same period tokens as quant_get_expenses."
+            "with ranked top contributors. Same period tokens as quant_get_expenses. "
+            "For monthly income, expense and net totals together, use quant_get_cashflow."
         ),
         parameters={
             "type": "object",
@@ -1014,8 +1046,9 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "type": "string",
                     "format": "date",
                     "description": (
-                        "Required user-local YYYY-MM-DD cut-off. It anchors relative "
-                        "periods and is persisted in query_scope for replay."
+                        "Data cutoff date, YYYY-MM-DD, requested by the user. "
+                        "This is not the execution date. Use the current local date "
+                        "only if the request has no explicit cutoff."
                     ),
                 },
                 "period": {
@@ -1054,6 +1087,22 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "items": {"type": "string"},
                     "description": "Exclude these income category names or paths.",
                 },
+                "min_amount": {
+                    "type": "number",
+                    "description": (
+                        "Inclusive minimum per posted flow after conversion to the "
+                        "ledger reporting currency, before grouping. Applies to both "
+                        "current and comparison periods. Omit for no lower bound."
+                    ),
+                },
+                "max_amount": {
+                    "type": "number",
+                    "description": (
+                        "Inclusive maximum per posted flow in the ledger reporting "
+                        "currency, before grouping. Applies to both current and "
+                        "comparison periods. Omit for no upper bound."
+                    ),
+                },
                 "group_by": {
                     "type": "string",
                     "default": "category",
@@ -1066,10 +1115,13 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                 },
                 "top_n": {
                     "type": "integer",
-                    "minimum": 1,
+                    "minimum": 0,
                     "maximum": 50,
                     "default": 10,
-                    "description": "Maximum number of income sources to return, by amount.",
+                    "description": (
+                        "Maximum ranked income sources. Use 0 for all sources. "
+                        "Ignored for pure time-series group_by."
+                    ),
                 },
                 "category_match": {
                     "type": "string",
@@ -1094,12 +1146,22 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="quant_get_cashflow",
         description=(
-            "Consecutive monthly income, expense, and net series from the ledger for "
-            "burn trend, savings cadence, and runway-style intuition."
+            "Read monthly income, expense and net cash flow together in one call, "
+            "including each month's evidence and the window totals. Use this for "
+            "month-by-month comparisons instead of separate income/expense reads. "
+            "Select mode=complete_months to match the DeepScan window; trailing_months "
+            "includes the current month through as_of. "
+            "Use income/expense breakdown tools only when source/category detail is needed."
         ),
         parameters={
             "type": "object",
             "properties": {
+                "mode": {
+                    "type": "string",
+                    "enum": ["trailing_months", "complete_months"],
+                    "default": "trailing_months",
+                    "description": "Trailing includes the current month; complete excludes it.",
+                },
                 "months": {
                     "type": "integer",
                     "minimum": 1,
@@ -1111,8 +1173,9 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "type": "string",
                     "format": "date",
                     "description": (
-                        "Required user-local YYYY-MM-DD analysis cut-off. It anchors "
-                        "both the ledger window and persisted query_scope."
+                        "Data cutoff date, YYYY-MM-DD, requested by the user. "
+                        "This is not the execution date. Use the current local date "
+                        "only if the request has no explicit cutoff."
                     ),
                 },
             },
@@ -1419,7 +1482,16 @@ def _custom_tool_def(
                 "market_fx_rates": "3",
                 "market_macro_indicators": "2",
                 "market_quote_history": "2",
-                "goal_health_series_read": "3",
+                "goal_portfolio_read": "4",
+                "goal_definition_read": "4",
+                "goal_health_series_read": "4",
+                "quant_get_balance": "4",
+                "quant_get_cashflow": "6",
+                "quant_get_expenses": "8",
+                "quant_get_income": "7",
+                "quant_deep_scan": "8",
+                "budget_get_plan": "6",
+                "budget_analyze_execution": "3",
             }.get(name, "2" if group in {"budget", "quant"} else "1"),
             open_input_schema_paths=(),
         ),
@@ -1621,7 +1693,21 @@ def _ledger_read_tool_def(
         catalog=ToolCatalogSpec(
             namespace="ledger",
             contract_version=(
-                "3" if name == "ledger_credit_card_payment_options_read" else "2" if name in {"ledger_transactions_query", "ledger_merchant_spending_summary"} else "1"
+                "5"
+                if name == "ledger_transactions_query"
+                else "3"
+                if name
+                in {
+                    "ledger_credit_card_payment_options_read",
+                    "ledger_upcoming_payments_read",
+                }
+                else "2"
+                if name
+                in {
+                    "ledger_merchant_spending_summary",
+                    "ledger_subscriptions_read",
+                }
+                else "1"
             ),
             permission_class="read",
         ),
@@ -1677,69 +1763,6 @@ def _ask_user_question_tool_def(
     )
 
 
-def _remember_tool_def(
-    *,
-    handler: ToolHandler,
-) -> ToolDef:
-    """Build the ``remember`` ToolDef — kept inline so the description and
-    semantics live next to the other custom-tool builders.
-
-    The tool is catalogued as ``direct`` so the LLM can decide to curate a
-    memory in any turn (it does not depend on prior context retrieval),
-    and ``is_read_only=False`` because each call writes a new row into
-    ``rag_memory_curated``.
-    """
-    description = render_remember_tool_description()
-
-    def _activity_description(_context: dict[str, Any]) -> str:
-        return "Updating Memory"
-
-    def _result_summary(context: dict[str, Any]) -> str:
-        output = context.get("output")
-        if isinstance(output, dict):
-            title = output.get("title")
-            if output.get("ok") and isinstance(title, str) and title.strip():
-                return f"Saved {title.strip()}"
-            if output.get("ok") and isinstance(output.get("message"), str):
-                return output["message"]
-            if not output.get("ok") and isinstance(output.get("message"), str):
-                return f"Memory not saved — {output['message']}"
-        return "Updating Memory"
-
-    return ToolDef(
-        name=REMEMBER_TOOL_NAME,
-        input_schema=dict(REMEMBER_TOOL_SCHEMA),
-        handler=handler,
-        description_builder=description,
-        semantics=ToolSemanticsSpec(
-            requires_user_interaction=False,
-        ),
-        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
-        permissions=ToolPermissionSpec(),
-        results=ToolResultSpec(
-            persist_above_chars=None,
-            never_persist=False,
-        ),
-        display=ToolDisplaySpec(
-            user_facing_name="Remember",
-            group="memory",
-            capability_kind="action",
-            search_hint=description[:240],
-            result_kind="text",
-            activity_description=_activity_description,
-            tool_use_summary=_activity_description,
-            result_summary=_result_summary,
-        ),
-        evidence=_evidence_spec_for_tool(REMEMBER_TOOL_NAME),
-        catalog=ToolCatalogSpec(
-            namespace="memory",
-            contract_version="2",
-            permission_class="write",
-            resource_claims=_write_claim("curated_memory", "memory_type"),
-        ),
-    )
-
-
 def _proposal_tool_def(
     tool_schema: dict[str, Any],
     *,
@@ -1776,7 +1799,7 @@ def _proposal_tool_def(
             namespace="ledger",
             contract_version={
                 "propose_category_change": "2",
-                "propose_credit_card_payment": "3",
+                "propose_credit_card_payment": "4",
                 "propose_goal_definition_change": "2",
                 "propose_goal_lifecycle_transition": "2",
                 "propose_goal_funding_binding_change": "3",
@@ -1823,8 +1846,39 @@ def _proposal_lookup_tool_def(
             check_permissions=lambda _ctx: PermissionDecision.allow(),
         ),
         results=ToolResultSpec(
+            output_schema=(
+                ledger_read_tool_output_schema(name)
+                if name == "subscription_search"
+                else None
+            ),
+            validate_output=(
+                lambda payload: validate_ledger_read_tool_result(name, payload)
+            )
+            if name == "subscription_search"
+            else None,
+            materialized_output_schema=(
+                ledger_read_tool_materialized_output_schema(name)
+                if name == "subscription_search"
+                else None
+            ),
+            validate_materialized_output=(
+                lambda payload: validate_ledger_read_materialized_tool_result(
+                    name, payload
+                )
+            )
+            if name == "subscription_search"
+            else None,
             never_persist=True,
-            model_view="evidence_only" if name == "budget_get_plan" else "full",
+            model_view=(
+                "evidence_only"
+                if name in {"budget_get_plan", "subscription_search"}
+                else "full"
+            ),
+            model_projector=(
+                project_subscriptions_for_model
+                if name == "subscription_search"
+                else None
+            ),
         ),
         display=ToolDisplaySpec(
             user_facing_name=_tool_display_name(name),
@@ -1835,6 +1889,9 @@ def _proposal_lookup_tool_def(
             result_kind="text",
         ),
         evidence=_evidence_spec_for_tool(name),
+        catalog=ToolCatalogSpec(
+            contract_version="2" if name == "subscription_search" else "1"
+        ),
     )
 
 

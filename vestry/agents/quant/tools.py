@@ -10,15 +10,12 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic_core import to_jsonable_python
 
-from vestry.agents.quant.analytics import cash_flow_has_activity
 from vestry.agents.quant.models import (
     DEFAULT_DEEP_SCAN_WINDOW,
     DeepScanWindow,
-    QuantReport,
+    FinancialStructure,
     validate_deep_scan_window,
 )
-from vestry.agents.quant.reports import build_report
-from vestry.domain.financial_metrics import RunwayMetric, calculate_burn_statistics
 from vestry.domain.health import DataHealthReport
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.cashflow_windows import (
@@ -26,7 +23,6 @@ from vestry.ledger.cashflow_windows import (
     CashFlowWindow,
     CashFlowWindowMode,
 )
-from vestry.ledger.currencies import quantize_currency_amount
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.orchestrator.runtime_context import get_runtime_user_id
@@ -69,10 +65,6 @@ def _health_to_dict(health: DataHealthReport) -> dict[str, Any]:
     return dataclasses.asdict(health)
 
 
-def _flow_breakdown_has_source_activity(result: dict[str, Any]) -> bool:
-    return int(result["source_transaction_count"]) > 0
-
-
 # Fixed, number-free base phrases per tool kind. These become the model-visible
 # summary once these tools are projected to evidence-only, so they must contain
 # no visible quantities under the attribution parser.
@@ -83,40 +75,6 @@ _SUMMARY_TEXT_BASE: dict[str, str] = {
     "income": "Income breakdown by source retrieved from the ledger.",
     "cashflow": "Monthly cash flow series retrieved from the ledger.",
 }
-
-
-def _build_light_report(
-    *,
-    reporting_currency: str,
-    expenses: list[dict[str, Any]] | None = None,
-    incomes: list[dict[str, Any]] | None = None,
-    cash_flow: list[dict[str, Any]] | None = None,
-    net_worth: dict[str, Any] | None = None,
-    tx_count: int = 0,
-    meta: dict[str, Any] | None = None,
-) -> QuantReport:
-    rows = cash_flow or []
-    report = build_report(
-        expenses=expenses or [],
-        incomes=incomes or [],
-        cash_flow=rows,
-        burn_stats=calculate_burn_statistics(
-            [
-                max(
-                    -_required_financial_float(row, "net", context="cash-flow row"),
-                    0.0,
-                )
-                for row in rows
-            ]
-        ),
-        runway=RunwayMetric.unavailable(),
-        tx_count=tx_count,
-        reporting_currency=reporting_currency,
-        net_worth=net_worth,
-    )
-    if meta:
-        report.meta.update(meta)
-    return report
 
 
 def _annotate_deep_scan_report_dict(
@@ -220,8 +178,15 @@ async def quant_get_balance_impl(
         else agent.sql_repo.get_net_worth()
     )
     raw_financial_structure = net_worth.get("financial_structure")
+    currency = _required_currency(
+        net_worth.get("reporting_currency"), context="ledger reporting"
+    )
     financial_structure = (
-        raw_financial_structure if isinstance(raw_financial_structure, dict) else {}
+        FinancialStructure.model_validate(raw_financial_structure)
+        .in_reporting_currency(currency)
+        .model_dump(mode="json", exclude_unset=True)
+        if isinstance(raw_financial_structure, dict)
+        else {}
     )
     required_balance_fields = ("total_assets", "total_liabilities", "net_worth")
     missing_fields = [
@@ -236,23 +201,14 @@ async def quant_get_balance_impl(
         "total_liabilities": net_worth.get("total_liabilities"),
         "net_worth": net_worth.get("net_worth"),
         "liquid_assets": financial_structure.get("liquid_assets"),
-        "currency": _required_currency(
-            net_worth.get("reporting_currency"), context="ledger reporting"
-        ),
+        "currency": currency,
     }
     if isinstance(raw_financial_structure, dict):
         balance_summary["financial_structure"] = financial_structure
     if include_breakdown:
         balance_summary["assets_breakdown"] = net_worth.get("assets_breakdown", [])
 
-    report = _build_light_report(
-        reporting_currency=balance_summary["currency"],
-        net_worth=net_worth if not missing_fields else None,
-        tx_count=0,
-        meta={"query_type": "balance"},
-    )
     return {
-        "report": report.model_dump(mode="json"),
         "health": _health_to_dict(
             DataHealthReport.partial(
                 available=["ledger_sql"],
@@ -307,8 +263,6 @@ async def quant_get_expenses_impl(
         category_match=category_match,
         category_view=category_view,
     )
-    currency = _required_currency(result.get("currency"), context="expense breakdown")
-
     calendar_window: CalendarMonthComparisonWindow | None = None
     if compare_categories and (compare_to or "").strip().lower() == "calendar_month":
         current_start = str(result.get("start_date") or "").strip()
@@ -374,7 +328,6 @@ async def quant_get_expenses_impl(
                 previous=previous.get("categories"),
                 trailing=trailing_results if calendar_window is not None else None,
                 limit=top_n,
-                currency=currency,
             )
             comparison["categories"] = category_comparison
             if calendar_window is not None:
@@ -382,32 +335,19 @@ async def quant_get_expenses_impl(
                     Decimal(str(item.get("total_expense") or 0))
                     for item in trailing_results
                 ]
-                trailing_average = quantize_currency_amount(
-                    sum(trailing_totals, Decimal("0")) / Decimal(len(trailing_totals)),
-                    currency,
+                trailing_average = sum(trailing_totals, Decimal("0")) / Decimal(
+                    len(trailing_totals)
                 )
                 current_total = Decimal(str(result.get("total_expense") or 0))
                 previous_total = trailing_totals[0]
-                change_from_previous = quantize_currency_amount(
-                    current_total - previous_total,
-                    currency,
-                )
-                change_from_average = quantize_currency_amount(
-                    current_total - trailing_average,
-                    currency,
-                )
+                change_from_previous = current_total - previous_total
+                change_from_average = current_total - trailing_average
                 comparison.update(
                     {
-                        "prev_total": float(previous_total),
-                        "change_amount": float(change_from_previous),
+                        "prev_total": previous_total,
+                        "change_amount": change_from_previous,
                         "change_pct": (
-                            float(
-                                (
-                                    change_from_previous
-                                    / previous_total
-                                    * Decimal("100")
-                                ).quantize(Decimal("0.01"))
-                            )
+                            change_from_previous / previous_total * Decimal("100")
                             if previous_total > 0
                             else None
                         ),
@@ -419,16 +359,10 @@ async def quant_get_expenses_impl(
                         ),
                         "alignment": calendar_window.alignment,
                         "trailing_months": len(trailing_results),
-                        "trailing_average": float(trailing_average),
-                        "change_from_trailing_average": float(change_from_average),
+                        "trailing_average": trailing_average,
+                        "change_from_trailing_average": change_from_average,
                         "change_from_trailing_average_pct": (
-                            float(
-                                (
-                                    change_from_average
-                                    / trailing_average
-                                    * Decimal("100")
-                                ).quantize(Decimal("0.01"))
-                            )
+                            change_from_average / trailing_average * Decimal("100")
                             if trailing_average > 0
                             else None
                         ),
@@ -437,7 +371,7 @@ async def quant_get_expenses_impl(
                             {
                                 "start_date": window_start,
                                 "end_date": window_end,
-                                "amount": float(total),
+                                "amount": total,
                             }
                             for (window_start, window_end), total in zip(
                                 comparison_windows,
@@ -483,47 +417,9 @@ async def quant_get_expenses_impl(
                 for item in category_comparison
             ]
 
-    expenses = [
-        {
-            "category_id": item.get("category_id"),
-            "root_category_id": item.get("root_category_id"),
-            "name": str(item["name"]),
-            "path": str(item.get("path") or item["name"]),
-            "amount": _required_financial_float(
-                item, "amount", context="expense category"
-            ),
-            "currency": currency,
-            "category_view": str(item.get("category_view") or "full_path"),
-        }
-        for item in result.get("categories", [])
-    ]
-
-    meta: dict[str, Any] = {
-        "query_type": "expense_breakdown",
-        "period": result.get("period", period),
-        "total_expense": _required_financial_float(
-            result, "total_expense", context="expense breakdown"
-        ),
-        "group_by": group_by,
-    }
-    if result.get("comparison"):
-        meta["comparison"] = result["comparison"]
-    if result.get("trend"):
-        meta["has_trend"] = True
-
-    report = _build_light_report(
-        reporting_currency=currency,
-        expenses=expenses,
-        tx_count=int(result["matched_transaction_count"]),
-        meta=meta,
-    )
     return {
-        "report": report.model_dump(mode="json"),
-        "health": _health_to_dict(
-            DataHealthReport.healthy()
-            if _flow_breakdown_has_source_activity(result)
-            else DataHealthReport.empty()
-        ),
+        # A successful aggregate query is available even when its count is zero.
+        "health": _health_to_dict(DataHealthReport.healthy()),
         "expense_breakdown": result,
         "summary_text": _SUMMARY_TEXT_BASE["expenses"],
     }
@@ -535,7 +431,6 @@ def _category_period_comparison(
     previous: Any,
     trailing: list[dict[str, Any]] | None = None,
     limit: int,
-    currency: str = "HKD",
 ) -> list[dict[str, Any]]:
     """Join two producer category snapshots and calculate exact deltas."""
 
@@ -572,9 +467,7 @@ def _category_period_comparison(
         previous_percentage = Decimal(str(previous_row.get("percentage") or 0))
         change_amount = current_amount - previous_amount
         change_percentage = (
-            ((change_amount / previous_amount) * Decimal("100")).quantize(
-                Decimal("0.01")
-            )
+            change_amount / previous_amount * Decimal("100")
             if previous_amount > 0
             else None
         )
@@ -584,39 +477,29 @@ def _category_period_comparison(
             "name": str(descriptor.get("name") or identity),
             "path": str(descriptor.get("path") or descriptor.get("name") or identity),
             "category_view": str(descriptor.get("category_view") or "full_path"),
-            "current_amount": float(current_amount),
-            "previous_amount": float(previous_amount),
-            "change_amount": float(change_amount),
-            "change_pct": (
-                float(change_percentage) if change_percentage is not None else None
-            ),
-            "current_percentage": float(current_percentage),
-            "previous_percentage": float(previous_percentage),
-            "share_change_points": float(current_percentage - previous_percentage),
+            "current_amount": current_amount,
+            "previous_amount": previous_amount,
+            "change_amount": change_amount,
+            "change_pct": change_percentage,
+            "current_percentage": current_percentage,
+            "previous_percentage": previous_percentage,
+            "share_change_points": current_percentage - previous_percentage,
         }
         if trailing_rows:
             period_amounts = [
                 Decimal(str(rows.get(identity, {}).get("amount") or 0))
                 for rows in trailing_rows
             ]
-            trailing_average = quantize_currency_amount(
-                sum(period_amounts, Decimal("0")) / Decimal(len(period_amounts)),
-                currency,
+            trailing_average = sum(period_amounts, Decimal("0")) / Decimal(
+                len(period_amounts)
             )
-            change_from_average = quantize_currency_amount(
-                current_amount - trailing_average,
-                currency,
-            )
+            change_from_average = current_amount - trailing_average
             comparison.update(
                 {
-                    "trailing_average": float(trailing_average),
-                    "change_from_trailing_average": float(change_from_average),
+                    "trailing_average": trailing_average,
+                    "change_from_trailing_average": change_from_average,
                     "change_from_trailing_average_pct": (
-                        float(
-                            (
-                                change_from_average / trailing_average * Decimal("100")
-                            ).quantize(Decimal("0.01"))
-                        )
+                        change_from_average / trailing_average * Decimal("100")
                         if trailing_average > 0
                         else None
                     ),
@@ -624,7 +507,7 @@ def _category_period_comparison(
                         {
                             "start_date": str(item.get("start_date") or ""),
                             "end_date": str(item.get("end_date") or ""),
-                            "amount": float(amount),
+                            "amount": amount,
                         }
                         for item, amount in zip(
                             trailing or [],
@@ -681,40 +564,9 @@ async def quant_get_income_impl(
         category_match=category_match,
         category_view=category_view,
     )
-    currency = _required_currency(result.get("currency"), context="income breakdown")
-    incomes = [
-        {
-            "category_id": item.get("category_id"),
-            "root_category_id": item.get("root_category_id"),
-            "name": str(item["name"]),
-            "path": str(item.get("path") or item["name"]),
-            "amount": _required_financial_float(
-                item, "amount", context="income source"
-            ),
-            "currency": currency,
-            "category_view": str(item.get("category_view") or "full_path"),
-        }
-        for item in result.get("sources", [])
-    ]
-    report = _build_light_report(
-        reporting_currency=currency,
-        incomes=incomes,
-        tx_count=int(result["matched_transaction_count"]),
-        meta={
-            "query_type": "income_breakdown",
-            "period": result.get("period", period),
-            "total_income": _required_financial_float(
-                result, "total_income", context="income breakdown"
-            ),
-        },
-    )
+    _required_currency(result.get("currency"), context="income breakdown")
     return {
-        "report": report.model_dump(mode="json"),
-        "health": _health_to_dict(
-            DataHealthReport.healthy()
-            if _flow_breakdown_has_source_activity(result)
-            else DataHealthReport.empty()
-        ),
+        "health": _health_to_dict(DataHealthReport.healthy()),
         "income_breakdown": result,
         "summary_text": _SUMMARY_TEXT_BASE["income"],
     }
@@ -724,12 +576,13 @@ async def quant_get_cashflow_impl(
     agent: QuantAgent,
     months: int = 6,
     as_of: str | date | None = None,
+    mode: str = CashFlowWindowMode.TRAILING_MONTHS,
 ) -> dict[str, Any]:
     analysis_date = (
         date.fromisoformat(as_of) if isinstance(as_of, str) else as_of
     ) or ledger_business_date()
     window = CashFlowWindow.resolve(
-        mode=CashFlowWindowMode.TRAILING_MONTHS,
+        mode=mode,
         months=months,
         as_of=analysis_date,
     )
@@ -737,16 +590,6 @@ async def quant_get_cashflow_impl(
     reporting_currency = _required_currency(
         await agent.sql_repo.get_reporting_currency(),
         context="ledger reporting",
-    )
-    report = _build_light_report(
-        reporting_currency=reporting_currency,
-        cash_flow=cash_flow,
-        tx_count=sum(int(item["transaction_count"]) for item in cash_flow),
-        meta={
-            "query_type": "cashflow",
-            "months": months,
-            "cash_flow_window": window.metadata(),
-        },
     )
     income_total = sum(
         Decimal(str(item.get("income") or 0))
@@ -759,18 +602,25 @@ async def quant_get_cashflow_impl(
         if isinstance(item, dict)
     )
     return {
-        "report": report.model_dump(mode="json"),
         "health": _health_to_dict(
-            DataHealthReport.healthy()
-            if cash_flow_has_activity(cash_flow)
-            else DataHealthReport.empty()
+            DataHealthReport.healthy() if cash_flow else DataHealthReport.empty()
         ),
         "cash_flow": cash_flow,
         "cash_flow_summary": {
-            "income_total": float(income_total),
-            "expense_total": float(expense_total),
-            "net_total": float(income_total - expense_total),
+            "income_total": income_total,
+            "expense_total": expense_total,
+            "net_total": income_total - expense_total,
             "month_count": len(cash_flow),
+            "monthly_average": {
+                metric: format(total / len(cash_flow), "f")
+                for metric, total in (
+                    ("income", income_total),
+                    ("expense", expense_total),
+                    ("net", income_total - expense_total),
+                )
+            }
+            if cash_flow
+            else None,
         },
         "cash_flow_window": window.metadata(),
         "reporting_currency": reporting_currency,

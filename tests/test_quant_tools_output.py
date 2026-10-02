@@ -1,15 +1,67 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
 from vestry.agents.ledger.evidence import extract_budget_history_evidence
+from vestry.agents.quant.balance_evidence import extract_balance_evidence
+from vestry.agents.quant.evidence import extract_quant_evidence
 from vestry.agents.quant.models import BurnRate, QuantMetrics, QuantReport
 from vestry.agents.quant.tools import quant_deep_scan_impl
 from vestry.application.services.budget_history import BudgetCategoryHistoryService
+from vestry.attribution.source_locator import resolve_source_locator_context
 from vestry.domain.financial_metrics import RunwayMetric, RunwayState
 from vestry.runtime.contracts import ToolResultEvent
+
+
+@pytest.mark.parametrize("kind", ["income", "expense"])
+def test_requested_daily_series_keeps_every_returned_period(kind):
+    list_key = "sources" if kind == "income" else "categories"
+    payload = {
+        f"{kind}_breakdown": {
+            "currency": "HKD",
+            "period": "2026-07-01_to_2026-07-31",
+            "start_date": "2026-07-01",
+            "end_date": "2026-07-31",
+            f"total_{kind}": "31",
+            "filters": {"group_by": "day"},
+            list_key: [],
+            "trend": [
+                {"period": f"2026-07-{day:02}", "amount": "1"}
+                for day in range(1, 32)
+            ],
+        }
+    }
+    observations = extract_quant_evidence(payload)
+    by_locator = {item.locator: item for item in observations}
+    for index in range(31):
+        item = by_locator[f"{kind}_breakdown.trend.{index}.amount"]
+        assert item.numeric_value == Decimal("1")
+        assert item.temporal_scope == f"2026-07-{index + 1:02}"
+
+
+def test_requested_cashflow_window_keeps_its_oldest_month():
+    payload = {
+        "reporting_currency": "HKD",
+        "cash_flow": [
+            {
+                "period": f"{2026 - index // 12}-{12 - index % 12:02}",
+                "income": "2",
+                "expense": "1",
+                "net": "1",
+            }
+            for index in range(36)
+        ],
+    }
+    by_locator = {
+        item.locator: item for item in extract_quant_evidence(payload)
+    }
+    for index in range(36):
+        assert by_locator[f"cash_flow.{index}.income"].numeric_value == Decimal("2")
+        assert by_locator[f"cash_flow.{index}.expense"].numeric_value == Decimal("1")
+        assert by_locator[f"cash_flow.{index}.net"].numeric_value == Decimal("1")
 
 
 class _StubAgent:
@@ -77,7 +129,7 @@ async def test_quant_deep_scan_impl_emits_canonical_metric_summary_and_scope() -
     assert result["report"]["meta"]["cash_flow_months"] == 6
     assert result["metric_summary"]["net_burn_runway_months"] == 6.7
     assert result["metric_summary"]["net_burn_runway_state"] == "finite"
-    assert result["metric_summary"]["monthly_net_burn"] == 3_000.0
+    assert result["metric_summary"]["monthly_net_burn"] == "3000.0"
 
 
 @pytest.mark.asyncio
@@ -99,6 +151,12 @@ async def test_quant_deep_scan_impl_returns_json_safe_tool_event_payload() -> No
         call_id="call_quant_json",
         tool_name="quant_deep_scan",
         status="success",
+        outcome={
+            "kind": "succeeded",
+            "execution_state": "completed",
+            "side_effect_state": "none",
+            "response_action": "continue",
+        },
         output=result,
     )
 
@@ -167,3 +225,42 @@ async def test_budget_history_read_preserves_raw_complete_month_snapshot() -> No
         "budget_history.categories.0.monthly_amounts.2026-06",
         "budget_history.categories.0.monthly_amounts.2026-07",
     ]
+
+
+def test_deep_scan_preserves_balance_fields_at_their_actual_snapshot_locators():
+    position = {
+        'net_worth': '170.22', 'total_assets': '200.22',
+        'total_liabilities': '30.00', 'reporting_currency': 'HKD',
+        'financial_structure': {
+            'liquid_assets': '115.10', 'cash_assets': '0',
+            'installment_commitments': '21.00',
+        },
+    }
+    payload = {
+        'report': {
+            'metrics': {'net_worth': position}, 'meta': {'query_type': 'deep_scan'},
+        },
+        'query_scope': {'as_of': '2026-09-28', 'reporting_currency': 'HKD'},
+        'health': {'status': 'healthy'},
+    }
+    scan = {e.label: e for e in extract_quant_evidence(payload) if e.group == 'balance'}
+    direct = {e.label: e for e in extract_balance_evidence({
+        'balance': position, 'query_scope': payload['query_scope'],
+    })}
+    assert set(scan) == set(direct) == {
+        'Net Worth', 'Total Assets', 'Total Liabilities',
+        'Liquid Assets', 'Cash Assets', 'Outstanding installments (all due dates)',
+    }
+    for label, observation in scan.items():
+        assert observation.numeric_value == direct[label].numeric_value
+        assert observation.temporal_scope == '2026-09-28'
+        assert observation.currency == 'HKD'
+        assert observation.locator.startswith('report.metrics.net_worth.')
+        actual = resolve_source_locator_context(payload, observation.locator).value
+        assert Decimal(str(actual)) == observation.numeric_value
+    assert scan['Cash Assets'].numeric_value == 0
+    payload['report']['meta']['query_type'] = 'cashflow'
+    assert not any(e.group == 'balance' for e in extract_quant_evidence(payload))
+    payload['report']['meta']['query_type'] = 'deep_scan'
+    payload['health']['status'] = 'unavailable'
+    assert extract_quant_evidence(payload) == []

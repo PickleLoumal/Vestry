@@ -66,14 +66,13 @@ def _add_currency_evidence(
             "kind": kind,
             "label": label,
             "numeric_value": numeric,
-            "display_value": _fmt_currency(numeric, currency),
+            "display_value": _fmt_currency(numeric, currency, per_unit=per_unit),
             "unit": "currency",
             "currency": currency,
             "scope": "user_financial",
             "locator": locator,
             "api_endpoint": api_endpoint,
             "calculation_method": calculation_method,
-            "confidence": 1.0,
             "group": group,
             "metadata": metadata,
             "temporal_scope": temporal_scope,
@@ -124,7 +123,6 @@ def _add_scalar_evidence(
             "locator": locator,
             "api_endpoint": api_endpoint,
             "calculation_method": calculation_method,
-            "confidence": 1.0,
             "group": group,
             "metadata": metadata,
             "derivation": derivation,
@@ -173,7 +171,6 @@ def _add_literal_evidence(
             "locator": locator,
             "api_endpoint": api_endpoint,
             "calculation_method": calculation_method,
-            "confidence": 1.0,
             "group": group,
             "metadata": metadata,
             "raw_fields": raw_fields,
@@ -280,21 +277,6 @@ def _upcoming_query_scope(payload: dict[str, Any]) -> dict[str, Any]:
         if query_scope.get(key) in (None, "") and payload.get(key) not in (None, ""):
             query_scope[key] = payload.get(key)
     return query_scope
-
-
-def _upcoming_scope_payload(query_scope: dict[str, Any]) -> dict[str, Any]:
-    return {
-        key: query_scope.get(key)
-        for key in (
-            "entity_scope",
-            "as_of",
-            "horizon_start",
-            "horizon_date",
-            "timezone",
-            "include_overdue",
-            "source_types",
-        )
-    }
 
 
 def _upcoming_scope_fingerprint(
@@ -522,7 +504,8 @@ def extract_bookkeeping_defaults_evidence(
             ),
             temporal_scope=str(item.get("date") or "").strip() or None,
             entity_scope=f"transaction:{transaction_id}",
-            measure="transaction_amount",
+            measure="cash_flow_amount",
+            metric_id="transaction_amount",
             raw_fields=item,
         )
 
@@ -759,9 +742,31 @@ def extract_transactions_query_evidence(
             ),
             temporal_scope=tx_date or None,
             entity_scope=transaction_entity_id,
-            measure="transaction_amount",
+            measure="cash_flow_amount",
+            metric_id="transaction_amount",
             raw_fields=item,
         )
+
+        reporting = item["reporting_amount"]
+        if reporting["currency"] != currency:
+            _add_currency_evidence(
+                rows,
+                label=f"{label} in reporting currency",
+                value=reporting["amount"],
+                currency=reporting["currency"],
+                locator=f"items.{idx}.reporting_amount.amount",
+                api_endpoint="tool:ledger_transactions_query",
+                calculation_method=(
+                    "Canonical transaction-date FX valuation used by Quant"
+                ),
+                group="transaction_query_items",
+                metadata={**metadata, "currency": reporting["currency"]},
+                temporal_scope=tx_date or None,
+                entity_scope=transaction_entity_id,
+                measure="cash_flow_amount",
+                metric_id="transaction_reporting_amount",
+                raw_fields=item,
+            )
 
     for total_idx, total in enumerate(payload.get("returned_date_totals") or []):
         if not isinstance(total, dict):
@@ -821,7 +826,7 @@ def extract_transactions_query_evidence(
             temporal_scope=transaction_date,
             entity_scope=aggregate_entity,
             aggregation="sum",
-            measure="transaction_amount",
+            measure="cash_flow_amount",
             metric_id="transaction_date_amount_total",
             derivation=derivation,
         )
@@ -909,7 +914,7 @@ def extract_transactions_query_evidence(
             temporal_scope=period,
             entity_scope=aggregate_entity,
             aggregation="sum",
-            measure="transaction_amount",
+            measure="cash_flow_amount",
             metric_id="transaction_amount_total",
             derivation=derivation,
         )
@@ -1095,7 +1100,15 @@ def extract_subscriptions_read_evidence(
         name = _safe_name(subscription.get("name"), "Subscription")
         currency = str(subscription.get("currency") or "")
         subscription_id = str(subscription.get("id") or "").strip()
-        frequency = str(subscription.get("frequency") or "").strip().lower()
+        frequency = (
+            str(
+                subscription.get("frequency")
+                or (subscription.get("schedule") or {}).get("frequency")
+                or ""
+            )
+            .strip()
+            .lower()
+        )
         _add_currency_evidence(
             rows,
             label=f"{name} subscription amount",
@@ -1126,14 +1139,24 @@ def extract_subscriptions_read_evidence(
             continue
         frequency = str(total.get("frequency") or "").strip().lower()
         currency = str(total.get("currency") or "").strip().upper()
+        active = total["active"]
+        state = "active" if active else "paused"
         input_locators = tuple(
             f"subscriptions.{subscription_idx}.amount"
             for subscription_idx, subscription in enumerate(
                 payload.get("subscriptions") or []
             )
             if isinstance(subscription, dict)
-            and str(subscription.get("frequency") or "").strip().lower() == frequency
+            and str(
+                subscription.get("frequency")
+                or (subscription.get("schedule") or {}).get("frequency")
+                or ""
+            )
+            .strip()
+            .lower()
+            == frequency
             and str(subscription.get("currency") or "").strip().upper() == currency
+            and (subscription.get("active", True) is not False) == active
             and _coerce_decimal(subscription.get("amount")) is not None
         )
         derivation = (
@@ -1149,13 +1172,13 @@ def extract_subscriptions_read_evidence(
         )
         _add_currency_evidence(
             rows,
-            label=f"{frequency.title()} subscription total ({currency})",
+            label=f"{state.title()} {frequency} subscription total ({currency})",
             value=total.get("amount"),
             currency=currency,
             locator=f"frequency_currency_totals.{idx}.amount",
             api_endpoint="GET /subscriptions/read-summary",
             calculation_method=(
-                "Sum of recurring subscription charges by cadence and currency"
+                "Sum of ledger plan charges by active state, cadence and currency"
             ),
             group="subscription_summary",
             kind="derived",
@@ -1165,9 +1188,10 @@ def extract_subscriptions_read_evidence(
                     "currency": currency,
                     "subscription_count": total.get("count"),
                     "active_only": payload.get("active_only"),
+                    "active": active,
                 }
             ),
-            entity_scope=f"subscriptions:{frequency}:{currency}",
+            entity_scope=f"subscriptions:{state}:{frequency}:{currency}",
             aggregation="sum",
             per_unit=cadence_units.get(frequency),
             measure="cash_flow_amount",
@@ -1178,14 +1202,14 @@ def extract_subscriptions_read_evidence(
         if _coerce_decimal(total_count) is not None:
             _add_scalar_evidence(
                 rows,
-                label=(f"{frequency.title()} subscription count ({currency})"),
+                label=(f"{state.title()} {frequency} subscription count ({currency})"),
                 value=total_count,
                 display_value=str(total_count),
                 unit="count",
                 locator=f"frequency_currency_totals.{idx}.count",
                 api_endpoint="GET /subscriptions/read-summary",
                 calculation_method=(
-                    "Count of recurring subscriptions by cadence and currency"
+                    "Count of ledger plans by active state, cadence and currency"
                 ),
                 group="subscription_summary",
                 metadata=_clean_metadata(
@@ -1193,9 +1217,10 @@ def extract_subscriptions_read_evidence(
                         "frequency": frequency,
                         "currency": currency,
                         "active_only": payload.get("active_only"),
+                        "active": active,
                     }
                 ),
-                entity_scope=f"subscriptions:{frequency}:{currency}",
+                entity_scope=f"subscriptions:{state}:{frequency}:{currency}",
                 measure="subscription_count",
             )
 
@@ -1522,7 +1547,7 @@ def extract_upcoming_payments_read_evidence(
             metadata=_clean_metadata(
                 {
                     "query_scope_fingerprint": query_scope_fingerprint,
-                    "scope_payload": _upcoming_scope_payload(query_scope),
+                    "scope_payload": canonical_scope_payload(query_scope),
                 }
             ),
             temporal_scope=query_temporal_scope,
@@ -1603,7 +1628,7 @@ def extract_upcoming_payments_read_evidence(
                     "query_scope_fingerprint": scope_fingerprint,
                     "scope_fingerprint": scope_fingerprint,
                     "scope_kind": "obligation_query",
-                    "scope_payload": _upcoming_scope_payload(query_scope),
+                    "scope_payload": canonical_scope_payload(query_scope),
                     "as_of": query_scope.get("as_of"),
                     "horizon_date": query_scope.get("horizon_date"),
                     "timezone": query_scope.get("timezone"),
@@ -1663,6 +1688,64 @@ def extract_upcoming_payments_read_evidence(
             raw_fields=obligation,
         )
 
+        # The source contract owns these quantities, not just the next payment.
+        # Keep them individually attributable instead of burying them in metadata.
+        money_fields = {
+            "total_amount",
+            "original_amount",
+            "fee_per_period",
+            "settlement_remaining_due",
+            "remaining_due",
+            "statement_balance",
+            "minimum_payment_due",
+            "paid_amount",
+        }
+        count_fields = {
+            "payment_number",
+            "installments_total",
+            "installments_paid",
+            "remaining_payments",
+        }
+        for field, value in detail.items():
+            if field not in money_fields | count_fields:
+                continue
+            numeric = _coerce_decimal(value)
+            if numeric is None:
+                continue
+            is_money = field in money_fields
+            currency = str(obligation.get("currency") or "") if is_money else None
+            rows.append(
+                {
+                    "source": "ledger",
+                    "kind": "metric",
+                    "label": f"{name}: {field.replace('_', ' ')}",
+                    "numeric_value": numeric,
+                    "display_value": _fmt_currency(numeric, currency)
+                    if is_money
+                    else str(value),
+                    "unit": "currency" if is_money else "count",
+                    "currency": currency,
+                    "scope": "user_financial",
+                    "locator": f"obligations.{idx}.detail_snapshot.{field}",
+                    "api_endpoint": "GET /ledgers/upcoming-payments",
+                    "calculation_method": "Recorded payment contract detail",
+                    "group": "upcoming_payments",
+                    "measure": field,
+                    "temporal_scope": query_scope.get("as_of"),
+                    "entity_scope": f"{source_type}:{source_id}",
+                    "raw_fields": obligation,
+                    "metadata": {
+                        "source_type": source_type,
+                        "source_id": source_id,
+                        "source_record_key": source_record_key,
+                        "occurrence_key": occurrence_key,
+                        "raw_fields_binding": "source_record",
+                        "scope_payload": canonical_scope_payload(query_scope),
+                        "scope_fingerprint": scope_fingerprint,
+                    },
+                }
+            )
+
     for idx, total in enumerate(payload.get("source_currency_totals") or []):
         if not isinstance(total, dict):
             continue
@@ -1710,7 +1793,7 @@ def extract_upcoming_payments_read_evidence(
                     "query_scope_fingerprint": query_scope_fingerprint,
                     "scope_fingerprint": query_scope_fingerprint,
                     "scope_kind": "obligation_query",
-                    "scope_payload": _upcoming_scope_payload(query_scope),
+                    "scope_payload": canonical_scope_payload(query_scope),
                     "as_of": query_scope.get("as_of"),
                     "horizon_date": query_scope.get("horizon_date"),
                     "timezone": query_scope.get("timezone"),
@@ -1744,6 +1827,7 @@ def extract_upcoming_payments_read_evidence(
                         "source_type": source_type,
                         "currency": currency,
                         "query_scope_fingerprint": query_scope_fingerprint,
+                        "scope_payload": canonical_scope_payload(query_scope),
                     }
                 ),
                 temporal_scope=query_temporal_scope,
@@ -1970,6 +2054,8 @@ def extract_merchant_spending_summary_evidence(
 
 def extract_budget_plan_evidence(
     payload: dict[str, Any],
+    *,
+    monthly_allocations: bool = False,
 ) -> list[EvidenceObservation]:
     """Expose complete as-of budget execution as attributable evidence."""
 
@@ -1996,7 +2082,6 @@ def extract_budget_plan_evidence(
                 "display_value": "Unavailable",
                 "locator": "availability",
                 "scope": "user_financial",
-                "confidence": 1.0,
                 "temporal_scope": str(payload.get("month") or "").strip() or None,
                 "entity_scope": (
                     f"ledger:{payload['ledger_id']}"
@@ -2059,6 +2144,7 @@ def extract_budget_plan_evidence(
             temporal_scope=month or None,
             entity_scope="budget_plan",
             measure="cash_flow_amount",
+            per_unit="month" if monthly_allocations else None,
         )
 
     for key, label in (
@@ -2128,6 +2214,7 @@ def extract_budget_plan_evidence(
         expression="x0 - x1",
         input_keys=("total_amount", "allocated_amount"),
         calculation_method="Monthly budget - allocated category budget",
+        per_unit="month" if monthly_allocations else None,
     )
     add_derived_currency(
         key="remaining",
@@ -2249,7 +2336,6 @@ def extract_budget_plan_evidence(
                     "locator": locator("pace/eta_date"),
                     "api_endpoint": "GET /budgets/plan",
                     "calculation_method": "Budget pace projection",
-                    "confidence": 1.0,
                     "group": "budget_plan_pace",
                     "metadata": metric_metadata("eta_date"),
                     "temporal_scope": month or None,
@@ -2351,6 +2437,7 @@ def extract_budget_plan_evidence(
                     temporal_scope=month or None,
                     entity_scope=entity_scope,
                     measure="cash_flow_amount",
+                    per_unit="month" if monthly_allocations else None,
                 )
 
             allocated = _coerce_decimal(item.get("allocated_amount"))
@@ -2706,7 +2793,9 @@ def extract_budget_plan_definition_evidence(
         if isinstance(tags, list)
         else []
     )
-    return extract_budget_plan_evidence(definition)
+    # An authored plan defines spending per calendar month, for totals and each
+    # allocation alike. Execution evidence keeps actual period amounts instead.
+    return extract_budget_plan_evidence(definition, monthly_allocations=True)
 
 
 __all__ = [

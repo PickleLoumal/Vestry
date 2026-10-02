@@ -82,10 +82,10 @@ def build_report(
     # Convert dicts to Pydantic models
 
     burn_rate_model = BurnRate(
-        mean=_money(burn_stats["mean"], reporting_currency),
-        median=_money(burn_stats["median"], reporting_currency),
-        std=_money(burn_stats["std"], reporting_currency),
-        mad=_money(burn_stats["mad"], reporting_currency),
+        mean=burn_stats["mean"],
+        median=burn_stats["median"],
+        std=burn_stats["std"],
+        mad=burn_stats["mad"],
     )
 
     cash_flow_models = [
@@ -107,6 +107,7 @@ def build_report(
             raise RuntimeError("net worth reporting currency changed")
         items = [
             AssetBreakdownItem(
+                account_id=item.get("account_id"),
                 name=str(item["name"]),
                 value=_money(item["value"], reporting_currency),
                 allocation=float(item["allocation"]),
@@ -117,43 +118,9 @@ def build_report(
         # Build financial_structure if present
         financial_structure = None
         if "financial_structure" in net_worth:
-            structure = net_worth["financial_structure"]
-            coverage = structure["liquidity_coverage"]
-            financial_structure = FinancialStructure(
-                liquidity_coverage={
-                    "state": coverage["state"],
-                    "months": coverage["months"],
-                    "liquid_assets": (
-                        _money(coverage["liquid_assets"], reporting_currency)
-                        if coverage["liquid_assets"] is not None
-                        else None
-                    ),
-                    "average_monthly_expense": (
-                        _money(coverage["average_monthly_expense"], reporting_currency)
-                        if coverage["average_monthly_expense"] is not None
-                        else None
-                    ),
-                    "reason": coverage.get("reason"),
-                },
-                mortgage_debt=(
-                    _money(structure["mortgage_debt"], reporting_currency)
-                    if structure["mortgage_debt"] is not None
-                    else None
-                ),
-                other_debt=(
-                    _money(structure["other_debt"], reporting_currency)
-                    if structure["other_debt"] is not None
-                    else None
-                ),
-                installment_commitments=_money(
-                    structure["installment_commitments"], reporting_currency
-                ),
-                liquid_assets=(
-                    _money(structure["liquid_assets"], reporting_currency)
-                    if structure["liquid_assets"] is not None
-                    else None
-                ),
-            )
+            financial_structure = FinancialStructure.model_validate(
+                net_worth["financial_structure"]
+            ).in_reporting_currency(reporting_currency)
 
         net_worth_model = NetWorth(
             total_assets=_money(net_worth["total_assets"], reporting_currency),
@@ -166,33 +133,19 @@ def build_report(
             financial_structure=financial_structure,
         )
 
-    # Calculate averages
+    # Averages are calculation inputs, not posted monetary amounts. Preserve
+    # fractional minor units; only the evidence/UI presentation rounds them.
     avg_inc = (
-        _money(
-            sum(Decimal(str(c.income)) for c in cash_flow_models)
-            / len(cash_flow_models),
-            reporting_currency,
-        )
-        if cash_flow_models
-        else 0.0
+        sum(Decimal(str(c["income"])) for c in cash_flow) / len(cash_flow)
+        if cash_flow
+        else Decimal(0)
     )
     avg_exp = (
-        _money(
-            sum(Decimal(str(c.expense)) for c in cash_flow_models)
-            / len(cash_flow_models),
-            reporting_currency,
-        )
-        if cash_flow_models
-        else 0.0
+        sum(Decimal(str(c["expense"])) for c in cash_flow) / len(cash_flow)
+        if cash_flow
+        else Decimal(0)
     )
-    avg_net = (
-        _money(
-            sum(Decimal(str(c.net)) for c in cash_flow_models) / len(cash_flow_models),
-            reporting_currency,
-        )
-        if cash_flow_models
-        else 0.0
-    )
+    avg_net = avg_inc - avg_exp if cash_flow else Decimal(0)
     savings_rate = SavingsRate.from_flows(net=avg_net, income=avg_inc)
 
     expense_overview_model: ExpenseOverviewOneMonth | None = None
@@ -377,19 +330,9 @@ def build_report(
         )
     top_expenses = summaries[: len(expenses[:10])]
     income_summary = summaries[len(expenses[:10]) :]
-    published_runway = RunwayMetric(
-        months=runway.months,
-        state=runway.state,
-        monthly_net_burn=(
-            quantize_currency_amount(runway.monthly_net_burn, reporting_currency)
-            if runway.monthly_net_burn is not None
-            else None
-        ),
-    )
-
     metrics = QuantMetrics(
         burn_rate=burn_rate_model,
-        survival_runway=published_runway,
+        survival_runway=runway,
         cash_flow=cash_flow_models,
         top_expenses=top_expenses,
         income_summary=income_summary,

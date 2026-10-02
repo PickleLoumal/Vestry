@@ -29,7 +29,9 @@ async def test_category_guard_accepts_parent_category(
     class FakeSession:
         async def get(self, _model: object, entity_id: uuid.UUID) -> object:
             assert entity_id == category_id
-            return SimpleNamespace(ledger_id=ledger_id, type="expense")
+            return SimpleNamespace(
+                ledger_id=ledger_id, type="expense", archived_at=None
+            )
 
     @asynccontextmanager
     async def fake_session_scope():
@@ -304,11 +306,8 @@ def test_credit_card_payment_proposal_contract_requires_authoritative_ids() -> N
     } <= required
     assert "propose_credit_card_payment" in handlers
     assert "ledger_credit_card_payment_options_read" in tool["description"]
-    assert "approved payment as authoritative" in tool["description"]
-    assert (
-        "balance correction for the variance"
-        in tool["parameters"]["properties"]["over_under_decision"]["description"]
-    )
+    assert "Partial payments leave the unpaid remainder" in tool["description"]
+    assert "over_under_decision" not in tool["parameters"]["properties"]
 
 
 def test_account_reconciliation_proposal_contract_uses_server_owned_snapshot() -> None:
@@ -557,7 +556,7 @@ async def test_credit_card_payment_proposal_freezes_idempotent_approval_payload(
 
 
 @pytest.mark.asyncio
-async def test_credit_card_payment_proposal_requires_explicit_underpayment_policy(
+async def test_credit_card_proposal_accepts_partial_payment_without_extra_policy(
     monkeypatch,
 ) -> None:
     from vestry.agents.ledger import tools as ledger_tools
@@ -582,20 +581,19 @@ async def test_credit_card_payment_proposal_requires_explicit_underpayment_polic
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
-    with pytest.raises(ValueError, match="Underpayment requires"):
-        await handlers["propose_credit_card_payment"](
-            {
-                "account_id": "card-1",
-                "statement_id": "statement-1",
-                "as_of": "2026-06-10",
-                "scope_fingerprint": _payment_options_scope()["scope_fingerprint"],
-                "mode": "minimum",
-                "funding_account_id": "cash-1",
-                "payment_date": "2026-06-10",
-            },
-            session_id="session-card-payment",
-            actor="dev-token",
-        )
+    await handlers["propose_credit_card_payment"](
+        {
+            "account_id": "card-1",
+            "statement_id": "statement-1",
+            "as_of": "2026-06-10",
+            "scope_fingerprint": _payment_options_scope()["scope_fingerprint"],
+            "mode": "minimum",
+            "funding_account_id": "cash-1",
+            "payment_date": "2026-06-10",
+        },
+        session_id="session-card-payment",
+        actor="dev-token",
+    )
 
 
 @pytest.mark.asyncio
@@ -632,7 +630,7 @@ async def test_credit_card_payment_executor_rechecks_finalized_and_preserves_key
         summary="",
         item_summary="Pay statement",
         payload={
-            "action_contract_ref": "propose_credit_card_payment@3",
+            "action_contract_ref": "propose_credit_card_payment@4",
             "account_id": "card-1",
             "statement_id": "statement-1",
             "mode": "full",
@@ -642,7 +640,6 @@ async def test_credit_card_payment_executor_rechecks_finalized_and_preserves_key
             "card_currency": "HKD",
             "funding_currency": "HKD",
             "funding_balance": "5000.00",
-            "over_under_decision": None,
             "payment_date": "2026-06-10",
             "idempotency_key": "proposal:credit-card-payment:stable-key",
             "approved_payment_amount": "900.00",
@@ -662,7 +659,6 @@ async def test_credit_card_payment_executor_rechecks_finalized_and_preserves_key
             "custom_amount": None,
             "funding_account_id": "cash-1",
             "funding_amount": None,
-            "decision": None,
             "payment_date": date(2026, 6, 10),
             "idempotency_key": "proposal:credit-card-payment:stable-key",
             "approved_payment_amount": Decimal("900.00"),
@@ -790,6 +786,9 @@ async def test_subscription_search_matches_source_url_case_insensitively(
     from vestry.application.services.proposals_store import InMemoryProposalStore
 
     class FakeSubscriptionRepository:
+        async def resolved_ledger_id(self) -> str:
+            return "ledger-test"
+
         async def list(
             self, *, as_of: date, active_only: bool = True
         ) -> list[dict[str, object]]:
@@ -839,6 +838,9 @@ async def test_subscription_search_matches_source_url_fuzzily(
     from vestry.application.services.proposals_store import InMemoryProposalStore
 
     class FakeSubscriptionRepository:
+        async def resolved_ledger_id(self) -> str:
+            return "ledger-test"
+
         async def list(
             self, *, as_of: date, active_only: bool = True
         ) -> list[dict[str, object]]:
@@ -888,6 +890,9 @@ async def test_subscription_search_matches_name_fuzzily(
     from vestry.application.services.proposals_store import InMemoryProposalStore
 
     class FakeSubscriptionRepository:
+        async def resolved_ledger_id(self) -> str:
+            return "ledger-test"
+
         async def list(
             self, *, as_of: date, active_only: bool = True
         ) -> list[dict[str, object]]:
@@ -953,6 +958,9 @@ async def test_subscription_search_matches_cjk_names(
     from vestry.application.services.proposals_store import InMemoryProposalStore
 
     class FakeSubscriptionRepository:
+        async def resolved_ledger_id(self) -> str:
+            return "ledger-test"
+
         async def list(
             self, *, as_of: date, active_only: bool = True
         ) -> list[dict[str, object]]:
@@ -1064,6 +1072,9 @@ async def test_subscription_search_rejects_short_weak_queries(
     from vestry.application.services.proposals_store import InMemoryProposalStore
 
     class FakeSubscriptionRepository:
+        async def resolved_ledger_id(self) -> str:
+            return "ledger-test"
+
         async def list(
             self, *, as_of: date, active_only: bool = True
         ) -> list[dict[str, object]]:
@@ -1125,6 +1136,9 @@ async def test_subscription_search_matches_stronger_product_name_query(
     from vestry.application.services.proposals_store import InMemoryProposalStore
 
     class FakeSubscriptionRepository:
+        async def resolved_ledger_id(self) -> str:
+            return "ledger-test"
+
         async def list(
             self, *, as_of: date, active_only: bool = True
         ) -> list[dict[str, object]]:
@@ -1176,6 +1190,9 @@ async def test_subscription_search_can_include_paused_rows(
     calls: list[bool] = []
 
     class FakeSubscriptionRepository:
+        async def resolved_ledger_id(self) -> str:
+            return "ledger-test"
+
         async def list(
             self, *, as_of: date, active_only: bool = True
         ) -> list[dict[str, object]]:
@@ -1234,6 +1251,9 @@ async def test_subscription_search_default_includes_paused_rows(
     calls: list[bool] = []
 
     class FakeSubscriptionRepository:
+        async def resolved_ledger_id(self) -> str:
+            return "ledger-test"
+
         async def list(
             self, *, as_of: date, active_only: bool = True
         ) -> list[dict[str, object]]:

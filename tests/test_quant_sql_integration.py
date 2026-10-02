@@ -59,7 +59,6 @@ def mock_sql_repo():
         "assets_breakdown": [],
         "reporting_currency": "HKD",
         "financial_structure": {
-            "operational_net_worth": 1000000,
             "liquid_assets": 1000000,
             "liquidity_coverage": {
                 "state": "available",
@@ -68,11 +67,9 @@ def mock_sql_repo():
                 "average_monthly_expense": 20000,
                 "reason": None,
             },
-            "debt_quality_score": 100,
             "mortgage_debt": 0,
             "other_debt": 0,
             "installment_commitments": 0,
-            "diagnosis_tags": [],
         },
     }
     repo.get_monthly_cashflow.return_value = [
@@ -140,7 +137,6 @@ async def test_deep_scan_reads_the_canonical_ledger_repository(mock_sql_repo):
 @pytest.mark.asyncio
 async def test_deep_scan_unknown_liquidity_retains_net_worth_and_flows(mock_sql_repo):
     mock_sql_repo.get_net_worth.return_value["financial_structure"] = {
-        "operational_net_worth": 1000000,
         "liquid_assets": None,
         "liquidity_coverage": {
             "state": "unavailable",
@@ -149,11 +145,9 @@ async def test_deep_scan_unknown_liquidity_retains_net_worth_and_flows(mock_sql_
             "average_monthly_expense": 20000,
             "reason": "missing_liquidity_data",
         },
-        "debt_quality_score": 100,
         "mortgage_debt": 0,
         "other_debt": 0,
-            "installment_commitments": 0,
-        "diagnosis_tags": [],
+        "installment_commitments": 0,
     }
     agent = _quant_agent()
     agent.sql_repo = mock_sql_repo
@@ -164,7 +158,7 @@ async def test_deep_scan_unknown_liquidity_retains_net_worth_and_flows(mock_sql_
     structure = report.metrics.net_worth.financial_structure
     assert structure.liquid_assets is None
     assert structure.liquidity_coverage.liquid_assets is None
-    assert structure.liquidity_coverage.state.value == "unavailable"
+    assert structure.liquidity_coverage.state == "unavailable"
 
 
 @pytest.mark.asyncio

@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, model_validator
 
-from vestry.agents.quant.models import QuantReport
+from vestry.agents.quant.models import (
+    AssetBreakdownItem,
+    FinancialStructure,
+    QuantReport,
+)
 from vestry.application.services.financial_tool_contract import (
     FinancialToolResultEnvelope,
     FiniteNumber,
@@ -41,34 +44,9 @@ class QuantCashFlowSummary(StrictFinancialModel):
     net_total: FiniteNumber
     month_count: int = Field(ge=0)
 
-
-class QuantLiquidityCoverage(StrictFinancialModel):
-    state: Literal["available", "unavailable", "not_applicable"]
-    months: FiniteNumber | None
-    liquid_assets: FiniteNumber | None = None
-    average_monthly_expense: FiniteNumber | None = None
-    reason: str | None = None
-
-
-class QuantFinancialStructure(StrictFinancialModel):
-    liquid_assets: FiniteNumber | None
-    liquidity_coverage: QuantLiquidityCoverage | None = None
-    mortgage_debt: FiniteNumber | None = None
-    other_debt: FiniteNumber | None = None
-    installment_commitments: FiniteNumber = 0
-
-    @field_validator("installment_commitments")
-    @classmethod
-    def validate_installment_commitments(cls, value: FiniteNumber) -> FiniteNumber:
-        if Decimal(str(value)) < 0:
-            raise ValueError("installment commitments cannot be negative")
-        return value
-
-
-class QuantAssetBreakdown(StrictFinancialModel):
-    name: str
-    value: FiniteNumber
-    allocation: FiniteNumber
+    monthly_average: dict[Literal["income", "expense", "net"], FiniteNumber] | None = (
+        None
+    )
 
 
 class QuantBalance(StrictFinancialModel):
@@ -77,8 +55,8 @@ class QuantBalance(StrictFinancialModel):
     net_worth: FiniteNumber | None
     liquid_assets: FiniteNumber | None
     currency: str = Field(pattern=r"^[A-Z]{3}$")
-    assets_breakdown: list[QuantAssetBreakdown] = Field(default_factory=list)
-    financial_structure: QuantFinancialStructure | None = None
+    assets_breakdown: list[AssetBreakdownItem] = Field(default_factory=list)
+    financial_structure: FinancialStructure | None = None
 
 
 class QuantBreakdownFilters(StrictFinancialModel):

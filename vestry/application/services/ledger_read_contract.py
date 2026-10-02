@@ -20,6 +20,7 @@ from vestry.application.services.category_tools import CategoryTreeResponse
 from vestry.attribution.scope import scope_fingerprint as compute_scope_fingerprint
 from vestry.domain.financial_metrics import assert_finite_numbers
 from vestry.presentation.schemas.accounts import CardNetwork, normalize_card_last4
+from vestry.presentation.schemas.subscriptions import SubscriptionResponse
 
 
 def _exact_decimal_from_json(value: Any) -> Any:
@@ -320,6 +321,7 @@ class LedgerSubscriptionDuplicateGroup(BaseModel):
 class LedgerSubscriptionFrequencyTotal(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
+    active: bool
     frequency: str
     currency: str
     amount: float
@@ -373,6 +375,20 @@ class LedgerSubscriptionsReadResponse(BaseModel):
         if self.count != len(self.subscriptions):
             raise ValueError("subscription count does not match subscriptions")
         return self
+
+
+class SubscriptionSearchScope(LedgerSubscriptionQueryScope):
+    query: str
+
+
+class SubscriptionSearchResponse(LedgerSubscriptionsReadResponse):
+    # Search retains the versioned schedule needed by the existing edit flow.
+    # Summary and search share count, scope and evidence semantics.
+    subscriptions: list[SubscriptionResponse]
+    query_scope: SubscriptionSearchScope
+    duplicate_groups: list[LedgerSubscriptionDuplicateGroup] = Field(
+        default_factory=list
+    )
 
 
 class LedgerCardStatementForecast(BaseModel):
@@ -609,6 +625,7 @@ LedgerUpcomingPaymentItem = Annotated[
 class LedgerObligationQueryScope(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
+    ledger_id: str
     entity_scope: str
     as_of: str
     horizon_start: str
@@ -712,6 +729,7 @@ _LEDGER_READ_TOOL_MODELS: dict[str, type[BaseModel]] = {
     "ledger_accounts_read": LedgerAccountsReadResponse,
     "ledger_merchant_spending_summary": LedgerMerchantSpendingSummaryResponse,
     "ledger_subscriptions_read": LedgerSubscriptionsReadResponse,
+    "subscription_search": SubscriptionSearchResponse,
     "ledger_card_statement_read": LedgerCardStatementReadResponse,
     "ledger_credit_card_payment_options_read": (
         LedgerCreditCardPaymentOptionsReadResponse

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from decimal import Decimal
+
 import pytest
 
 from vestry.agents.quant.reports import build_report
@@ -120,16 +122,21 @@ def test_build_report_quantizes_reporting_currency_money() -> None:
 
     assert report.metrics.cash_flow[0].income == 10.123
     assert report.metrics.cash_flow[0].expense == 2.346
-    assert report.metrics.avg_monthly_income == 10.123
-    assert report.metrics.avg_monthly_expense == 2.346
-    assert report.metrics.burn_rate.mean == 1.235
+    assert report.metrics.avg_monthly_income == Decimal("10.1234")
+    assert report.metrics.avg_monthly_expense == Decimal("2.3455")
+    assert report.metrics.avg_monthly_net_flow == Decimal("7.7779")
+    assert report.metrics.burn_rate.mean == 1.2345
     assert report.metrics.net_worth is not None
     assert report.metrics.net_worth.total_assets == 100.001
     assert report.metrics.net_worth.financial_structure is not None
     assert report.metrics.net_worth.financial_structure.other_debt == 20.001
+    # A monthly rate is not a posted monetary amount: rounding it before
+    # multiplying by a duration changes the resulting reserve requirement.
+    coverage = report.metrics.net_worth.financial_structure.liquidity_coverage
+    assert Decimal(str(coverage.average_monthly_expense)) * 6 == Decimal("120.003")
     assert (
         report.model_dump(mode="json")["metrics"]["survival_runway"]["monthly_net_burn"]
-        == 2.346
+        == "2.3455"
     )
     assert report.metrics.expense_chart_averages is not None
     assert report.metrics.expense_chart_averages.one_month_daily == 0.556
