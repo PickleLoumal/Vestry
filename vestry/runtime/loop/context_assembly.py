@@ -243,7 +243,7 @@ def _provider_safe_tool_item_indexes(
     A block is one or more contiguous function calls followed by exactly one
     contiguous output for each call in call order. A role message or malformed
     tool item is a hard boundary; accepting a pair across it would produce an
-    invalid Chat Completions/Gemini projection.
+    invalid tool-history projection.
     """
 
     valid_indexes: set[int] = set()
@@ -261,6 +261,12 @@ def _provider_safe_tool_item_indexes(
             "function_call",
             "function_call_output",
         }:
+            if (
+                cursor > start
+                and items[cursor].get("type") == "function_call"
+                and items[cursor - 1].get("type") == "function_call_output"
+            ):
+                break
             cursor += 1
         block = items[start:cursor]
 
@@ -599,11 +605,14 @@ def _validated_response_items_for_run(
         if isinstance(item, ModelResponseItem) and item.role == "user"
     ]
     has_canonical_envelope = (
-        len(user_items) == 1
+        bool(user_items)
         and bool(response_items)
         and response_items[0] is user_items[0]
-        and len(final_items) == 1
-        and response_items[-1] is final_items[0]
+        and (
+            (len(final_items) == 1 and response_items[-1] is final_items[0])
+            if completed
+            else not final_items
+        )
     )
     if not has_canonical_envelope:
         logger.warning(
@@ -613,9 +622,18 @@ def _validated_response_items_for_run(
             user_message_count=len(user_items),
         )
         return None
-    if final_items[0].content != canonical_answer:
+    if completed and final_items[0].content != canonical_answer:
         logger.warning("chat_run_events_answer_document_mismatch", run_id=run_id)
         return None
+
+    if checkpoint_prefix and any(
+        isinstance(item, ModelResponseItem)
+        and item.role == "user"
+        and item.content == user_items[0].content
+        for item in replacement
+    ):
+        # The active request is already present in the installed window.
+        response_items = response_items[1:]
 
     provider_items = provider_input_from_response_items(response_items)
     safe_tool_indexes = _provider_safe_tool_item_indexes(provider_items)
@@ -647,7 +665,9 @@ def _validated_response_items_for_run(
     )
 
 
-def _run_grouped_response_items(records: Sequence[Any]) -> list[_CommittedRun]:
+def _run_grouped_response_items(
+    records: Sequence[Any], *, checkpoint: ContextCheckpointItem | None = None
+) -> list[_CommittedRun]:
     grouped: dict[str, list[Any]] = {}
     order: list[str] = []
     for record in records:
@@ -661,7 +681,9 @@ def _run_grouped_response_items(records: Sequence[Any]) -> list[_CommittedRun]:
     for run_id in order:
         if not run_id:
             continue
-        committed = _validated_response_items_for_run(run_id, grouped[run_id])
+        committed = _validated_response_items_for_run(
+            run_id, grouped[run_id], checkpoint=checkpoint
+        )
         if committed is not None:
             runs.append(committed)
     return runs
@@ -787,7 +809,10 @@ def _rollout_response_items(
         start = index + 1
 
     replay_records = records[start:]
-    committed_runs = _run_grouped_response_items(replay_records)
+    committed_runs = _run_grouped_response_items(
+        replay_records,
+        checkpoint=latest_checkpoint[1] if latest_checkpoint is not None else None,
+    )
     latest_run_id = committed_runs[-1].run_id if committed_runs else None
     suffix: list[ModelRolloutItem] = []
     for run in committed_runs:

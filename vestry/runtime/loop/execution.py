@@ -432,12 +432,10 @@ def _context_checkpoint_capsule(
         compaction_request_tokens=request_tokens,
         input_tokens_after=replacement_input_tokens,
         reserved_output_tokens=policy.reserved_output_tokens,
-        rewritten_tool_outputs=(
-            projection.rewritten_tool_outputs if projection is not None else 0
-        ),
-        omitted_tool_output_bytes=(
-            projection.omitted_tool_output_bytes if projection is not None else 0
-        ),
+        # Retain the persisted capsule schema for existing checkpoints. Local
+        # Codex compaction never rewrites tool outputs before summarization.
+        rewritten_tool_outputs=0,
+        omitted_tool_output_bytes=0,
         removed_history_groups=(
             projection.removed_history_groups if projection is not None else 0
         ),
@@ -1661,23 +1659,19 @@ def _frontier_canonical_initial_context(
     initial_context = [{"role": "system", "content": system_prompt}]
     if evidence_catalog:
         initial_context.append({"role": "system", "content": evidence_catalog})
-    if tool_runtime_state is None or not tool_runtime_state.discovered_capabilities:
+    if tool_runtime_state is None:
+        return initial_context
+    grants = reconcile_discovery_grants(
+        runtime_state=tool_runtime_state, registry=registry
+    )
+    if not grants:
         return initial_context
     discovered_results: list[dict[str, Any]] = []
     for grant in sorted(
-        tool_runtime_state.discovered_capabilities.values(),
+        grants,
         key=lambda item: item.tool_ref,
     ):
-        validated_grant = validated_discovery_grant(
-            raw_grant=grant.to_dict(),
-            registry=registry,
-            discovered_at_turn=grant.discovered_at_turn,
-        )
-        if validated_grant is None:
-            raise ValueError(
-                "discovered capability no longer matches the canonical catalog"
-            )
-        tool_def = registry.resolve_ref(validated_grant.tool_ref)
+        tool_def = registry.resolve_ref(grant.tool_ref)
         if tool_def is None:
             raise ValueError("discovered capability has no canonical definition")
         discovered_results.append(tool_search_result_payload(tool_def))
@@ -1713,9 +1707,13 @@ def _transcript_compaction_plan(
     transcript_store: CompactionTranscriptStore,
     system_prompt: str,
     evidence_catalog: str,
+    developer_context: tuple[dict[str, Any], ...] = (),
     policy: ContextCompactionPolicy,
 ) -> _TranscriptCompactionPlan:
-    summarization_prefix = [{"role": "system", "content": system_prompt}]
+    summarization_prefix = [
+        {"role": "system", "content": system_prompt},
+        *developer_context,
+    ]
     summarization_input = [
         *summarization_prefix,
         {"role": "user", "content": SUMMARIZATION_PROMPT},
@@ -1731,6 +1729,7 @@ def _transcript_compaction_plan(
     provider_input = (
         ContextAssembler(
             system_prompt=system_prompt,
+            developer_context=developer_context,
             query=context.request.query,
             transcript_store=transcript_store,
             include_web_search_calls=(
@@ -1742,10 +1741,11 @@ def _transcript_compaction_plan(
     )
     if evidence_catalog:
         provider_input.insert(1, {"role": "system", "content": evidence_catalog})
-    history_start = 2 if evidence_catalog else 1
+    history_start = (2 if evidence_catalog else 1) + len(developer_context)
     history_end = -1 if context.request.query else len(provider_input)
     fixed_provider_input = [
         {"role": "system", "content": system_prompt},
+        *developer_context,
         *(
             [{"role": "system", "content": evidence_catalog}]
             if evidence_catalog
@@ -1780,10 +1780,12 @@ def _compacted_transcript_provider_input(
     messages: Iterable[Mapping[str, Any]],
     system_prompt: str,
     evidence_catalog: str,
+    developer_context: tuple[dict[str, Any], ...] = (),
 ) -> list[dict[str, Any]]:
     provider_input = (
         ContextAssembler(
             system_prompt=system_prompt,
+            developer_context=developer_context,
             query=context.request.query,
             transcript_store=MessageTranscriptStore(
                 messages=tuple(dict(message) for message in messages)
@@ -1904,7 +1906,6 @@ def _resume_admitted_tool_names(
 def _admitted_tool_names(
     *,
     turn_context: TurnContextSnapshot,
-    request: ToolPoolRequest,
     available_names: tuple[str, ...],
     resume: _ResumeDirective,
 ) -> tuple[str, ...]:
@@ -3325,10 +3326,12 @@ class AgentTurnExecutor:
                         tool_runtime_state=tool_runtime_state,
                         publish_compaction_activity=activity.compaction,
                     )
-                ) if durable_frontier is not None else None,
-                planning_gate_binding=(
-                    lambda: mission_planning_gate.binding
-                ) if mission_planning_gate is not None else None,
+                )
+                if durable_frontier is not None
+                else None,
+                planning_gate_binding=(lambda: mission_planning_gate.binding)
+                if mission_planning_gate is not None
+                else None,
                 block_final_until_planning_complete=mission_planning_gate is not None,
                 **_provider_invocation_options(
                     context=context, turn_context=admitted.turn_context
@@ -3360,20 +3363,26 @@ class AgentTurnExecutor:
             final_chart = None
             try:
                 async for chart in compose_answer(
-                    request="\n\n".join([
-                        context.request.query,
-                        *(model_message_text(item["content"])
-                          for item in collected.rollout_response_items
-                          if item.get("role") == "user"
-                          and item.get("client_user_message_id")),
-                    ]),
+                    request="\n\n".join(
+                        [
+                            context.request.query,
+                            *(
+                                model_message_text(item["content"])
+                                for item in collected.rollout_response_items
+                                if item.get("role") == "user"
+                                and item.get("client_user_message_id")
+                            ),
+                        ]
+                    ),
                     answer=draft_markdown,
                     as_of=admitted.turn_context.business_date,
                     snapshot=attribution_run.freeze(),
                     previous_artifact=previous,
                 ):
                     if chart.content.data["status"] == "composing":
-                        context.emitter.emit(ArtifactEvent, node="answer", artifact=chart)
+                        context.emitter.emit(
+                            ArtifactEvent, node="answer", artifact=chart
+                        )
                     else:
                         final_chart = chart
             except TypeSafeError as exc:
@@ -3445,12 +3454,6 @@ class AgentTurnExecutor:
             evidence_snapshot,
             evidence_ids=evidence_ids,
         )
-        canonical_initial_context = _frontier_canonical_initial_context(
-            system_prompt=system_prompt,
-            evidence_catalog=evidence_catalog,
-            tool_runtime_state=tool_runtime_state,
-            registry=self._tool_registry.registry,
-        )
         exact_provider_input = normalize_codex_provider_history(
             [
                 *[dict(item) for item in loop_state.compaction_initial_input],
@@ -3458,9 +3461,23 @@ class AgentTurnExecutor:
                 *pending_input,
             ]
         )
+        summarization_prefix = [
+            item
+            for item in exact_provider_input
+            if item.get("role") in {"system", "developer"}
+        ]
+        if not summarization_prefix:
+            summarization_prefix = [{"role": "system", "content": system_prompt}]
         replacement_source_messages = [
             dict(item)
-            for item in (*rollout_input, *pending_input)
+            for item in (
+                *loop_state.compaction_initial_input,
+                *(
+                    item.model_dump(mode="json", exclude_none=True)
+                    for item in response_items
+                ),
+                *pending_input,
+            )
             if not (
                 item.get("role") == "user"
                 and item.get("content") == context.request.query
@@ -3488,9 +3505,10 @@ class AgentTurnExecutor:
         )
         compactor = ContextCompactor(
             policy=policy,
-            summarizer=lambda messages: self._summarize_intent_frontier(
+            summarizer=lambda messages: self._summarize_for_compaction(
                 context=context,
-                messages=messages,
+                messages=[*summarization_prefix, *messages],
+                usage_scenario="intent_frontier_compaction",
                 provider_model=state.provider_model,
             ),
         )
@@ -3505,7 +3523,11 @@ class AgentTurnExecutor:
             on_started: Callable[[CompactionInputProjection], None],
         ) -> ContextCompactionResult:
             return await compactor.compact_if_needed(
-                exact_provider_input,
+                [
+                    item
+                    for item in exact_provider_input
+                    if item.get("role") not in {"system", "developer"}
+                ],
                 provider_input=exact_provider_input,
                 replacement_source_messages=replacement_source_messages,
                 reported_active_context_tokens=state.active_context_tokens,
@@ -3513,16 +3535,38 @@ class AgentTurnExecutor:
                 token_limit_scope=AutoCompactTokenLimitScope.BODY_AFTER_PREFIX,
                 run_id=context.request.run_id,
                 on_compaction_started=on_started,
+                summarization_prefix=summarization_prefix,
             )
 
         result = await attempt.run(compact)
         if result.checkpoint is None:
             return None
 
+        canonical_initial_context = _frontier_canonical_initial_context(
+            system_prompt=system_prompt,
+            evidence_catalog=evidence_catalog,
+            tool_runtime_state=tool_runtime_state,
+            registry=self._tool_registry.registry,
+        )
         replacement_history = list(result.checkpoint.replacement_history)
         if context.request.query:
-            canonical_initial_context.append(
-                {"role": "user", "content": context.request.query}
+            # Keep the exact active request before its accepted steers, after
+            # older user history. It is not part of the initial system context.
+            active_index = next(
+                (
+                    i
+                    for i, item in enumerate(replacement_history)
+                    if item.role == "user" and item.run_id == context.request.run_id
+                ),
+                len(replacement_history) - 1,
+            )
+            replacement_history.insert(
+                active_index,
+                response_item_from_message(
+                    role="user",
+                    content=context.request.query,
+                    run_id=context.request.run_id,
+                ),
             )
         canonical_context_items = [
             response_item_from_message(
@@ -3577,22 +3621,6 @@ class AgentTurnExecutor:
             prefill_input_tokens=replacement_budget.estimated_tokens,
         )
 
-    async def _summarize_intent_frontier(
-        self,
-        *,
-        context: TurnExecutionContext,
-        messages: list[dict[str, Any]],
-        provider_model: str,
-    ) -> str:
-        """Summarize completed work without becoming the canonical state."""
-
-        return await self._summarize_for_compaction(
-            context=context,
-            messages=messages,
-            usage_scenario="intent_frontier_compaction",
-            provider_model=provider_model,
-        )
-
     async def _compact_transcript_if_needed(
         self,
         *,
@@ -3601,6 +3629,7 @@ class AgentTurnExecutor:
         session_id: str | None,
         system_prompt: str,
         evidence_catalog: str = "",
+        developer_context: tuple[dict[str, Any], ...] = (),
         attribution_snapshot: AttributionRunSnapshot,
         evidence_ids: Iterable[str],
         tool_snapshot_id: str,
@@ -3627,14 +3656,15 @@ class AgentTurnExecutor:
             transcript_store=transcript_store,
             system_prompt=system_prompt,
             evidence_catalog=evidence_catalog,
+            developer_context=developer_context,
             policy=policy,
         )
         compactor = ContextCompactor(
             policy=policy,
-            summarizer=lambda messages: self._summarize_context_for_compaction(
+            summarizer=lambda messages: self._summarize_for_compaction(
                 context=context,
-                messages=messages,
-                system_prompt=system_prompt,
+                messages=[*plan.summarization_prefix, *messages],
+                usage_scenario="context_compaction",
             ),
         )
         attempt = _CompactionAttempt(
@@ -3666,6 +3696,7 @@ class AgentTurnExecutor:
             messages=result.messages,
             system_prompt=system_prompt,
             evidence_catalog=evidence_catalog,
+            developer_context=developer_context,
         )
         replacement_budget = estimate_provider_input_budget(compacted_provider_input)
         if replacement_budget.estimated_tokens >= policy.max_prompt_tokens:
@@ -3736,22 +3767,6 @@ class AgentTurnExecutor:
             messages=tuple(dict(message) for message in result.messages)
         )
 
-    async def _summarize_context_for_compaction(
-        self,
-        *,
-        context: TurnExecutionContext,
-        messages: list[dict[str, Any]],
-        system_prompt: str,
-    ) -> str:
-        return await self._summarize_for_compaction(
-            context=context,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                *messages,
-            ],
-            usage_scenario="context_compaction",
-        )
-
     async def _summarize_for_compaction(
         self,
         *,
@@ -3798,39 +3813,41 @@ class AgentTurnExecutor:
                 "high",
             }:
                 run_options["reasoning"] = {"effort": reasoning_effort}
-        chunks: list[str] = []
+        summary = ""
         async for event in ModelToolLoop(
             client=context.provider.client,
         ).run(
             model=provider_model or context.provider.model,
             input=input_items,
             metadata=metadata,
-            max_output_tokens=self._compaction_output_reserve(context),
+            max_output_tokens=self._provider_output_token_budget(
+                context, TurnContextSnapshot.from_turn_request(context.request)
+            ),
             **run_options,
         ):
             if isinstance(event, RuntimeTextDelta):
-                chunks.append(event.text)
-        return "".join(chunks)
+                # ModelToolLoop publishes the selected final assistant text once.
+                # Commentary and retracted attempts never enter this projection.
+                summary = event.text
+        return summary
 
     def _compaction_output_reserve(self, context: TurnExecutionContext) -> int:
         """Reserve the same output budget used by the active provider turn."""
 
         turn_context = TurnContextSnapshot.from_turn_request(context.request)
-        return self._provider_output_token_budget(context, turn_context)
+        return self._provider_output_token_budget(context, turn_context) or 0
 
     def _provider_output_token_budget(
         self,
         context: TurnExecutionContext,
         turn_context: TurnContextSnapshot,
-    ) -> int:
+    ) -> int | None:
         """Apply the resolved provider policy to the configured turn budget."""
 
-        configured = max(0, int(self._max_output_tokens))
-        options = turn_context.provider_options or {}
-        floor = context.provider.generation_policy.thinking_output_token_floor
-        if options.get("thinking") is True and floor is not None:
-            return max(configured, floor)
-        return configured
+        return context.provider.generation_policy.output_budget(
+            self._max_output_tokens,
+            dict(turn_context.provider_options or {}),
+        )
 
     @staticmethod
     def _fresh_chain_fallback_models(

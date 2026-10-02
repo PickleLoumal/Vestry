@@ -68,13 +68,150 @@ def test_compaction_prompt_history_matches_codex_call_pair_normalization() -> No
     ]
 
 
+def test_compaction_retains_structured_user_text_and_source_identity() -> None:
+    history = build_compacted_history(
+        [
+            {
+                "role": "user",
+                "run_id": "original-turn",
+                "client_user_message_id": "input-1",
+                "content": [
+                    {"type": "input_text", "text": "Keep my constraint."},
+                    {"type": "input_image", "image_url": "data:image/png;base64,AA=="},
+                    {"type": "input_text", "text": "Use August only."},
+                ],
+            }
+        ],
+        summary_text="Progress",
+        max_user_message_tokens=20_000,
+        created_for_run_id="current-turn",
+    )
+    assert history[0].content == "Keep my constraint.\nUse August only."
+    assert history[0].run_id == "original-turn"
+    assert history[0].client_user_message_id == "input-1"
+    assert history[-1].run_id == "current-turn"
+
+
+@pytest.mark.asyncio
+async def test_compaction_trims_only_after_server_context_overflow() -> None:
+    import httpx
+
+    calls = []
+    source = [
+        {"type": "function_call", "call_id": "old", "name": "read", "arguments": "{}"},
+        {"type": "function_call", "call_id": "keep", "name": "read", "arguments": "{}"},
+        {"type": "function_call_output", "call_id": "old", "output": "old result"},
+        {
+            "type": "function_call_output",
+            "call_id": "keep",
+            "output": "important result",
+        },
+        {"role": "user", "content": "Current question."},
+    ]
+
+    async def summarize(items):
+        calls.append(items)
+        if len(calls) == 1:
+            request = httpx.Request("POST", "https://contract.invalid/responses")
+            response = httpx.Response(
+                400,
+                request=request,
+                json={"error": {"code": "context_length_exceeded"}},
+            )
+            raise httpx.HTTPStatusError(
+                "Context overflow", request=request, response=response
+            )
+        return "Summary"
+
+    result = await ContextCompactor(
+        policy=ContextCompactionPolicy(True, 10_000, 1, 20_000),
+        summarizer=summarize,
+    ).compact_if_needed(source, provider_input=source, run_id="r")
+    assert calls[0] == source
+    assert calls[1] == [source[1], source[3], source[4]]
+    assert source[2]["output"] == "old result"
+    assert result.checkpoint is not None
+
+
+@pytest.mark.asyncio
+async def test_compaction_estimate_alone_never_discards_history() -> None:
+    history = [
+        {"role": "user", "content": "read"},
+        {
+            "type": "function_call",
+            "call_id": "large",
+            "name": "read",
+            "arguments": "{}",
+        },
+        {"type": "function_call_output", "call_id": "large", "output": "x" * 80_000},
+    ]
+    seen = []
+
+    async def summarize(items):
+        seen.append(items)
+        return "Summary"
+
+    await ContextCompactor(
+        policy=ContextCompactionPolicy(True, 1_000, 100, 20_000), summarizer=summarize
+    ).compact_if_needed(history, provider_input=history, run_id="r")
+    assert seen == [history]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reason", ["overflow", "permission", "cancelled"])
+async def test_compaction_failure_never_installs_a_partial_history(reason):
+    import asyncio
+
+    import httpx
+
+    seen = []
+    history = [
+        {"role": "user", "content": "first"},
+        {"role": "assistant", "content": "second"},
+    ]
+
+    async def summarize(items):
+        seen.append(items)
+        if reason == "cancelled":
+            raise asyncio.CancelledError
+        request = httpx.Request("POST", "https://contract.invalid/responses")
+        response = httpx.Response(
+            400,
+            request=request,
+            json={
+                "error": {
+                    "code": "context_length_exceeded"
+                    if reason == "overflow"
+                    else "permission_denied"
+                }
+            },
+        )
+        raise httpx.HTTPStatusError(
+            "request failed", request=request, response=response
+        )
+
+    compactor = ContextCompactor(
+        policy=ContextCompactionPolicy(True, 10_000, 1, 20_000), summarizer=summarize
+    )
+    with pytest.raises(
+        asyncio.CancelledError if reason == "cancelled" else ContextCompactionLimitError
+    ):
+        await compactor.compact_if_needed(history, provider_input=history, run_id="r")
+    assert [len(items) for items in seen] == (
+        [2, 1, 0] if reason == "overflow" else [2]
+    )
+    assert history == [
+        {"role": "user", "content": "first"},
+        {"role": "assistant", "content": "second"},
+    ]
+
+
 def test_compaction_request_budget_includes_its_fixed_prefix() -> None:
     prefix = [{"role": "system", "content": "Financial system contract."}]
     history = [{"role": "user", "content": "Analyze my cash flow."}]
 
     projection = prepare_compaction_input(
         history,
-        max_prompt_tokens=1_000,
         request_prefix=prefix,
     )
 
@@ -200,7 +337,7 @@ def test_compaction_policy_is_derived_from_current_model_metadata() -> None:
     )
 
 
-def test_compaction_policy_reserves_the_active_provider_output_budget() -> None:
+def test_compaction_policy_does_not_subtract_a_second_output_reserve() -> None:
     policy = policy_from_model_info(
         ProviderModelInfo(
             context_window=262_144,
@@ -211,8 +348,8 @@ def test_compaction_policy_reserves_the_active_provider_output_budget() -> None:
         reserved_output_tokens=81_920,
     )
 
-    assert policy.max_prompt_tokens == 167_116
-    assert policy.compact_at_tokens == 150_404
+    assert policy.max_prompt_tokens == 249_036
+    assert policy.compact_at_tokens == 235_929
     assert policy.reserved_output_tokens == 81_920
 
 
@@ -600,14 +737,8 @@ async def test_compactor_fails_safe_when_summary_error_exceeds_hard_limit() -> N
         )
 
 
-def test_compaction_projection_drops_parallel_tool_frontier_atomically() -> None:
+def test_local_compaction_projection_keeps_parallel_tool_frontier_intact() -> None:
     recent = {"role": "user", "content": "current financial request"}
-    hard_limit = (
-        ContextBudget.capture(
-            [recent, {"role": "user", "content": SUMMARIZATION_PROMPT}]
-        ).estimated_tokens
-        + 10
-    )
     projection = prepare_compaction_input(
         [
             {
@@ -634,11 +765,11 @@ def test_compaction_projection_drops_parallel_tool_frontier_atomically() -> None
             },
             recent,
         ],
-        max_prompt_tokens=hard_limit,
     )
 
-    assert projection.messages == [recent]
-    assert projection.removed_history_groups == 1
+    assert len(projection.messages) == 5
+    assert projection.messages[-1] == recent
+    assert projection.removed_history_groups == 0
 
 
 @pytest.mark.asyncio

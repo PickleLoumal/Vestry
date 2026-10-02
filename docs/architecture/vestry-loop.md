@@ -47,7 +47,12 @@ The Python implementation is a semantic port of these exact source contracts:
   the compact prompt appended to the original provider history, summary
   prefix, newest-first user-message retention, first-boundary middle
   truncation, previous-summary filtering, summary-last replacement history,
-  and mid-turn initial-context insertion boundary.
+  and mid-turn initial-context insertion boundary. Structured user content
+  contributes its text; retained messages keep their source turn identity.
+- [`context_manager/history.rs`](https://github.com/openai/codex/blob/70b465323282e51b8843c6801b72359e6fa32e94/codex-rs/core/src/context_manager/history.rs):
+  local overflow recovery removes the oldest history item and its matching
+  call/output, then normalizes and retries. It does not remove a whole adjacent
+  sequence of otherwise complete tool batches.
 - [`context_manager/normalize.rs`](https://github.com/openai/codex/blob/70b465323282e51b8843c6801b72359e6fa32e94/codex-rs/core/src/context_manager/normalize.rs):
   missing function-call outputs become an adjacent `aborted` output and orphan
   outputs are removed before the compact request is sent.
@@ -65,6 +70,13 @@ Vestry uses Codex's local compaction path because its providers do not expose a
 remote compact endpoint. Remote-compaction output rewriting is therefore not
 mixed into the local summarizer path.
 
+The first local summarization request receives the original normalized tool
+outputs even when a local estimate exceeds the window. Only an explicit
+context-limit response shrinks the request. Transport retries remain in the
+existing streaming loop. The effective context window and automatic threshold
+come directly from the pinned Codex metadata calculation; the active generation
+output setting is not subtracted again from those limits.
+
 Vestry adds only its product-owned boundaries: the immutable active user
 request is integrity-bound to the durable turn contract; the full Evidence
 ledger remains canonical while only current-run or explicitly projected refs
@@ -73,6 +85,12 @@ strict schema-13 loop frontier until the first compaction; and the private
 durable frontier plus public context checkpoint commit in one database
 transaction. Already-committed tool outputs are not copied into the replacement
 prompt.
+
+Canonical history replay joins the committed replacement window with the
+completed run suffix exactly once. It matches the full checkpoint prefix before
+allowing older source-turn identities, preserves accepted user steers, and still
+requires the final message to match the committed answer document. Multiple
+legal tool batches may be adjacent without an intervening assistant message.
 
 Compaction capacity comes from exact provider/model metadata. Unknown or
 private model IDs do not inherit a guessed window. The soft trigger is charged
@@ -144,10 +162,11 @@ explicit service and is bypassed only by a fail-closed direct route.
    Generation-time proof closure from each cited evidence item's origin run and
    call; it never assumes every proof belongs to the answer's current
    interaction and never copies an older proof forward.
-10. **Post-terminal work is explicit.** Title generation, memory extraction,
-    and shadow evaluation are registered in a durable accounting manifest only
-    after the public terminal is durable. The manifest is sealed before any job
-    is dispatched, and every job reaches completed, failed, or cancelled.
+10. **Background ownership is explicit.** Title generation and shadow evaluation
+    use the durable post-terminal accounting manifest. Codex Memory V2 instead
+    starts at root-session admission: `vestry/memories` owns its SQLite claims,
+    leases, extraction, consolidation and six-hour success cooldown. It does not
+    block foreground completion or use the retired interaction indexer.
 
 ### Physical tool execution audit
 

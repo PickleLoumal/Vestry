@@ -1,9 +1,14 @@
-"""Budget-driven context compaction for the framework-free Vestry loop."""
+"""Local compaction ported from openai/codex@70b465323282e51b8843c6801b72359e6fa32e94.
+
+Owners: core/src/compact.rs and context_manager/{history,normalize}.rs.
+Only a server context-window rejection trims history; the remote compaction
+request's tool-output rewrite does not belong to this local summary path.
+"""
 
 from __future__ import annotations
 
-import json
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -18,6 +23,7 @@ from vestry.runtime.transcript_items import (
     ContextCheckpointItem,
     ModelResponseItem,
     is_contextual_user_message,
+    model_message_text,
     response_item_from_message,
 )
 
@@ -76,12 +82,10 @@ class ContextCompactionResult:
 
 @dataclass(frozen=True, slots=True)
 class CompactionInputProjection:
-    """Bounded provider input derived without mutating durable tool state."""
+    """A compact request derived without mutating durable tool state."""
 
     messages: list[dict[str, Any]]
     input_budget: ContextBudget
-    rewritten_tool_outputs: int = 0
-    omitted_tool_output_bytes: int = 0
     removed_history_groups: int = 0
 
 
@@ -140,116 +144,67 @@ def normalize_codex_provider_history(
     ]
 
 
-def _serialized_tool_output(value: object) -> str:
-    if isinstance(value, str):
-        return value
-    return json.dumps(
-        value,
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-        default=str,
-    )
+def is_context_window_exceeded(exc: Exception) -> bool:
+    """Recognize the transport's context-limit error without model heuristics."""
+
+    codes = {
+        "context_length_exceeded",
+        "context_window_exceeded",
+        "model_context_window_exceeded",
+    }
+    if (
+        getattr(exc, "code", None) in codes
+        or getattr(exc, "finish_reason", None) in codes
+    ):
+        return True
+    payload = getattr(exc, "body", None)
+    response = getattr(exc, "response", None)
+    if payload is None and response is not None:
+        with suppress(ValueError, AttributeError):
+            payload = response.json()
+    if isinstance(payload, Mapping):
+        error = payload.get("error", payload)
+        if isinstance(error, Mapping) and error.get("code") in codes:
+            return True
+    return False
 
 
-def _compacted_tool_output(value: object) -> tuple[str, int]:
-    serialized = _serialized_tool_output(value)
-    encoded = serialized.encode("utf-8")
-    return (
-        "Full tool output omitted from this context-window compaction request. "
-        "Canonical runtime state is unchanged.",
-        len(encoded),
-    )
+def remove_first_history_item(
+    messages: Sequence[Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Codex History::remove_first_item, including its corresponding call/output."""
 
-
-def _history_item_groups(
-    history: Sequence[Mapping[str, Any]],
-) -> list[list[dict[str, Any]]]:
-    """Keep one contiguous provider tool frontier atomic while trimming."""
-
-    groups: list[list[dict[str, Any]]] = []
-    index = 0
-    while index < len(history):
-        item = dict(history[index])
-        if item.get("type") not in {"function_call", "function_call_output"}:
-            groups.append([item])
-            index += 1
-            continue
-
-        group: list[dict[str, Any]] = []
-        while index < len(history) and history[index].get("type") in {
-            "function_call",
-            "function_call_output",
-        }:
-            group.append(dict(history[index]))
-            index += 1
-        groups.append(group)
-    return groups
+    if not messages:
+        return []
+    removed, *remaining = messages
+    paired_type = {
+        "function_call": "function_call_output",
+        "function_call_output": "function_call",
+    }.get(removed.get("type"))
+    if paired_type:
+        for index, item in enumerate(remaining):
+            if item.get("type") == paired_type and item.get("call_id") == removed.get(
+                "call_id"
+            ):
+                remaining.pop(index)
+                break
+    return [dict(item) for item in remaining]
 
 
 def prepare_compaction_input(
     messages: Sequence[Mapping[str, Any]],
     *,
-    max_prompt_tokens: int,
     request_prefix: Sequence[Mapping[str, Any]] = (),
+    removed_history_groups: int = 0,
 ) -> CompactionInputProjection:
-    """Fit one local compact request while keeping canonical state untouched.
-
-    This ports Codex V2's request-only tool-output rewrite. Vestry's local
-    summary path then removes oldest complete history groups only when the
-    bounded compaction request still cannot fit.
-    """
-
-    hard_limit = max(0, int(max_prompt_tokens))
+    """Normalize the complete history and account for the appended compact prompt."""
     prompt_item = {"role": "user", "content": SUMMARIZATION_PROMPT}
-    prompt_budget = estimate_provider_input_budget([prompt_item])
-    if hard_limit <= prompt_budget.estimated_tokens:
-        raise ContextCompactionLimitError(
-            "Compaction prompt cannot fit inside the current model context window"
-        )
-
     projected = normalize_codex_provider_history(messages)
     prefix = [dict(item) for item in request_prefix]
-    rewritten_outputs = 0
-    omitted_bytes = 0
-
-    def capture() -> ContextBudget:
-        return estimate_provider_input_budget([*prefix, *projected, prompt_item])
-
-    budget = capture()
-    if budget.estimated_tokens >= hard_limit:
-        for index in range(len(projected) - 1, -1, -1):
-            item = projected[index]
-            if item.get("type") != "function_call_output":
-                continue
-            replacement, original_bytes = _compacted_tool_output(item.get("output"))
-            if len(replacement.encode("utf-8")) >= original_bytes:
-                continue
-            projected[index] = {**item, "output": replacement}
-            rewritten_outputs += 1
-            omitted_bytes += original_bytes - len(replacement.encode("utf-8"))
-            budget = capture()
-            if budget.estimated_tokens < hard_limit:
-                break
-
-    removed_groups = 0
-    groups = _history_item_groups(projected)
-    while budget.estimated_tokens >= hard_limit and len(groups) > 1:
-        groups.pop(0)
-        removed_groups += 1
-        projected = [item for group in groups for item in group]
-        budget = capture()
-
-    if budget.estimated_tokens >= hard_limit:
-        raise ContextCompactionLimitError(
-            "Compaction history cannot fit inside the current model context window"
-        )
     return CompactionInputProjection(
         messages=projected,
-        input_budget=budget,
-        rewritten_tool_outputs=rewritten_outputs,
-        omitted_tool_output_bytes=omitted_bytes,
-        removed_history_groups=removed_groups,
+        input_budget=estimate_provider_input_budget([*prefix, *projected, prompt_item]),
+        removed_history_groups=removed_history_groups,
     )
 
 
@@ -321,35 +276,43 @@ def build_compacted_history(
     that fit the shared token budget and appends the summary last.
     """
 
-    candidate_user_messages: list[str] = []
+    candidate_user_messages: list[tuple[str, Mapping[str, Any]]] = []
     for message in messages:
         if message.get("role") != "user" or is_contextual_user_message(message):
             continue
-        raw_content = message.get("content")
-        content = raw_content if isinstance(raw_content, str) else ""
-        if not content or content.startswith(f"{SUMMARY_PREFIX}\n"):
+        content = model_message_text(message.get("content"))
+        if (
+            not content
+            or content.startswith(f"{SUMMARY_PREFIX}\n")
+            or is_contextual_user_message({"role": "user", "content": content})
+        ):
             continue
-        candidate_user_messages.append(content)
+        candidate_user_messages.append((content, message))
 
-    selected_user_messages: list[str] = []
+    selected_user_messages: list[tuple[str, Mapping[str, Any]]] = []
     token_budget = max(0, int(max_user_message_tokens))
-    for content in reversed(candidate_user_messages):
+    for content, message in reversed(candidate_user_messages):
         if token_budget <= 0:
             break
         tokens = approximate_token_count(content)
         if tokens <= token_budget:
-            selected_user_messages.append(content)
+            selected_user_messages.append((content, message))
             token_budget = max(0, token_budget - tokens)
         else:
             selected_user_messages.append(
-                _truncate_middle_with_token_budget(content, token_budget)
+                (_truncate_middle_with_token_budget(content, token_budget), message)
             )
             break
 
     selected_user_messages.reverse()
     history = [
-        response_item_from_message(role="user", content=content)
-        for content in selected_user_messages
+        response_item_from_message(
+            role="user",
+            content=content,
+            run_id=message.get("run_id"),
+            client_user_message_id=message.get("client_user_message_id"),
+        )
+        for content, message in selected_user_messages
     ]
     history.append(
         response_item_from_message(
@@ -380,9 +343,7 @@ def insert_initial_context_before_last_real_user_or_summary(
         if (
             item.role == "assistant"
             and isinstance(item.content, str)
-            and not item.content.startswith(
-            "Message Type: FINAL_ANSWER\n"
-            )
+            and not item.content.startswith("Message Type: FINAL_ANSWER\n")
         ):
             insertion_index = index
             break
@@ -464,15 +425,27 @@ class ContextCompactor:
 
         projection = prepare_compaction_input(
             history,
-            max_prompt_tokens=full_context_window_limit,
             request_prefix=summarization_prefix,
         )
         if on_compaction_started is not None:
             on_compaction_started(projection)
         try:
-            summary = await self._summarizer(projection.messages)
-            if not summary.strip():
-                raise ValueError("Compaction summarizer returned empty text")
+            while True:
+                try:
+                    summary = await self._summarizer(projection.messages)
+                    if not summary.strip():
+                        raise ValueError("Compaction summarizer returned empty text")
+                    break
+                except Exception as exc:
+                    # Transport retry remains owned by ModelToolLoop. This loop
+                    # handles only Codex's strictly shrinking overflow recovery.
+                    if not is_context_window_exceeded(exc) or not projection.messages:
+                        raise
+                    projection = prepare_compaction_input(
+                        remove_first_history_item(projection.messages),
+                        request_prefix=summarization_prefix,
+                        removed_history_groups=projection.removed_history_groups + 1,
+                    )
         except Exception as exc:
             logger.warning(
                 "context_compaction_summary_failed",
@@ -483,8 +456,6 @@ class ContextCompactor:
                 estimated_tokens=budget.estimated_tokens,
                 input_sha256=budget.input_sha256,
                 compaction_request_tokens=projection.input_budget.estimated_tokens,
-                rewritten_tool_outputs=projection.rewritten_tool_outputs,
-                omitted_tool_output_bytes=projection.omitted_tool_output_bytes,
                 removed_history_groups=projection.removed_history_groups,
                 error=str(exc),
             )
@@ -532,18 +503,10 @@ def policy_from_model_info(
     if context_window is None or compact_at is None:
         raise ValueError("model metadata does not define a compaction window")
     output_reserve = max(0, int(reserved_output_tokens))
-    input_window = context_window - output_reserve
-    if input_window <= 0:
-        raise ValueError("reserved output tokens exhaust the model context window")
-    safe_compact_at = (
-        compact_at
-        if output_reserve == 0
-        else min(compact_at, input_window * 9 // 10)
-    )
     return ContextCompactionPolicy(
         enabled=enabled,
-        max_prompt_tokens=input_window,
-        compact_at_tokens=safe_compact_at,
+        max_prompt_tokens=context_window,
+        compact_at_tokens=compact_at,
         retained_user_message_tokens=COMPACT_USER_MESSAGE_MAX_TOKENS,
         reserved_output_tokens=output_reserve,
     )
