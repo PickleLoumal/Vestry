@@ -143,6 +143,30 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
     """Build slot defaults. Env settings are applied in ``defaults_from_settings``."""
 
     return (
+        SlotDefinition(
+            slot=ModelSlot.SUGGESTION_FACTS,
+            group="Chat",
+            title="Suggestion fact combinations",
+            description="Jev selects ledger facts to explore together.",
+            default_provider="typesafe",
+            default_model="jev-1.13.0",
+            allowed_keys=frozenset({"typesafe:jev-1.13.0"}),
+            user_configurable=False,
+        ),
+        SlotDefinition(
+            slot=ModelSlot.CHAT_SUGGESTIONS,
+            group="Chat",
+            title="Personalized prompts",
+            description=(
+                "Researches timely questions from your finances and conversations "
+                "in the background while Vestry is running."
+            ),
+            default_provider="deepseek",
+            default_model=_DEEPSEEK_FLASH_MODEL,
+            allowed_keys=_SETTINGS_MODEL_KEYS,
+            default_mode=DEFAULT_VISION_MODE,
+            has_enable_flag=True,
+        ),
         # Chat turn model is owned by ChatInput — not a settings slot.
         SlotDefinition(
             slot=ModelSlot.TURN_OPENING,

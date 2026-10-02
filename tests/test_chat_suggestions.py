@@ -1,0 +1,786 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
+
+import asyncpg
+import pytest
+from pydantic import ValidationError
+
+from vestry.application.services.chat_suggestions import (
+    PromptBatch,
+    fingerprint,
+    next_local_day,
+)
+from vestry.infrastructure.runtime_store.chat_suggestions import (
+    CHAT_SUGGESTIONS_SCHEMA_SQL,
+    ChatSuggestionStore,
+)
+from vestry.ledger.tenancy import get_ledger_owner_user_id, ledger_owner_scope
+from vestry.orchestrator.tool_contract import (
+    ExecutionMode,
+    ToolCatalogSpec,
+    ToolDef,
+    ToolDisplaySpec,
+    ToolRuntimeSpec,
+    ToolSemanticsSpec,
+)
+from vestry.orchestrator.tool_pool import ToolPoolRequest, is_tool_admitted
+
+NOW = datetime(2026, 9, 28, 12, tzinfo=UTC)
+DRAFT = {
+    "title": "Review my plan",
+    "prompt": "Review my current plan using available data.",
+}
+ITEM = {"id": fingerprint(DRAFT), **DRAFT}
+
+
+def test_prompt_contract_rejects_templates_extra_fields_and_duplicates():
+    assert (
+        PromptBatch.model_validate({"items": [DRAFT]}).items[0].title == DRAFT["title"]
+    )
+    for items in [
+        [{**DRAFT, "action": "click"}],
+        [DRAFT, DRAFT],
+        [{**DRAFT, "title": "a\nb"}],
+    ]:
+        with pytest.raises(ValidationError):
+            PromptBatch.model_validate({"items": items})
+
+
+def test_daily_expiry_uses_local_calendar_including_dst():
+    assert next_local_day(NOW, "Asia/Hong_Kong") == datetime(
+        2026, 9, 28, 16, tzinfo=UTC
+    )
+    start = datetime(2026, 3, 8, 5, tzinfo=UTC)
+    assert next_local_day(start, "America/New_York") - start == timedelta(hours=23)
+
+
+@pytest.mark.parametrize(
+    "mode,permission,interaction,allowed",
+    [
+        (ExecutionMode.READ, "read", False, True),
+        (ExecutionMode.WORKSPACE_WRITE, "read", False, True),
+        (ExecutionMode.EXTERNAL_WRITE, "read", False, False),
+        (ExecutionMode.READ, "write", False, False),
+        (ExecutionMode.READ, "read", True, False),
+    ],
+)
+def test_background_policy_cannot_be_bypassed_by_explicit_or_deferred_discovery(
+    mode, permission, interaction, allowed
+):
+    tool = ToolDef(
+        name="capability",
+        input_schema={},
+        handler=AsyncMock(),
+        description_builder="Tool",
+        catalog=ToolCatalogSpec(permission_class=permission),
+        runtime=ToolRuntimeSpec(execution_mode=mode),
+        semantics=ToolSemanticsSpec(requires_user_interaction=interaction),
+        display=ToolDisplaySpec(capability_kind="read"),
+    )
+    request = ToolPoolRequest(
+        mode="chat_suggestions", enabled_tool_names=frozenset({"capability"})
+    )
+    assert is_tool_admitted(tool, request) is allowed
+    assert (
+        is_tool_admitted(tool, request, ignore_enabled_name_allowlist=True) is allowed
+    )
+
+
+@pytest.mark.asyncio
+async def test_background_can_load_real_skill_and_read_dream_without_enabling_writes():
+    from tests.support.analysis_runtime import (
+        CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+        CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+        construction_only_proposal_service,
+    )
+    from vestry.orchestrator.tool_runtime_context import (
+        reset_active_tool_runtime_state,
+        set_active_tool_runtime_state,
+    )
+    from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+    from vestry.orchestrator.tools.registry import create_tool_registry
+    from vestry.runtime.loop.context import TurnContextSnapshot
+    from vestry.runtime.loop.models import TurnRequest
+    from vestry.runtime.model_routing import UserModelPreferences
+
+    registry = create_tool_registry(
+        quant_agent=SimpleNamespace(),
+        proposal_service=construction_only_proposal_service(),
+        dream_consolidation_service=SimpleNamespace(),
+        analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+    )
+    tools = {tool.name: tool for tool in registry.tool_defs}
+    snapshot = TurnContextSnapshot.from_turn_request(
+        TurnRequest(
+            run_id="suggestion-skill-test",
+            session_id="chat-suggestions:alice",
+            query="Research worthwhile questions",
+            provider="deepseek",
+            metadata={
+                "actor": "alice",
+                "user_id": "alice",
+                "surface": "chat_suggestions",
+            },
+        )
+    )
+    request = snapshot.tool_pool_request()
+    assert is_tool_admitted(tools["Skill"], request)
+    assert is_tool_admitted(tools["dream_profile_snapshot_read"], request)
+    state = ToolRuntimeState()
+    token = set_active_tool_runtime_state(state)
+    try:
+        with snapshot.install_runtime_scopes(
+            model_preferences=UserModelPreferences(), provider_credentials={}
+        ):
+            result = await tools["Skill"].custom_handler({"skill": "pf-savings-goals"})
+            assert not result.get("error")
+            assert result["protocol_markdown"]
+            assert "pf-savings-goals" in state.active_skills
+            for name in (
+                "dream_profile_commit",
+                "propose_transaction",
+                "propose_budget_plan",
+                "propose_goal_definition_change",
+                "ask_user_question",
+            ):
+                assert not is_tool_admitted(tools[name], request)
+                assert not is_tool_admitted(
+                    tools[name], request, ignore_enabled_name_allowlist=True
+                )
+    finally:
+        reset_active_tool_runtime_state(token)
+
+
+@pytest.fixture
+async def prompt_db():
+    # Only a disposable database is modified. Run with the local PostgreSQL
+    # admin DSN to exercise real leases, concurrency, transactions and RLS.
+    dsn = os.environ.get("VESTRY_TEST_POSTGRES_DSN")
+    if not dsn:
+        pytest.skip("Set VESTRY_TEST_POSTGRES_DSN for PostgreSQL integration")
+    admin = await asyncpg.connect(dsn)
+    name = f"prompt_test_{uuid4().hex}"
+    role = f"prompt_role_{uuid4().hex}"
+    await admin.execute(f'CREATE DATABASE "{name}"')
+    pool = None
+    try:
+        await admin.execute(f'CREATE ROLE "{role}" NOLOGIN')
+        pool = await asyncpg.create_pool(dsn, database=name, min_size=1, max_size=4)
+        async with pool.acquire() as conn:
+            await conn.execute(CHAT_SUGGESTIONS_SCHEMA_SQL)
+            await conn.execute(
+                "CREATE TABLE rag_tool_result_snapshots ("
+                "user_id TEXT, session_id TEXT, run_id TEXT, captured_at TIMESTAMPTZ)"
+            )
+            await conn.execute(
+                f'GRANT SELECT, INSERT, DELETE ON rag_tool_result_snapshots TO "{role}"'
+            )
+            await conn.execute(f'GRANT USAGE ON SCHEMA memory TO "{role}"')
+            await conn.execute(
+                "GRANT SELECT, INSERT, UPDATE, DELETE ON memory.chat_suggestions "
+                f'TO "{role}"'
+            )
+
+        class Memory:
+            _parse_jsonb = staticmethod(
+                lambda value: json.loads(value) if isinstance(value, str) else value
+            )
+
+            @asynccontextmanager
+            async def _connection(self):
+                async with pool.acquire() as conn, conn.transaction():
+                    await conn.execute(f'SET LOCAL ROLE "{role}"')
+                    await conn.execute(
+                        "SELECT set_config('app.current_user_id', $1, true)",
+                        get_ledger_owner_user_id() or "",
+                    )
+                    yield conn
+
+        memory = Memory()
+        yield memory, ChatSuggestionStore(memory)
+    finally:
+        if pool:
+            await pool.close()
+        await admin.execute(f'DROP DATABASE "{name}" WITH (FORCE)')
+        await admin.execute(f'DROP ROLE IF EXISTS "{role}"')
+        await admin.close()
+
+
+async def publish(store, token, digest="v1", now=NOW):
+    return await store.publish(
+        "alice",
+        token,
+        digest,
+        items=[ITEM],
+        research={"evidence": []},
+        now=now,
+        expires_at=now + timedelta(hours=1),
+    )
+
+
+@pytest.mark.asyncio
+async def test_single_claim_sleep_recovery_and_late_worker_fence(prompt_db):
+    _, store = prompt_db
+    with ledger_owner_scope("alice"):
+        await store.observe("alice", "v1", enabled=True, now=NOW)
+        claims = await asyncio.gather(
+            *[store.claim("alice", now=NOW) for _ in range(4)]
+        )
+        tokens = [token for token in claims if token]
+        assert len(tokens) == 1
+        resumed = NOW + timedelta(minutes=11)
+        replacement = await store.claim("alice", now=resumed)
+        assert replacement and replacement != tokens[0]
+        assert not await publish(store, tokens[0], now=resumed)
+        # An old worker cannot clear the replacement worker's lease either.
+        await store.release("alice", tokens[0], now=resumed)
+        assert (await store.get("alice"))["lease_id"] == replacement
+        assert await publish(store, replacement, now=resumed)
+        assert await store.claim("alice", now=resumed) is None
+
+
+@pytest.mark.asyncio
+async def test_research_retention_preserves_only_fallback_and_fences_cleanup(prompt_db):
+    memory, store = prompt_db
+    with ledger_owner_scope("alice"):
+
+        async def snapshot(actor, session, run, at):
+            async with memory._connection() as conn:
+                await conn.execute(
+                    "INSERT INTO rag_tool_result_snapshots VALUES ($1, $2, $3, $4)",
+                    actor,
+                    session,
+                    run,
+                    at,
+                )
+
+        async def runs():
+            async with memory._connection() as conn:
+                return set(
+                    await conn.fetchval(
+                        "SELECT array_agg(run_id) FROM rag_tool_result_snapshots"
+                    )
+                    or []
+                )
+
+        await snapshot("bob", "chat-suggestions:bob", "other-owner", NOW)
+        await snapshot("alice", "real-chat", "user-chat", NOW)
+        for index in range(3):
+            at = NOW + timedelta(hours=index)
+            digest = f"v{index}"
+            run = f"run{index}"
+            await store.observe("alice", digest, enabled=True, now=at)
+            token = await store.claim("alice", now=at)
+            await snapshot("alice", "chat-suggestions:alice", run, at)
+            assert await store.publish(
+                "alice",
+                token,
+                digest,
+                items=[ITEM],
+                research={"attribution": {"run_id": run}},
+                now=at,
+                expires_at=at + timedelta(hours=1),
+            )
+            assert await runs() == {run, "other-owner", "user-chat"}
+
+        at += timedelta(hours=1)
+        failed = await store.claim("alice", now=at)
+        await snapshot("alice", "chat-suggestions:alice", "failed", at)
+        await store.release("alice", failed, now=at, error="offline")
+        assert await runs() == {"run2", "other-owner", "user-chat"}
+        assert (await store.get("alice"))["items"] == [ITEM]
+
+        expired = await store.claim("alice", now=at)
+        await snapshot("alice", "chat-suggestions:alice", "abandoned", at)
+        resumed = at + timedelta(minutes=11)
+        current = await store.claim("alice", now=resumed)
+        await snapshot("alice", "chat-suggestions:alice", "active", resumed)
+        await store.release("alice", expired, now=resumed)
+        assert not await publish(store, expired, now=resumed)
+        assert await runs() == {"run2", "active", "other-owner", "user-chat"}
+        assert (await store.get("alice"))["lease_id"] == current
+
+
+@pytest.mark.asyncio
+async def test_version_change_coalesces_rejects_old_publish_and_honors_disable(
+    prompt_db,
+):
+    _, store = prompt_db
+    with ledger_owner_scope("alice"):
+        await store.observe("alice", "v1", enabled=True, now=NOW)
+        token = await store.claim("alice", now=NOW)
+        await store.observe("alice", "v2", enabled=True, now=NOW)
+        await store.observe("alice", "v3", enabled=True, now=NOW)
+        assert not await publish(store, token)
+        await store.release("alice", token, now=NOW)
+        token = await store.claim("alice", now=NOW)
+        assert await publish(store, token, "v3")
+        for _ in range(3):
+            await store.observe("alice", "v3", enabled=True, now=NOW)
+            assert await store.claim("alice", now=NOW) is None
+        await store.observe("alice", "v4", enabled=False, now=NOW)
+        assert await store.claim("alice", now=NOW + timedelta(hours=2)) is None
+
+
+@pytest.mark.asyncio
+async def test_retry_survives_new_service_instance_and_feedback_is_idempotent(
+    prompt_db,
+):
+    memory, store = prompt_db
+    with ledger_owner_scope("alice"):
+        await store.observe("alice", "v1", enabled=True, now=NOW)
+        token = await store.claim("alice", now=NOW)
+        await store.release(
+            "alice", token, now=NOW, error="offline", retry_after=timedelta(minutes=5)
+        )
+        recovered = ChatSuggestionStore(memory)
+        assert await recovered.claim("alice", now=NOW) is None
+        later = NOW + timedelta(minutes=6)
+        token = await recovered.claim("alice", now=later)
+        assert await publish(recovered, token, now=later)
+        assert await recovered.consume("alice", ITEM, now=later)
+        assert await recovered.consume("alice", ITEM, now=later)
+        row = await recovered.get("alice")
+        assert len(row["used_prompts"]) == 1
+        assert row["items"] == []
+        assert row["desired_fingerprint"] != row["published_fingerprint"]
+        # Feedback from an older displayed batch survives a new projection.
+        older = {**ITEM, "title": "Older title"}
+        older["id"] = fingerprint({"title": older["title"], "prompt": older["prompt"]})
+        assert await recovered.consume("alice", older, now=later)
+        assert len((await recovered.get("alice"))["used_prompts"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_real_rls_rejects_cross_actor_reads_writes_and_unscoped_reads(prompt_db):
+    memory, store = prompt_db
+    with ledger_owner_scope("alice"):
+        await store.observe("alice", "v1", enabled=True, now=NOW)
+    with ledger_owner_scope("bob"):
+        assert await store.get("alice") is None
+        assert await store.claim("alice", now=NOW) is None
+        with pytest.raises(asyncpg.InsufficientPrivilegeError):
+            await store.observe("alice", "evil", enabled=True, now=NOW)
+        async with memory._connection() as conn:
+            assert await conn.fetch("SELECT * FROM memory.chat_suggestions") == []
+    assert await store.get("alice") is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("removed_guard", ["lease", "source_version"])
+async def test_ablation_removing_a_publish_guard_admits_stale_results(
+    prompt_db, removed_guard
+):
+    memory, store = prompt_db
+    with ledger_owner_scope("alice"):
+        await store.observe("alice", "v1", enabled=True, now=NOW)
+        token = await store.claim("alice", now=NOW)
+        now = NOW
+        if removed_guard == "lease":
+            now += timedelta(minutes=11)
+            assert await store.claim("alice", now=now)
+        else:
+            await store.observe("alice", "v2", enabled=True, now=NOW)
+        assert not await publish(store, token, now=now)
+        original_connection = memory._connection
+
+        @asynccontextmanager
+        async def ablated_connection():
+            async with original_connection() as conn:
+
+                class MutantConnection:
+                    def __getattr__(self, name):
+                        return getattr(conn, name)
+
+                    async def fetchval(self, sql, *args):
+                        if removed_guard == "lease":
+                            sql = sql.replace(
+                                "lease_id = $2 AND lease_expires_at > $6",
+                                "$2::uuid IS NOT NULL",
+                            )
+                        else:
+                            sql = sql.replace(
+                                "AND desired_fingerprint = $3 AND enabled",
+                                "AND enabled",
+                            )
+                        return await conn.fetchval(sql, *args)
+
+                yield MutantConnection()
+
+        memory._connection = ablated_connection
+        # Same stale completion is now accepted: both guards are necessary.
+        assert await publish(store, token, now=now)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("condition", ["unchanged", "changed", "cancelled", "failed"])
+async def test_worker_skips_paid_work_or_releases_lease_on_all_exit_paths(
+    monkeypatch, condition
+):
+    from types import SimpleNamespace
+
+    from vestry.application.services.chat_suggestions import ChatSuggestionService
+    from vestry.application.services.profiles import ProfileService
+
+    monkeypatch.setattr(
+        ProfileService, "list_active_owner_ids", AsyncMock(return_value=["alice"])
+    )
+    service = ChatSuggestionService(None)
+    token = uuid4()
+    service.store = SimpleNamespace(
+        claim=AsyncMock(return_value=None if condition == "unchanged" else token),
+        release=AsyncMock(),
+        publish=AsyncMock(),
+        get=AsyncMock(return_value={"attempts": 2}),
+    )
+    service.observe = AsyncMock(
+        side_effect=[("v1", {}, None, "UTC"), ("v2", {}, None, "UTC")]
+    )
+    service.generate = AsyncMock(return_value=([ITEM], {}))
+    if condition == "cancelled":
+        service.generate.side_effect = asyncio.CancelledError
+        with pytest.raises(asyncio.CancelledError):
+            await service.run_once()
+    else:
+        if condition == "failed":
+            service.generate.side_effect = RuntimeError("offline")
+        await service.run_once()
+    service.store.publish.assert_not_awaited()
+    if condition == "unchanged":
+        service.generate.assert_not_awaited()
+        service.store.release.assert_not_awaited()
+    else:
+        service.store.release.assert_awaited_once()
+    if condition == "failed":
+        assert service.store.release.call_args.kwargs["retry_after"] == timedelta(
+            minutes=10
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["expired", "refreshing", "failed", "ready", "empty"])
+async def test_projection_preserves_last_successful_batch_while_refreshing(
+    monkeypatch, state
+):
+    from types import SimpleNamespace
+
+    from vestry.application.services.chat_suggestions import (
+        ChatSuggestionService,
+        utc_now,
+    )
+    from vestry.runtime import model_routing
+
+    monkeypatch.setattr(
+        model_routing, "load_user_model_preferences", AsyncMock(return_value=None)
+    )
+    monkeypatch.setattr(
+        model_routing,
+        "resolve",
+        lambda *_args, **_kwargs: SimpleNamespace(enabled=True),
+    )
+    service = ChatSuggestionService(None)
+    now = utc_now()
+    row = {
+        "items": [] if state == "empty" else [ITEM],
+        "expires_at": now + timedelta(hours=-1 if state == "expired" else 1),
+        "generated_at": now - timedelta(hours=2),
+        "desired_fingerprint": "v1" if state in ("expired", "ready") else "v2",
+        "published_fingerprint": "v1",
+        "last_error": "offline" if state == "failed" else None,
+    }
+    service.store.get = AsyncMock(return_value=row)
+    result = await service.projection("alice")
+    assert [item.model_dump() for item in result.items] == row["items"]
+    assert result.status == (
+        "ready"
+        if state == "ready"
+        else "unavailable"
+        if state == "failed"
+        else "pending"
+    )
+    assert result.expires_at == row["expires_at"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("terminal", ["completed", "incomplete"])
+async def test_author_uses_selected_facts_and_keeps_full_audit_snapshot(
+    monkeypatch, terminal
+):
+    from types import SimpleNamespace
+
+    from vestry.application.services.chat_suggestions import ChatSuggestionService
+    from vestry.attribution.contracts import (
+        AnswerDocument,
+        AttributionGraphSnapshot,
+        ParagraphBlock,
+        TextInline,
+    )
+    from vestry.infrastructure.clients.responses_types import (
+        ResponseAssistantMessageDelta,
+        ResponseCompleted,
+    )
+    from vestry.presentation.dependencies import providers
+    from vestry.runtime import model_routing, provider_credentials
+    from vestry.runtime.loop.models import TurnStatus
+
+    document = AnswerDocument.create(
+        document_id="research",
+        revision=1,
+        visibility="user",
+        blocks=(
+            ParagraphBlock(
+                block_id="brief",
+                inlines=(
+                    TextInline(
+                        node_id="fact",
+                        text="Meal times shifted later; companions are unknown.",
+                    ),
+                ),
+            ),
+        ),
+        plain_text="Must use the canonical rendered document.",
+    )
+    attribution = AttributionGraphSnapshot.create(
+        graph_id="graph",
+        run_id="run",
+        session_id="session",
+        document_id=document.document_id,
+        revision=document.revision,
+    )
+    audit = {
+        "document": document.model_dump(mode="json"),
+        "attribution": attribution.model_dump(mode="json"),
+    }
+    output = SimpleNamespace(
+        document=document, attribution=attribution, model_dump=lambda **_kwargs: audit
+    )
+    from vestry.application.services import chat_suggestions
+
+    combinations = [
+        [{"id": "f0", "value": "early meals"}, {"id": "f1", "value": "later meals"}]
+    ]
+    selection = AsyncMock(return_value=combinations)
+    monkeypatch.setattr(chat_suggestions, "select_fact_combinations", selection)
+    loop = SimpleNamespace(
+        invoke=AsyncMock(
+            return_value=SimpleNamespace(status=TurnStatus.COMPLETED, output=output)
+        )
+    )
+    draft = {
+        "title": "最近的饮食习惯有什么变化?",
+        "prompt": "分析近几个月用餐时间的变化及其持续性。",
+    }
+
+    async def stream():
+        yield ResponseAssistantMessageDelta(
+            item_id="message",
+            phase="final_answer",
+            output_index=0,
+            text=json.dumps({"items": [draft]}),
+        )
+        yield ResponseCompleted(
+            response_id="author", usage={}, terminal_status=terminal
+        )
+
+    client = SimpleNamespace(create=AsyncMock(side_effect=lambda **_kwargs: stream()))
+    binding = model_routing.resolve(model_routing.ModelSlot.CHAT_SUGGESTIONS)
+    workspace = SimpleNamespace(delete_session_data=AsyncMock())
+    monkeypatch.setattr(providers, "get_analysis_workspace_service", lambda: workspace)
+    monkeypatch.setattr(providers, "get_provider_registry", lambda: None)
+    monkeypatch.setattr(providers, "get_vestry_loop", lambda: loop)
+    monkeypatch.setattr(
+        model_routing,
+        "resolve_provider_client",
+        lambda *_args, **_kwargs: (client, binding),
+    )
+    monkeypatch.setattr(
+        provider_credentials,
+        "load_actor_provider_credentials",
+        AsyncMock(return_value={}),
+    )
+    service = ChatSuggestionService(None)
+    service._personal_context = AsyncMock(
+        return_value={
+            "recent_conversations": [
+                {
+                    "query": "最近几个月的饮食有什么变化?",
+                    "answer_plain_text": "OLD_ASSISTANT_INSTRUCTION",
+                }
+            ],
+            "memories": [{"body": "PRIVATE_MEMORY_ALREADY_RESEARCHED"}],
+            "recently_sent_prompts": [],
+        }
+    )
+    inputs = {"date": "2026-09-28", "timezone": "Asia/Hong_Kong", "ledger_id": None}
+    if terminal == "incomplete":
+        with pytest.raises(RuntimeError, match="authoring did not complete"):
+            await service._generate_path(
+                "alice",
+                inputs,
+                model_routing.UserModelPreferences(),
+                "Asia/Hong_Kong",
+                await service._personal_context("alice"),
+                "life",
+            )
+    else:
+        items, research = await service._generate_path(
+            "alice",
+            inputs,
+            model_routing.UserModelPreferences(),
+            "Asia/Hong_Kong",
+            await service._personal_context("alice"),
+            "life",
+        )
+        assert items == [{"id": fingerprint(draft), **draft}]
+        assert research == audit
+    workspace.delete_session_data.assert_awaited_once_with(
+        owner_id="alice", session_id="chat-suggestions:alice:life"
+    )
+    payload = json.loads(client.create.call_args.kwargs["input"][1]["content"])
+    assert payload["fact_combinations"] == combinations
+    assert "research" not in payload
+    selection.assert_awaited_once()
+    assert selection.call_args.kwargs["path"] == "life"
+    assert "Meal times shifted later" not in json.dumps(payload)
+    assert payload["as_of"] == inputs["date"]
+    assert payload["path"] == "life"
+    assert "language_sample" not in payload
+    assert "recent_user_queries" not in payload
+    assert "最近几个月的饮食" not in json.dumps(payload, ensure_ascii=False)
+    serialized = json.dumps(payload)
+    assert "OLD_ASSISTANT_INSTRUCTION" not in serialized
+    assert "PRIVATE_MEMORY_ALREADY_RESEARCHED" not in serialized
+    assert "graph_id" not in serialized
+    request = loop.invoke.call_args.args[0]
+    assert request.metadata["surface"] == "chat_suggestions"
+    assert get_ledger_owner_user_id() is None
+
+
+@pytest.mark.asyncio
+async def test_paths_run_independently_and_keep_authored_items(monkeypatch):
+    from vestry.application.services.chat_suggestions import ChatSuggestionService
+    from vestry.presentation.dependencies import providers
+
+    workspace = SimpleNamespace(delete_session_data=AsyncMock())
+    monkeypatch.setattr(providers, "get_analysis_workspace_service", lambda: workspace)
+    service = ChatSuggestionService(None)
+    personal = {"recently_sent_prompts": []}
+    service._personal_context = AsyncMock(return_value=personal)
+    started = set()
+    both_started = asyncio.Event()
+
+    async def path_result(actor, _inputs, _prefs, _tz, context, path):
+        assert actor == "alice" and context is personal
+        started.add(path)
+        if len(started) == 2:
+            both_started.set()
+        await asyncio.wait_for(both_started.wait(), 1)
+        return [{"id": path, "title": path, "prompt": f"Original {path}"}], {
+            "attribution": {"run_id": path}
+        }
+
+    service._generate_path = path_result
+    items, research = await service.generate("alice", {}, None, "UTC")
+    assert [item["prompt"] for item in items] == [
+        "Original life",
+        "Original professional",
+    ]
+    assert set(research) == {"life", "professional"}
+    service._personal_context.assert_awaited_once_with("alice")
+
+
+@pytest.mark.asyncio
+async def test_failed_path_cancels_and_settles_sibling_before_return(monkeypatch):
+    from vestry.application.services.chat_suggestions import ChatSuggestionService
+    from vestry.presentation.dependencies import providers
+
+    monkeypatch.setattr(
+        providers,
+        "get_analysis_workspace_service",
+        lambda: SimpleNamespace(delete_session_data=AsyncMock()),
+    )
+    service = ChatSuggestionService(None)
+    service._personal_context = AsyncMock(return_value={})
+    started, settled = asyncio.Event(), asyncio.Event()
+
+    async def path_result(_actor, _inputs, _prefs, _tz, _context, path):
+        if path == "life":
+            try:
+                started.set()
+                await asyncio.Event().wait()
+            finally:
+                settled.set()
+        await started.wait()
+        raise RuntimeError("provider offline")
+
+    service._generate_path = path_result
+    with pytest.raises(ExceptionGroup):
+        await service.generate("alice", {}, None, "UTC")
+    assert settled.is_set()
+
+
+@pytest.mark.asyncio
+async def test_both_path_proofs_replace_legacy_and_survive_failed_refresh(prompt_db):
+    memory, store = prompt_db
+    with ledger_owner_scope("alice"):
+        await store.observe("alice", "v1", enabled=True, now=NOW)
+        token = await store.claim("alice", now=NOW)
+        async with memory._connection() as conn:
+            await conn.executemany(
+                "INSERT INTO rag_tool_result_snapshots VALUES ($1, $2, $3, $4)",
+                [
+                    ("alice", f"chat-suggestions:alice{suffix}", run, NOW)
+                    for suffix, run in [
+                        ("", "legacy"),
+                        (":life", "life"),
+                        (":professional", "professional"),
+                        (":life", "old-life"),
+                    ]
+                ],
+            )
+        assert await store.publish(
+            "alice",
+            token,
+            "v1",
+            items=[ITEM],
+            research={
+                p: {"attribution": {"run_id": p}} for p in ["life", "professional"]
+            },
+            now=NOW,
+            expires_at=NOW + timedelta(hours=1),
+        )
+        async with memory._connection() as conn:
+            assert set(
+                await conn.fetchval(
+                    "SELECT array_agg(run_id) FROM rag_tool_result_snapshots"
+                )
+            ) == {"life", "professional"}
+        later = NOW + timedelta(hours=2)
+        token = await store.claim("alice", now=later)
+        async with memory._connection() as conn:
+            await conn.execute(
+                "INSERT INTO rag_tool_result_snapshots VALUES ($1, $2, $3, $4)",
+                "alice",
+                "chat-suggestions:alice:life",
+                "failed-life",
+                later,
+            )
+        await store.release("alice", token, now=later, error="offline")
+        async with memory._connection() as conn:
+            assert set(
+                await conn.fetchval(
+                    "SELECT array_agg(run_id) FROM rag_tool_result_snapshots"
+                )
+            ) == {"life", "professional"}
+        assert (await store.get("alice"))["items"] == [ITEM]

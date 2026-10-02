@@ -408,9 +408,13 @@ def create_app() -> FastAPI:
         return app
 
     from vestry.presentation.routers.ai import router as ai_router
+    from vestry.presentation.routers.chat_suggestions import (
+        router as chat_suggestions_router,
+    )
     from vestry.presentation.routers.mobile_sync import router as mobile_sync_router
 
     app.include_router(ai_router, prefix="/ai", tags=["AI"])
+    app.include_router(chat_suggestions_router)
     app.include_router(mobile_sync_router, prefix="/sync", tags=["Device sync"])
     app.include_router(auth.router)
     app.include_router(ai_usage.router)
@@ -630,6 +634,14 @@ def create_app() -> FastAPI:
             raise
         app.state.startup_complete = True
         if settings.runtime_mode == "local_app":
+            from vestry.presentation.dependencies.providers import (
+                get_chat_suggestion_service,
+            )
+
+            app.state.chat_suggestions_task = asyncio.create_task(
+                get_chat_suggestion_service().run_forever(),
+                name="chat-suggestions",
+            )
             api_port = os.environ.get("VESTRY_DESKTOP_API_PORT")
             if api_port:
                 started_at = os.environ.get("VESTRY_DESKTOP_STARTED_AT_MONOTONIC")
@@ -664,6 +676,12 @@ def create_app() -> FastAPI:
                     await task
 
             await _stop_feedback_notification_worker(app)
+
+            suggestions_task = getattr(app.state, "chat_suggestions_task", None)
+            if suggestions_task is not None:
+                suggestions_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await suggestions_task
 
             session_manager = getattr(app.state, "session_manager", None)
 

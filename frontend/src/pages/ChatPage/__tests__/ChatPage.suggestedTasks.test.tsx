@@ -1,5 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
-import type { ReactNode } from 'react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('react-router', () => ({
@@ -9,26 +8,6 @@ vi.mock('react-router', () => ({
     setChatSessionApi: vi.fn(),
   }),
 }))
-
-vi.mock('framer-motion', () => {
-  const motion = new Proxy(
-    {},
-    {
-      get:
-        () =>
-        ({ children, ...props }: { children?: ReactNode }) => <div {...props}>{children}</div>,
-    }
-  )
-
-  return {
-    motion,
-    // biome-ignore lint/style/useNamingConvention: mock must match the framer-motion export.
-    AnimatePresence: ({ children }: { children: ReactNode }) => <>{children}</>,
-    // biome-ignore lint/style/useNamingConvention: mock must match the framer-motion export.
-    LayoutGroup: ({ children }: { children?: ReactNode }) => <>{children}</>,
-    useReducedMotion: () => false,
-  }
-})
 
 vi.mock('@/components/ui/GradualBlur', () => ({
   default: () => null,
@@ -99,35 +78,23 @@ vi.mock('../ChatPageSummary', () => ({
   ChatPageSummary: () => <p data-testid="chat-summary">summary text</p>,
 }))
 
-const suggestedTaskMocks = vi.hoisted(() => ({
-  pickRandomSuggestedTasks: vi.fn(() => [
-    {
-      id: 'morning-brief',
-      title: 'Generate a market brief for tomorrow morning.',
-      prompt: 'Full analyst prompt for the morning brief.',
-      nodes: 2,
-    },
-    {
-      id: 'indicator-calculator',
-      title: 'Build a reusable technical indicator calculator.',
-      prompt: 'Full analyst prompt for the indicator calculator.',
-      nodes: 2,
-    },
-    {
-      id: 'trade-schema',
-      title: 'Organize my trading journal fields.',
-      prompt: 'Full analyst prompt for the trading schema.',
-      nodes: 1,
-    },
-  ]),
-}))
-
 const controllerMocks = vi.hoisted(() => ({
   handleSend: vi.fn(async () => undefined),
+  consume: vi.fn(async () => undefined),
 }))
-
-vi.mock('../suggestedTasks', () => ({
-  pickRandomSuggestedTasks: suggestedTaskMocks.pickRandomSuggestedTasks,
+const suggestion = {
+  id: 'sample',
+  title: 'Review my current plan',
+  prompt: 'Full personalized question with its context.',
+}
+vi.mock('../SuggestedPrompts', () => ({
+  // biome-ignore lint/style/useNamingConvention: Component export.
+  SuggestedPrompts: ({ onSelect }: { onSelect: (item: typeof suggestion) => void }) => (
+    <button type="button" onClick={() => onSelect(suggestion)}>
+      {suggestion.title}
+    </button>
+  ),
+  consumeSuggestedPrompt: controllerMocks.consume,
 }))
 
 vi.mock('../useChatPageController', async () => {
@@ -192,78 +159,48 @@ describe('ChatPage empty state composer', () => {
     expect(input).toHaveAttribute('data-placeholder-variant', 'welcome')
   })
 
-  it('renders the muted Vestry logo and shuffled launch pills above the composer', () => {
-    render(<ChatPage />)
-
-    expect(screen.queryByText('Try asking something like…')).not.toBeInTheDocument()
-    expect(screen.getByTestId('new-chat-logo')).toBeInTheDocument()
-    expect(screen.getByText('Generate a market brief for tomorrow morning.')).toBeInTheDocument()
-    expect(screen.getByText('Build a reusable technical indicator calculator.')).toBeInTheDocument()
-    expect(screen.getByText('Organize my trading journal fields.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Shuffle' })).toBeInTheDocument()
-    expect(suggestedTaskMocks.pickRandomSuggestedTasks).toHaveBeenCalledWith(4)
-  })
-
-  it('injects the suggested task prompt when a pill is clicked', () => {
-    render(<ChatPage />)
-
-    fireEvent.click(screen.getByText('Build a reusable technical indicator calculator.'))
-
-    const input = screen.getByLabelText('chat-input') as HTMLInputElement
-    expect(input.value).toBe('Full analyst prompt for the indicator calculator.')
-  })
-
-  it('sends an unchanged authored suggestion with explicit Financial Mission intent', () => {
+  it('fills the entire prompt without submitting or arming a Mission', () => {
     controllerMocks.handleSend.mockClear()
     render(<ChatPage />)
+    fireEvent.click(screen.getByText(suggestion.title))
+    expect(screen.getByLabelText('chat-input')).toHaveValue(suggestion.prompt)
+    expect(controllerMocks.handleSend).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: 'Shuffle' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Clear Mission' })).not.toBeInTheDocument()
+  })
 
-    fireEvent.click(screen.getByText('Build a reusable technical indicator calculator.'))
+  it('records the exact suggestion only after sending', async () => {
+    controllerMocks.handleSend.mockClear()
+    controllerMocks.consume.mockClear()
+    render(<ChatPage />)
+    fireEvent.click(screen.getByText(suggestion.title))
     fireEvent.click(screen.getByRole('button', { name: 'send' }))
-
     expect(controllerMocks.handleSend).toHaveBeenCalledWith({
-      query: 'Full analyst prompt for the indicator calculator.',
+      query: suggestion.prompt,
       mentions: [],
       images: [],
-      financialMissionIntent: {
-        mode: 'required',
-        sourceId: 'indicator-calculator',
-        expectedNodes: 2,
-      },
+      files: [],
     })
+    await waitFor(() => expect(controllerMocks.consume).toHaveBeenCalledWith(suggestion))
   })
 
-  it('does not send Mission intent after the authored suggestion is edited', () => {
+  it('sends an edited prompt without marking the original recommendation used', async () => {
     controllerMocks.handleSend.mockClear()
+    controllerMocks.consume.mockClear()
     render(<ChatPage />)
-
-    fireEvent.click(screen.getByText('Build a reusable technical indicator calculator.'))
+    fireEvent.click(screen.getByText(suggestion.title))
     fireEvent.change(screen.getByLabelText('chat-input'), {
       target: { value: 'A changed prompt.' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'send' }))
-
-    expect(controllerMocks.handleSend).toHaveBeenCalledWith({
-      query: 'A changed prompt.',
-      mentions: [],
-      images: [],
-    })
-  })
-
-  it('clears an authored suggestion Mission without clearing its composer text', () => {
-    controllerMocks.handleSend.mockClear()
-    render(<ChatPage />)
-
-    fireEvent.click(screen.getByText('Build a reusable technical indicator calculator.'))
-    fireEvent.click(screen.getByRole('button', { name: 'Clear Mission' }))
-
-    expect(screen.getByLabelText('chat-input')).toHaveValue(
-      'Full analyst prompt for the indicator calculator.'
+    await waitFor(() =>
+      expect(controllerMocks.handleSend).toHaveBeenCalledWith({
+        query: 'A changed prompt.',
+        mentions: [],
+        images: [],
+        files: [],
+      })
     )
-    fireEvent.click(screen.getByRole('button', { name: 'send' }))
-    expect(controllerMocks.handleSend).toHaveBeenCalledWith({
-      query: 'Full analyst prompt for the indicator calculator.',
-      mentions: [],
-      images: [],
-    })
+    expect(controllerMocks.consume).not.toHaveBeenCalled()
   })
 })
