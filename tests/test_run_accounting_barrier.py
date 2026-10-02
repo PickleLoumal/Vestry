@@ -264,6 +264,7 @@ async def test_postgres_accounting_barrier_enforces_monotonic_quiescence() -> No
             dsn=_database_dsn(admin_dsn, database),
         )
         await service.initialize()
+        await service.register_session("session-1", user_id="owner-1")
         async with service._connection() as conn:
             global_seq = await conn.fetchval(
                 """
@@ -271,7 +272,10 @@ async def test_postgres_accounting_barrier_enforces_monotonic_quiescence() -> No
                     run_id, session_id, user_id, seq, item_kind, event
                 ) VALUES (
                     'run-1', 'session-1', 'owner-1', 1,
-                    'emitted_event', '{"event":"run_completed"}'::jsonb
+                    'emitted_event', '{"event":"run_completed",
+                      "final_response_identity":{"response_id":null,
+                        "item_id":"answer-1","output_index":0,
+                        "provider_turn":0,"phase":"final_answer"}}'::jsonb
                 )
                 RETURNING global_seq
                 """
@@ -334,7 +338,10 @@ async def test_postgres_accounting_barrier_enforces_monotonic_quiescence() -> No
                     run_id, session_id, user_id, seq, item_kind, event
                 ) VALUES (
                     'run-2', 'session-1', 'owner-1', 1,
-                    'emitted_event', '{"event":"run_completed"}'::jsonb
+                    'emitted_event', '{"event":"run_completed",
+                      "final_response_identity":{"response_id":null,
+                        "item_id":"answer-2","output_index":0,
+                        "provider_turn":0,"phase":"final_answer"}}'::jsonb
                 )
                 """
             )
@@ -437,6 +444,10 @@ async def test_cloud_accounting_migration_executes_in_memory_schema() -> None:
                 item_kind TEXT NOT NULL DEFAULT 'emitted_event',
                 event JSONB NOT NULL DEFAULT '{}'::jsonb,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            );
+            CREATE TABLE rag_session_meta (
+                user_id TEXT NOT NULL,
+                session_id TEXT NOT NULL
             );
             """
         )

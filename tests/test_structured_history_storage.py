@@ -6,12 +6,9 @@ Requires PostgreSQL runtime storage; skipped when unreachable.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import uuid
 from datetime import UTC, datetime
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
 
 import asyncpg
 import pytest
@@ -19,8 +16,8 @@ import pytest
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.run import AttributionRun
 from vestry.config import get_settings
-from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.infrastructure.runtime_store.models import Interaction
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 
 
 def _attributed_answer_fields(
@@ -108,7 +105,7 @@ async def test_store_and_retrieve_attributed_interaction(
         **answer_fields,
     )
 
-    await memory_service.store_interaction(interaction)
+    await memory_service.store_interaction_history(interaction)
     rows = await memory_service.retrieve_session_history(session_id, limit=5)
     assert len(rows) == 1
     got = rows[0]
