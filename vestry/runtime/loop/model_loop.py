@@ -1152,31 +1152,6 @@ class ModelToolLoop:
                 continue
             self._tool_runtime_state.grant_capability(grant)
 
-    def _refresh_runtime_state_from_tool_result(
-        self,
-        *,
-        planning_gate_binding: (
-            Callable[[], FinancialMissionBinding | None] | None
-        ) = None,
-    ) -> None:
-        request = self._execution_snapshot.request
-        if (
-            request.mode != "financial_mission_planning"
-            or planning_gate_binding is None
-        ):
-            return
-        binding = planning_gate_binding()
-        if binding is None:
-            return
-        self._tool_runtime_state.bind_financial_mission(binding)
-        self._execution_snapshot = self._execution_snapshot.recompile(
-            replace(
-                request,
-                mode="financial_mission",
-                enabled_tool_names=frozenset(),
-            )
-        )
-
     def _resolve_handler(
         self,
         *,
@@ -2077,14 +2052,9 @@ class ModelToolLoop:
             )
             resolved_parallel_tool_calls = (
                 (
-                    False
-                    if self._execution_snapshot.request.mode
-                    == "financial_mission_planning"
-                    else (
-                        parallel_tool_calls
-                        if parallel_tool_calls is not None
-                        else (True if resolved_tools else None)
-                    )
+                    parallel_tool_calls
+                    if parallel_tool_calls is not None
+                    else (True if resolved_tools else None)
                 )
                 if execution_allowed
                 else None
@@ -3464,13 +3434,6 @@ class ModelToolLoop:
                         completed_turn_results.append(sealed_result)
                         turn_result = sealed_result
 
-            if turn_result is not None:
-                for event in turn_result.events:
-                    if isinstance(event, SchedulerToolResult):
-                        self._refresh_runtime_state_from_tool_result(
-                            planning_gate_binding=planning_gate_binding,
-                        )
-
             active_turn_result = turn_result
             while pending_permission_requests:
                 session_id = turn_runtime_metadata.get("session_id")
@@ -3682,11 +3645,6 @@ class ModelToolLoop:
                         active_turn_result.pending_permission_requests
                     )
                     completed_turn_results.append(active_turn_result)
-                    for event in active_turn_result.events:
-                        if isinstance(event, SchedulerToolResult):
-                            self._refresh_runtime_state_from_tool_result(
-                                planning_gate_binding=planning_gate_binding,
-                            )
                 if (
                     resolution.approved
                     and pending_call.effective_tool_name == ASK_USER_QUESTION_TOOL_NAME
@@ -3932,8 +3890,7 @@ class ModelToolLoop:
                     contextual_user_message(
                         source="runtime_financial_mission_planning_gate",
                         content=(
-                            "The Financial Mission plan is not attached yet. Do not "
-                            "answer the financial request. Call "
+                            "The selected Financial Mission is not attached yet. Call "
                             "financial_mission_query with action=by_session; if no "
                             "matching Mission is attached, "
                             "create the complete Mission graph with "

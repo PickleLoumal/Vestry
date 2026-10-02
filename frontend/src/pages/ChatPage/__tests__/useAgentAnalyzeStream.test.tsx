@@ -50,8 +50,11 @@ vi.mock('@/features/automations/api', () => ({
 
 // ChatStreamProvider now reads the authed user (user-scoped session reset), so
 // the provider-backed harness must supply a UserAuthContext value.
+const authCapabilities = vi.hoisted(() => ({ financialMissions: false }))
 vi.mock('@/contexts/UserAuthContext', () => ({
-  useUserAuth: () => ({ me: { id: 'user-1', username: 'user-1', displayName: null } }),
+  useUserAuth: () => ({
+    me: { id: 'user-1', username: 'user-1', displayName: null, capabilities: authCapabilities },
+  }),
 }))
 
 const wsMocks = vi.hoisted(() => {
@@ -278,33 +281,38 @@ describe('useAgentAnalyzeStream — send', () => {
     })
   })
 
-  it('carries an explicit suggested-task mission intent into canonical turn/start', async () => {
-    const { result } = renderHook(() => useHarness(), { wrapper })
-    await completeInitialReplay()
+  it.each([false, true])(
+    'honors Mission runtime availability (%s) at the transport boundary',
+    async (enabled) => {
+      authCapabilities.financialMissions = enabled
+      const { result } = renderHook(() => useHarness(), { wrapper })
+      await completeInitialReplay()
 
-    await act(async () => {
-      await result.current.analyze.handleSend({
-        query: 'Assess my cash safety for the next 45 days.',
-        mentions: [],
-        financialMissionIntent: {
-          mode: 'required',
-          sourceId: 'cash-safety-45-days',
-          expectedNodes: 3,
-        },
+      await act(async () => {
+        await result.current.analyze.handleSend({
+          query: 'Assess my cash safety for the next 45 days.',
+          mentions: [],
+          financialMissionIntent: {
+            mode: 'required',
+            sourceId: 'cash-safety-45-days',
+          },
+        })
       })
-    })
 
-    expect(lastOp()).toMatchObject({
-      method: 'turn/start',
-      params: {
-        responsesapiClientMetadata: {
+      const metadata = (lastOp().params as { responsesapiClientMetadata: Record<string, unknown> })
+        .responsesapiClientMetadata
+      if (enabled) {
+        expect(metadata).toMatchObject({
           financial_mission_mode: 'required',
           financial_mission_source_id: 'cash-safety-45-days',
-          financial_mission_expected_nodes: '3',
-        },
-      },
-    })
-  })
+        })
+      } else {
+        expect(metadata).not.toHaveProperty('financial_mission_mode')
+        expect(metadata).not.toHaveProperty('financial_mission_source_id')
+      }
+      authCapabilities.financialMissions = false
+    }
+  )
 
   it('sends the canonical GLM off profile', async () => {
     const { result } = renderHook(

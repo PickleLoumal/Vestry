@@ -36,6 +36,7 @@ function projectNodeStatus(node: FinancialMissionNode): MissionPlanStepStatus {
 
 export function buildFinancialMissionPlan(mission: FinancialMission): MissionPlanStep[] {
   return mission.nodes
+    .filter((node) => node.status !== 'cancelled')
     .map((node, sourceIndex) => ({ node, sourceIndex }))
     .sort(
       (left, right) =>

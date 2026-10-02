@@ -85,6 +85,15 @@ function missionFixture(): FinancialMission {
 }
 
 describe('FinancialMissionPlanChip', () => {
+  it('does not count historical cancelled nodes after a plan replacement', () => {
+    const mission = missionFixture()
+    mission.nodes[3] = { ...mission.nodes[3], status: 'cancelled', effective_state: 'cancelled' }
+    const plan = buildFinancialMissionPlan(mission)
+    expect(plan.map((item) => item.key)).toEqual(['capture', 'stale', 'compare'])
+    render(<FinancialMissionPlanChip mission={mission} />)
+    expect(screen.getByRole('button', { name: 'Step 3 / 3' })).toBeInTheDocument()
+  })
+
   it('uses the Agent thinking light-pill shell with Codex step projection', async () => {
     const { container } = render(<FinancialMissionPlanChip mission={missionFixture()} />)
 

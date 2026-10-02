@@ -45,7 +45,7 @@ from vestry.mission.contracts import (
 if TYPE_CHECKING:
     import asyncpg
 
-    from vestry.infrastructure.rag.memory import MemoryService
+    from vestry.infrastructure.runtime_store.store import RuntimeStore
 
 
 def _json_value(value: Any) -> Any:
@@ -172,9 +172,9 @@ def _event_from_row(row: Any) -> FinancialMissionEvent:
 
 
 class PostgresFinancialMissionStore:
-    """Atomic Mission operations on the MemoryService PostgreSQL pool."""
+    """Atomic Mission operations on the RuntimeStore PostgreSQL pool."""
 
-    def __init__(self, *, memory: MemoryService) -> None:
+    def __init__(self, *, memory: RuntimeStore) -> None:
         self._memory = memory
 
     async def get_mission(
@@ -1321,7 +1321,7 @@ class PostgresFinancialMissionStore:
                 tokens_used=provisional.tokens_used,
                 now=now,
                 forced_status=forced_status,
-                block_if_incomplete=(
+                chat_completed=(
                     status == FinancialMissionChatTerminalStatus.COMPLETED
                 ),
             )
@@ -1558,7 +1558,7 @@ class PostgresFinancialMissionStore:
         tokens_used: int,
         now: datetime,
         forced_status: FinancialMissionStatus | None = None,
-        block_if_incomplete: bool = False,
+        chat_completed: bool = False,
     ) -> tuple[FinancialMissionSnapshot, FinancialMissionAcceptanceEvaluation, bool]:
         current = await self._required_snapshot_on_connection(
             conn,
@@ -1576,7 +1576,7 @@ class PostgresFinancialMissionStore:
             if producer.status == FinancialMissionNodeStatus.SUCCEEDED:
                 unsatisfied_by_node[producer.id].append(clause_id)
         if unsatisfied_by_node:
-            if not (block_if_incomplete or forced_status is not None):
+            if not (chat_completed or forced_status is not None):
                 node_keys = {node.id: node.node_key for node in current.nodes}
                 details = ", ".join(
                     f"{node_keys[node_id]}=[{', '.join(clause_ids)}]"
@@ -1638,7 +1638,8 @@ class PostgresFinancialMissionStore:
             node.status == FinancialMissionNodeStatus.FAILED for node in active_nodes
         )
         completed = (
-            evaluation.satisfied
+            chat_completed
+            and evaluation.satisfied
             and all_nodes_fresh
             and not unresolved_decisions
             and not has_failed_node
@@ -1667,8 +1668,14 @@ class PostgresFinancialMissionStore:
         elif completed:
             mission_status = FinancialMissionStatus.COMPLETED
             completed_at = now
-        elif block_if_incomplete or exhausted or unresolved_decisions:
+        elif chat_completed or exhausted or unresolved_decisions:
             mission_status = FinancialMissionStatus.BLOCKED
+            completed_at = None
+        elif all_nodes_fresh and evaluation.satisfied:
+            # Progress is a checklist, not the answer's terminal verdict. Keep
+            # the Mission active until its verified Chat terminal is archived;
+            # failure/interruption must still be able to settle this same turn.
+            mission_status = FinancialMissionStatus.ACTIVE
             completed_at = None
         elif no_progress and has_failed_node:
             mission_status = FinancialMissionStatus.FAILED

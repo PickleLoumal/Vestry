@@ -56,6 +56,30 @@ function missionProjection(mission: FinancialMission) {
 }
 
 describe('useFinancialMission', () => {
+  it('restores same-version stream ownership after REST wins the initial fetch', async () => {
+    const sessionId = 'session-rest-before-replay'
+    const mission = { ...missionFixture(3), origin_session_id: sessionId }
+    apiMocks.getFinancialMissionBySession.mockResolvedValue(mission)
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    )
+    const { result } = renderHook(() => useFinancialMission(sessionId), { wrapper })
+    await waitFor(() => expect(result.current.mission?.version).toBe(3))
+    expect(result.current.missionRunId).toBeNull()
+    act(() => {
+      projectFinancialMissionProjection(sessionId, missionProjection(mission), 30, 'run-current')
+    })
+    await waitFor(() => expect(result.current.missionRunId).toBe('run-current'))
+    act(() => {
+      queryClient.setQueryData(financialMissionKeys.bySession(sessionId), {
+        mission,
+        missionRunId: null,
+      })
+    })
+    expect(result.current.missionRunId).toBe('run-current')
+  })
+
   it('exposes the run that produced the visible Mission projection', async () => {
     const sessionId = 'session-run-ownership'
     apiMocks.getFinancialMissionBySession.mockResolvedValue(null)

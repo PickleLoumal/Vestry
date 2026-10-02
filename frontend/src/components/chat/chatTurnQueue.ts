@@ -3,13 +3,12 @@ import type { ChatAttachmentReferenceModel } from '@/shared/api/generated/model'
 
 /**
  * Explicit user request to run this turn as a Financial Mission.
- * `sourceId`/`expectedNodes` are optional provenance from an authored
+ * `sourceId` is optional provenance from an authored
  * suggested task; a composer-armed mission carries the mode alone.
  */
 export interface FinancialMissionIntent {
   mode: 'required'
   sourceId?: string
-  expectedNodes?: number
 }
 
 export interface ChatImageAttachment extends ChatAttachmentReferenceModel {

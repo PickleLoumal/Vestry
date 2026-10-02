@@ -10,6 +10,7 @@ from typing import Any
 
 from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.automation.capabilities import normalize_automation_grants
+from vestry.config import get_settings
 from vestry.ledger.business_date import (
     DEFAULT_LEDGER_TIMEZONE,
     actor_timezone_scope,
@@ -17,10 +18,6 @@ from vestry.ledger.business_date import (
     ledger_business_date,
 )
 from vestry.ledger.tenancy import ledger_owner_scope
-from vestry.orchestrator.mission_tool_names import (
-    FINANCIAL_MISSION_MANAGE_TOOL_NAME,
-    FINANCIAL_MISSION_QUERY_TOOL_NAME,
-)
 from vestry.orchestrator.runtime_context import set_runtime_identity
 from vestry.orchestrator.tool_pool import ToolPoolRequest
 from vestry.orchestrator.tools_automation import AUTOMATION_FINALIZE_TOOL_NAME
@@ -655,7 +652,7 @@ class TurnContextSnapshot:
         automation_id = _normalize_optional_str(
             self.extra_metadata.get("automation_id")
         )
-        financial_mission = (
+        financial_mission = get_settings().financial_missions_enabled and (
             self.extra_metadata.get("financial_mission_mode") == "required"
             or self.extra_metadata.get("turn_execution_kind") == "financial_mission"
         )
@@ -675,11 +672,6 @@ class TurnContextSnapshot:
             if self.web_search_enabled:
                 system_tool_names.extend(_AUTOMATION_WEB_TOOL_NAMES)
             enabled_tool_names = tuple(dict.fromkeys(system_tool_names))
-        elif financial_mission:
-            enabled_tool_names = (
-                FINANCIAL_MISSION_QUERY_TOOL_NAME,
-                FINANCIAL_MISSION_MANAGE_TOOL_NAME,
-            )
         raw_grants = self.extra_metadata.get("automation_grants")
         grants = (
             normalize_automation_grants(
@@ -693,9 +685,11 @@ class TurnContextSnapshot:
             model=self.provider_model,
             route="vestry_loop",
             mode=(
-                "automation"
+                "chat_suggestions"
+                if self.surface == "chat_suggestions"
+                else "automation"
                 if automation_id
-                else ("financial_mission_planning" if financial_mission else "chat")
+                else ("financial_mission" if financial_mission else "chat")
             ),
             enabled_tool_names=frozenset(enabled_tool_names),
             automation_id=automation_id,

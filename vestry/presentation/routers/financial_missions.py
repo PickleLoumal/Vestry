@@ -6,6 +6,7 @@ from typing import Annotated, NoReturn
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from vestry.config import settings
 
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.mission.contracts import (
@@ -38,7 +39,11 @@ def _require_mission_service(
     if service is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Financial Mission storage is unavailable",
+            detail=(
+                "Financial Mission storage is unavailable"
+                if settings.financial_missions_enabled
+                else "Financial Missions are disabled"
+            ),
         )
     return service
 

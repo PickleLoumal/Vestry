@@ -247,7 +247,7 @@ CompactionActivityPublisher = Callable[
     None,
 ]
 
-_FINANCIAL_MISSION_PLANNING_MODE = "financial_mission_planning"
+_FINANCIAL_MISSION_MODE = "financial_mission"
 _PROOF_STATUS_DRAIN_TIMEOUT_SECONDS = (
     (len(TOOL_RESULT_PROOF_RETRY_DELAYS) + 1)
     * TOOL_RESULT_PROOF_ATTEMPT_TIMEOUT_SECONDS
@@ -264,12 +264,6 @@ def _normalized_financial_mission_objective(value: object) -> str | None:
 
 
 def _financial_mission_prompt(turn_context: TurnContextSnapshot) -> str:
-    expected_nodes = turn_context.extra_metadata.get("financial_mission_expected_nodes")
-    node_contract = (
-        f"Create exactly {expected_nodes} outcome-oriented nodes."
-        if isinstance(expected_nodes, int) and 1 <= expected_nodes <= 16
-        else "Create the smallest complete outcome-oriented DAG."
-    )
     source_id = turn_context.extra_metadata.get("financial_mission_source_id")
     source_note = (
         f" The authored workflow source id is {source_id!r}."
@@ -277,43 +271,30 @@ def _financial_mission_prompt(turn_context: TurnContextSnapshot) -> str:
         else ""
     )
     return f"""## Runtime-enforced Financial Mission
-The user explicitly selected this Financial Mission.{source_note} The Mission
-Board is the durable step/control plane for this same Chat turn. It is not an
-Automation, a background job, or a replacement answer.
-1. Your first action must be `financial_mission_query` with
-   `action=\"by_session\"` and no explicit session id.
-2. Reuse an attached Mission only when its objective exactly represents this
-   request and its status is active. If the same Mission is not active, reopen
-   it. A Mission for a different objective does not satisfy this request.
-3. If no matching Mission is attached, call `financial_mission_manage` once
-   with `action=\"create\"`, the user's request as the objective, a complete
-   public acceptance contract, its all-clauses evaluation plan, and the entire
-   acyclic graph. The runtime owns the idempotency command id and pins the
-   final objective to the exact current request. {node_contract}
-4. Use `executor=\"vestry\"`. Every acceptance key or scenario must match
-   exactly one producer node through its `produces_evidence_keys`,
-   `produces_deliverable_keys`, `produces_metric_keys`, and/or
-   `produces_scenario_ids`. Do not declare the same accepted output on multiple
-   nodes.
-5. Once the Mission result commits, continue the user's full financial analysis
-   in this exact ModelToolLoop. Keep normal commentary and tool calls visible.
-   Read personal financial state with the normal Ledger and Quant tools — a
-   Mission adds no separate read path.
-6. The Mission Board mirrors live progress to the user, so the running node
-   must always be the node you are actually working on. The moment a node's
-   work is done, before any further analysis tools, call `financial_mission_query`
-   with `action="get"` for the bound Mission. Then immediately call
-   `financial_mission_manage` with `action="update_progress"`, the returned
-   version, and a new command id to mark it succeeded and start the next ready
-   node. If a `financial_mission_conflict` is returned, query again and rebuild
-   the intended mutation from the new snapshot; never reuse a command id after
-   changing any argument. A node bound to acceptance clauses may be marked
-   succeeded only with resources that satisfy those clauses; otherwise keep it
-   running. Never batch several completed steps into one late report.
-7. Produce the requested evidence-backed financial answer normally. A Mission
-   creation/attachment acknowledgement is never a final answer.
-There is no approval or separate finish-planning turn. The plan commit changes
-the available tool surface and execution continues immediately in this turn."""
+The user selected this Financial Mission.{source_note} Its existing Board tracks
+progress in this Chat turn. Continue the full analysis and verified answer here.
+- Query `financial_mission_query` with `action="by_session"`. Reuse an active
+  Mission for this objective; reopen the same inactive Mission. Otherwise create
+  it with `financial_mission_manage`. The runtime owns the current objective and
+  creation identity. Acknowledging a plan is not the requested final answer.
+- Use a short plan of meaningful outcomes. A node needs a stable `node_key` and
+  a clear `title`; group related reads/calculations within a step. Add instructions
+  only when the title is insufficient and edges only for real dependencies.
+  Do not split work to meet a preset count or add a separate publish/verify step
+  solely to mirror runtime internals.
+- Ordinary steps do not need acceptance clauses. Add clauses only for explicit
+  output requirements needing resource checks. Each clause must have exactly
+  one producer in the node spec; the server derives the all-clauses evaluation.
+- Use normal Ledger, Quant and analysis tools. As a meaningful step finishes,
+  use `financial_mission_manage action="update_progress"` to finish it and start
+  the next step together. Use the version from the last successful Mission
+  result; query again only on a conflict or when the state is unknown. A retry
+  of an identical command reuses its id; changed arguments need a new command id.
+  Supply resources only where a declared acceptance clause requires them.
+- At most one node runs at a time. Keep unfinished work incomplete. Step progress
+  does not bypass the normal answer verifier or approve ledger mutations.
+  The verified Chat terminal settles the Mission outcome.
+Analysis tools are available throughout; no separate planning turn is required."""
 
 
 def _resumed_financial_mission_session_query(
@@ -734,12 +715,6 @@ def compile_tool_snapshot_for_turn(
         registry.registry,
         request_ctx,
     ).with_runtime_handlers(scoped_handlers)
-
-
-def _retrieval_state_from_context(
-    context: TurnExecutionContext,
-) -> RetrievalState | None:
-    return context.retrieval
 
 
 def _current_user_provider_message(
@@ -1982,14 +1957,12 @@ class _FinancialMissionPlanningGate:
         turn_context: TurnContextSnapshot,
         objective: str,
         resume_payload: Mapping[str, Any] | None,
+        binding: FinancialMissionBinding | None = None,
     ) -> None:
         self._turn_context = turn_context
         self._objective = (_normalized_financial_mission_objective(objective) or "")[
             :4_000
         ]
-        self._expected_nodes = turn_context.extra_metadata.get(
-            "financial_mission_expected_nodes"
-        )
         self._command_id = (
             "admission:"
             + stable_payload_sha256(
@@ -2005,9 +1978,9 @@ class _FinancialMissionPlanningGate:
         self._query_completed = False
         self._query_terminal: Literal["create", "reopen", "attached"] = "create"
         self._mission_to_reopen: tuple[str, int] | None = None
-        self.binding: FinancialMissionBinding | None = None
+        self.binding = binding
         restored = _resumed_financial_mission_session_query(resume_payload)
-        if restored is not None:
+        if self.binding is None and restored is not None:
             self._apply_session_query(restored)
 
     def bind_handlers(
@@ -2107,17 +2080,6 @@ class _FinancialMissionPlanningGate:
         if action == "create":
             owned["objective"] = self._objective
             owned["command_id"] = self._command_id
-            if isinstance(self._expected_nodes, int):
-                graph = owned.get("graph")
-                nodes = graph.get("nodes") if isinstance(graph, Mapping) else None
-                if (
-                    not isinstance(nodes, (list, tuple))
-                    or len(nodes) != self._expected_nodes
-                ):
-                    raise ValueError(
-                        "The authored Financial Mission requires exactly "
-                        f"{self._expected_nodes} graph nodes"
-                    )
             return owned
         if action == "reopen" and self._mission_to_reopen is not None:
             mission_id, version = self._mission_to_reopen
@@ -3233,18 +3195,6 @@ class AgentTurnExecutor:
             snapshot_ledger_id=turn_context.active_ledger_id,
             tool_snapshot_id=tool_registry.snapshot_id,
         )
-        mission_planning_gate: _FinancialMissionPlanningGate | None = None
-        if tool_registry.request.mode == _FINANCIAL_MISSION_PLANNING_MODE:
-            mission_planning_gate = _FinancialMissionPlanningGate(
-                turn_context=admitted.turn_context,
-                objective=context.request.query,
-                resume_payload=(
-                    admitted.resume.payload
-                    if isinstance(admitted.resume.payload, Mapping)
-                    else None
-                ),
-            )
-            runtime_handlers = mission_planning_gate.bind_handlers(runtime_handlers)
         raw_tool_runtime_state = (
             thaw_json_object(context.tool_runtime_state)
             if context.tool_runtime_state is not None
@@ -3260,6 +3210,22 @@ class AgentTurnExecutor:
         tool_runtime_state = ToolRuntimeState.from_dict(
             raw_tool_runtime_state if isinstance(raw_tool_runtime_state, dict) else None
         )
+        mission_planning_gate: _FinancialMissionPlanningGate | None = None
+        if (
+            get_settings().financial_missions_enabled
+            and tool_registry.request.mode == _FINANCIAL_MISSION_MODE
+        ):
+            mission_planning_gate = _FinancialMissionPlanningGate(
+                turn_context=admitted.turn_context,
+                objective=context.request.query,
+                binding=tool_runtime_state.financial_mission_binding,
+                resume_payload=(
+                    admitted.resume.payload
+                    if isinstance(admitted.resume.payload, Mapping)
+                    else None
+                ),
+            )
+            runtime_handlers = mission_planning_gate.bind_handlers(runtime_handlers)
         if (
             mission_planning_gate is not None
             and mission_planning_gate.binding is not None
@@ -3963,26 +3929,19 @@ class AgentTurnExecutor:
                 turn_context,
             ),
             environment=_derive_session_environment(turn_context),
-            user_instructions=user_instructions,
-            active_goals=active_goals,
+            goal_portfolio=goal_portfolio,
         )
         automation_sections = await _automation_prompt_sections(
             execution_snapshot=execution_snapshot, turn_context=turn_context
         )
         prompt = _append_prompt_sections(base_prompt, automation_sections)
-        if execution_snapshot.request.mode == _FINANCIAL_MISSION_PLANNING_MODE:
+        if (
+            get_settings().financial_missions_enabled
+            and execution_snapshot.request.mode == _FINANCIAL_MISSION_MODE
+        ):
             prompt += "\n\n" + _financial_mission_prompt(turn_context)
         return prompt
 
-
-# Presentation defects: the bound quantity is still exactly supported, so these
-# must not degrade a claim's assessment the way an unresolved binding does.
-_PRESENTATION_ONLY_ISSUE_CODES = frozenset(
-    {
-        "INTERNAL_EVIDENCE_REFERENCE_REMOVED",
-        "INTERNAL_TOOL_NAME_REMOVED",
-    }
-)
 
 _CLAIM_LOCAL_VALIDATION_CODES = frozenset(
     {

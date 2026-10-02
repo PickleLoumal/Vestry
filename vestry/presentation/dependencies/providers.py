@@ -518,14 +518,17 @@ def get_ledger_revision_service():
 
 @lru_cache(maxsize=1)
 def get_financial_mission_service():
-    """Return the durable FinancialMission service backed by RAG PostgreSQL."""
+    """Return the durable FinancialMission service backed by runtime PostgreSQL."""
+
+    from vestry.config import get_settings
+
+    if not get_settings().financial_missions_enabled:
+        return None
 
     from vestry.mission.postgres import PostgresFinancialMissionStore
     from vestry.mission.service import FinancialMissionService
 
-    memory = get_memory_service()
-    if memory is None:
-        return None
+    memory = get_runtime_store()
     return FinancialMissionService(
         store=PostgresFinancialMissionStore(memory=memory),
         revision_service=get_ledger_revision_service(),

@@ -88,11 +88,7 @@ CREATE TABLE IF NOT EXISTS memory.financial_mission_nodes (
     user_id TEXT NOT NULL,
     mission_id UUID NOT NULL,
     node_key TEXT NOT NULL CHECK (length(node_key) BETWEEN 1 AND 191),
-    kind TEXT NOT NULL CONSTRAINT financial_mission_nodes_kind_allowed
-        CHECK (kind IN (
-            'research', 'compute', 'compare', 'verify',
-            'synthesize', 'evaluate', 'publish', 'monitor'
-        )),
+    kind TEXT NOT NULL,
     executor TEXT NOT NULL CHECK (length(executor) BETWEEN 1 AND 191),
     title TEXT NOT NULL CHECK (length(btrim(title)) BETWEEN 1 AND 500),
     instruction TEXT NOT NULL
@@ -153,28 +149,12 @@ WHERE mission.user_id = node.user_id
   AND node.executed_input_fingerprint IS NOT NULL
   AND node.executed_ledger_revision IS NULL;
 
--- 'capture_snapshot' steps froze a Ledger copy that no longer exists; the
--- surviving intent of such a step is an ordinary read.
-UPDATE memory.financial_mission_nodes
-SET kind = 'research', updated_at = NOW()
-WHERE kind = 'capture_snapshot';
+-- Step kind is descriptive metadata. Execution follows the graph and the
+-- existing tool/approval contracts, never a hard-coded label vocabulary.
 ALTER TABLE memory.financial_mission_nodes
     DROP CONSTRAINT IF EXISTS financial_mission_nodes_kind_check;
-DO $block$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint
-        WHERE conname = 'financial_mission_nodes_kind_allowed'
-          AND conrelid = 'memory.financial_mission_nodes'::regclass
-    ) THEN
-        ALTER TABLE memory.financial_mission_nodes
-            ADD CONSTRAINT financial_mission_nodes_kind_allowed CHECK (kind IN (
-                'research', 'compute', 'compare', 'verify',
-                'synthesize', 'evaluate', 'publish', 'monitor'
-            ));
-    END IF;
-END
-$block$;
+ALTER TABLE memory.financial_mission_nodes
+    DROP CONSTRAINT IF EXISTS financial_mission_nodes_kind_allowed;
 
 CREATE TABLE IF NOT EXISTS memory.financial_mission_edges (
     user_id TEXT NOT NULL,

@@ -269,7 +269,6 @@ describe('QueuedFollowUpsStore', () => {
       financialMissionIntent: {
         mode: 'required',
         sourceId: 'cash-safety-45-days',
-        expectedNodes: 3,
       },
     })
     await firstWindow.setQueueingPreferenceForMutation('thread', 'steer')
@@ -284,7 +283,6 @@ describe('QueuedFollowUpsStore', () => {
           financialMissionIntent: {
             mode: 'required',
             sourceId: 'cash-safety-45-days',
-            expectedNodes: 3,
           },
         }),
       }),

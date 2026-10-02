@@ -24,6 +24,8 @@ Before sending, use **Clear Mission** to remove the mode if you want an ordinary
 
 While the Mission is running, a **Step x / y** chip appears beside the activity indicator once a plan is available. Hover, focus, or select it to inspect the ordered steps and distinguish pending, in-progress, and completed work.
 
+The plan groups related reads and calculations into meaningful outcomes. Suggested tasks do not prescribe a fixed number of steps. If the plan changes, removed steps stay in its history and no longer count toward the current step total.
+
 The step display measures execution progress. It is not a percentage confidence score. A step may have executed even if later ledger changes make its inputs stale.
 
 The **Working** timeline provides the more detailed activity and evidence context. Read the completed answer and any explicit remaining issues before treating the objective as satisfied.
@@ -32,7 +34,7 @@ The **Working** timeline provides the more detailed activity and evidence contex
 
 A Mission retains its identity and plan with the originating conversation. Follow up there when refining the same objective. If you alter the ledger while work is in progress, dependent results can require a fresh read or calculation before they support completion.
 
-A completed tool call does not by itself prove that the whole Mission succeeded. Completion depends on the required outputs and supporting evidence, not only the number of steps that ran.
+A completed tool call does not by itself prove that the whole Mission succeeded. Even when every step is checked, the Mission waits for the answer's verification and Chat completion. Explicit output requirements, when present, must also be satisfied; unfinished or stale work cannot be marked complete by ending the Chat.
 
 ## Permissions and recovery
 

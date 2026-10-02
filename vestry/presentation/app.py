@@ -581,29 +581,34 @@ def create_app() -> FastAPI:
                             reason="automation_service_unavailable",
                         )
 
-                    mission_service = get_financial_mission_service()
-                    if mission_service is None:
-                        raise RuntimeError(
-                            "required Financial Mission services are unavailable"
+                    if settings.financial_missions_enabled:
+                        mission_service = get_financial_mission_service()
+                        if mission_service is None:
+                            raise RuntimeError(
+                                "required Financial Mission services are unavailable"
+                            )
+                        from vestry.mission.ledger_invalidation_projector import (
+                            LedgerMissionInvalidationProjector,
                         )
-                    from vestry.mission.ledger_invalidation_projector import (
-                        LedgerMissionInvalidationProjector,
-                    )
 
-                    ledger_invalidation_projector = LedgerMissionInvalidationProjector(
-                        consumer=mission_service,
-                    )
-                    app.state.ledger_invalidation_projector = (
-                        ledger_invalidation_projector
-                    )
-                    app.state.ledger_invalidation_projector_stop = asyncio.Event()
-                    app.state.ledger_invalidation_projector_task = asyncio.create_task(
-                        _run_ledger_invalidation_projector(
-                            ledger_invalidation_projector,
-                            stop=app.state.ledger_invalidation_projector_stop,
-                        ),
-                        name="ledger-invalidation-projector",
-                    )
+                        ledger_invalidation_projector = (
+                            LedgerMissionInvalidationProjector(
+                                consumer=mission_service,
+                            )
+                        )
+                        app.state.ledger_invalidation_projector = (
+                            ledger_invalidation_projector
+                        )
+                        app.state.ledger_invalidation_projector_stop = asyncio.Event()
+                        app.state.ledger_invalidation_projector_task = (
+                            asyncio.create_task(
+                                _run_ledger_invalidation_projector(
+                                    ledger_invalidation_projector,
+                                    stop=app.state.ledger_invalidation_projector_stop,
+                                ),
+                                name="ledger-invalidation-projector",
+                            )
+                        )
                 else:
                     raise RuntimeError("required chat session manager is unavailable")
             except Exception as exc:

@@ -9,7 +9,7 @@ import asyncpg
 import pytest
 
 from vestry.config import get_settings
-from vestry.infrastructure.rag.memory import MemoryService
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.mission.contracts import (
     ArchiveFinancialMissionChatTerminal,
@@ -20,7 +20,6 @@ from vestry.mission.contracts import (
     FinancialMissionEdgeDefinition,
     FinancialMissionInvariantError,
     FinancialMissionNodeDefinition,
-    FinancialMissionNodeKind,
     FinancialMissionNodeProgressUpdate,
     FinancialMissionNodeStatus,
     FinancialMissionResourceInput,
@@ -36,18 +35,16 @@ from vestry.mission.postgres import PostgresFinancialMissionStore
 
 @pytest.fixture
 async def mission_store() -> AsyncIterator[
-    tuple[MemoryService, PostgresFinancialMissionStore, str]
+    tuple[RuntimeStore, PostgresFinancialMissionStore, str]
 ]:
-    dsn = get_settings().rag_dsn
+    dsn = get_settings().runtime_dsn
     try:
         connection = await asyncpg.connect(dsn, timeout=3.0)
         await connection.close()
     except Exception:
         pytest.skip("RAG PostgreSQL not available")
-    memory = MemoryService(
+    memory = RuntimeStore(
         dsn=dsn,
-        use_voyage_embeddings=False,
-        use_tiered_memory=False,
     )
     user_id = f"mission-test-{uuid4().hex[:12]}"
     try:
@@ -89,7 +86,7 @@ async def _create_ready_mission(
         nodes=tuple(
             FinancialMissionNodeDefinition(
                 node_key=f"node-{index}",
-                kind=FinancialMissionNodeKind.COMPUTE,
+                kind="compute",
                 executor="vestry",
                 title=f"Node {index}",
                 instruction=f"Compute node {index}.",
@@ -441,7 +438,7 @@ async def test_acceptance_bound_node_cannot_remain_succeeded_without_its_resourc
         nodes=(
             FinancialMissionNodeDefinition(
                 node_key="compute",
-                kind=FinancialMissionNodeKind.COMPUTE,
+                kind="compute",
                 executor="vestry",
                 title="Compute category changes",
                 instruction="Compare category periods.",
@@ -538,3 +535,89 @@ async def test_acceptance_bound_node_cannot_remain_succeeded_without_its_resourc
         ),
         "unsatisfied_clause_ids": [clause.clause_id],
     }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("terminal_status", "expected_status"),
+    [
+        (
+            FinancialMissionChatTerminalStatus.COMPLETED,
+            FinancialMissionStatus.COMPLETED,
+        ),
+        (FinancialMissionChatTerminalStatus.FAILED, FinancialMissionStatus.FAILED),
+        (FinancialMissionChatTerminalStatus.CANCELLED, FinancialMissionStatus.BLOCKED),
+    ],
+)
+async def test_last_step_waits_for_chat_terminal_in_postgres(
+    mission_store,
+    terminal_status,
+    expected_status,
+) -> None:
+    _memory, store, user_id = mission_store
+    now = datetime(2026, 9, 28, tzinfo=UTC)
+    mission_id = uuid4()
+    with ledger_owner_scope(user_id):
+        created = await store.create_mission(
+            CreateFinancialMission(
+                mission_id=mission_id,
+                user_id=user_id,
+                ledger_id=uuid4(),
+                origin_session_id="chat-terminal-test",
+                objective="Assess cash safety",
+            ),
+            command_id="create",
+            command_hash=canonical_payload_sha256({"create": str(mission_id)}),
+            graph=ReplaceFinancialMissionGraph(
+                nodes=(
+                    FinancialMissionNodeDefinition(
+                        node_key="cash", title="Assess cash safety"
+                    ),
+                )
+            ),
+            now=now,
+        )
+        assert created.snapshot.nodes[0].instruction == "Assess cash safety"
+        # Use the returned version directly: no get/query before progress.
+        progress = await store.update_progress(
+            user_id=user_id,
+            mission_id=mission_id,
+            expected_version=created.snapshot.mission.version,
+            command_id="finish-step",
+            command_hash=canonical_payload_sha256({"finish-step": str(mission_id)}),
+            updates=(
+                FinancialMissionNodeProgressUpdate(node_key="cash", status="succeeded"),
+            ),
+            tokens_used=0,
+            now=now,
+        )
+        assert progress.snapshot.mission.status == FinancialMissionStatus.ACTIVE
+        assert progress.snapshot.mission.completed_at is None
+        assert progress.snapshot.nodes[0].status == FinancialMissionNodeStatus.SUCCEEDED
+        terminal_args = {
+            "user_id": user_id,
+            "mission_id": mission_id,
+            "expected_version": progress.snapshot.mission.version,
+            "command_id": "archive",
+            "command_hash": canonical_payload_sha256(
+                {"terminal": str(terminal_status)}
+            ),
+            "origin_session_id": "chat-terminal-test",
+            "chat_run_id": "run-terminal-test",
+            "status": terminal_status,
+            "document_id": "document" if terminal_status == "completed" else None,
+            "graph_id": "graph" if terminal_status == "completed" else None,
+            "artifact_ids": (),
+            "usage": {"total_tokens": 25},
+            "tokens_used": 25,
+            "resources": (),
+            "error": {"code": "test_failure"} if terminal_status == "failed" else None,
+            "now": now,
+        }
+        archived = await store.archive_chat_terminal(**terminal_args)
+        replay = await store.archive_chat_terminal(**terminal_args)
+        assert archived.snapshot.mission.status == expected_status
+        assert archived.snapshot.mission.tokens_used == 25
+        assert replay.already_applied
+        assert replay.snapshot.mission.version == archived.snapshot.mission.version
+        assert replay.snapshot.mission.tokens_used == 25

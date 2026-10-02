@@ -15,13 +15,13 @@ from pydantic import (
     model_validator,
 )
 
+from vestry.config import get_settings
 from vestry.mission.contracts import (
     CreateFinancialMission,
     FinancialMission,
     FinancialMissionAcceptanceClause,
     FinancialMissionEvent,
     FinancialMissionNodeProgressUpdate,
-    FinancialMissionOutcomeEvaluationPlan,
     FinancialMissionProjection,
     FinancialMissionStatus,
     ReplaceFinancialMissionGraph,
@@ -82,7 +82,8 @@ def _provider_object_schema(adapter: TypeAdapter[Any]) -> dict[str, Any]:
     if schema.get("type") == "object":
         return schema
     definitions = schema.get("$defs")
-    top_level_properties: dict[str, dict[str, Any]] = {}
+    property_variants: dict[str, list[dict[str, Any]]] = {}
+    branch_required: list[set[str]] = []
     if isinstance(definitions, Mapping):
         for branch in schema.get("oneOf", ()):
             if not isinstance(branch, Mapping):
@@ -97,11 +98,21 @@ def _provider_object_schema(adapter: TypeAdapter[Any]) -> dict[str, Any]:
                 else None
             )
             if isinstance(properties, Mapping):
-                top_level_properties.update((str(name), {}) for name in properties)
+                branch_required.append(set(definition.get("required", ())))
+                for name, property_schema in properties.items():
+                    variants = property_variants.setdefault(str(name), [])
+                    if property_schema not in variants:
+                        variants.append(dict(property_schema))
     return {
         **schema,
         "type": "object",
-        "properties": top_level_properties,
+        # Keep the action-specific oneOf authoritative, while exposing usable
+        # field types at the object root instead of unconstrained placeholders.
+        "properties": {
+            name: variants[0] if len(variants) == 1 else {"anyOf": variants}
+            for name, variants in property_variants.items()
+        },
+        "required": sorted(set.intersection(*branch_required)),
         "additionalProperties": False,
     }
 
@@ -142,22 +153,14 @@ class _MissionCreate(_ToolContract):
     action: Literal["create"]
     command_id: str = Field(min_length=1, max_length=191)
     objective: str = Field(min_length=1, max_length=4_000)
-    acceptance_clauses: tuple[FinancialMissionAcceptanceClause, ...] = Field(
-        min_length=1
-    )
-    outcome_evaluation_plan: FinancialMissionOutcomeEvaluationPlan = Field(
-        default_factory=FinancialMissionOutcomeEvaluationPlan
-    )
+    acceptance_clauses: tuple[FinancialMissionAcceptanceClause, ...] = ()
     token_budget: int | None = Field(default=None, gt=0)
     deadline_at: datetime | None = None
     graph: ReplaceFinancialMissionGraph
 
     @model_validator(mode="after")
     def validate_acceptance(self) -> _MissionCreate:
-        validate_public_acceptance_contract(
-            self.acceptance_clauses,
-            self.outcome_evaluation_plan,
-        )
+        validate_public_acceptance_contract(self.acceptance_clauses)
         return self
 
 
@@ -184,7 +187,6 @@ class _MissionUpdateProgress(_ToolContract):
     mission_id: UUID
     expected_version: int = Field(ge=1)
     updates: tuple[FinancialMissionNodeProgressUpdate, ...] = Field(min_length=1)
-    tokens_used: int = Field(default=0, ge=0)
 
 
 class _MissionCancel(_ToolContract):
@@ -241,10 +243,10 @@ class FinancialMissionManageResult(_ToolContract):
 
 
 def _financial_mission_tool_enabled(request: object) -> bool:
-    return getattr(request, "mode", None) in {
-        "financial_mission_planning",
-        "financial_mission",
-    }
+    return (
+        get_settings().financial_missions_enabled
+        and getattr(request, "mode", None) == "financial_mission"
+    )
 
 
 def _require_user_id() -> str:
@@ -282,25 +284,45 @@ def _manage_result_payload(result: FinancialMissionManageResult) -> dict[str, An
 
 
 def _project_mission_for_model(value: dict[str, Any]) -> dict[str, Any]:
+    """Keep actionable Mission state; persistence/WS retain the full projection."""
+
     projected = dict(value)
-    mission = projected.get("mission")
-    if not isinstance(mission, dict):
+    projection = projected.get("mission")
+    if not isinstance(projection, dict):
         return projected
-    nested = dict(mission)
-    mission_record = nested.get("mission")
-    if isinstance(mission_record, dict):
-        mission_record = dict(mission_record)
-        mission_record.pop("user_id", None)
-        nested["mission"] = mission_record
-    for collection_name in ("nodes", "edges", "resources"):
-        records = nested.get(collection_name)
-        if isinstance(records, list):
-            nested[collection_name] = [
-                {key: item for key, item in record.items() if key != "user_id"}
-                if isinstance(record, dict)
-                else record
-                for record in records
+    database_fields = {
+        "user_id",
+        "mission_id",
+        "created_at",
+        "updated_at",
+        "completed_at",
+        "input_fingerprint",
+        "executed_input_fingerprint",
+        "output_fingerprint",
+        "content_hash",
+        "created_version",
+        "updated_version",
+        "outcome_evaluation_plan",
+    }
+    nested = {
+        "mission": {
+            key: item
+            for key, item in projection["mission"].items()
+            if key not in database_fields
+        },
+        **{
+            name: [
+                {
+                    key: item
+                    for key, item in record.items()
+                    if key not in database_fields
+                }
+                for record in projection[name]
+                if name != "nodes" or record.get("status") != "cancelled"
             ]
+            for name in ("nodes", "edges", "resources")
+        },
+    }
     projected["mission"] = nested
     return projected
 
@@ -330,9 +352,10 @@ def _manage_model_projector(output: Any) -> dict[str, Any]:
     payload = _project_mission_for_model(payload)
     event = payload.get("event")
     if isinstance(event, dict):
-        event = dict(event)
-        event.pop("user_id", None)
-        payload["event"] = event
+        payload["event"] = {
+            "seq": event["seq"],
+            "event_type": event["event_type"],
+        }
     return payload
 
 
@@ -465,7 +488,6 @@ def make_financial_mission_tool_defs(
                 origin_session_id=_required_session_id(None),
                 objective=args.objective,
                 acceptance_clauses=args.acceptance_clauses,
-                outcome_evaluation_plan=args.outcome_evaluation_plan,
                 token_budget=args.token_budget,
                 deadline_at=args.deadline_at,
             )
@@ -499,7 +521,6 @@ def make_financial_mission_tool_defs(
                     expected_version=args.expected_version,
                     command_id=args.command_id,
                     updates=args.updates,
-                    tokens_used=args.tokens_used,
                 ),
             )
         elif isinstance(args, _MissionCancel):
@@ -553,7 +574,7 @@ def make_financial_mission_tool_defs(
         ),
         catalog=ToolCatalogSpec(
             namespace="mission",
-            contract_version="1",
+            contract_version="2",
             permission_class="read",
             resource_claims=(ResourceClaim("financial_mission", "*", "read"),),
         ),
@@ -566,12 +587,13 @@ def make_financial_mission_tool_defs(
         handler=manage_handler,
         description_builder=(
             "Create or revise a durable Financial Mission. Creation writes the "
-            "objective, acceptance contract, budgets, and complete acyclic task "
-            "graph atomically. Later commands are optimistic, idempotent mutations: "
+            "objective and short node plan atomically. Nodes need node_key and title; "
+            "add edges only for real dependencies. Acceptance clauses are optional "
+            "explicit output requirements; the server evaluates all declared clauses. "
+            "Later commands are optimistic, idempotent mutations: "
             "reuse a command_id only when retrying exactly the same command, and "
-            "supply the current Mission version as expected_version. Immediately "
-            "before update_progress, query that Mission with "
-            "financial_mission_query action=get and use its returned version. If a "
+            "use the version from the last successful Mission result as "
+            "expected_version. No pre-update query is needed. If a "
             "financial_mission_conflict is returned, query it again, rebuild the "
             "intended mutation against the new snapshot, and submit it with a new "
             "command_id; changing arguments is never an exact retry. During the "
@@ -598,7 +620,7 @@ def make_financial_mission_tool_defs(
         ),
         catalog=ToolCatalogSpec(
             namespace="mission",
-            contract_version="1",
+            contract_version="2",
             permission_class="write",
             resource_claims=_mission_write_claims,
         ),

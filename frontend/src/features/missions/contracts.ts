@@ -64,16 +64,7 @@ export const FinancialMissionStatusSchema = z.enum([
   'cancelled',
 ])
 
-export const FinancialMissionNodeKindSchema = z.enum([
-  'research',
-  'compute',
-  'compare',
-  'verify',
-  'synthesize',
-  'evaluate',
-  'publish',
-  'monitor',
-])
+export const FinancialMissionNodeKindSchema = z.string()
 
 export const FinancialMissionNodeStatusSchema = z.enum([
   'pending',

@@ -14,7 +14,6 @@ from vestry.mission.contracts import (
     FinancialMissionNode,
     FinancialMissionNodeDefinition,
     FinancialMissionNodeEffectiveState,
-    FinancialMissionNodeKind,
     FinancialMissionNodeProgressUpdate,
     FinancialMissionNodeStatus,
     FinancialMissionOutcomeEvaluationPlan,
@@ -41,7 +40,7 @@ def test_graph_contract_rejects_cycles() -> None:
     nodes = tuple(
         FinancialMissionNodeDefinition(
             node_key=key,
-            kind=FinancialMissionNodeKind.COMPUTE,
+            kind="compute",
             executor="vestry",
             title=key,
             instruction=f"Compute {key}.",
@@ -81,7 +80,7 @@ def test_acceptance_clauses_have_one_declared_graph_producer() -> None:
         nodes=(
             FinancialMissionNodeDefinition(
                 node_key="compute",
-                kind=FinancialMissionNodeKind.COMPUTE,
+                kind="compute",
                 executor="vestry",
                 title="Compute",
                 instruction="Compare categories.",
@@ -89,7 +88,7 @@ def test_acceptance_clauses_have_one_declared_graph_producer() -> None:
             ),
             FinancialMissionNodeDefinition(
                 node_key="publish",
-                kind=FinancialMissionNodeKind.PUBLISH,
+                kind="publish",
                 executor="vestry",
                 title="Publish",
                 instruction="Rank the leak.",
@@ -164,7 +163,7 @@ def test_node_resource_satisfies_acceptance_only_when_producer_is_current() -> N
         mission_id=mission_id,
         user_id="user-1",
         node_key="compute",
-        kind=FinancialMissionNodeKind.COMPUTE,
+        kind="compute",
         executor="vestry",
         title="Compute",
         instruction="Compute NPV.",
@@ -253,7 +252,7 @@ def test_mission_scoped_resource_cannot_satisfy_node_bound_acceptance() -> None:
         mission_id=mission_id,
         user_id="user-1",
         node_key="compute",
-        kind=FinancialMissionNodeKind.COMPUTE,
+        kind="compute",
         executor="vestry",
         title="Compute",
         instruction="Compute NPV.",
@@ -386,7 +385,13 @@ def test_local_and_cloud_schema_expose_the_five_table_contract() -> None:
         assert "DROP COLUMN IF EXISTS active_snapshot_id" in sql
         assert "DROP COLUMN IF EXISTS snapshot_sync_pending" in sql
         assert "'capture_snapshot', 'research'" not in sql
-        assert "WHERE kind = 'capture_snapshot'" in sql
+    assert "WHERE kind = 'capture_snapshot'" not in FINANCIAL_MISSION_SCHEMA_SQL
+    kind_migration = (
+        Path(__file__).parents[1]
+        / "supabase/migrations/20260929010000_financial_mission_step_labels.sql"
+    ).read_text()
+    for sql in (FINANCIAL_MISSION_SCHEMA_SQL, kind_migration):
+        assert "DROP CONSTRAINT IF EXISTS financial_mission_nodes_kind_allowed" in sql
     # Freshness is a node-level execution fact, not a rewritten fingerprint,
     # so both schemas carry the column and backfill succeeded rows.
     for sql in (FINANCIAL_MISSION_SCHEMA_SQL, migration):
@@ -438,7 +443,7 @@ def _succeeded_node(
         mission_id=uuid4(),
         user_id="user-1",
         node_key=node_key,
-        kind=FinancialMissionNodeKind.COMPUTE,
+        kind="compute",
         executor="vestry",
         title=node_key,
         instruction=f"Compute {node_key}.",
@@ -459,7 +464,7 @@ def test_node_identity_is_independent_of_the_pinned_ledger_revision() -> None:
     definitions = {
         key: FinancialMissionNodeDefinition(
             node_key=key,
-            kind=FinancialMissionNodeKind.COMPUTE,
+            kind="compute",
             executor="vestry",
             title=key,
             instruction=f"Compute {key}.",
@@ -549,3 +554,47 @@ def test_a_ledger_write_marks_succeeded_steps_stale_not_pending() -> None:
         assert node.executed_input_fingerprint == node.input_fingerprint, (
             "staleness must not erase the record that the step ran"
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("chat_completed", "forced_status", "expected_status"),
+    [
+        (False, None, "active"),
+        (True, None, "completed"),
+        (False, FinancialMissionStatus.FAILED, "failed"),
+        (False, FinancialMissionStatus.BLOCKED, "blocked"),
+    ],
+)
+async def test_step_completion_waits_for_the_verified_chat_terminal(
+    chat_completed: bool,
+    forced_status: FinancialMissionStatus | None,
+    expected_status: str,
+) -> None:
+    """A completed checklist cannot prevent a later verifier failure/interruption."""
+    from unittest.mock import AsyncMock
+
+    from tests.test_financial_mission_turn_finalizer import _snapshot
+
+    snapshot = _snapshot(
+        mission_id=uuid4(), status=FinancialMissionStatus.ACTIVE, version=2
+    )
+    node = _succeeded_node(executed_ledger_revision=1).model_copy(
+        update={"mission_id": snapshot.mission.id}
+    )
+    snapshot = snapshot.model_copy(update={"nodes": (node,)})
+    store = PostgresFinancialMissionStore(memory=object())
+    store._required_snapshot_on_connection = AsyncMock(return_value=snapshot)
+    conn = AsyncMock()
+    conn.fetchrow.return_value = snapshot.mission.model_dump(mode="json")
+
+    await store._settle_mission_on_connection(
+        conn,
+        mission=snapshot.mission,
+        new_version=3,
+        tokens_used=0,
+        now=snapshot.mission.updated_at,
+        chat_completed=chat_completed,
+        forced_status=forced_status,
+    )
+    assert conn.fetchrow.call_args.args[3] == expected_status

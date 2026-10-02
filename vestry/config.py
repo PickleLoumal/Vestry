@@ -79,6 +79,15 @@ class Settings(BaseSettings):
             "reset endpoint. It is disabled in every runtime mode by default."
         ),
     )
+    financial_missions_enabled: bool = Field(
+        default=False,
+        validation_alias=AliasChoices(
+            "financial_missions_enabled", "VESTRY_FINANCIAL_MISSIONS_ENABLED"
+        ),
+        description=(
+            "Enable Financial Mission routing, tools and background processing."
+        ),
+    )
 
     # =====================================================
     # LLM Provider Configuration
