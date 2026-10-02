@@ -138,11 +138,11 @@ def test_review_code_snapshot_matches_live_contract_without_loading_importer():
     found = {}
     for node in tree.body:
         if (
-            isinstance(node, ast.AnnAssign)
-            and isinstance(node.target, ast.Name)
-            and node.target.id in catalog
+            isinstance(node, ast.TypeAlias)
+            and isinstance(node.name, ast.Name)
+            and node.name.id in catalog
         ):
-            found[node.target.id] = ast.literal_eval(node.value.slice)
+            found[node.name.id] = ast.literal_eval(node.value.slice)
     assert {key: list(value) for key, value in found.items()} == catalog
 
 
