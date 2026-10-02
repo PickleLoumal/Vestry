@@ -1,3 +1,4 @@
+import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { useState } from 'react'
 
 import { normalizeMemoryMarkdown } from '@/components/memory/memoryMarkdown'
@@ -19,7 +20,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { ToolPermissionState } from '../../types'
-import { MoneyParts } from '../shared/MoneyParts'
+import { MoneyParts } from '@/components/common/MoneyParts'
 import { formatCellValue, humanizeKey } from '../shared/formatters'
 import { permissionStatusBadgeClass, permissionStatusLabel } from '../shared/statusLabels'
 import type { PermissionCardProps } from '../types'
@@ -282,6 +283,7 @@ const GenericPermissionPreview = ({
               <MoneyParts
                 amount={amountRaw as number}
                 currency={String(currencyRaw).trim()}
+                options={currencyMoneyOptions(String(currencyRaw).trim())}
                 className="inline-block text-right"
               />
             </dd>

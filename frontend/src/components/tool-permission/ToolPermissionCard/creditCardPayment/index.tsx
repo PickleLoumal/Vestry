@@ -1,18 +1,18 @@
+import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { AccountCardPill } from '@/components/accounts/AccountCardPill'
 import type { ReactNode } from 'react'
 import type { ProposalItemView } from '../../proposals/types'
-import { MoneyParts } from '../shared/MoneyParts'
+import { MoneyParts } from '@/components/common/MoneyParts'
 
 const text = (value: unknown, fallback = '—') =>
   typeof value === 'string' && value.trim() ? value.trim() : fallback
 
-// Proposal details serialize Decimal money as fixed-point strings. Convert only
-// for display; execution continues to use the immutable decimal payload.
-const number = (value: unknown) => {
+// Keep Decimal strings intact through display; never round them through Number.
+const amount = (value: unknown): number | string | null => {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null
-  if (typeof value !== 'string' || !/^[+-]?\d+(?:\.\d+)?$/.test(value.trim())) return null
-  const parsed = Number(value.trim())
-  return Number.isFinite(parsed) ? parsed : null
+  return typeof value === 'string' && /^[+-]?\d+(?:\.\d+)?$/.test(value.trim())
+    ? value.trim()
+    : null
 }
 
 const modeLabel = (value: unknown) => {
@@ -20,13 +20,6 @@ const modeLabel = (value: unknown) => {
   if (value === 'minimum') return 'Minimum payment'
   if (value === 'custom') return 'Custom amount'
   return text(value)
-}
-
-const decisionLabel = (value: unknown) => {
-  if (value === 'carry') return 'Carry remaining balance'
-  if (value === 'overpay') return 'Record overpayment'
-  if (value === 'reconcile') return 'Reconcile statement'
-  return 'No adjustment'
 }
 
 const paymentKindLabel = (value: unknown) => {
@@ -47,8 +40,8 @@ function DetailRow({ label, children }: { label: string; children: ReactNode }) 
 
 export function CreditCardPaymentProposal({ item }: { item: ProposalItemView }) {
   const details = item.current_revision.details as Record<string, unknown>
-  const paymentAmount = number(details.payment_amount)
-  const fundingAmount = number(details.funding_amount)
+  const paymentAmount = amount(details.payment_amount)
+  const fundingAmount = amount(details.funding_amount)
   const paymentCurrency = text(details.payment_currency, '')
   const fundingCurrency = text(details.funding_currency, '')
 
@@ -66,6 +59,7 @@ export function CreditCardPaymentProposal({ item }: { item: ProposalItemView }) 
           <MoneyParts
             amount={paymentAmount}
             currency={paymentCurrency}
+            options={currencyMoneyOptions(paymentCurrency)}
             className="tabular-nums text-[18px]"
             integerClassName="font-medium"
           />
@@ -80,6 +74,7 @@ export function CreditCardPaymentProposal({ item }: { item: ProposalItemView }) 
             <MoneyParts
               amount={fundingAmount}
               currency={fundingCurrency}
+              options={currencyMoneyOptions(fundingCurrency)}
               className="tabular-nums"
             />
           ) : (
@@ -88,7 +83,6 @@ export function CreditCardPaymentProposal({ item }: { item: ProposalItemView }) 
         </DetailRow>
         <DetailRow label="Payment date">{text(details.payment_date)}</DetailRow>
         <DetailRow label="Statement due">{text(details.due_date)}</DetailRow>
-        <DetailRow label="Balance handling">{decisionLabel(details.over_under_decision)}</DetailRow>
       </div>
     </section>
   )

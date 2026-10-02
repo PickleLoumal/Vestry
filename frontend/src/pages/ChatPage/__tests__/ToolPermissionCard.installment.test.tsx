@@ -122,9 +122,9 @@ describe('ToolPermissionCard.installment', () => {
     expect(frequencyRow).toHaveTextContent('monthly')
     expect(installmentsRow).toHaveTextContent('12')
     expect(feeTotalRow).toHaveTextContent(/248\.15\s*CNY/)
-    expect(feePerPeriodRow).toHaveTextContent(/8\.3\s*CNY/)
+    expect(feePerPeriodRow).toHaveTextContent(/8\.30\s*CNY/)
     expect(within(feeTotalRow as HTMLElement).getByLabelText('248.15 CNY')).toBeInTheDocument()
-    expect(within(feePerPeriodRow as HTMLElement).getByLabelText('8.3 CNY')).toBeInTheDocument()
+    expect(within(feePerPeriodRow as HTMLElement).getByLabelText('8.30 CNY')).toBeInTheDocument()
   })
 
   it('places the account card below the installment schedule subtitle in read mode', () => {

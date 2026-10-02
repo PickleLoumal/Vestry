@@ -556,12 +556,12 @@ describe('Goal proposal card model', () => {
     expect(screen.getByText('Funding state after approval')).toBeInTheDocument()
     expect(screen.getByText('Binding revision 1')).toBeInTheDocument()
     expect(screen.getByText('Applied binding')).toBeInTheDocument()
-    expect(screen.getByText('Balance HK$71,891.76')).toBeInTheDocument()
+    expect(screen.getByText('Balance 71,891.76 HKD')).toBeInTheDocument()
   })
 
   it('formats canonical Decimal strings without crossing the JS number boundary', () => {
     expect(formatGoalValue('9007199254740993.123456', null)).toBe('9,007,199,254,740,993.12')
-    expect(formatGoalValue('9007199254740993.12', 'HKD')).toBe('HK$9,007,199,254,740,993.12')
+    expect(formatGoalValue('9007199254740993.12', 'HKD')).toBe('9,007,199,254,740,993.12 HKD')
     expect(formatGoalValue('-0.000001', 'percent')).toBe('0.00%')
     expect(formatGoalValue('1.2300', null)).toBe('1.23')
   })

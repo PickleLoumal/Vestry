@@ -1,3 +1,4 @@
+import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { Button } from '@/components/ui/Button'
 import {
   Dialog,
@@ -15,7 +16,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import gsap from 'gsap'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { ProposalItemView } from '../../proposals/types'
-import { MoneyParts } from '../shared/MoneyParts'
+import { MoneyParts } from '@/components/common/MoneyParts'
 import { VestryDecisionRequest } from '@/components/ui/VestryDecisionBar'
 import { TransactionIcon } from '@hugeicons/core-free-icons'
 import { formatCellValue } from '../shared/formatters'
@@ -337,6 +338,7 @@ const BudgetPlanMoney = ({
   <MoneyParts
     amount={amount}
     currency={currency}
+    options={currencyMoneyOptions(currency)}
     sign={sign}
     className={cn('inline-block text-right', className)}
     minorClassName={unitClassName}

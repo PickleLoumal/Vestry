@@ -39,7 +39,6 @@ function paymentGroup(status = 'pending'): ProposalGroupView {
             funding_currency: 'CNY',
             payment_date: '2026-06-10',
             due_date: '2026-06-12',
-            over_under_decision: null,
           },
           impact_snapshot: {},
           payload: {},
@@ -92,13 +91,13 @@ describe('ToolPermissionCard.creditCardPayment', () => {
 
     expect(screen.getByText('Credit-card payment')).toBeInTheDocument()
     expect(screen.getByText('HSBC Pulse')).toBeInTheDocument()
-    expect(screen.getByLabelText('900 HKD')).toBeInTheDocument()
-    expect(screen.getByLabelText('810 CNY')).toBeInTheDocument()
+    expect(screen.getByLabelText('900.00 HKD')).toBeInTheDocument()
+    expect(screen.getByLabelText('810.00 CNY')).toBeInTheDocument()
     expect(screen.getByText('Full statement balance')).toBeInTheDocument()
     expect(screen.getByText('Exact remaining balance')).toBeInTheDocument()
     expect(screen.getByText('HSBC current')).toBeInTheDocument()
     expect(screen.getByText('2026-06-10')).toBeInTheDocument()
-    expect(screen.getByText('No adjustment')).toBeInTheDocument()
+    expect(screen.queryByText('Balance handling')).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Approve' }))
     expect(approve).toHaveBeenCalledWith(42, 'group-card-payment', 4)
@@ -109,8 +108,8 @@ describe('ToolPermissionCard.creditCardPayment', () => {
       <ToolPermissionCard proposalGroup={paymentGroup('approved')} messageId={42} canAct={false} />
     )
 
-    expect(screen.getByLabelText('900 HKD')).toBeInTheDocument()
-    expect(screen.getByLabelText('810 CNY')).toBeInTheDocument()
+    expect(screen.getByLabelText('900.00 HKD')).toBeInTheDocument()
+    expect(screen.getByLabelText('810.00 CNY')).toBeInTheDocument()
     expect(screen.getByRole('status', { name: 'Approved' })).toBeInTheDocument()
   })
 })

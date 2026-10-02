@@ -9,7 +9,7 @@ import { cn } from '@/lib/utils'
 import { longBusinessTagLabel } from '@/shared/businessTags'
 import { proposalRowDisplayMeta } from '../../proposalTableDisplay'
 import type { ProposalGroupView, ProposalItemView } from '../../proposals/types'
-import { MoneyDisplayParts } from '../shared/MoneyParts'
+import { MoneyDisplayParts } from '@/components/common/MoneyParts'
 import {
   type ProposalLedgerDraftCtx,
   renderCreateTransactionDraftControl,

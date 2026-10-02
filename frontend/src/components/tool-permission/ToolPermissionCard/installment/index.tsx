@@ -1,3 +1,4 @@
+import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { InstallmentTimeline } from '@/components/installments/InstallmentTimeline'
 import { Pencil } from 'lucide-react'
 
@@ -12,7 +13,7 @@ import { cn } from '@/lib/utils'
 import { ChevronDown, Clock03Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { ProposalGroupView, ProposalItemView } from '../../proposals/types'
-import { MoneyParts } from '../shared/MoneyParts'
+import { MoneyParts } from '@/components/common/MoneyParts'
 import { type ProposalLedgerDraftCtx, renderInstallmentDraftControl } from '../shared/controls'
 import { buildDisplayRows, buildInstallmentDisplayRows } from '../shared/displayRows'
 import { initialDraftValueForField } from '../shared/drafts'
@@ -88,6 +89,7 @@ function InstallmentCurrencyAmount({
     <MoneyParts
       amount={amount}
       currency={currency}
+      options={currencyMoneyOptions(currency)}
       className="inline-block text-right"
       minorClassName="text-[0.72em]"
     />
@@ -254,7 +256,15 @@ export const renderInstallmentCard = (
           <div className="flex flex-col gap-1">
             <span className="text-[13px] font-medium text-zinc-500">Amount</span>
             <span className="inline-flex items-baseline gap-1.5 text-[30px] font-medium leading-none tracking-tight tabular-nums text-zinc-900">
-              {totalAmount !== null ? <MoneyParts amount={totalAmount} currency={currency} /> : '—'}
+              {totalAmount !== null ? (
+                <MoneyParts
+                  amount={totalAmount}
+                  currency={currency}
+                  options={currencyMoneyOptions(currency)}
+                />
+              ) : (
+                '—'
+              )}
             </span>
           </div>
         ) : null}
@@ -351,14 +361,24 @@ export const renderInstallmentCard = (
               connector: 'mixed',
               amount:
                 installmentAmount !== null ? (
-                  <MoneyParts amount={installmentAmount} currency={currency} />
+                  <MoneyParts
+                    amount={installmentAmount}
+                    currency={currency}
+                    options={currencyMoneyOptions(currency)}
+                  />
                 ) : (
                   '—'
                 ),
               fee:
                 feePerPeriod && feePerPeriod > 0 ? (
                   <>
-                    Includes <MoneyParts amount={feePerPeriod} currency={currency} /> fee
+                    Includes{' '}
+                    <MoneyParts
+                      amount={feePerPeriod}
+                      currency={currency}
+                      options={currencyMoneyOptions(currency)}
+                    />{' '}
+                    fee
                   </>
                 ) : null,
               date: startDate
@@ -374,14 +394,24 @@ export const renderInstallmentCard = (
                     connector: 'dashed' as const,
                     amount:
                       installmentAmount !== null ? (
-                        <MoneyParts amount={installmentAmount} currency={currency} />
+                        <MoneyParts
+                          amount={installmentAmount}
+                          currency={currency}
+                          options={currencyMoneyOptions(currency)}
+                        />
                       ) : (
                         '—'
                       ),
                     fee:
                       feePerPeriod && feePerPeriod > 0 ? (
                         <>
-                          Includes <MoneyParts amount={feePerPeriod} currency={currency} /> fee
+                          Includes{' '}
+                          <MoneyParts
+                            amount={feePerPeriod}
+                            currency={currency}
+                            options={currencyMoneyOptions(currency)}
+                          />{' '}
+                          fee
                         </>
                       ) : null,
                     description: `Regular ${frequency ? frequency.replace('ly', '') : 'monthly'} payments`,
@@ -400,14 +430,24 @@ export const renderInstallmentCard = (
                       : '—',
                     amount:
                       installmentAmount !== null ? (
-                        <MoneyParts amount={installmentAmount} currency={currency} />
+                        <MoneyParts
+                          amount={installmentAmount}
+                          currency={currency}
+                          options={currencyMoneyOptions(currency)}
+                        />
                       ) : (
                         '—'
                       ),
                     fee:
                       feePerPeriod && feePerPeriod > 0 ? (
                         <>
-                          Includes <MoneyParts amount={feePerPeriod} currency={currency} /> fee
+                          Includes{' '}
+                          <MoneyParts
+                            amount={feePerPeriod}
+                            currency={currency}
+                            options={currencyMoneyOptions(currency)}
+                          />{' '}
+                          fee
                         </>
                       ) : null,
                     description: 'Pending',

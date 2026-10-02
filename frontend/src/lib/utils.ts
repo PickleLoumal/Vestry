@@ -10,30 +10,73 @@ export type FormatCurrencyOptions = {
   maximumFractionDigits?: number
 }
 
-function normalizeCurrencyDisplayValue(value: number, maximumFractionDigits: number): number {
-  if (Object.is(value, -0) || value === 0) {
-    return 0
-  }
-
+export function normalizeMoneyValue(value: number, maximumFractionDigits: number): number {
+  if (Object.is(value, -0) || value === 0) return 0
   const zeroDisplayThreshold = 0.5 / 10 ** maximumFractionDigits
   return Math.abs(value) < zeroDisplayThreshold ? 0 : value
 }
 
-export function formatCurrency(
-  num: number,
-  currency: string,
-  options?: FormatCurrencyOptions
+export function normalizeMoneyCurrency(currency: string | null | undefined): string {
+  const value = currency?.trim() ?? ''
+  if (!value) return value
+
+  const upper = value.toUpperCase()
+  const compact = upper.replace(/\s+/g, '').replace('＄', '$').replace('￥', '¥')
+
+  if (compact === 'HK$' || compact === 'HKD$') return 'HKD'
+  if (compact === 'US$' || compact === 'USD$' || compact === '$') return 'USD'
+  if (compact === 'CN¥' || compact === 'CNY¥' || compact === 'RMB' || compact === 'RMB¥') {
+    return 'CNY'
+  }
+  if (compact === '¥') return 'CNY'
+
+  return upper
+}
+
+// Intl.NumberFormat construction is expensive (locale data lookup); the
+// journal renders hundreds of MoneyParts per frame, so reuse per digit config.
+const numberFormatCache = new Map<string, Intl.NumberFormat>()
+
+function getMoneyNumberFormat(minFD: number, maxFD: number): Intl.NumberFormat {
+  const key = `${minFD}:${maxFD}`
+  let format = numberFormatCache.get(key)
+  if (!format) {
+    format = new Intl.NumberFormat('en-HK', {
+      minimumFractionDigits: minFD,
+      maximumFractionDigits: maxFD,
+    })
+    numberFormatCache.set(key, format)
+  }
+  return format
+}
+
+export function moneyDisplayString(
+  amount: number | string,
+  currency: string | null | undefined,
+  options?: FormatCurrencyOptions,
+  sign = ''
 ): string {
   const minFD = options?.minimumFractionDigits ?? 0
   const maxFD = options?.maximumFractionDigits ?? minFD
-  const normalizedValue = normalizeCurrencyDisplayValue(num, maxFD)
-  return new Intl.NumberFormat('en-HK', {
-    style: 'currency',
-    currency,
-    minimumFractionDigits: minFD,
-    maximumFractionDigits: maxFD,
-  }).format(normalizedValue)
+  if (typeof amount === 'string') {
+    const trimmed = amount.trim()
+    const match = trimmed.match(/^([+\-−]?)(\d+)(?:\.(\d+))?$/)
+    const normalizedCurrency = normalizeMoneyCurrency(currency)
+    if (!match) return normalizedCurrency ? `${trimmed} ${normalizedCurrency}` : trimmed
+    const [, sourceSign, integer, sourceFraction = ''] = match
+    const integerWithGrouping = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+    const fraction = sourceFraction.padEnd(minFD, '0')
+    const value = `${sign || sourceSign}${integerWithGrouping}${fraction ? `.${fraction}` : ''}`
+    return normalizedCurrency ? `${value} ${normalizedCurrency}` : value
+  }
+  const value = normalizeMoneyValue(sign ? Math.abs(amount) : amount, maxFD)
+  const number = getMoneyNumberFormat(minFD, maxFD).format(value)
+  const normalizedCurrency = normalizeMoneyCurrency(currency)
+  return normalizedCurrency ? `${sign}${number} ${normalizedCurrency}` : `${sign}${number}`
 }
+
+// Currency text and MoneyParts share the same amount-first presentation.
+export const formatCurrency = moneyDisplayString
 
 export function parseLedgerAmount(
   str: string,
