@@ -178,7 +178,9 @@ async def test_automation_prompt_requires_final_publication_after_all_tools(
     monkeypatch.setattr(
         execution,
         "get_settings",
-        lambda: SimpleNamespace(automation_root=tmp_path, financial_missions_enabled=False),
+        lambda: SimpleNamespace(
+            automation_root=tmp_path, financial_missions_enabled=False
+        ),
     )
     executor = execution.AgentTurnExecutor(
         tool_registry=_empty_tool_snapshot(automation_id=str(automation_id)),
@@ -218,7 +220,9 @@ async def test_automation_prompt_fails_when_durable_memory_is_unavailable(
     monkeypatch.setattr(
         execution,
         "get_settings",
-        lambda: SimpleNamespace(automation_root=tmp_path, financial_missions_enabled=False),
+        lambda: SimpleNamespace(
+            automation_root=tmp_path, financial_missions_enabled=False
+        ),
     )
     monkeypatch.setattr(
         "vestry.automation.memory_store.AutomationMemoryStore.read",
@@ -252,7 +256,9 @@ async def test_terminal_tool_replaces_model_authored_publication_protocol(
     monkeypatch.setattr(
         execution,
         "get_settings",
-        lambda: SimpleNamespace(automation_root=tmp_path, financial_missions_enabled=False),
+        lambda: SimpleNamespace(
+            automation_root=tmp_path, financial_missions_enabled=False
+        ),
     )
     executor = execution.AgentTurnExecutor(
         tool_registry=_terminal_tool_snapshot(automation_id=automation_id),
@@ -710,11 +716,11 @@ async def test_answer_verifier_preserves_explicit_number_when_value_marker_fails
     result = await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
 
     assert result.record.status == "flagged"
-    assert result.answer.document.plain_text == "Observed count: 3 ."
+    assert result.answer.document.plain_text == "Observed count: 3 value unavailable."
     assert "…" not in result.answer.document.plain_text
     assert {issue.code for issue in result.answer.attribution.issues} == {
         "BARE_QUANTITY",
-        "LEGACY_VALUE_MARKER",
+        "UNKNOWN_EVIDENCE_ALIAS",
         "UNCITED_VERIFIABLE_CLAIM",
     }
     claim_id = result.answer.attribution.claims[0].claim_id
