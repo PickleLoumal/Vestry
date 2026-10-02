@@ -52,7 +52,7 @@ async def test_runtime_tool_issues_logs_and_spans_keep_concurrent_identity(
 
     async def run(number):
         run_id = f"00000000-0000-4000-8000-{number:012d}"
-        loop, _, agent = _loop(run_id)
+        loop, agent = _loop(run_id)
 
         async def tools_then_answer(context):
             async def handler(_arguments, *, call_id):
