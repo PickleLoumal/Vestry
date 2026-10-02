@@ -53,10 +53,7 @@ describe('CategoryTreeTable', () => {
           onToggleSelectAll={vi.fn()}
           onPatch={vi.fn()}
           onDelete={vi.fn()}
-          draft={null}
           roots={[nodes[0]]}
-          onCancelDraft={vi.fn()}
-          onCreateDraft={vi.fn()}
         />
       </MemoryRouter>
     )

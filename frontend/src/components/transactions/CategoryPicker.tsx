@@ -1,3 +1,5 @@
+import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
+import { defaultColorForName } from '@/features/categories/categoryTree'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import {
   VestrySelectionMenuCascade,
@@ -88,10 +90,11 @@ const DefaultCategoryTrigger = forwardRef<
   ButtonHTMLAttributes<HTMLButtonElement> & {
     label: string
     previousValue?: string
+    category?: CategoryRecord
     value?: string | null
     open: boolean
   }
->(({ label, value, previousValue, open, disabled, className, ...buttonProps }, ref) => (
+>(({ label, value, previousValue, category, open, disabled, className, ...buttonProps }, ref) => (
   <button
     ref={ref}
     type="button"
@@ -110,13 +113,11 @@ const DefaultCategoryTrigger = forwardRef<
       className
     )}
   >
-    <HugeiconsIcon
-      icon={Layers01Icon}
-      size={14}
-      strokeWidth={1.7}
-      className="shrink-0"
-      aria-hidden
-    />
+    {category ? (
+      <CategoryTreeMarker color={category.color || defaultColorForName(category.name)} group={!category.is_leaf} />
+    ) : (
+      <HugeiconsIcon icon={Layers01Icon} size={14} strokeWidth={1.7} className="shrink-0" aria-hidden />
+    )}
     {previousValue ? (
       <del title={previousValue} className="min-w-0 truncate text-zinc-400 decoration-zinc-300">
         {previousValue}
@@ -136,6 +137,7 @@ DefaultCategoryTrigger.displayName = 'DefaultCategoryTrigger'
 
 /** Stable row — skips re-render when only another group's cascade is active. */
 const CategoryOption = memo(function CategoryOption({
+  category,
   id,
   label,
   selected,
@@ -143,6 +145,7 @@ const CategoryOption = memo(function CategoryOption({
   onHoverOption,
   className,
 }: {
+  category: CategoryRecord
   id: string
   label: string
   selected: boolean
@@ -155,6 +158,7 @@ const CategoryOption = memo(function CategoryOption({
   return (
     <VestrySelectionMenuOption
       className={className}
+      icon={<CategoryTreeMarker color={category.color || defaultColorForName(category.name)} group={!category.is_leaf} />}
       label={label}
       selected={selected}
       onMouseEnter={onHoverOption}
@@ -164,6 +168,7 @@ const CategoryOption = memo(function CategoryOption({
 })
 
 const CategoryGroupNavRow = memo(function CategoryGroupNavRow({
+  category,
   groupId,
   label,
   value,
@@ -172,6 +177,7 @@ const CategoryGroupNavRow = memo(function CategoryGroupNavRow({
   onHoverGroup,
   className,
 }: {
+  category: CategoryRecord
   groupId: string
   label: string
   value: string
@@ -185,6 +191,7 @@ const CategoryGroupNavRow = memo(function CategoryGroupNavRow({
   return (
     <VestrySelectionMenuNavRow
       data-category-group={groupId}
+      icon={<CategoryTreeMarker color={category.color || defaultColorForName(category.name)} group />}
       className={className}
       label={label}
       value={value}
@@ -227,6 +234,7 @@ const CategoryCascadePanel = memo(function CategoryCascadePanel({
       <VestrySelectionMenuLabel>{title}</VestrySelectionMenuLabel>
       <CategoryOption
         id={group.parent.id}
+        category={group.parent}
         label={categoryLabel(group.parent, true)}
         selected={selectedIds.has(group.parent.id)}
         onSelectId={onSelectId}
@@ -236,6 +244,7 @@ const CategoryCascadePanel = memo(function CategoryCascadePanel({
         <CategoryOption
           key={category.id}
           id={category.id}
+          category={category}
           label={categoryLabel(category, fullPathLabels)}
           selected={selectedIds.has(category.id)}
           onSelectId={onSelectId}
@@ -462,6 +471,7 @@ export function CategoryPicker({
         label="Category"
         previousValue={previousValue}
         value={selectedLabel}
+        category={selectedIds.size === 1 ? categories.find((category) => selectedIds.has(category.id)) : undefined}
         open={open}
         aria-invalid={invalid}
         disabled={disabled}
@@ -513,6 +523,7 @@ export function CategoryPicker({
                   <CategoryOption
                     key={category.id}
                     id={category.id}
+                    category={category}
                     label={categoryLabel(category, true)}
                     selected={selectedIds.has(category.id)}
                     onSelectId={selectLeaf}
@@ -568,6 +579,7 @@ export function CategoryPicker({
                   <CategoryOption
                     key={category.id}
                     id={category.id}
+                    category={category}
                     label={categoryLabel(category, true)}
                     selected={selectedIds.has(category.id)}
                     onSelectId={selectLeaf}
@@ -579,6 +591,7 @@ export function CategoryPicker({
                   <CategoryGroupNavRow
                     key={group.parent.id}
                     groupId={group.parent.id}
+                    category={group.parent}
                     label={group.parent.name || group.parent.full_path}
                     value={selectedLabelByGroupId?.get(group.parent.id) ?? ''}
                     active={activeGroupId === group.parent.id}
@@ -627,6 +640,7 @@ export function CategoryPicker({
                   <CategoryOption
                     key={category.id}
                     id={category.id}
+                    category={category}
                     label={categoryLabel(category, false)}
                     selected={selectedIds.has(category.id)}
                     onSelectId={selectLeaf}
@@ -637,6 +651,7 @@ export function CategoryPicker({
                   <CategoryGroupNavRow
                     key={group.parent.id}
                     groupId={group.parent.id}
+                    category={group.parent}
                     label={group.parent.name || group.parent.full_path}
                     value={selectedLabelByGroupId?.get(group.parent.id) ?? ''}
                     active={activeGroupId === group.parent.id}

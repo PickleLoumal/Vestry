@@ -3,12 +3,11 @@ import { cn } from '@/lib/utils'
 import { useMemo, useState } from 'react'
 import {
   categoryTreeTableGrid,
-  CategoryDraftRow,
   CategoryRow,
   type CategoryTreeTableMode,
 } from './CategoryRow'
 import { CategorySelectionCheckbox } from './CategorySelectionCheckbox'
-import type { CategoryRecord, CategoryTreeNode, CategoryType } from './types'
+import type { CategoryRecord, CategoryTreeNode } from './types'
 
 type SortKey = 'name' | 'transactions' | 'last_applied' | 'created'
 type SortDir = 'asc' | 'desc'
@@ -20,20 +19,7 @@ type CategoryTreeTableProps = {
   onToggleSelectAll: (ids: string[]) => void
   onPatch: CategoryRowPropsOnPatch
   onDelete: (item: CategoryRecord) => void
-  draft: null | {
-    mode: 'group' | 'label'
-    defaultType: CategoryType
-    defaultParentId?: string | null
-  }
   roots: CategoryRecord[]
-  onCancelDraft: () => void
-  onCreateDraft: (input: {
-    name: string
-    notes: string
-    color: string
-    category_type: CategoryType
-    parent_id: string | null
-  }) => Promise<void>
   focusNameId?: string | null
   focusNameNonce?: number
   /** CSV import confirm uses draft mode: no history columns / view-transactions. */
@@ -63,10 +49,7 @@ export function CategoryTreeTable({
   onToggleSelectAll,
   onPatch,
   onDelete,
-  draft,
   roots,
-  onCancelDraft,
-  onCreateDraft,
   focusNameId,
   focusNameNonce,
   mode = 'ledger',
@@ -164,12 +147,12 @@ export function CategoryTreeTable({
     </button>
   )
 
-  if (sortedNodes.length === 0 && !draft) {
+  if (sortedNodes.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-zinc-200 px-6 py-16 text-center">
         <p className="text-[14px] font-medium text-zinc-800">No categories yet</p>
         <p className="mt-1 text-[13px] text-zinc-500">
-          Create a group, then add labels underneath it.
+          Create a category, then add subcategories.
         </p>
       </div>
     )
@@ -201,18 +184,6 @@ export function CategoryTreeTable({
           </>
         ) : null}
       </div>
-
-      {draft ? (
-        <CategoryDraftRow
-          mode={draft.mode}
-          defaultType={draft.defaultType}
-          roots={roots}
-          defaultParentId={draft.defaultParentId}
-          onCancel={onCancelDraft}
-          onCreate={onCreateDraft}
-          tableMode={mode}
-        />
-      ) : null}
 
       {sortedNodes.map((node) => {
         const isOpen = expanded[node.id] ?? true

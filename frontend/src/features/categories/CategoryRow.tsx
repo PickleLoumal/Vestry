@@ -1,9 +1,14 @@
 import {
   CategoryTreeChildConnector,
-  CategoryTreeMarker,
 } from '@/components/common/CategoryTreeBranch'
 import { Button } from '@/components/ui/Button'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Popover, PopoverTrigger } from '@/components/ui/popover'
+import {
+  VestrySelectionMenuContent,
+  VestrySelectionMenuOption,
+  VestrySelectionMenuSeparator,
+  vestrySelectionMenuOptionClassName,
+} from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
 import { ArrowDown01Icon, ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import {
@@ -16,15 +21,15 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { CategoryColorPicker } from './CategoryColorPicker'
 import { CategoryNameInput } from './CategoryNameInput'
 import { CategorySelectionCheckbox } from './CategorySelectionCheckbox'
 import {
-  CATEGORY_COLORS,
   defaultColorForName,
   formatCreated,
   formatRelativeApplied,
 } from './categoryTree'
-import type { CategoryRecord, CategoryType } from './types'
+import type { CategoryRecord } from './types'
 
 export type CategoryTreeTableMode = 'ledger' | 'import-draft'
 
@@ -193,38 +198,16 @@ export function CategoryRow({
             </button>
           ) : null}
 
-          <Popover>
-            <PopoverTrigger asChild>
-              <button
-                type="button"
-                className="mr-1.5 flex size-4 shrink-0 items-center justify-center rounded-sm bg-transparent transition-[background-color,box-shadow] duration-150 ease-out hover:bg-white hover:shadow-[0_0_0_1px_rgba(0,0,0,0.06)] focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
-                aria-label="Change color"
-              >
-                <CategoryTreeMarker color={color} group={isGroup} />
-              </button>
-            </PopoverTrigger>
-            <PopoverContent align="start" className="w-auto rounded-xl p-2">
-              <div className="grid grid-cols-5 gap-1.5">
-                {CATEGORY_COLORS.map((swatch) => (
-                  <button
-                    key={swatch}
-                    type="button"
-                    className={cn(
-                      'size-5 rounded-full border border-black/5',
-                      color === swatch && 'ring-2 ring-zinc-900 ring-offset-1'
-                    )}
-                    style={{ backgroundColor: swatch }}
-                    onClick={() => void onPatch(item.id, { color: swatch })}
-                    aria-label={`Set color ${swatch}`}
-                  />
-                ))}
-              </div>
-            </PopoverContent>
-          </Popover>
+          <CategoryColorPicker
+            value={color}
+            group={isGroup}
+            onChange={(nextColor) => void onPatch(item.id, { color: nextColor })}
+          />
 
           <CategoryNameInput
             ref={nameRef}
             data-category-name-input
+            className="min-w-[2ch] max-w-full flex-none [field-sizing:content]"
             value={name}
             onChange={(event) => setName(event.target.value)}
             onBlur={() => void commitName()}
@@ -277,297 +260,112 @@ export function CategoryRow({
             <HugeiconsIcon icon={MoreHorizontalIcon} size={14} strokeWidth={1.7} />
           </Button>
         </PopoverTrigger>
-        <PopoverContent
+        <VestrySelectionMenuContent
           align="end"
-          sideOffset={8}
-          className="w-56 rounded-2xl border-zinc-200 bg-white p-1.5 shadow-[0_14px_40px_-14px_rgba(0,0,0,0.32)]"
+          className="w-56 pt-1 pb-1"
           data-category-row-menu
         >
-          <div className="space-y-0.5">
-            <button
-              type="button"
-              className="flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13px] text-zinc-700 transition-colors hover:bg-zinc-50"
-              onClick={() => {
-                setActionsOpen(false)
-                window.setTimeout(() => {
-                  nameRef.current?.focus()
-                  nameRef.current?.select()
-                }, 0)
-              }}
-            >
-              <HugeiconsIcon
-                icon={Edit02Icon}
-                size={15}
-                strokeWidth={1.7}
-                className="text-zinc-500"
-                aria-hidden
-              />
-              <span className="min-w-0 flex-1">Edit label name</span>
-              <span className="text-[12px] text-zinc-400">E</span>
-            </button>
-
-            <Popover open={groupsOpen} onOpenChange={setGroupsOpen}>
-              <PopoverTrigger asChild>
-                <button
-                  type="button"
-                  className="flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13px] text-zinc-700 transition-colors hover:bg-zinc-50 data-[state=open]:bg-zinc-50"
-                >
-                  <HugeiconsIcon
-                    icon={MoveToIcon}
-                    size={15}
-                    strokeWidth={1.7}
-                    className="text-zinc-500"
-                    aria-hidden
-                  />
-                  <span className="min-w-0 flex-1">Change group</span>
-                  <HugeiconsIcon
-                    icon={ArrowRight01Icon}
-                    size={10}
-                    strokeWidth={1.75}
-                    fill="currentColor"
-                    className="text-zinc-400"
-                    aria-hidden
-                  />
-                </button>
-              </PopoverTrigger>
-              <PopoverContent
-                side="left"
-                align="start"
-                sideOffset={8}
-                className="max-h-64 w-52 overflow-y-auto rounded-2xl border-zinc-200 bg-white p-1.5 shadow-[0_14px_40px_-14px_rgba(0,0,0,0.32)]"
-                data-category-group-menu
+          <VestrySelectionMenuOption
+            label="Edit label name"
+            selected={false}
+            aria-pressed={undefined}
+            showCheck={false}
+            value="E"
+            icon={<HugeiconsIcon icon={Edit02Icon} size={15} strokeWidth={1.7} className="text-zinc-500" />}
+            onSelect={() => {
+              setActionsOpen(false)
+              window.setTimeout(() => {
+                nameRef.current?.focus()
+                nameRef.current?.select()
+              }, 0)
+            }}
+          />
+          <Popover open={groupsOpen} onOpenChange={setGroupsOpen}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className={cn(
+                  vestrySelectionMenuOptionClassName,
+                  'h-8 hover:bg-zinc-100/90 data-[state=open]:bg-zinc-100/90'
+                )}
               >
-                <button
-                  type="button"
-                  className="flex h-9 w-full items-center rounded-[10px] px-2.5 text-left text-[13px] text-zinc-700 transition-colors hover:bg-zinc-50"
-                  onClick={() => {
-                    setGroupsOpen(false)
-                    setActionsOpen(false)
-                    void onPatch(item.id, { parent_id: null })
-                  }}
-                >
-                  No group
-                </button>
-                {roots
-                  .filter(
-                    (root) => root.id !== item.id && root.type === item.type && !root.parent_id
-                  )
-                  .map((root) => (
-                    <button
-                      key={root.id}
-                      type="button"
-                      className="flex h-9 w-full items-center rounded-[10px] px-2.5 text-left text-[13px] text-zinc-700 transition-colors hover:bg-zinc-50"
-                      onClick={() => {
-                        setGroupsOpen(false)
-                        setActionsOpen(false)
-                        void onPatch(item.id, { parent_id: root.id })
-                      }}
-                    >
-                      <span className="min-w-0 flex-1 truncate">{root.name}</span>
-                    </button>
-                  ))}
-              </PopoverContent>
-            </Popover>
-          </div>
+                <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
+                  <HugeiconsIcon icon={MoveToIcon} size={15} strokeWidth={1.7} className="text-zinc-500" />
+                </span>
+                <span className="min-w-0 flex-1 truncate">Change group</span>
+                <HugeiconsIcon
+                  icon={ArrowRight01Icon}
+                  size={14}
+                  strokeWidth={1.75}
+                  className="shrink-0 text-zinc-400"
+                  aria-hidden
+                />
+              </button>
+            </PopoverTrigger>
+            <VestrySelectionMenuContent
+              side="left"
+              align="start"
+              className="max-h-64 w-52 overflow-y-auto pt-1 pb-1"
+              data-category-group-menu
+            >
+              <VestrySelectionMenuOption
+                label="No group"
+                selected={!item.parent_id}
+                onSelect={() => {
+                  setGroupsOpen(false)
+                  setActionsOpen(false)
+                  void onPatch(item.id, { parent_id: null })
+                }}
+              />
+              {roots
+                .filter((root) => root.id !== item.id && root.type === item.type && !root.parent_id)
+                .map((root) => (
+                  <VestrySelectionMenuOption
+                    key={root.id}
+                    label={root.name}
+                    selected={item.parent_id === root.id}
+                    onSelect={() => {
+                      setGroupsOpen(false)
+                      setActionsOpen(false)
+                      void onPatch(item.id, { parent_id: root.id })
+                    }}
+                  />
+                ))}
+            </VestrySelectionMenuContent>
+          </Popover>
 
           {showViewTransactions ? (
             <>
-              <div className="my-1 border-t border-zinc-100" />
-              <button
-                type="button"
-                className="flex h-10 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13px] text-zinc-700 transition-colors hover:bg-zinc-50"
-                onClick={() => {
+              <VestrySelectionMenuSeparator />
+              <VestrySelectionMenuOption
+                label="View transactions"
+                selected={false}
+                aria-pressed={undefined}
+                showCheck={false}
+                icon={<HugeiconsIcon icon={CubeIcon} size={15} strokeWidth={1.7} className="text-zinc-500" />}
+                onSelect={() => {
                   setActionsOpen(false)
                   navigate(`/transactions?category=${encodeURIComponent(item.id)}`)
                 }}
-              >
-                <HugeiconsIcon
-                  icon={CubeIcon}
-                  size={15}
-                  strokeWidth={1.7}
-                  className="text-zinc-500"
-                  aria-hidden
-                />
-                View transactions
-              </button>
+              />
             </>
           ) : null}
 
-          <div className="my-1 border-t border-zinc-100" />
-
-          <button
-            type="button"
-            className="flex h-10 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13px] text-red-600 transition-colors hover:bg-red-50"
-            onClick={() => {
+          <VestrySelectionMenuSeparator />
+          <VestrySelectionMenuOption
+            label="Delete"
+            selected={false}
+            aria-pressed={undefined}
+            showCheck={false}
+            className="text-red-600 hover:bg-red-50"
+            icon={<HugeiconsIcon icon={Delete02Icon} size={15} strokeWidth={1.7} />}
+            onSelect={() => {
               setActionsOpen(false)
               onDelete(item)
             }}
-          >
-            <HugeiconsIcon icon={Delete02Icon} size={15} strokeWidth={1.7} aria-hidden />
-            Delete
-          </button>
-        </PopoverContent>
+          />
+        </VestrySelectionMenuContent>
       </Popover>
-    </div>
-  )
-}
-
-export function CategoryDraftRow({
-  mode,
-  defaultType,
-  roots,
-  defaultParentId,
-  onCancel,
-  onCreate,
-  tableMode = 'ledger',
-}: {
-  mode: 'group' | 'label'
-  defaultType: CategoryType
-  roots: CategoryRecord[]
-  defaultParentId?: string | null
-  onCancel: () => void
-  onCreate: (input: {
-    name: string
-    notes: string
-    color: string
-    category_type: CategoryType
-    parent_id: string | null
-  }) => Promise<void>
-  tableMode?: CategoryTreeTableMode
-}) {
-  const [name, setName] = useState('')
-  const [notes, setNotes] = useState('')
-  const [categoryType, setCategoryType] = useState<CategoryType>(defaultType)
-  const [parentId, setParentId] = useState<string>(defaultParentId ?? '')
-  const [color, setColor] = useState(CATEGORY_COLORS[0])
-  const [saving, setSaving] = useState(false)
-  const nameRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    nameRef.current?.focus()
-  }, [])
-
-  const sameTypeRoots = roots.filter((root) => !root.parent_id && root.type === categoryType)
-
-  const submit = async () => {
-    const trimmed = name.trim()
-    if (!trimmed || saving) return
-    if (mode === 'label' && !parentId) return
-    setSaving(true)
-    try {
-      await onCreate({
-        name: trimmed,
-        notes: notes.trim(),
-        color,
-        category_type: categoryType,
-        parent_id: mode === 'label' ? parentId : null,
-      })
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <div
-      className={cn(
-        'relative grid min-h-11 items-center gap-2 rounded-[10px] border-b border-zinc-100 bg-zinc-50/70 py-2',
-        categoryTreeTableGrid(tableMode)
-      )}
-    >
-      <div className={cn('flex min-w-0 items-center gap-2', mode === 'label' && 'pl-[26px]')}>
-        <Popover>
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              className="mr-1.5 flex size-4 shrink-0 items-center justify-center rounded-sm"
-              aria-label="Pick color"
-            >
-              <CategoryTreeMarker color={color} group={mode === 'group'} />
-            </button>
-          </PopoverTrigger>
-          <PopoverContent align="start" className="w-auto rounded-xl p-2">
-            <div className="grid grid-cols-5 gap-1.5">
-              {CATEGORY_COLORS.map((swatch) => (
-                <button
-                  key={swatch}
-                  type="button"
-                  className="size-5 rounded-full border border-black/5"
-                  style={{ backgroundColor: swatch }}
-                  onClick={() => setColor(swatch)}
-                />
-              ))}
-            </div>
-          </PopoverContent>
-        </Popover>
-        <input
-          ref={nameRef}
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          placeholder={mode === 'group' ? 'Group name' : 'Label name'}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault()
-              void submit()
-            }
-            if (event.key === 'Escape') onCancel()
-          }}
-          className="min-w-0 flex-1 rounded-md border border-zinc-200 bg-white px-2 py-1 text-[13px] font-medium text-zinc-900 outline-none focus:border-zinc-400"
-        />
-        {mode === 'group' ? (
-          <select
-            value={categoryType}
-            onChange={(event) => setCategoryType(event.target.value as CategoryType)}
-            className="h-7 rounded-md border border-zinc-200 bg-white px-1.5 text-[11px]"
-          >
-            <option value="expense">Expense</option>
-            <option value="income">Income</option>
-          </select>
-        ) : (
-          <select
-            value={parentId}
-            onChange={(event) => setParentId(event.target.value)}
-            className="h-7 max-w-[140px] rounded-md border border-zinc-200 bg-white px-1.5 text-[11px]"
-          >
-            <option value="">Select group…</option>
-            {sameTypeRoots.map((root) => (
-              <option key={root.id} value={root.id}>
-                {root.name}
-              </option>
-            ))}
-          </select>
-        )}
-      </div>
-      <input
-        value={notes}
-        onChange={(event) => setNotes(event.target.value)}
-        placeholder="Add label description..."
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') {
-            event.preventDefault()
-            void submit()
-          }
-          if (event.key === 'Escape') onCancel()
-        }}
-        className="min-w-0 rounded-md border border-transparent bg-transparent px-1 text-[13px] text-zinc-500 outline-none placeholder:text-zinc-300 focus:border-zinc-200 focus:bg-white"
-      />
-      <div />
-      {tableMode === 'ledger' ? (
-        <>
-          <div />
-          <div />
-        </>
-      ) : null}
-      <div className="absolute -right-12 top-1/2 flex -translate-y-1/2 justify-end gap-1">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-7 text-[11px]"
-          onClick={onCancel}
-        >
-          Esc
-        </Button>
-      </div>
     </div>
   )
 }
