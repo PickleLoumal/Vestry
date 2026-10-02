@@ -97,7 +97,29 @@ def _canonical_json(value: Any) -> str:
 
 
 def fingerprint_review_snapshot(snapshot: Mapping[str, Any]) -> str:
-    return hashlib.sha256(_canonical_json(dict(snapshot)).encode("utf-8")).hexdigest()
+    canonical = dict(snapshot)
+    canonical_rows = []
+    for row in snapshot.get("rows", ()):
+        data = dict(row.get("normalized_data", {}))
+        for field in _DECIMAL_DATA_FIELDS & data.keys():
+            value = data[field]
+            if value is None or isinstance(value, bool):
+                continue
+            try:
+                amount = Decimal(str(value))
+            except (InvalidOperation, ValueError):
+                continue
+            if amount.is_finite():
+                text = format(amount, "f")
+                data[field] = (
+                    (text.rstrip("0").rstrip(".") if "." in text else text)
+                    if amount
+                    else "0"
+                )
+        canonical_rows.append({**row, "normalized_data": data})
+    if "rows" in snapshot:
+        canonical["rows"] = canonical_rows
+    return hashlib.sha256(_canonical_json(canonical).encode("utf-8")).hexdigest()
 
 
 def review_action_ledger_entities(
@@ -219,8 +241,7 @@ def build_review_basis(
                 dict(value) for value in (ledger_entities or {}).get("accounts", ())
             ],
             "categories": [
-                dict(value)
-                for value in (ledger_entities or {}).get("categories", ())
+                dict(value) for value in (ledger_entities or {}).get("categories", ())
             ],
         },
         "rows": [
@@ -264,7 +285,9 @@ def review_basis_is_current(
         ),
         target=target if isinstance(target, Mapping) else None,
     )
-    return current.fingerprint == basis.fingerprint
+    # Compare the immutable facts with today's canonical money representation,
+    # including proposals captured before monetary strings were canonicalized.
+    return current.fingerprint == fingerprint_review_snapshot(basis.snapshot)
 
 
 def review_basis_row_ids(basis: ReviewBasis) -> tuple[UUID, ...]:
@@ -617,13 +640,17 @@ def apply_row_review_action(
             row.normalized_data,
             action.transaction_type,
         )
+        if action.category is not None:
+            validate_row_assignment(
+                (replace(row, normalized_data=data),),
+                field="category",
+                entity=_entity_row_value(action.category),
+            )
         if action.source_account is not None:
             data["account"] = _entity_row_value(action.source_account)
         if action.transaction_type == "transfer":
             if action.destination_account is not None:
-                data["counter_account"] = _entity_row_value(
-                    action.destination_account
-                )
+                data["counter_account"] = _entity_row_value(action.destination_account)
         elif action.category is not None:
             data["category"] = _entity_row_value(action.category)
         projected = replace(
@@ -785,9 +812,7 @@ def apply_review_action(
         if selected:
             raise CsvImportStateError("Mapping actions must use session scope")
         next_mapping = dict(action.mapping)
-        next_setup["mapping_confirmed_at"] = datetime.now(
-            timezone.utc
-        ).isoformat()
+        next_setup["mapping_confirmed_at"] = datetime.now(timezone.utc).isoformat()
         for key in (
             "accounts_confirmed_at",
             "categories_confirmed_at",
@@ -981,12 +1006,11 @@ def _validate_registered_action(
                 value is not None
                 for value in (
                     action.source_account,
-                    action.category,
                     action.destination_account,
                 )
             ):
                 raise CsvImportStateError(
-                    "Semantic resolution cannot modify account or category fields"
+                    "Semantic resolution cannot modify account fields"
                 )
             return
         if isinstance(action, SetDispositionAction):
@@ -1039,13 +1063,10 @@ def _validate_registered_action(
         if isinstance(action, SetSettlementAction):
             return
         if isinstance(action, ConfirmEntitiesAction) and all(
-            assignment.field == "counter_account"
-            for assignment in action.assignments
+            assignment.field == "counter_account" for assignment in action.assignments
         ):
             return
-        raise CsvImportStateError(
-            "Transfer validation requires relationship evidence"
-        )
+        raise CsvImportStateError("Transfer validation requires relationship evidence")
     if validator_id is ReviewValidatorId.FX_SETTLEMENT:
         if isinstance(action, (SetCurrencyAction, SetSettlementAction)):
             return
@@ -1066,8 +1087,7 @@ def _validate_registered_action(
         )
         if not any(
             isinstance(value, Mapping)
-            and str(value.get("transaction_id") or "")
-            == action.match_transaction_id
+            and str(value.get("transaction_id") or "") == action.match_transaction_id
             for value in matches
         ):
             raise CsvImportStateError("Duplicate candidate changed before review")
@@ -1144,8 +1164,7 @@ def _verify_transaction_effect(
         return
     if isinstance(action, SetCurrencyAction):
         if any(
-            str(row.normalized_data.get("currency") or "").upper()
-            != action.currency
+            str(row.normalized_data.get("currency") or "").upper() != action.currency
             for row in rows
         ):
             raise CsvImportStateError("CSV currency was not applied")

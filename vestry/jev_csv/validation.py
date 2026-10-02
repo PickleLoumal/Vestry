@@ -25,12 +25,16 @@ def normalize_amount(value):
     return format(number, "f") if number.is_finite() else None
 
 
-def valid_date(value):
+def normalize_date(value):
+    """Project the source calendar date without guessing or changing timezones."""
     try:
-        datetime.fromisoformat(value)
+        return datetime.fromisoformat(value).date().isoformat()
     except (TypeError, ValueError):
-        return False
-    return True
+        return None
+
+
+def valid_date(value):
+    return normalize_date(value) is not None
 
 
 def same_account(left, right):

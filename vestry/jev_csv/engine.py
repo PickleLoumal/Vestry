@@ -37,7 +37,7 @@ from .prompts import (
     RULES as BUSINESS_RULES,
 )
 from .review import review_outputs
-from .validation import normalize_amount, validate_plans, validate_rows
+from .validation import normalize_amount, normalize_date, validate_plans, validate_rows
 
 
 async def run_import(
@@ -516,6 +516,14 @@ async def run_import(
             flush=True,
         )
         plans = []
+        source_end = max(
+            (
+                day
+                for row in converted
+                if (day := normalize_date(row["date"])) is not None
+            ),
+            default=None,
+        )
 
         async def plan(g, index):
             items = [decisions[n] for n in g["source_rows"]]
@@ -527,7 +535,9 @@ async def run_import(
                 },
                 key=Decimal,
             )
-            dates = sorted({o["date"][:10] for o in items})
+            dates = sorted(
+                {day for o in items if (day := normalize_date(o["date"])) is not None}
+            )
             counts = sorted(
                 {
                     m
@@ -580,7 +590,7 @@ async def run_import(
                     "real_ledger_ids": None,
                     "vendor_current_active_status": None,
                     "approvals": None,
-                    "source_end": max(o["date"][:10] for o in converted),
+                    "source_end": source_end,
                     "as_of": as_of,
                 },
             }
