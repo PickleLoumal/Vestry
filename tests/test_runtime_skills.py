@@ -80,7 +80,7 @@ def test_skill_runtime_section_has_general_blocking_mandate() -> None:
     assert "Always-loaded internal protocols" in section
     assert "`fact-citation`" in section
     assert "## Evidence authoring contract" in section
-    assert "select its `value_marker`" in section
+    assert "copy its `value_marker`" in section
     assert "[value:<alias>]" not in section
     assert "Do not call `Skill` again for an always-loaded protocol" in section
     assert "`resource` (string, optional)" in section
@@ -311,8 +311,8 @@ def test_domain_skills_delegate_to_the_single_evidence_authoring_contract(
 @pytest.mark.parametrize(
     ("skill_id", "expected_version"),
     [
-        ("fact-citation", "37"),
-        ("goal-builder", "7"),
+        ("fact-citation", "40"),
+        ("goal-builder", "8"),
         ("mkt-market-data", "8"),
         ("chain-of-thought", "3"),
         ("fs-earnings-analysis", "4"),
