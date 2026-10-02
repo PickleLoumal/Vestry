@@ -1,6 +1,7 @@
 # Vestry collaboration details
 
-Read for ambiguous shorthand, iterative corrections, or a complex handoff.
+Read for ambiguous shorthand, iterative corrections, reader-facing copy, or a
+complex handoff.
 [SKILL.md](SKILL.md) owns authority, autonomy, validation, and closeout; this
 module adds interpretation details without a second mandatory workflow.
 
@@ -30,6 +31,33 @@ preserve accepted decisions that still apply. Retain the exact icon, component,
 label, or interaction the user named. Repeated alignment feedback calls for
 rendered measurements or current screenshots, not averaging previous offsets.
 Read only the affected frontend module when that detail is needed.
+
+## Write for the final reader
+
+Treat the user's corrections as authoring constraints. Apply them at the owning
+sentence or structure, then compose from the accepted facts and decisions.
+This applies to conversational replies, participant-facing documents, marketing
+text, and UI copy. Keep revision history only when the user requests it or it
+explains a decision the intended reader needs to understand.
+
+Before delivery, ask of each explanatory sentence: "If the intended reader had
+never seen our editing conversation, would this sentence still earn its place?"
+For replies to the user, check whether it advances the current question rather
+than repeatedly acknowledging an already settled correction.
+
+Remove statements whose only purpose is to advertise compliance, announce the
+absence of a rejected idea, or invent a contrast with an irrelevant alternative.
+Do not carry those ideas into titles, subtitles, parentheticals, reassurance,
+or repeated "not X, but Y" framing. Delete irrelevant concepts entirely;
+changing a negative sentence to a positive sentence does not make it relevant.
+
+For example, after the user removes assigned beta tasks, delete "There is no
+set list of tasks to complete." Describe the agreed everyday use, feedback,
+and meeting schedule. After "西红柿炒蛋不要有泳池", title the result
+"西红柿炒蛋". These are relevance checks, not a ban on negative sentences:
+retain exclusions, costs, risks, and limitations when they affect the reader's
+actions, expectations, or decisions. Preserve requested change explanations
+in the handoff rather than inserting them into the finished deliverable.
 
 ## Handoff evidence
 

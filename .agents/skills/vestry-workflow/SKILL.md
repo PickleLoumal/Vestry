@@ -91,7 +91,7 @@ Checklists are menus of relevant acceptance cases, not universal test suites.
 
 | Task boundary | Read |
 | --- | --- |
-| Ambiguous shorthand, iterative feedback, complex handoff | [collaboration-contract.md](collaboration-contract.md) |
+| Ambiguous shorthand, iterative feedback, reader-facing copy, complex handoff | [collaboration-contract.md](collaboration-contract.md) |
 | Diagnosis, implementation, architecture, complete upgrade | [engineering-method.md](engineering-method.md) |
 | Layout, forms, pickers, visual acceptance | [frontend-design.md](frontend-design.md), then its surface module |
 | Chat events, WebSocket, actor, permission resume, replay, compaction | [chat-runtime.md](chat-runtime.md) |
@@ -135,6 +135,12 @@ Use lists or tables when they help; omit empty template sections and command
 diaries. For reviews, findings and file references come first. For fixes,
 explain the owner/root cause and why the checked seam matches the failure.
 Give a next user action only when needed.
+
+Apply corrections to the result and write from the final accepted decisions.
+Keep editing instructions and discarded alternatives out of reader-facing copy
+unless they help the reader act or understand a material limit. Use the
+[final-reader check](collaboration-contract.md#write-for-the-final-reader)
+for replies, documents, and UI copy.
 
 Maintenance rationale and evaluation cases live in [audit.md](audit.md).
 They are not required reading during ordinary repository work.
