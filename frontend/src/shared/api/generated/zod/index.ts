@@ -109,6 +109,62 @@ export const CreateResponseAiResponsesPostResponse = zod.object({
 })
 
 /**
+ * @summary Get Chat Suggestions
+ */
+export const GetChatSuggestionsChatSuggestionsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getChatSuggestionsChatSuggestionsGetResponseItemsItemTitleMax = 120
+
+export const getChatSuggestionsChatSuggestionsGetResponseItemsItemPromptMax = 2400
+
+export const GetChatSuggestionsChatSuggestionsGetResponse = zod.object({
+  items: zod
+    .array(
+      zod.object({
+        title: zod
+          .string()
+          .min(1)
+          .max(getChatSuggestionsChatSuggestionsGetResponseItemsItemTitleMax),
+        prompt: zod
+          .string()
+          .min(1)
+          .max(getChatSuggestionsChatSuggestionsGetResponseItemsItemPromptMax),
+        id: zod.string(),
+      })
+    )
+    .optional(),
+  status: zod.string(),
+  generated_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+  expires_at: zod.union([zod.string().datetime({ offset: true }), zod.null()]).optional(),
+})
+
+/**
+ * @summary Consume Chat Suggestion
+ */
+export const ConsumeChatSuggestionChatSuggestionsConsumedPostHeader = zod.object({
+  'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const consumeChatSuggestionChatSuggestionsConsumedPostBodyTitleMax = 120
+
+export const consumeChatSuggestionChatSuggestionsConsumedPostBodyPromptMax = 2400
+
+export const consumeChatSuggestionChatSuggestionsConsumedPostBodyIdRegExp = new RegExp(
+  '^[0-9a-f]{64}$'
+)
+
+export const ConsumeChatSuggestionChatSuggestionsConsumedPostBody = zod.object({
+  title: zod.string().min(1).max(consumeChatSuggestionChatSuggestionsConsumedPostBodyTitleMax),
+  prompt: zod.string().min(1).max(consumeChatSuggestionChatSuggestionsConsumedPostBodyPromptMax),
+  id: zod.string().regex(consumeChatSuggestionChatSuggestionsConsumedPostBodyIdRegExp),
+})
+
+export const ConsumeChatSuggestionChatSuggestionsConsumedPostResponse = zod.void()
+
+/**
  * @summary Reference Snapshot
  */
 export const referenceSnapshotSyncReferenceGetQueryKnownRevisionOneMin = 0
@@ -141,8 +197,8 @@ export const UserLoginAuthLoginPostBody = zod.object({
   password: zod.string().min(userLoginAuthLoginPostBodyPasswordMin),
 })
 
-export const userLoginAuthLoginPostResponseCapabilitiesCuratedMemoryDefault = false
 export const userLoginAuthLoginPostResponseCapabilitiesDreamProfileDefault = false
+export const userLoginAuthLoginPostResponseCapabilitiesFinancialMissionsDefault = false
 
 export const UserLoginAuthLoginPostResponse = zod.object({
   authenticated: zod.boolean(),
@@ -155,12 +211,12 @@ export const UserLoginAuthLoginPostResponse = zod.object({
   expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
   capabilities: zod
     .object({
-      curated_memory: zod
-        .boolean()
-        .default(userLoginAuthLoginPostResponseCapabilitiesCuratedMemoryDefault),
       dream_profile: zod
         .boolean()
         .default(userLoginAuthLoginPostResponseCapabilitiesDreamProfileDefault),
+      financial_missions: zod
+        .boolean()
+        .default(userLoginAuthLoginPostResponseCapabilitiesFinancialMissionsDefault),
     })
     .optional(),
 })
@@ -178,8 +234,8 @@ export const SyncUserSessionAuthSessionPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const syncUserSessionAuthSessionPostResponseCapabilitiesCuratedMemoryDefault = false
 export const syncUserSessionAuthSessionPostResponseCapabilitiesDreamProfileDefault = false
+export const syncUserSessionAuthSessionPostResponseCapabilitiesFinancialMissionsDefault = false
 
 export const SyncUserSessionAuthSessionPostResponse = zod.object({
   authenticated: zod.boolean(),
@@ -192,12 +248,12 @@ export const SyncUserSessionAuthSessionPostResponse = zod.object({
   expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
   capabilities: zod
     .object({
-      curated_memory: zod
-        .boolean()
-        .default(syncUserSessionAuthSessionPostResponseCapabilitiesCuratedMemoryDefault),
       dream_profile: zod
         .boolean()
         .default(syncUserSessionAuthSessionPostResponseCapabilitiesDreamProfileDefault),
+      financial_missions: zod
+        .boolean()
+        .default(syncUserSessionAuthSessionPostResponseCapabilitiesFinancialMissionsDefault),
     })
     .optional(),
 })
@@ -210,8 +266,8 @@ export const UserMeAuthMeGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const userMeAuthMeGetResponseCapabilitiesCuratedMemoryDefault = false
 export const userMeAuthMeGetResponseCapabilitiesDreamProfileDefault = false
+export const userMeAuthMeGetResponseCapabilitiesFinancialMissionsDefault = false
 
 export const UserMeAuthMeGetResponse = zod.object({
   authenticated: zod.boolean(),
@@ -224,10 +280,10 @@ export const UserMeAuthMeGetResponse = zod.object({
   expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
   capabilities: zod
     .object({
-      curated_memory: zod
-        .boolean()
-        .default(userMeAuthMeGetResponseCapabilitiesCuratedMemoryDefault),
       dream_profile: zod.boolean().default(userMeAuthMeGetResponseCapabilitiesDreamProfileDefault),
+      financial_missions: zod
+        .boolean()
+        .default(userMeAuthMeGetResponseCapabilitiesFinancialMissionsDefault),
     })
     .optional(),
 })
@@ -261,8 +317,8 @@ export const UpdateUserMeAuthMePatchBody = zod.object({
     .optional(),
 })
 
-export const updateUserMeAuthMePatchResponseCapabilitiesCuratedMemoryDefault = false
 export const updateUserMeAuthMePatchResponseCapabilitiesDreamProfileDefault = false
+export const updateUserMeAuthMePatchResponseCapabilitiesFinancialMissionsDefault = false
 
 export const UpdateUserMeAuthMePatchResponse = zod.object({
   authenticated: zod.boolean(),
@@ -275,12 +331,12 @@ export const UpdateUserMeAuthMePatchResponse = zod.object({
   expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
   capabilities: zod
     .object({
-      curated_memory: zod
-        .boolean()
-        .default(updateUserMeAuthMePatchResponseCapabilitiesCuratedMemoryDefault),
       dream_profile: zod
         .boolean()
         .default(updateUserMeAuthMePatchResponseCapabilitiesDreamProfileDefault),
+      financial_missions: zod
+        .boolean()
+        .default(updateUserMeAuthMePatchResponseCapabilitiesFinancialMissionsDefault),
     })
     .optional(),
 })
@@ -297,8 +353,8 @@ export const UploadUserAvatarAuthMeAvatarPostBody = zod.object({
   file: zod.instanceof(File),
 })
 
-export const uploadUserAvatarAuthMeAvatarPostResponseCapabilitiesCuratedMemoryDefault = false
 export const uploadUserAvatarAuthMeAvatarPostResponseCapabilitiesDreamProfileDefault = false
+export const uploadUserAvatarAuthMeAvatarPostResponseCapabilitiesFinancialMissionsDefault = false
 
 export const UploadUserAvatarAuthMeAvatarPostResponse = zod.object({
   authenticated: zod.boolean(),
@@ -311,12 +367,12 @@ export const UploadUserAvatarAuthMeAvatarPostResponse = zod.object({
   expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
   capabilities: zod
     .object({
-      curated_memory: zod
-        .boolean()
-        .default(uploadUserAvatarAuthMeAvatarPostResponseCapabilitiesCuratedMemoryDefault),
       dream_profile: zod
         .boolean()
         .default(uploadUserAvatarAuthMeAvatarPostResponseCapabilitiesDreamProfileDefault),
+      financial_missions: zod
+        .boolean()
+        .default(uploadUserAvatarAuthMeAvatarPostResponseCapabilitiesFinancialMissionsDefault),
     })
     .optional(),
 })
@@ -1220,114 +1276,119 @@ export const GetAttributionEvaluationMetricsAgentsAttributionEvaluationsMetricsG
   })
 
 /**
- * @summary List Curated Memory
+ * @summary List Memory Files
  */
-export const listCuratedMemoryMemoryCuratedGetQueryLimitDefault = 200
-export const listCuratedMemoryMemoryCuratedGetQueryLimitMax = 500
+export const listMemoryFilesMemoryFilesGetQueryMaxResultsDefault = 20
+export const listMemoryFilesMemoryFilesGetQueryMaxResultsMax = 2000
 
-export const ListCuratedMemoryMemoryCuratedGetQueryParams = zod.object({
-  memory_type: zod.union([zod.string(), zod.null()]).optional(),
-  limit: zod
+export const ListMemoryFilesMemoryFilesGetQueryParams = zod.object({
+  path: zod.union([zod.string(), zod.null()]).optional(),
+  cursor: zod.union([zod.string(), zod.null()]).optional(),
+  max_results: zod
     .number()
     .min(1)
-    .max(listCuratedMemoryMemoryCuratedGetQueryLimitMax)
-    .default(listCuratedMemoryMemoryCuratedGetQueryLimitDefault),
+    .max(listMemoryFilesMemoryFilesGetQueryMaxResultsMax)
+    .default(listMemoryFilesMemoryFilesGetQueryMaxResultsDefault),
 })
 
-export const ListCuratedMemoryMemoryCuratedGetHeader = zod.object({
+export const ListMemoryFilesMemoryFilesGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const ListCuratedMemoryMemoryCuratedGetResponse = zod
-  .object({
-    user_id: zod.string(),
-    memory_type: zod.union([zod.string(), zod.null()]).optional(),
-    count: zod.number(),
-    memories: zod.array(
-      zod
-        .object({
-          id: zod.string().uuid(),
-          user_id: zod.string(),
-          memory_type: zod.string(),
-          title: zod.string(),
-          body: zod.string(),
-          source: zod.string(),
-          source_session_id: zod.union([zod.string(), zod.null()]).optional(),
-          confidence: zod.number(),
-          superseded_by: zod.union([zod.string().uuid(), zod.null()]).optional(),
-          last_referenced_at: zod
-            .union([zod.string().datetime({ offset: true }), zod.null()])
-            .optional(),
-          created_at: zod.string().datetime({ offset: true }),
-          updated_at: zod.string().datetime({ offset: true }),
-        })
-        .describe(
-          'A single curated-memory row exposed via the admin API.\n\nMatches the dict shape historically returned by\n``admin_list_curated_memory`` so the existing operator tooling and\nthe new orval-generated frontend can share one type.'
-        )
-    ),
-  })
-  .describe('Envelope returned by ``GET /admin/memory/curated``.')
+export const ListMemoryFilesMemoryFilesGetResponse = zod.object({
+  path: zod.union([zod.string(), zod.null()]),
+  entries: zod.array(
+    zod.object({
+      path: zod.string(),
+      entry_type: zod.enum(['file', 'directory']),
+    })
+  ),
+  next_cursor: zod.union([zod.string(), zod.null()]),
+  truncated: zod.boolean(),
+})
 
 /**
- * @summary Create Curated Memory
+ * @summary Read Memory File
  */
-export const CreateCuratedMemoryMemoryCuratedPostHeader = zod.object({
+
+export const ReadMemoryFileMemoryFileGetQueryParams = zod.object({
+  path: zod.string(),
+  line_offset: zod.union([zod.number().min(1), zod.null()]).optional(),
+  max_lines: zod.union([zod.number().min(1), zod.null()]).optional(),
+})
+
+export const ReadMemoryFileMemoryFileGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const ReadMemoryFileMemoryFileGetResponse = zod.object({
+  path: zod.string(),
+  start_line_number: zod.number(),
+  content: zod.string(),
+  truncated: zod.boolean(),
+  source: zod
+    .union([
+      zod.object({
+        thread_id: zod.string(),
+        title: zod.string(),
+        request: zod.string(),
+        created_at: zod.string().datetime({ offset: true }),
+      }),
+      zod.null(),
+    ])
+    .optional(),
+})
+
+/**
+ * @summary Memory Status
+ */
+export const memoryStatusMemoryStatusGetQueryMinConsolidatedThreadsDefault = 20
+export const memoryStatusMemoryStatusGetQueryMinConsolidatedThreadsMax = 4096
+
+export const MemoryStatusMemoryStatusGetQueryParams = zod.object({
+  min_consolidated_threads: zod
+    .number()
+    .min(1)
+    .max(memoryStatusMemoryStatusGetQueryMinConsolidatedThreadsMax)
+    .default(memoryStatusMemoryStatusGetQueryMinConsolidatedThreadsDefault),
+})
+
+export const MemoryStatusMemoryStatusGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const MemoryStatusMemoryStatusGetResponse = zod.record(zod.string(), zod.unknown())
+
+/**
+ * @summary Set Memory Mode
+ */
+export const SetMemoryModeMemoryThreadsThreadIdModePutParams = zod.object({
+  thread_id: zod.string().uuid(),
+})
+
+export const SetMemoryModeMemoryThreadsThreadIdModePutHeader = zod.object({
   'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const createCuratedMemoryMemoryCuratedPostBodyTitleMax = 200
+export const SetMemoryModeMemoryThreadsThreadIdModePutBody = zod.object({
+  mode: zod.enum(['enabled', 'disabled']),
+})
 
-export const createCuratedMemoryMemoryCuratedPostBodyConfidenceDefault = 0.7
-export const createCuratedMemoryMemoryCuratedPostBodyConfidenceMin = 0
-export const createCuratedMemoryMemoryCuratedPostBodyConfidenceMax = 1
+export const SetMemoryModeMemoryThreadsThreadIdModePutResponse = zod.record(
+  zod.string(),
+  zod.unknown()
+)
 
-export const createCuratedMemoryMemoryCuratedPostBodyForceDefault = false
+/**
+ * @summary Reset Memories
+ */
+export const ResetMemoriesMemoryResetPostHeader = zod.object({
+  'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
 
-export const CreateCuratedMemoryMemoryCuratedPostBody = zod
-  .object({
-    memory_type: zod.string().describe('One of MEMORY_TYPES.'),
-    title: zod.string().min(1).max(createCuratedMemoryMemoryCuratedPostBodyTitleMax),
-    body: zod.string().min(1),
-    confidence: zod
-      .number()
-      .min(createCuratedMemoryMemoryCuratedPostBodyConfidenceMin)
-      .max(createCuratedMemoryMemoryCuratedPostBodyConfidenceMax)
-      .default(createCuratedMemoryMemoryCuratedPostBodyConfidenceDefault),
-    source_session_id: zod.union([zod.string(), zod.null()]).optional(),
-    force: zod
-      .boolean()
-      .default(createCuratedMemoryMemoryCuratedPostBodyForceDefault)
-      .describe(
-        'Override safety guards. Required to create a `financial_state` row from the UI — financial numbers should normally come from tools, not from operators.'
-      ),
-  })
-  .describe('Body for ``POST /admin/memory/curated``.')
-
-export const CreateCuratedMemoryMemoryCuratedPostResponse = zod
-  .object({
-    memory: zod
-      .object({
-        id: zod.string().uuid(),
-        user_id: zod.string(),
-        memory_type: zod.string(),
-        title: zod.string(),
-        body: zod.string(),
-        source: zod.string(),
-        source_session_id: zod.union([zod.string(), zod.null()]).optional(),
-        confidence: zod.number(),
-        superseded_by: zod.union([zod.string().uuid(), zod.null()]).optional(),
-        last_referenced_at: zod
-          .union([zod.string().datetime({ offset: true }), zod.null()])
-          .optional(),
-        created_at: zod.string().datetime({ offset: true }),
-        updated_at: zod.string().datetime({ offset: true }),
-      })
-      .describe(
-        'A single curated-memory row exposed via the admin API.\n\nMatches the dict shape historically returned by\n``admin_list_curated_memory`` so the existing operator tooling and\nthe new orval-generated frontend can share one type.'
-      ),
-  })
-  .describe('Response for ``POST /admin/memory/curated``.')
+export const ResetMemoriesMemoryResetPostResponse = zod.record(zod.string(), zod.unknown())
 
 /**
  * @summary Get Dream Profile
@@ -1549,90 +1610,6 @@ export const GetDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluationIdG
   .describe('Auditable decision and provenance behind one Dream evaluation.')
 
 /**
- * @summary Edit Curated Memory
- */
-export const EditCuratedMemoryMemoryCuratedMemoryIdPatchParams = zod.object({
-  memory_id: zod.string().uuid(),
-})
-
-export const EditCuratedMemoryMemoryCuratedMemoryIdPatchHeader = zod.object({
-  'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const editCuratedMemoryMemoryCuratedMemoryIdPatchBodyNewTitleMax = 200
-
-export const editCuratedMemoryMemoryCuratedMemoryIdPatchBodyConfidenceOneMin = 0
-export const editCuratedMemoryMemoryCuratedMemoryIdPatchBodyConfidenceOneMax = 1
-
-export const EditCuratedMemoryMemoryCuratedMemoryIdPatchBody = zod
-  .object({
-    new_title: zod.string().min(1).max(editCuratedMemoryMemoryCuratedMemoryIdPatchBodyNewTitleMax),
-    new_body: zod.string().min(1),
-    confidence: zod
-      .union([
-        zod
-          .number()
-          .min(editCuratedMemoryMemoryCuratedMemoryIdPatchBodyConfidenceOneMin)
-          .max(editCuratedMemoryMemoryCuratedMemoryIdPatchBodyConfidenceOneMax),
-        zod.null(),
-      ])
-      .optional(),
-  })
-  .describe(
-    "Body for ``PATCH /admin/memory/curated/{memory_id}``.\n\nEdits never UPDATE in place — they call ``curated.supersede`` which\ninserts a new row and points the old row's ``superseded_by`` at it,\npreserving the audit chain."
-  )
-
-export const EditCuratedMemoryMemoryCuratedMemoryIdPatchResponse = zod
-  .object({
-    old_id: zod.string().uuid(),
-    new: zod
-      .object({
-        id: zod.string().uuid(),
-        user_id: zod.string(),
-        memory_type: zod.string(),
-        title: zod.string(),
-        body: zod.string(),
-        source: zod.string(),
-        source_session_id: zod.union([zod.string(), zod.null()]).optional(),
-        confidence: zod.number(),
-        superseded_by: zod.union([zod.string().uuid(), zod.null()]).optional(),
-        last_referenced_at: zod
-          .union([zod.string().datetime({ offset: true }), zod.null()])
-          .optional(),
-        created_at: zod.string().datetime({ offset: true }),
-        updated_at: zod.string().datetime({ offset: true }),
-      })
-      .describe(
-        'A single curated-memory row exposed via the admin API.\n\nMatches the dict shape historically returned by\n``admin_list_curated_memory`` so the existing operator tooling and\nthe new orval-generated frontend can share one type.'
-      ),
-  })
-  .describe('Response for ``PATCH /admin/memory/curated/{memory_id}``.')
-
-/**
- * @summary Delete Curated Memory
- */
-export const DeleteCuratedMemoryMemoryCuratedMemoryIdDeleteParams = zod.object({
-  memory_id: zod.string().uuid(),
-})
-
-export const deleteCuratedMemoryMemoryCuratedMemoryIdDeleteQueryForceDefault = false
-
-export const DeleteCuratedMemoryMemoryCuratedMemoryIdDeleteQueryParams = zod.object({
-  force: zod.boolean().default(deleteCuratedMemoryMemoryCuratedMemoryIdDeleteQueryForceDefault),
-})
-
-export const DeleteCuratedMemoryMemoryCuratedMemoryIdDeleteHeader = zod.object({
-  'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const DeleteCuratedMemoryMemoryCuratedMemoryIdDeleteResponse = zod.record(
-  zod.string(),
-  zod.unknown()
-)
-
-/**
  * Exchange the admin bearer token for a signed session cookie.
  *
  * Rate-limited per IP to ``5 attempts / minute`` so a leaked log file
@@ -1658,7 +1635,6 @@ export const AdminLoginAdminAuthLoginPostResponse = zod
     authenticated: zod.boolean(),
     via: zod.union([zod.string(), zod.null()]).optional(),
     expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
-    curated_enabled: zod.boolean(),
     default_user_id: zod
       .string()
       .default(adminLoginAdminAuthLoginPostResponseDefaultUserIdDefault)
@@ -1691,7 +1667,6 @@ export const AdminMeAdminAuthMeGetResponse = zod
     authenticated: zod.boolean(),
     via: zod.union([zod.string(), zod.null()]).optional(),
     expires_in_seconds: zod.union([zod.number(), zod.null()]).optional(),
-    curated_enabled: zod.boolean(),
     default_user_id: zod
       .string()
       .default(adminMeAdminAuthMeGetResponseDefaultUserIdDefault)
@@ -1820,303 +1795,6 @@ export const AdminDiagMonthAdminDiagMonthGetResponse = zod
     quant_ssot: zod.record(zod.string(), zod.unknown()),
   })
   .describe('Response for diagnostic month summary.')
-
-/**
- * List active curated memories, optionally filtered by ``user_id``
- * and ``memory_type``. Operator-only — surfaces every confidence /
- * source / superseded_by field for audit so we deliberately do not
- * expose this through the user-facing API.
- * @summary Admin List Curated Memory
- */
-export const adminListCuratedMemoryAdminMemoryCuratedGetQueryLimitDefault = 200
-export const adminListCuratedMemoryAdminMemoryCuratedGetQueryLimitMax = 500
-
-export const AdminListCuratedMemoryAdminMemoryCuratedGetQueryParams = zod.object({
-  user_id: zod.union([zod.string(), zod.null()]).optional(),
-  memory_type: zod.union([zod.string(), zod.null()]).optional(),
-  limit: zod
-    .number()
-    .min(1)
-    .max(adminListCuratedMemoryAdminMemoryCuratedGetQueryLimitMax)
-    .default(adminListCuratedMemoryAdminMemoryCuratedGetQueryLimitDefault),
-})
-
-export const AdminListCuratedMemoryAdminMemoryCuratedGetHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const AdminListCuratedMemoryAdminMemoryCuratedGetResponse = zod
-  .object({
-    user_id: zod.string(),
-    memory_type: zod.union([zod.string(), zod.null()]).optional(),
-    count: zod.number(),
-    memories: zod.array(
-      zod
-        .object({
-          id: zod.string().uuid(),
-          user_id: zod.string(),
-          memory_type: zod.string(),
-          title: zod.string(),
-          body: zod.string(),
-          source: zod.string(),
-          source_session_id: zod.union([zod.string(), zod.null()]).optional(),
-          confidence: zod.number(),
-          superseded_by: zod.union([zod.string().uuid(), zod.null()]).optional(),
-          last_referenced_at: zod
-            .union([zod.string().datetime({ offset: true }), zod.null()])
-            .optional(),
-          created_at: zod.string().datetime({ offset: true }),
-          updated_at: zod.string().datetime({ offset: true }),
-        })
-        .describe(
-          'A single curated-memory row exposed via the admin API.\n\nMatches the dict shape historically returned by\n``admin_list_curated_memory`` so the existing operator tooling and\nthe new orval-generated frontend can share one type.'
-        )
-    ),
-  })
-  .describe('Envelope returned by ``GET /admin/memory/curated``.')
-
-/**
- * Manually create a curated memory.
- *
- * ``financial_state`` is rejected unless ``force=true`` — financial
- * numbers should normally come from tools (see AI critic Rule F).
- * Operators occasionally need to seed one by hand; the force path
- * audit-logs the override.
- * @summary Admin Create Curated Memory
- */
-export const AdminCreateCuratedMemoryAdminMemoryCuratedPostQueryParams = zod.object({
-  user_id: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const AdminCreateCuratedMemoryAdminMemoryCuratedPostHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-  'X-Vestry-Admin': zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const adminCreateCuratedMemoryAdminMemoryCuratedPostBodyTitleMax = 200
-
-export const adminCreateCuratedMemoryAdminMemoryCuratedPostBodyConfidenceDefault = 0.7
-export const adminCreateCuratedMemoryAdminMemoryCuratedPostBodyConfidenceMin = 0
-export const adminCreateCuratedMemoryAdminMemoryCuratedPostBodyConfidenceMax = 1
-
-export const adminCreateCuratedMemoryAdminMemoryCuratedPostBodyForceDefault = false
-
-export const AdminCreateCuratedMemoryAdminMemoryCuratedPostBody = zod
-  .object({
-    memory_type: zod.string().describe('One of MEMORY_TYPES.'),
-    title: zod.string().min(1).max(adminCreateCuratedMemoryAdminMemoryCuratedPostBodyTitleMax),
-    body: zod.string().min(1),
-    confidence: zod
-      .number()
-      .min(adminCreateCuratedMemoryAdminMemoryCuratedPostBodyConfidenceMin)
-      .max(adminCreateCuratedMemoryAdminMemoryCuratedPostBodyConfidenceMax)
-      .default(adminCreateCuratedMemoryAdminMemoryCuratedPostBodyConfidenceDefault),
-    source_session_id: zod.union([zod.string(), zod.null()]).optional(),
-    force: zod
-      .boolean()
-      .default(adminCreateCuratedMemoryAdminMemoryCuratedPostBodyForceDefault)
-      .describe(
-        'Override safety guards. Required to create a `financial_state` row from the UI — financial numbers should normally come from tools, not from operators.'
-      ),
-  })
-  .describe('Body for ``POST /admin/memory/curated``.')
-
-export const AdminCreateCuratedMemoryAdminMemoryCuratedPostResponse = zod
-  .object({
-    memory: zod
-      .object({
-        id: zod.string().uuid(),
-        user_id: zod.string(),
-        memory_type: zod.string(),
-        title: zod.string(),
-        body: zod.string(),
-        source: zod.string(),
-        source_session_id: zod.union([zod.string(), zod.null()]).optional(),
-        confidence: zod.number(),
-        superseded_by: zod.union([zod.string().uuid(), zod.null()]).optional(),
-        last_referenced_at: zod
-          .union([zod.string().datetime({ offset: true }), zod.null()])
-          .optional(),
-        created_at: zod.string().datetime({ offset: true }),
-        updated_at: zod.string().datetime({ offset: true }),
-      })
-      .describe(
-        'A single curated-memory row exposed via the admin API.\n\nMatches the dict shape historically returned by\n``admin_list_curated_memory`` so the existing operator tooling and\nthe new orval-generated frontend can share one type.'
-      ),
-  })
-  .describe('Response for ``POST /admin/memory/curated``.')
-
-/**
- * Edit a curated memory by *superseding* it.
- *
- * Inserts a new row and points ``old.superseded_by`` at it — never an
- * in-place UPDATE. Same audit semantics as agent edits.
- * @summary Admin Edit Curated Memory
- */
-export const AdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchParams = zod.object({
-  memory_id: zod.string().uuid(),
-})
-
-export const AdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchQueryParams = zod.object({
-  user_id: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const AdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-  'X-Vestry-Admin': zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchBodyNewTitleMax = 200
-
-export const adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchBodyConfidenceOneMin = 0
-export const adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchBodyConfidenceOneMax = 1
-
-export const AdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchBody = zod
-  .object({
-    new_title: zod
-      .string()
-      .min(1)
-      .max(adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchBodyNewTitleMax),
-    new_body: zod.string().min(1),
-    confidence: zod
-      .union([
-        zod
-          .number()
-          .min(adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchBodyConfidenceOneMin)
-          .max(adminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchBodyConfidenceOneMax),
-        zod.null(),
-      ])
-      .optional(),
-  })
-  .describe(
-    "Body for ``PATCH /admin/memory/curated/{memory_id}``.\n\nEdits never UPDATE in place — they call ``curated.supersede`` which\ninserts a new row and points the old row's ``superseded_by`` at it,\npreserving the audit chain."
-  )
-
-export const AdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchResponse = zod
-  .object({
-    old_id: zod.string().uuid(),
-    new: zod
-      .object({
-        id: zod.string().uuid(),
-        user_id: zod.string(),
-        memory_type: zod.string(),
-        title: zod.string(),
-        body: zod.string(),
-        source: zod.string(),
-        source_session_id: zod.union([zod.string(), zod.null()]).optional(),
-        confidence: zod.number(),
-        superseded_by: zod.union([zod.string().uuid(), zod.null()]).optional(),
-        last_referenced_at: zod
-          .union([zod.string().datetime({ offset: true }), zod.null()])
-          .optional(),
-        created_at: zod.string().datetime({ offset: true }),
-        updated_at: zod.string().datetime({ offset: true }),
-      })
-      .describe(
-        'A single curated-memory row exposed via the admin API.\n\nMatches the dict shape historically returned by\n``admin_list_curated_memory`` so the existing operator tooling and\nthe new orval-generated frontend can share one type.'
-      ),
-  })
-  .describe('Response for ``PATCH /admin/memory/curated/{memory_id}``.')
-
-/**
- * Hard-delete a curated memory. Refuses ``user_profile`` rows
- * unless ``force=true`` — the same protected-profile guardrail used by the
- * ``/forget`` slash command.
- * @summary Admin Delete Curated Memory
- */
-export const AdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteParams = zod.object({
-  memory_id: zod.string().uuid(),
-})
-
-export const adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteQueryForceDefault = false
-
-export const AdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteQueryParams = zod.object({
-  user_id: zod.union([zod.string(), zod.null()]).optional(),
-  force: zod
-    .boolean()
-    .default(adminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteQueryForceDefault),
-})
-
-export const AdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-  'X-Vestry-Admin': zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const AdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteResponse = zod.record(
-  zod.string(),
-  zod.unknown()
-)
-
-/**
- * List every user_id that has at least one active curated memory.
- *
- * Implemented inline against ``memory._connection()`` to avoid spinning up
- * a new service surface for a single query.
- * @summary Admin List Curated Users
- */
-export const AdminListCuratedUsersAdminMemoryUsersGetHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const AdminListCuratedUsersAdminMemoryUsersGetResponse = zod
-  .object({
-    users: zod.array(
-      zod
-        .object({
-          user_id: zod.string(),
-          count: zod.number(),
-        })
-        .describe('Per-user roll-up surfaced in the user combobox.')
-    ),
-  })
-  .describe('Response for ``GET /admin/memory/users``.')
-
-/**
- * Return the full supersede chain containing ``memory_id``.
- *
- * Walks backward from ``memory_id`` (older versions) and forward via
- * ``superseded_by`` (newer versions), returning rows in chronological
- * order (oldest first).
- * @summary Admin Curated Memory History
- */
-export const AdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetParams = zod.object({
-  memory_id: zod.string().uuid(),
-})
-
-export const AdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetQueryParams = zod.object({
-  user_id: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const AdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const AdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetResponse = zod
-  .object({
-    chain: zod.array(
-      zod
-        .object({
-          id: zod.string().uuid(),
-          user_id: zod.string(),
-          memory_type: zod.string(),
-          title: zod.string(),
-          body: zod.string(),
-          source: zod.string(),
-          source_session_id: zod.union([zod.string(), zod.null()]).optional(),
-          confidence: zod.number(),
-          superseded_by: zod.union([zod.string().uuid(), zod.null()]).optional(),
-          last_referenced_at: zod
-            .union([zod.string().datetime({ offset: true }), zod.null()])
-            .optional(),
-          created_at: zod.string().datetime({ offset: true }),
-          updated_at: zod.string().datetime({ offset: true }),
-        })
-        .describe(
-          'A single curated-memory row exposed via the admin API.\n\nMatches the dict shape historically returned by\n``admin_list_curated_memory`` so the existing operator tooling and\nthe new orval-generated frontend can share one type.'
-        )
-    ),
-  })
-  .describe('Response for ``GET /admin/memory/curated/{memory_id}/history``.')
 
 /**
  * @summary Import Provider Statement
@@ -2868,6 +2546,12 @@ export const ListTransactionsTransactionsListGetResponse = zod
             .string()
             .describe('Ledger reporting currency used for amount_base.'),
           entry_kind: zod.string(),
+          installment_kind: zod
+            .union([zod.enum(['charge', 'fee', 'adjustment']), zod.null()])
+            .optional()
+            .describe('Installment business role from journal provenance.'),
+          installment_payment_number: zod.union([zod.number(), zod.null()]).optional(),
+          installment_payments_total: zod.union([zod.number(), zod.null()]).optional(),
           subscription_id: zod
             .union([zod.string(), zod.null()])
             .optional()
@@ -3345,6 +3029,12 @@ export const GetTransactionTransactionsTransactionIdGetResponse = zod
       ),
     reporting_currency: zod.string().describe('Ledger reporting currency used for amount_base.'),
     entry_kind: zod.string(),
+    installment_kind: zod
+      .union([zod.enum(['charge', 'fee', 'adjustment']), zod.null()])
+      .optional()
+      .describe('Installment business role from journal provenance.'),
+    installment_payment_number: zod.union([zod.number(), zod.null()]).optional(),
+    installment_payments_total: zod.union([zod.number(), zod.null()]).optional(),
     subscription_id: zod
       .union([zod.string(), zod.null()])
       .optional()
@@ -3589,6 +3279,12 @@ export const UpdateTransactionTransactionsTransactionIdPutResponse = zod
               .string()
               .describe('Ledger reporting currency used for amount_base.'),
             entry_kind: zod.string(),
+            installment_kind: zod
+              .union([zod.enum(['charge', 'fee', 'adjustment']), zod.null()])
+              .optional()
+              .describe('Installment business role from journal provenance.'),
+            installment_payment_number: zod.union([zod.number(), zod.null()]).optional(),
+            installment_payments_total: zod.union([zod.number(), zod.null()]).optional(),
             subscription_id: zod
               .union([zod.string(), zod.null()])
               .optional()
@@ -3901,6 +3597,12 @@ export const CreateTransactionTransactionsPostResponse = zod
               .string()
               .describe('Ledger reporting currency used for amount_base.'),
             entry_kind: zod.string(),
+            installment_kind: zod
+              .union([zod.enum(['charge', 'fee', 'adjustment']), zod.null()])
+              .optional()
+              .describe('Installment business role from journal provenance.'),
+            installment_payment_number: zod.union([zod.number(), zod.null()]).optional(),
+            installment_payments_total: zod.union([zod.number(), zod.null()]).optional(),
             subscription_id: zod
               .union([zod.string(), zod.null()])
               .optional()
@@ -4052,6 +3754,31 @@ export const GetAllAccountsTransactionsAccountsAllGetResponse = zod
   .describe('Response with all accounts.')
 
 /**
+ * @summary Preview Account Reconciliation
+ */
+export const PreviewAccountReconciliationAccountsAccountIdReconciliationsPreviewPostParams =
+  zod.object({
+    account_id: zod.string(),
+  })
+
+export const PreviewAccountReconciliationAccountsAccountIdReconciliationsPreviewPostHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+  })
+
+export const PreviewAccountReconciliationAccountsAccountIdReconciliationsPreviewPostBody =
+  zod.object({
+    target_balance: zod.string(),
+  })
+
+export const PreviewAccountReconciliationAccountsAccountIdReconciliationsPreviewPostResponse =
+  zod.object({
+    amount: zod.string(),
+    direction: zod.enum(['increase', 'decrease']),
+    current_balance: zod.string(),
+  })
+
+/**
  * @summary Reconcile Account Target Balance
  */
 export const ReconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostParams =
@@ -4200,6 +3927,23 @@ export const GetAccountReconciliationAccountsAccountIdReconciliationsReconciliat
     trigger_source: zod.string(),
     created_at: zod.string(),
   })
+
+/**
+ * @summary Account Activity Summary
+ */
+export const AccountActivitySummaryAccountsAccountIdActivitySummaryGetParams = zod.object({
+  account_id: zod.string(),
+})
+
+export const AccountActivitySummaryAccountsAccountIdActivitySummaryGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const AccountActivitySummaryAccountsAccountIdActivitySummaryGetResponse = zod.object({
+  inflow: zod.number(),
+  outflow: zod.number(),
+  month_change_percent: zod.union([zod.number(), zod.null()]),
+})
 
 /**
  * Fetch the compact account preview used by chat mention hover cards.
@@ -4755,13 +4499,6 @@ export const ListCreditCardStatementsAccountsAccountIdStatementsGetHeader = zod.
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseCashPaidAmountDefault = 0
-export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseEffectivePaidAmountDefault = 0
-export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseStatementCreditAmountDefault = 0
-export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseBalanceCorrectionAmountDefault = 0
-export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseSignedRemainderDefault = 0
-export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseRemainingDueDefault = 0
-export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseSettlementRemainingDueDefault = 0
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressPaidPercentMin = 0
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressPaidPercentMax = 100
 
@@ -4780,46 +4517,33 @@ export const ListCreditCardStatementsAccountsAccountIdStatementsGetResponseItem 
   closing_date: zod.string().date(),
   due_date: zod.string().date(),
   previous_balance: zod.number(),
+  confirmed_balance: zod.union([zod.number(), zod.null()]).optional(),
   new_charges: zod.number(),
+  new_charges_display: zod.number(),
   payments_credits: zod.number(),
   statement_balance: zod.number(),
   minimum_payment_due: zod.number(),
   paid_amount: zod.number(),
-  cash_payment_transaction_ids: zod
-    .array(zod.string())
-    .optional()
-    .describe(
-      "Explicit payments owned by this statement's original cash window, unaffected by manual close"
-    ),
-  cash_paid_amount: zod
-    .number()
-    .default(listCreditCardStatementsAccountsAccountIdStatementsGetResponseCashPaidAmountDefault),
-  effective_paid_amount: zod
-    .number()
-    .default(
-      listCreditCardStatementsAccountsAccountIdStatementsGetResponseEffectivePaidAmountDefault
-    ),
-  statement_credit_amount: zod
-    .number()
-    .default(
-      listCreditCardStatementsAccountsAccountIdStatementsGetResponseStatementCreditAmountDefault
-    ),
-  balance_correction_amount: zod
-    .number()
-    .default(
-      listCreditCardStatementsAccountsAccountIdStatementsGetResponseBalanceCorrectionAmountDefault
-    ),
-  signed_remainder: zod
-    .number()
-    .default(listCreditCardStatementsAccountsAccountIdStatementsGetResponseSignedRemainderDefault),
-  remaining_due: zod
-    .number()
-    .default(listCreditCardStatementsAccountsAccountIdStatementsGetResponseRemainingDueDefault),
-  settlement_remaining_due: zod
-    .number()
-    .default(
-      listCreditCardStatementsAccountsAccountIdStatementsGetResponseSettlementRemainingDueDefault
-    ),
+  minimum_remaining_due: zod.number(),
+  full_payment_available: zod.boolean(),
+  minimum_payment_available: zod.boolean(),
+  later_applied_amount: zod.number(),
+  previous_balance_display: zod.number(),
+  carry_forward_balance: zod.number(),
+  carry_forward_kind: zod.enum(['owing', 'overpaid', 'settled']),
+  activity_amounts: zod.record(zod.string(), zod.number()),
+  credit_activity_total: zod.number(),
+  correction_activity_total: zod.number(),
+  charge_transaction_ids: zod.array(zod.string()).optional(),
+  credit_transaction_ids: zod.array(zod.string()).optional(),
+  correction_transaction_ids: zod.array(zod.string()).optional(),
+  cash_paid_amount: zod.number(),
+  effective_paid_amount: zod.number(),
+  statement_credit_amount: zod.number(),
+  balance_correction_amount: zod.number(),
+  signed_remainder: zod.number(),
+  remaining_due: zod.number(),
+  settlement_remaining_due: zod.number(),
   payment_progress_label: zod.string(),
   payment_progress_kind: zod.enum(['paid', 'overpaid']),
   payment_progress_paid_percent: zod
@@ -4889,6 +4613,75 @@ export const ListCreditCardStatementsAccountsAccountIdStatementsGetResponse = zo
 )
 
 /**
+ * @summary Preview Credit Card Payment
+ */
+export const PreviewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPostParams =
+  zod.object({
+    account_id: zod.string(),
+    statement_id: zod.string(),
+  })
+
+export const PreviewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPostHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+  })
+
+export const previewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPostBodyCustomAmountOneMin = 0
+
+export const previewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPostBodyCustomAmountTwoRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const previewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPostBodyFundingAmountOneExclusiveMin = 0
+
+export const previewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPostBodyFundingAmountTwoRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+
+export const PreviewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPostBody =
+  zod.object({
+    mode: zod.enum(['minimum', 'full', 'custom']),
+    custom_amount: zod
+      .union([
+        zod
+          .number()
+          .min(
+            previewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPostBodyCustomAmountOneMin
+          ),
+        zod
+          .string()
+          .regex(
+            previewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPostBodyCustomAmountTwoRegExp
+          ),
+        zod.null(),
+      ])
+      .optional(),
+    funding_account_id: zod.string(),
+    funding_amount: zod
+      .union([
+        zod
+          .number()
+          .gt(
+            previewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPostBodyFundingAmountOneExclusiveMin
+          ),
+        zod
+          .string()
+          .regex(
+            previewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPostBodyFundingAmountTwoRegExp
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe('Amount debited from the funding account in its own currency'),
+  })
+
+export const PreviewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPostResponse =
+  zod.object({
+    payment_amount: zod.string(),
+    funding_amount: zod.string(),
+    remaining_due: zod.string(),
+    card_credit: zod.string(),
+    snapshot_fingerprint: zod.string(),
+  })
+
+/**
  * @summary Pay Credit Card Statement
  */
 export const PayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostParams = zod.object(
@@ -4914,6 +4707,11 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
   new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyIdempotencyKeyMin = 8
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyIdempotencyKeyMax = 255
+
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyApprovedPaymentAmountOneExclusiveMin = 0
+
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyApprovedPaymentAmountTwoRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const PayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBody = zod.object({
   mode: zod.enum(['minimum', 'full', 'custom']),
@@ -4949,22 +4747,28 @@ export const PayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
     ])
     .optional()
     .describe('Amount debited from the funding account in its own currency'),
-  over_under_decision: zod
-    .union([zod.enum(['carry', 'overpay', 'reconcile']), zod.null()])
-    .optional(),
   idempotency_key: zod
     .string()
     .min(payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyIdempotencyKeyMin)
     .max(payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyIdempotencyKeyMax),
+  expected_snapshot_fingerprint: zod.union([zod.string(), zod.null()]).optional(),
+  approved_payment_amount: zod
+    .union([
+      zod
+        .number()
+        .gt(
+          payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyApprovedPaymentAmountOneExclusiveMin
+        ),
+      zod
+        .string()
+        .regex(
+          payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyApprovedPaymentAmountTwoRegExp
+        ),
+      zod.null(),
+    ])
+    .optional(),
 })
 
-export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementCashPaidAmountDefault = 0
-export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementEffectivePaidAmountDefault = 0
-export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementStatementCreditAmountDefault = 0
-export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementBalanceCorrectionAmountDefault = 0
-export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementSignedRemainderDefault = 0
-export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementRemainingDueDefault = 0
-export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementSettlementRemainingDueDefault = 0
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressPaidPercentMin = 0
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressPaidPercentMax = 100
 
@@ -4985,52 +4789,33 @@ export const PayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
       closing_date: zod.string().date(),
       due_date: zod.string().date(),
       previous_balance: zod.number(),
+      confirmed_balance: zod.union([zod.number(), zod.null()]).optional(),
       new_charges: zod.number(),
+      new_charges_display: zod.number(),
       payments_credits: zod.number(),
       statement_balance: zod.number(),
       minimum_payment_due: zod.number(),
       paid_amount: zod.number(),
-      cash_payment_transaction_ids: zod
-        .array(zod.string())
-        .optional()
-        .describe(
-          "Explicit payments owned by this statement's original cash window, unaffected by manual close"
-        ),
-      cash_paid_amount: zod
-        .number()
-        .default(
-          payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementCashPaidAmountDefault
-        ),
-      effective_paid_amount: zod
-        .number()
-        .default(
-          payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementEffectivePaidAmountDefault
-        ),
-      statement_credit_amount: zod
-        .number()
-        .default(
-          payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementStatementCreditAmountDefault
-        ),
-      balance_correction_amount: zod
-        .number()
-        .default(
-          payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementBalanceCorrectionAmountDefault
-        ),
-      signed_remainder: zod
-        .number()
-        .default(
-          payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementSignedRemainderDefault
-        ),
-      remaining_due: zod
-        .number()
-        .default(
-          payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementRemainingDueDefault
-        ),
-      settlement_remaining_due: zod
-        .number()
-        .default(
-          payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementSettlementRemainingDueDefault
-        ),
+      minimum_remaining_due: zod.number(),
+      full_payment_available: zod.boolean(),
+      minimum_payment_available: zod.boolean(),
+      later_applied_amount: zod.number(),
+      previous_balance_display: zod.number(),
+      carry_forward_balance: zod.number(),
+      carry_forward_kind: zod.enum(['owing', 'overpaid', 'settled']),
+      activity_amounts: zod.record(zod.string(), zod.number()),
+      credit_activity_total: zod.number(),
+      correction_activity_total: zod.number(),
+      charge_transaction_ids: zod.array(zod.string()).optional(),
+      credit_transaction_ids: zod.array(zod.string()).optional(),
+      correction_transaction_ids: zod.array(zod.string()).optional(),
+      cash_paid_amount: zod.number(),
+      effective_paid_amount: zod.number(),
+      statement_credit_amount: zod.number(),
+      balance_correction_amount: zod.number(),
+      signed_remainder: zod.number(),
+      remaining_due: zod.number(),
+      settlement_remaining_due: zod.number(),
       payment_progress_label: zod.string(),
       payment_progress_kind: zod.enum(['paid', 'overpaid']),
       payment_progress_paid_percent: zod
@@ -5131,13 +4916,6 @@ export const UpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
       .optional(),
   })
 
-export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseCashPaidAmountDefault = 0
-export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseEffectivePaidAmountDefault = 0
-export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseStatementCreditAmountDefault = 0
-export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseBalanceCorrectionAmountDefault = 0
-export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseSignedRemainderDefault = 0
-export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseRemainingDueDefault = 0
-export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseSettlementRemainingDueDefault = 0
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressPaidPercentMin = 0
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressPaidPercentMax = 100
 
@@ -5157,52 +4935,33 @@ export const UpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
     closing_date: zod.string().date(),
     due_date: zod.string().date(),
     previous_balance: zod.number(),
+    confirmed_balance: zod.union([zod.number(), zod.null()]).optional(),
     new_charges: zod.number(),
+    new_charges_display: zod.number(),
     payments_credits: zod.number(),
     statement_balance: zod.number(),
     minimum_payment_due: zod.number(),
     paid_amount: zod.number(),
-    cash_payment_transaction_ids: zod
-      .array(zod.string())
-      .optional()
-      .describe(
-        "Explicit payments owned by this statement's original cash window, unaffected by manual close"
-      ),
-    cash_paid_amount: zod
-      .number()
-      .default(
-        updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseCashPaidAmountDefault
-      ),
-    effective_paid_amount: zod
-      .number()
-      .default(
-        updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseEffectivePaidAmountDefault
-      ),
-    statement_credit_amount: zod
-      .number()
-      .default(
-        updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseStatementCreditAmountDefault
-      ),
-    balance_correction_amount: zod
-      .number()
-      .default(
-        updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseBalanceCorrectionAmountDefault
-      ),
-    signed_remainder: zod
-      .number()
-      .default(
-        updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseSignedRemainderDefault
-      ),
-    remaining_due: zod
-      .number()
-      .default(
-        updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseRemainingDueDefault
-      ),
-    settlement_remaining_due: zod
-      .number()
-      .default(
-        updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseSettlementRemainingDueDefault
-      ),
+    minimum_remaining_due: zod.number(),
+    full_payment_available: zod.boolean(),
+    minimum_payment_available: zod.boolean(),
+    later_applied_amount: zod.number(),
+    previous_balance_display: zod.number(),
+    carry_forward_balance: zod.number(),
+    carry_forward_kind: zod.enum(['owing', 'overpaid', 'settled']),
+    activity_amounts: zod.record(zod.string(), zod.number()),
+    credit_activity_total: zod.number(),
+    correction_activity_total: zod.number(),
+    charge_transaction_ids: zod.array(zod.string()).optional(),
+    credit_transaction_ids: zod.array(zod.string()).optional(),
+    correction_transaction_ids: zod.array(zod.string()).optional(),
+    cash_paid_amount: zod.number(),
+    effective_paid_amount: zod.number(),
+    statement_credit_amount: zod.number(),
+    balance_correction_amount: zod.number(),
+    signed_remainder: zod.number(),
+    remaining_due: zod.number(),
+    settlement_remaining_due: zod.number(),
     payment_progress_label: zod.string(),
     payment_progress_kind: zod.enum(['paid', 'overpaid']),
     payment_progress_paid_percent: zod
@@ -5302,13 +5061,6 @@ export const UpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
       .optional(),
   })
 
-export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseCashPaidAmountDefault = 0
-export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseEffectivePaidAmountDefault = 0
-export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseStatementCreditAmountDefault = 0
-export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseBalanceCorrectionAmountDefault = 0
-export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseSignedRemainderDefault = 0
-export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseRemainingDueDefault = 0
-export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseSettlementRemainingDueDefault = 0
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponsePaymentProgressPaidPercentMin = 0
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponsePaymentProgressPaidPercentMax = 100
 
@@ -5328,52 +5080,33 @@ export const UpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
     closing_date: zod.string().date(),
     due_date: zod.string().date(),
     previous_balance: zod.number(),
+    confirmed_balance: zod.union([zod.number(), zod.null()]).optional(),
     new_charges: zod.number(),
+    new_charges_display: zod.number(),
     payments_credits: zod.number(),
     statement_balance: zod.number(),
     minimum_payment_due: zod.number(),
     paid_amount: zod.number(),
-    cash_payment_transaction_ids: zod
-      .array(zod.string())
-      .optional()
-      .describe(
-        "Explicit payments owned by this statement's original cash window, unaffected by manual close"
-      ),
-    cash_paid_amount: zod
-      .number()
-      .default(
-        updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseCashPaidAmountDefault
-      ),
-    effective_paid_amount: zod
-      .number()
-      .default(
-        updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseEffectivePaidAmountDefault
-      ),
-    statement_credit_amount: zod
-      .number()
-      .default(
-        updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseStatementCreditAmountDefault
-      ),
-    balance_correction_amount: zod
-      .number()
-      .default(
-        updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseBalanceCorrectionAmountDefault
-      ),
-    signed_remainder: zod
-      .number()
-      .default(
-        updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseSignedRemainderDefault
-      ),
-    remaining_due: zod
-      .number()
-      .default(
-        updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseRemainingDueDefault
-      ),
-    settlement_remaining_due: zod
-      .number()
-      .default(
-        updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseSettlementRemainingDueDefault
-      ),
+    minimum_remaining_due: zod.number(),
+    full_payment_available: zod.boolean(),
+    minimum_payment_available: zod.boolean(),
+    later_applied_amount: zod.number(),
+    previous_balance_display: zod.number(),
+    carry_forward_balance: zod.number(),
+    carry_forward_kind: zod.enum(['owing', 'overpaid', 'settled']),
+    activity_amounts: zod.record(zod.string(), zod.number()),
+    credit_activity_total: zod.number(),
+    correction_activity_total: zod.number(),
+    charge_transaction_ids: zod.array(zod.string()).optional(),
+    credit_transaction_ids: zod.array(zod.string()).optional(),
+    correction_transaction_ids: zod.array(zod.string()).optional(),
+    cash_paid_amount: zod.number(),
+    effective_paid_amount: zod.number(),
+    statement_credit_amount: zod.number(),
+    balance_correction_amount: zod.number(),
+    signed_remainder: zod.number(),
+    remaining_due: zod.number(),
+    settlement_remaining_due: zod.number(),
     payment_progress_label: zod.string(),
     payment_progress_kind: zod.enum(['paid', 'overpaid']),
     payment_progress_paid_percent: zod
@@ -7610,6 +7343,27 @@ export const BulkDeleteCategoriesCategoriesBulkDeletePostResponse = zod
   .describe('Result of an atomic category selection deletion.')
 
 /**
+ * @summary Undo Delete Category
+ */
+export const UndoDeleteCategoryCategoriesUndoDeletePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const UndoDeleteCategoryCategoriesUndoDeletePostBody = zod
+  .object({
+    undo_token: zod.string(),
+  })
+  .describe('An opaque server-owned category removal receipt.')
+
+export const UndoDeleteCategoryCategoriesUndoDeletePostResponse = zod
+  .object({
+    success: zod.boolean(),
+    message: zod.string(),
+    undo_token: zod.union([zod.string(), zod.null()]).optional(),
+  })
+  .describe('Deletion response for categories.')
+
+/**
  * Get one category by ID.
  * @summary Get Category
  */
@@ -7917,6 +7671,7 @@ export const ReadUpcomingPaymentsLedgersUpcomingPaymentsGetResponse = zod.object
   source_types: zod.array(zod.enum(['installment', 'subscription', 'card_statement'])),
   scope_fingerprint: zod.string(),
   query_scope: zod.object({
+    ledger_id: zod.string(),
     entity_scope: zod.string(),
     as_of: zod.string(),
     horizon_start: zod.string(),
@@ -16883,6 +16638,7 @@ export const ReadSubscriptionsSummarySubscriptionsReadSummaryGetResponse = zod.o
   frequency_currency_totals: zod
     .array(
       zod.object({
+        active: zod.boolean(),
         frequency: zod.string(),
         currency: zod.string(),
         amount: zod.number(),
@@ -18308,11 +18064,69 @@ export const QuantDeepscanQuantDeepscanPostBody = zod
   .describe('Scope for the canonical Quant metrics snapshot.')
 
 export const quantDeepscanQuantDeepscanPostResponseFocusDefault = `Financial Health`
+export const quantDeepscanQuantDeepscanPostResponseMetricsSurvivalRunwayMonthlyNetBurnOneRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemTransactionCountMin = 0
 
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneAssetsBreakdownItemValueThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneAssetsBreakdownItemValueFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneAssetsBreakdownItemAllocationThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneAssetsBreakdownItemAllocationFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneMonthsThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneMonthsFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneLiquidAssetsThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneLiquidAssetsFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneAverageMonthlyExpenseThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneAverageMonthlyExpenseFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneMortgageDebtThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneMortgageDebtFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneOtherDebtThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneOtherDebtFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneInstallmentCommitmentsThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneInstallmentCommitmentsFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
 export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneInstallmentCommitmentsDefault = 0
-export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneInstallmentCommitmentsMin = 0
-
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidAssetsThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidAssetsFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneCashAssetsThreeRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneCashAssetsFourRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$')
+export const quantDeepscanQuantDeepscanPostResponseMetricsAvgMonthlyIncomeThreeRegExp = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const quantDeepscanQuantDeepscanPostResponseMetricsAvgMonthlyIncomeFourRegExp = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$'
+)
+export const quantDeepscanQuantDeepscanPostResponseMetricsAvgMonthlyExpenseThreeRegExp = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const quantDeepscanQuantDeepscanPostResponseMetricsAvgMonthlyExpenseFourRegExp = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$'
+)
+export const quantDeepscanQuantDeepscanPostResponseMetricsAvgMonthlyNetFlowThreeRegExp = new RegExp(
+  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
+)
+export const quantDeepscanQuantDeepscanPostResponseMetricsAvgMonthlyNetFlowFourRegExp = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$'
+)
 export const quantDeepscanQuantDeepscanPostResponseMetricsResilienceFloorOneHorizonDaysDefault = 30
 export const quantDeepscanQuantDeepscanPostResponseMetricsAccountActivityOneDaysItemTransactionCountMin = 0
 
@@ -18353,7 +18167,14 @@ export const QuantDeepscanQuantDeepscanPostResponse = zod
             state: zod
               .enum(['finite', 'not_depleting', 'depleted', 'unavailable'])
               .describe('Why a survival-runway month value is present or absent.'),
-            monthly_net_burn: zod.union([zod.number(), zod.null()]),
+            monthly_net_burn: zod.union([
+              zod
+                .string()
+                .regex(
+                  quantDeepscanQuantDeepscanPostResponseMetricsSurvivalRunwayMonthlyNetBurnOneRegExp
+                ),
+              zod.null(),
+            ]),
           })
           .describe('Canonical income-stable survival runway from one cash-flow baseline.'),
         cash_flow: zod.array(
@@ -18409,9 +18230,47 @@ export const QuantDeepscanQuantDeepscanPostResponse = zod
               assets_breakdown: zod.array(
                 zod.object({
                   account_id: zod.union([zod.string(), zod.null()]).optional(),
+                  account_type: zod
+                    .union([zod.enum(['asset', 'liability', 'credit_card']), zod.null()])
+                    .optional(),
+                  liquidity_class: zod
+                    .union([
+                      zod.enum(['cash', 'marketable', 'restricted', 'illiquid', 'unclassified']),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  debt_class: zod
+                    .union([zod.enum(['mortgage', 'other', 'unclassified']), zod.null()])
+                    .optional(),
                   name: zod.string(),
-                  value: zod.number(),
-                  allocation: zod.number(),
+                  value: zod.union([
+                    zod.number(),
+                    zod.number(),
+                    zod
+                      .string()
+                      .regex(
+                        quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneAssetsBreakdownItemValueThreeRegExp
+                      ),
+                    zod
+                      .string()
+                      .regex(
+                        quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneAssetsBreakdownItemValueFourRegExp
+                      ),
+                  ]),
+                  allocation: zod.union([
+                    zod.number(),
+                    zod.number(),
+                    zod
+                      .string()
+                      .regex(
+                        quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneAssetsBreakdownItemAllocationThreeRegExp
+                      ),
+                    zod
+                      .string()
+                      .regex(
+                        quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneAssetsBreakdownItemAllocationFourRegExp
+                      ),
+                  ]),
                 })
               ),
               financial_structure: zod
@@ -18419,28 +18278,152 @@ export const QuantDeepscanQuantDeepscanPostResponse = zod
                   zod
                     .object({
                       liquidity_coverage: zod
-                        .object({
-                          state: zod.enum(['available', 'unavailable']),
-                          months: zod.union([zod.number(), zod.null()]),
-                          liquid_assets: zod.union([zod.number(), zod.null()]),
-                          average_monthly_expense: zod.union([zod.number(), zod.null()]),
-                          reason: zod.union([zod.string(), zod.null()]).optional(),
-                        })
-                        .describe('Availability-aware zero-income expense coverage.'),
-                      mortgage_debt: zod.union([zod.number(), zod.null()]),
-                      other_debt: zod.union([zod.number(), zod.null()]),
+                        .union([
+                          zod
+                            .object({
+                              state: zod.enum(['available', 'unavailable', 'not_applicable']),
+                              months: zod.union([
+                                zod.number(),
+                                zod.number(),
+                                zod
+                                  .string()
+                                  .regex(
+                                    quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneMonthsThreeRegExp
+                                  ),
+                                zod
+                                  .string()
+                                  .regex(
+                                    quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneMonthsFourRegExp
+                                  ),
+                                zod.null(),
+                              ]),
+                              liquid_assets: zod
+                                .union([
+                                  zod.number(),
+                                  zod.number(),
+                                  zod
+                                    .string()
+                                    .regex(
+                                      quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneLiquidAssetsThreeRegExp
+                                    ),
+                                  zod
+                                    .string()
+                                    .regex(
+                                      quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneLiquidAssetsFourRegExp
+                                    ),
+                                  zod.null(),
+                                ])
+                                .optional(),
+                              average_monthly_expense: zod
+                                .union([
+                                  zod.number(),
+                                  zod.number(),
+                                  zod
+                                    .string()
+                                    .regex(
+                                      quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneAverageMonthlyExpenseThreeRegExp
+                                    ),
+                                  zod
+                                    .string()
+                                    .regex(
+                                      quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidityCoverageOneAverageMonthlyExpenseFourRegExp
+                                    ),
+                                  zod.null(),
+                                ])
+                                .optional(),
+                              reason: zod.union([zod.string(), zod.null()]).optional(),
+                            })
+                            .describe('Availability-aware zero-income expense coverage.'),
+                          zod.null(),
+                        ])
+                        .optional(),
+                      mortgage_debt: zod
+                        .union([
+                          zod.number(),
+                          zod.number(),
+                          zod
+                            .string()
+                            .regex(
+                              quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneMortgageDebtThreeRegExp
+                            ),
+                          zod
+                            .string()
+                            .regex(
+                              quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneMortgageDebtFourRegExp
+                            ),
+                          zod.null(),
+                        ])
+                        .optional(),
+                      other_debt: zod
+                        .union([
+                          zod.number(),
+                          zod.number(),
+                          zod
+                            .string()
+                            .regex(
+                              quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneOtherDebtThreeRegExp
+                            ),
+                          zod
+                            .string()
+                            .regex(
+                              quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneOtherDebtFourRegExp
+                            ),
+                          zod.null(),
+                        ])
+                        .optional(),
                       installment_commitments: zod
-                        .number()
-                        .min(
-                          quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneInstallmentCommitmentsMin
-                        )
+                        .union([
+                          zod.number(),
+                          zod.number(),
+                          zod
+                            .string()
+                            .regex(
+                              quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneInstallmentCommitmentsThreeRegExp
+                            ),
+                          zod
+                            .string()
+                            .regex(
+                              quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneInstallmentCommitmentsFourRegExp
+                            ),
+                        ])
                         .default(
                           quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneInstallmentCommitmentsDefault
                         )
                         .describe(
                           'Remaining installment commitments not yet posted into account balances'
                         ),
-                      liquid_assets: zod.union([zod.number(), zod.null()]),
+                      liquid_assets: zod.union([
+                        zod.number(),
+                        zod.number(),
+                        zod
+                          .string()
+                          .regex(
+                            quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidAssetsThreeRegExp
+                          ),
+                        zod
+                          .string()
+                          .regex(
+                            quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneLiquidAssetsFourRegExp
+                          ),
+                        zod.null(),
+                      ]),
+                      cash_assets: zod
+                        .union([
+                          zod.number(),
+                          zod.number(),
+                          zod
+                            .string()
+                            .regex(
+                              quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneCashAssetsThreeRegExp
+                            ),
+                          zod
+                            .string()
+                            .regex(
+                              quantDeepscanQuantDeepscanPostResponseMetricsNetWorthOneFinancialStructureOneCashAssetsFourRegExp
+                            ),
+                          zod.null(),
+                        ])
+                        .optional(),
                     })
                     .describe('Financial structure analysis from ledger-derived metrics.'),
                   zod.null(),
@@ -18450,9 +18433,45 @@ export const QuantDeepscanQuantDeepscanPostResponse = zod
             zod.null(),
           ])
           .optional(),
-        avg_monthly_income: zod.union([zod.number(), zod.null()]).optional(),
-        avg_monthly_expense: zod.union([zod.number(), zod.null()]).optional(),
-        avg_monthly_net_flow: zod.union([zod.number(), zod.null()]).optional(),
+        avg_monthly_income: zod
+          .union([
+            zod.number(),
+            zod.number(),
+            zod
+              .string()
+              .regex(quantDeepscanQuantDeepscanPostResponseMetricsAvgMonthlyIncomeThreeRegExp),
+            zod
+              .string()
+              .regex(quantDeepscanQuantDeepscanPostResponseMetricsAvgMonthlyIncomeFourRegExp),
+            zod.null(),
+          ])
+          .optional(),
+        avg_monthly_expense: zod
+          .union([
+            zod.number(),
+            zod.number(),
+            zod
+              .string()
+              .regex(quantDeepscanQuantDeepscanPostResponseMetricsAvgMonthlyExpenseThreeRegExp),
+            zod
+              .string()
+              .regex(quantDeepscanQuantDeepscanPostResponseMetricsAvgMonthlyExpenseFourRegExp),
+            zod.null(),
+          ])
+          .optional(),
+        avg_monthly_net_flow: zod
+          .union([
+            zod.number(),
+            zod.number(),
+            zod
+              .string()
+              .regex(quantDeepscanQuantDeepscanPostResponseMetricsAvgMonthlyNetFlowThreeRegExp),
+            zod
+              .string()
+              .regex(quantDeepscanQuantDeepscanPostResponseMetricsAvgMonthlyNetFlowFourRegExp),
+            zod.null(),
+          ])
+          .optional(),
         resilience_floor: zod
           .union([
             zod
@@ -19391,7 +19410,10 @@ export const GetToolsCatalogAgentsToolsCatalogGetResponse = zod
               fetch_tool_name: zod.union([zod.string(), zod.null()]).optional(),
               emits_evidence: zod.boolean(),
               evidence_source_override: zod
-                .union([zod.enum(['quant', 'calc', 'market', 'ledger', 'web', 'user']), zod.null()])
+                .union([
+                  zod.enum(['quant', 'calc', 'market', 'ledger', 'web', 'user', 'document']),
+                  zod.null(),
+                ])
                 .optional(),
               default_summary: zod.string(),
             })
@@ -19485,7 +19507,7 @@ export const ExecuteToolPlaygroundAgentsToolsExecutePostResponse = zod
                 origin_run_id: zod.string().min(1),
                 origin_call_id: zod.string().min(1),
                 tool_name: zod.string().min(1),
-                source: zod.enum(['quant', 'calc', 'market', 'ledger', 'web', 'user']),
+                source: zod.enum(['quant', 'calc', 'market', 'ledger', 'web', 'user', 'document']),
                 kind: zod.enum(['fact', 'quote', 'observation', 'calculation']),
                 label: zod.string().min(1),
                 display_value: zod.string().min(1),
@@ -19645,6 +19667,19 @@ export const ExecuteToolPlaygroundAgentsToolsExecutePostResponse = zod
                   ),
                 source_span_ids: zod.array(zod.string()).min(1),
                 metadata: zod.record(zod.string(), zod.unknown()).optional(),
+                presentation: zod
+                  .union([
+                    zod
+                      .object({
+                        value: zod.string().min(1),
+                        amounts: zod.record(zod.string(), zod.string()).optional(),
+                      })
+                      .describe(
+                        'Server-derived display; immutable source text and identity stay separate.'
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
               })
               .describe('Immutable evidence record carried by the runtime and persisted graph.'),
           })
@@ -21426,7 +21461,7 @@ export const RunAutomationNowAutomationsAutomationIdRunNowPostResponse = zod.obj
     .array(
       zod
         .object({
-          source: zod.enum(['quant', 'calc', 'market', 'ledger', 'web', 'user']),
+          source: zod.enum(['quant', 'calc', 'market', 'ledger', 'web', 'user', 'document']),
           source_revision: zod.union([zod.string().min(1), zod.null()]).optional(),
           kind: zod.enum([
             'metric',
@@ -21944,7 +21979,7 @@ export const ListAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
         .array(
           zod
             .object({
-              source: zod.enum(['quant', 'calc', 'market', 'ledger', 'web', 'user']),
+              source: zod.enum(['quant', 'calc', 'market', 'ledger', 'web', 'user', 'document']),
               source_revision: zod.union([zod.string().min(1), zod.null()]).optional(),
               kind: zod.enum([
                 'metric',
@@ -22565,16 +22600,7 @@ export const GetFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetR
               mission_id: zod.string().uuid(),
               user_id: zod.string(),
               node_key: zod.string(),
-              kind: zod.enum([
-                'research',
-                'compute',
-                'compare',
-                'verify',
-                'synthesize',
-                'evaluate',
-                'publish',
-                'monitor',
-              ]),
+              kind: zod.string(),
               executor: zod.string(),
               title: zod.string(),
               instruction: zod.string(),
@@ -22891,16 +22917,7 @@ export const GetFinancialMissionFinancialMissionsMissionIdGetResponse = zod
           mission_id: zod.string().uuid(),
           user_id: zod.string(),
           node_key: zod.string(),
-          kind: zod.enum([
-            'research',
-            'compute',
-            'compare',
-            'verify',
-            'synthesize',
-            'evaluate',
-            'publish',
-            'monitor',
-          ]),
+          kind: zod.string(),
           executor: zod.string(),
           title: zod.string(),
           instruction: zod.string(),
@@ -37039,24 +37056,3 @@ export const ListAccessRequestsAdminLandingAccessRequestsGetResponse = zod.objec
   ),
   total: zod.number(),
 })
-
-/**
- * @summary Undo Delete Category
- */
-export const UndoDeleteCategoryCategoriesUndoDeletePostHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const UndoDeleteCategoryCategoriesUndoDeletePostBody = zod
-  .object({
-    undo_token: zod.string(),
-  })
-  .describe('An opaque server-owned category removal receipt.')
-
-export const UndoDeleteCategoryCategoriesUndoDeletePostResponse = zod
-  .object({
-    success: zod.boolean(),
-    message: zod.string(),
-    undo_token: zod.union([zod.string(), zod.null()]).optional(),
-  })
-  .describe('Deletion response for categories.')

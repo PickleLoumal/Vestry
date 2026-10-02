@@ -14,5 +14,5 @@ export interface RunwayMetric {
   /** Finite depletion time; null when assets are not depleting. */
   months: number | null
   state: RunwayState
-  monthly_net_burn: number | null
+  monthly_net_burn: string | null
 }

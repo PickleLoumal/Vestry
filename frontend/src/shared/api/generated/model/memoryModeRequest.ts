@@ -5,5 +5,8 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { MemoryModeRequestMode } from './memoryModeRequestMode'
 
-export type DeleteCuratedMemoryMemoryCuratedMemoryIdDelete200 = { [key: string]: unknown }
+export interface MemoryModeRequest {
+  mode: MemoryModeRequestMode
+}

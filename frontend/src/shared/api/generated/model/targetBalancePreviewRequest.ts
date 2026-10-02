@@ -6,7 +6,6 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type AdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDeleteParams = {
-  user_id?: string | null
-  force?: boolean
+export interface TargetBalancePreviewRequest {
+  target_balance: string
 }

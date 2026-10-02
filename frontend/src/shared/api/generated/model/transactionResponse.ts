@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { TransactionResponseInstallmentKind } from './transactionResponseInstallmentKind'
 
 /**
  * Response schema for a single transaction.
@@ -20,6 +21,10 @@ export interface TransactionResponse {
   /** Ledger reporting currency used for amount_base. */
   reporting_currency: string
   entry_kind: string
+  /** Installment business role from journal provenance. */
+  installment_kind?: TransactionResponseInstallmentKind
+  installment_payment_number?: number | null
+  installment_payments_total?: number | null
   /** Source subscription id when this row is a posted subscription charge. */
   subscription_id?: string | null
   subscription_name?: string | null

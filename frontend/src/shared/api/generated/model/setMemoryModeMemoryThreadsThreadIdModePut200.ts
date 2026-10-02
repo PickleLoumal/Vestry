@@ -6,10 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-/**
- * Per-user roll-up surfaced in the user combobox.
- */
-export interface CuratedUserSummary {
-  user_id: string
-  count: number
-}
+export type SetMemoryModeMemoryThreadsThreadIdModePut200 = { [key: string]: unknown }

@@ -436,6 +436,93 @@ export const useBulkDeleteCategoriesCategoriesBulkDeletePost = <
     queryClient
   )
 }
+export const getUndoDeleteCategoryCategoriesUndoDeletePostUrl = () => {
+  return `/categories/undo-delete`
+}
+
+/**
+ * @summary Undo Delete Category
+ */
+export const undoDeleteCategoryCategoriesUndoDeletePost = async (
+  categoryUndoDeleteRequest: CategoryUndoDeleteRequest,
+  options?: RequestInit
+): Promise<CategoryDeleteResponse> => {
+  return customFetch<CategoryDeleteResponse>(getUndoDeleteCategoryCategoriesUndoDeletePostUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(categoryUndoDeleteRequest),
+  })
+}
+
+export const getUndoDeleteCategoryCategoriesUndoDeletePostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof undoDeleteCategoryCategoriesUndoDeletePost>>,
+    TError,
+    { data: CategoryUndoDeleteRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof undoDeleteCategoryCategoriesUndoDeletePost>>,
+  TError,
+  { data: CategoryUndoDeleteRequest },
+  TContext
+> => {
+  const mutationKey = ['undoDeleteCategoryCategoriesUndoDeletePost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof undoDeleteCategoryCategoriesUndoDeletePost>>,
+    { data: CategoryUndoDeleteRequest }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return undoDeleteCategoryCategoriesUndoDeletePost(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type UndoDeleteCategoryCategoriesUndoDeletePostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof undoDeleteCategoryCategoriesUndoDeletePost>>
+>
+export type UndoDeleteCategoryCategoriesUndoDeletePostMutationBody = CategoryUndoDeleteRequest
+export type UndoDeleteCategoryCategoriesUndoDeletePostMutationError = HTTPValidationError
+
+/**
+ * @summary Undo Delete Category
+ */
+export const useUndoDeleteCategoryCategoriesUndoDeletePost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof undoDeleteCategoryCategoriesUndoDeletePost>>,
+      TError,
+      { data: CategoryUndoDeleteRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof undoDeleteCategoryCategoriesUndoDeletePost>>,
+  TError,
+  { data: CategoryUndoDeleteRequest },
+  TContext
+> => {
+  return useMutation(
+    getUndoDeleteCategoryCategoriesUndoDeletePostMutationOptions(options),
+    queryClient
+  )
+}
 export const getGetCategoryCategoriesCategoryIdGetUrl = (categoryId: string) => {
   return `/categories/${categoryId}`
 }
@@ -747,93 +834,6 @@ export const useDeleteCategoryCategoriesCategoryIdDelete = <
 > => {
   return useMutation(
     getDeleteCategoryCategoriesCategoryIdDeleteMutationOptions(options),
-    queryClient
-  )
-}
-export const getUndoDeleteCategoryCategoriesUndoDeletePostUrl = () => {
-  return `/categories/undo-delete`
-}
-
-/**
- * @summary Undo Delete Category
- */
-export const undoDeleteCategoryCategoriesUndoDeletePost = async (
-  categoryUndoDeleteRequest: CategoryUndoDeleteRequest,
-  options?: RequestInit
-): Promise<CategoryDeleteResponse> => {
-  return customFetch<CategoryDeleteResponse>(getUndoDeleteCategoryCategoriesUndoDeletePostUrl(), {
-    ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...options?.headers },
-    body: JSON.stringify(categoryUndoDeleteRequest),
-  })
-}
-
-export const getUndoDeleteCategoryCategoriesUndoDeletePostMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof undoDeleteCategoryCategoriesUndoDeletePost>>,
-    TError,
-    { data: CategoryUndoDeleteRequest },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof undoDeleteCategoryCategoriesUndoDeletePost>>,
-  TError,
-  { data: CategoryUndoDeleteRequest },
-  TContext
-> => {
-  const mutationKey = ['undoDeleteCategoryCategoriesUndoDeletePost']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof undoDeleteCategoryCategoriesUndoDeletePost>>,
-    { data: CategoryUndoDeleteRequest }
-  > = (props) => {
-    const { data } = props ?? {}
-
-    return undoDeleteCategoryCategoriesUndoDeletePost(data)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type UndoDeleteCategoryCategoriesUndoDeletePostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof undoDeleteCategoryCategoriesUndoDeletePost>>
->
-export type UndoDeleteCategoryCategoriesUndoDeletePostMutationBody = CategoryUndoDeleteRequest
-export type UndoDeleteCategoryCategoriesUndoDeletePostMutationError = HTTPValidationError
-
-/**
- * @summary Undo Delete Category
- */
-export const useUndoDeleteCategoryCategoriesUndoDeletePost = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof undoDeleteCategoryCategoriesUndoDeletePost>>,
-      TError,
-      { data: CategoryUndoDeleteRequest },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof undoDeleteCategoryCategoriesUndoDeletePost>>,
-  TError,
-  { data: CategoryUndoDeleteRequest },
-  TContext
-> => {
-  return useMutation(
-    getUndoDeleteCategoryCategoriesUndoDeletePostMutationOptions(options),
     queryClient
   )
 }

@@ -7,6 +7,7 @@
  */
 
 export interface LedgerSubscriptionFrequencyTotal {
+  active: boolean
   frequency: string
   currency: string
   amount: number

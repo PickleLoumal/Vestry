@@ -6,6 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type AdminEditCuratedMemoryAdminMemoryCuratedMemoryIdPatchParams = {
-  user_id?: string | null
-}
+export type ResetMemoriesMemoryResetPost200 = { [key: string]: unknown }

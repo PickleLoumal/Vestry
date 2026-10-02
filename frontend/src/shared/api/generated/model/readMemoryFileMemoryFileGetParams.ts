@@ -6,6 +6,8 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type AdminCuratedMemoryHistoryAdminMemoryCuratedMemoryIdHistoryGetParams = {
-  user_id?: string | null
+export type ReadMemoryFileMemoryFileGetParams = {
+  path: string
+  line_offset?: number | null
+  max_lines?: number | null
 }

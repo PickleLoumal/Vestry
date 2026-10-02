@@ -129,6 +129,155 @@
         }
       }
     },
+    "/chat-suggestions": {
+      "get": {
+        "tags": [
+          "Chat suggestions"
+        ],
+        "summary": "Get Chat Suggestions",
+        "operationId": "get_chat_suggestions_chat_suggestions_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatSuggestionsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/chat-suggestions/consumed": {
+      "post": {
+        "tags": [
+          "Chat suggestions"
+        ],
+        "summary": "Consume Chat Suggestion",
+        "operationId": "consume_chat_suggestion_chat_suggestions_consumed_post",
+        "parameters": [
+          {
+            "name": "X-Vestry-User",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-User"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsumedPromptRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/sync/reference": {
       "get": {
         "tags": [
@@ -1085,16 +1234,16 @@
         }
       }
     },
-    "/memory/curated": {
+    "/memory/files": {
       "get": {
         "tags": [
           "Memory"
         ],
-        "summary": "List Curated Memory",
-        "operationId": "list_curated_memory_memory_curated_get",
+        "summary": "List Memory Files",
+        "operationId": "list_memory_files_memory_files_get",
         "parameters": [
           {
-            "name": "memory_type",
+            "name": "path",
             "in": "query",
             "required": false,
             "schema": {
@@ -1106,19 +1255,35 @@
                   "type": "null"
                 }
               ],
-              "title": "Memory Type"
+              "title": "Path"
             }
           },
           {
-            "name": "limit",
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "max_results",
             "in": "query",
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 500,
+              "maximum": 2000,
               "minimum": 1,
-              "default": 200,
-              "title": "Limit"
+              "default": 20,
+              "title": "Max Results"
             }
           },
           {
@@ -1160,7 +1325,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CuratedMemoryListResponse"
+                  "$ref": "#/components/schemas/ListOutput"
                 }
               }
             }
@@ -1176,14 +1341,213 @@
             }
           }
         }
-      },
-      "post": {
+      }
+    },
+    "/memory/file": {
+      "get": {
         "tags": [
           "Memory"
         ],
-        "summary": "Create Curated Memory",
-        "operationId": "create_curated_memory_memory_curated_post",
+        "summary": "Read Memory File",
+        "operationId": "read_memory_file_memory_file_get",
         "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Path"
+            }
+          },
+          {
+            "name": "line_offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Line Offset"
+            }
+          },
+          {
+            "name": "max_lines",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Lines"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryFileResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/status": {
+      "get": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Memory Status",
+        "operationId": "memory_status_memory_status_get",
+        "parameters": [
+          {
+            "name": "min_consolidated_threads",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 4096,
+              "minimum": 1,
+              "default": 20,
+              "title": "Min Consolidated Threads"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Memory Status Memory Status Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/threads/{thread_id}/mode": {
+      "put": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Set Memory Mode",
+        "operationId": "set_memory_mode_memory_threads__thread_id__mode_put",
+        "parameters": [
+          {
+            "name": "thread_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Thread Id"
+            }
+          },
           {
             "name": "X-Vestry-User",
             "in": "header",
@@ -1238,7 +1602,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CreateCuratedRequest"
+                "$ref": "#/components/schemas/MemoryModeRequest"
               }
             }
           }
@@ -1249,7 +1613,92 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CreateCuratedResponse"
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Set Memory Mode Memory Threads  Thread Id  Mode Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/reset": {
+      "post": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Reset Memories",
+        "operationId": "reset_memories_memory_reset_post",
+        "parameters": [
+          {
+            "name": "X-Vestry-User",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-User"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Reset Memories Memory Reset Post"
                 }
               }
             }
@@ -1728,208 +2177,6 @@
         }
       }
     },
-    "/memory/curated/{memory_id}": {
-      "patch": {
-        "tags": [
-          "Memory"
-        ],
-        "summary": "Edit Curated Memory",
-        "operationId": "edit_curated_memory_memory_curated__memory_id__patch",
-        "parameters": [
-          {
-            "name": "memory_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Memory Id"
-            }
-          },
-          {
-            "name": "X-Vestry-User",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-User"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EditCuratedRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EditCuratedResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "Memory"
-        ],
-        "summary": "Delete Curated Memory",
-        "operationId": "delete_curated_memory_memory_curated__memory_id__delete",
-        "parameters": [
-          {
-            "name": "memory_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Memory Id"
-            }
-          },
-          {
-            "name": "force",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "default": false,
-              "title": "Force"
-            }
-          },
-          {
-            "name": "X-Vestry-User",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-User"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Delete Curated Memory Memory Curated  Memory Id  Delete"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/admin/auth/login": {
       "post": {
         "tags": [
@@ -2325,616 +2572,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DiagMonthResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/admin/memory/curated": {
-      "get": {
-        "tags": [
-          "Admin"
-        ],
-        "summary": "Admin List Curated Memory",
-        "description": "List active curated memories, optionally filtered by ``user_id``\nand ``memory_type``. Operator-only — surfaces every confidence /\nsource / superseded_by field for audit so we deliberately do not\nexpose this through the user-facing API.",
-        "operationId": "admin_list_curated_memory_admin_memory_curated_get",
-        "parameters": [
-          {
-            "name": "user_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "User Id"
-            }
-          },
-          {
-            "name": "memory_type",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Memory Type"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "maximum": 500,
-              "minimum": 1,
-              "default": 200,
-              "title": "Limit"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_admin_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Admin Session"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CuratedMemoryListResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Admin"
-        ],
-        "summary": "Admin Create Curated Memory",
-        "description": "Manually create a curated memory.\n\n``financial_state`` is rejected unless ``force=true`` — financial\nnumbers should normally come from tools (see AI critic Rule F).\nOperators occasionally need to seed one by hand; the force path\naudit-logs the override.",
-        "operationId": "admin_create_curated_memory_admin_memory_curated_post",
-        "parameters": [
-          {
-            "name": "user_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "User Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Admin",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Admin"
-            }
-          },
-          {
-            "name": "vestry_admin_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Admin Session"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateCuratedRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CreateCuratedResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/admin/memory/curated/{memory_id}": {
-      "patch": {
-        "tags": [
-          "Admin"
-        ],
-        "summary": "Admin Edit Curated Memory",
-        "description": "Edit a curated memory by *superseding* it.\n\nInserts a new row and points ``old.superseded_by`` at it — never an\nin-place UPDATE. Same audit semantics as agent edits.",
-        "operationId": "admin_edit_curated_memory_admin_memory_curated__memory_id__patch",
-        "parameters": [
-          {
-            "name": "memory_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Memory Id"
-            }
-          },
-          {
-            "name": "user_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "User Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Admin",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Admin"
-            }
-          },
-          {
-            "name": "vestry_admin_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Admin Session"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/EditCuratedRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EditCuratedResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "Admin"
-        ],
-        "summary": "Admin Delete Curated Memory",
-        "description": "Hard-delete a curated memory. Refuses ``user_profile`` rows\nunless ``force=true`` — the same protected-profile guardrail used by the\n``/forget`` slash command.",
-        "operationId": "admin_delete_curated_memory_admin_memory_curated__memory_id__delete",
-        "parameters": [
-          {
-            "name": "memory_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Memory Id"
-            }
-          },
-          {
-            "name": "user_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "User Id"
-            }
-          },
-          {
-            "name": "force",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "default": false,
-              "title": "Force"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "X-Vestry-Admin",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Vestry-Admin"
-            }
-          },
-          {
-            "name": "vestry_admin_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Admin Session"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response Admin Delete Curated Memory Admin Memory Curated  Memory Id  Delete"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/admin/memory/users": {
-      "get": {
-        "tags": [
-          "Admin"
-        ],
-        "summary": "Admin List Curated Users",
-        "description": "List every user_id that has at least one active curated memory.\n\nImplemented inline against ``memory._connection()`` to avoid spinning up\na new service surface for a single query.",
-        "operationId": "admin_list_curated_users_admin_memory_users_get",
-        "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_admin_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Admin Session"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CuratedMemoryUsersResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/admin/memory/curated/{memory_id}/history": {
-      "get": {
-        "tags": [
-          "Admin"
-        ],
-        "summary": "Admin Curated Memory History",
-        "description": "Return the full supersede chain containing ``memory_id``.\n\nWalks backward from ``memory_id`` (older versions) and forward via\n``superseded_by`` (newer versions), returning rows in chronological\norder (oldest first).",
-        "operationId": "admin_curated_memory_history_admin_memory_curated__memory_id__history_get",
-        "parameters": [
-          {
-            "name": "memory_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Memory Id"
-            }
-          },
-          {
-            "name": "user_id",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "User Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_admin_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Admin Session"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SupersedeChainResponse"
                 }
               }
             }
@@ -4648,6 +4285,90 @@
         }
       }
     },
+    "/accounts/{account_id}/reconciliations/preview": {
+      "post": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Preview Account Reconciliation",
+        "operationId": "preview_account_reconciliation_accounts__account_id__reconciliations_preview_post",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TargetBalancePreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TargetBalancePreviewResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/accounts/{account_id}/reconciliations/target-balance": {
       "post": {
         "tags": [
@@ -4884,6 +4605,80 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ReconciliationRecordResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/accounts/{account_id}/activity-summary": {
+      "get": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Account Activity Summary",
+        "operationId": "account_activity_summary_accounts__account_id__activity_summary_get",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountActivitySummaryResponse"
                 }
               }
             }
@@ -5279,6 +5074,99 @@
                     "$ref": "#/components/schemas/CreditCardStatementResponse"
                   },
                   "title": "Response List Credit Card Statements Accounts  Account Id  Statements Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/accounts/{account_id}/statements/{statement_id}/payment-preview": {
+      "post": {
+        "tags": [
+          "Accounts"
+        ],
+        "summary": "Preview Credit Card Payment",
+        "operationId": "preview_credit_card_payment_accounts__account_id__statements__statement_id__payment_preview_post",
+        "parameters": [
+          {
+            "name": "account_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Account Id"
+            }
+          },
+          {
+            "name": "statement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Statement Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditCardStatementPaymentPreviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditCardStatementPaymentPreviewResponse"
                 }
               }
             }
@@ -6419,6 +6307,81 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CategoryBulkDeleteResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/categories/undo-delete": {
+      "post": {
+        "tags": [
+          "Categories"
+        ],
+        "summary": "Undo Delete Category",
+        "operationId": "undo_delete_category_categories_undo_delete_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CategoryUndoDeleteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CategoryDeleteResponse"
                 }
               }
             }
@@ -18716,81 +18679,6 @@
           }
         }
       }
-    },
-    "/categories/undo-delete": {
-      "post": {
-        "tags": [
-          "Categories"
-        ],
-        "summary": "Undo Delete Category",
-        "operationId": "undo_delete_category_categories_undo_delete_post",
-        "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CategoryUndoDeleteRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CategoryDeleteResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
     }
   },
   "components": {
@@ -19181,6 +19069,36 @@
         ],
         "title": "AccountActivitySeries",
         "description": "Ledger-computed daily activity series for one account."
+      },
+      "AccountActivitySummaryResponse": {
+        "properties": {
+          "inflow": {
+            "type": "number",
+            "title": "Inflow"
+          },
+          "outflow": {
+            "type": "number",
+            "title": "Outflow"
+          },
+          "month_change_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month Change Percent"
+          }
+        },
+        "type": "object",
+        "required": [
+          "inflow",
+          "outflow",
+          "month_change_percent"
+        ],
+        "title": "AccountActivitySummaryResponse"
       },
       "AccountArchiveResponse": {
         "properties": {
@@ -20812,19 +20730,100 @@
             ],
             "title": "Account Id"
           },
+          "account_type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "asset",
+                  "liability",
+                  "credit_card"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Type"
+          },
+          "liquidity_class": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "cash",
+                  "marketable",
+                  "restricted",
+                  "illiquid",
+                  "unclassified"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liquidity Class"
+          },
+          "debt_class": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "mortgage",
+                  "other",
+                  "unclassified"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debt Class"
+          },
           "name": {
             "type": "string",
             "title": "Name"
           },
           "value": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+              }
+            ],
             "title": "Value"
           },
           "allocation": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+              }
+            ],
             "title": "Allocation"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "name",
@@ -21142,10 +21141,6 @@
             ],
             "title": "Expires In Seconds"
           },
-          "curated_enabled": {
-            "type": "boolean",
-            "title": "Curated Enabled"
-          },
           "default_user_id": {
             "type": "string",
             "title": "Default User Id",
@@ -21155,8 +21150,7 @@
         },
         "type": "object",
         "required": [
-          "authenticated",
-          "curated_enabled"
+          "authenticated"
         ],
         "title": "AuthMeResponse",
         "description": "Response for ``GET /admin/auth/me``.\n\nCarries enough flag state for the SPA to gate its UI without\nneeding a separate ``/admin/flags`` endpoint."
@@ -24867,6 +24861,20 @@
         "title": "CategorySummary",
         "description": "One explicitly scoped category aggregation row."
       },
+      "CategoryUndoDeleteRequest": {
+        "properties": {
+          "undo_token": {
+            "type": "string",
+            "title": "Undo Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "undo_token"
+        ],
+        "title": "CategoryUndoDeleteRequest",
+        "description": "An opaque server-owned category removal receipt."
+      },
       "CategoryUpdateRequest": {
         "properties": {
           "name": {
@@ -25034,6 +25042,78 @@
         ],
         "title": "ChatAttachmentReferenceModel",
         "description": "An immutable file installed in the authenticated Chat data workspace."
+      },
+      "ChatSuggestion": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 2400,
+            "minLength": 1,
+            "title": "Prompt"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title",
+          "prompt",
+          "id"
+        ],
+        "title": "ChatSuggestion"
+      },
+      "ChatSuggestionsResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChatSuggestion"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "generated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generated At"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "ChatSuggestionsResponse"
       },
       "ClaimEvaluation": {
         "properties": {
@@ -25204,70 +25284,34 @@
         ],
         "title": "ConfirmEntitiesAction"
       },
-      "CreateCuratedRequest": {
+      "ConsumedPromptRequest": {
         "properties": {
-          "memory_type": {
-            "type": "string",
-            "title": "Memory Type",
-            "description": "One of MEMORY_TYPES."
-          },
           "title": {
             "type": "string",
-            "maxLength": 200,
+            "maxLength": 120,
             "minLength": 1,
             "title": "Title"
           },
-          "body": {
+          "prompt": {
             "type": "string",
+            "maxLength": 2400,
             "minLength": 1,
-            "title": "Body"
+            "title": "Prompt"
           },
-          "confidence": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Confidence",
-            "default": 0.7
-          },
-          "source_session_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Session Id"
-          },
-          "force": {
-            "type": "boolean",
-            "title": "Force",
-            "description": "Override safety guards. Required to create a `financial_state` row from the UI — financial numbers should normally come from tools, not from operators.",
-            "default": false
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Id"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
-          "memory_type",
           "title",
-          "body"
+          "prompt",
+          "id"
         ],
-        "title": "CreateCuratedRequest",
-        "description": "Body for ``POST /admin/memory/curated``."
-      },
-      "CreateCuratedResponse": {
-        "properties": {
-          "memory": {
-            "$ref": "#/components/schemas/CuratedMemoryItem"
-          }
-        },
-        "type": "object",
-        "required": [
-          "memory"
-        ],
-        "title": "CreateCuratedResponse",
-        "description": "Response for ``POST /admin/memory/curated``."
+        "title": "ConsumedPromptRequest"
       },
       "CredentialStatusResponse": {
         "properties": {
@@ -25807,6 +25851,96 @@
         ],
         "title": "CreditCardStatementManualCloseRequest"
       },
+      "CreditCardStatementPaymentPreviewRequest": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "minimum",
+              "full",
+              "custom"
+            ],
+            "title": "Mode"
+          },
+          "custom_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom Amount"
+          },
+          "funding_account_id": {
+            "type": "string",
+            "title": "Funding Account Id"
+          },
+          "funding_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Funding Amount",
+            "description": "Amount debited from the funding account in its own currency"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mode",
+          "funding_account_id"
+        ],
+        "title": "CreditCardStatementPaymentPreviewRequest"
+      },
+      "CreditCardStatementPaymentPreviewResponse": {
+        "properties": {
+          "payment_amount": {
+            "type": "string",
+            "title": "Payment Amount"
+          },
+          "funding_amount": {
+            "type": "string",
+            "title": "Funding Amount"
+          },
+          "remaining_due": {
+            "type": "string",
+            "title": "Remaining Due"
+          },
+          "card_credit": {
+            "type": "string",
+            "title": "Card Credit"
+          },
+          "snapshot_fingerprint": {
+            "type": "string",
+            "title": "Snapshot Fingerprint"
+          }
+        },
+        "type": "object",
+        "required": [
+          "payment_amount",
+          "funding_amount",
+          "remaining_due",
+          "card_credit",
+          "snapshot_fingerprint"
+        ],
+        "title": "CreditCardStatementPaymentPreviewResponse"
+      },
       "CreditCardStatementPaymentRequest": {
         "properties": {
           "mode": {
@@ -25855,29 +25989,41 @@
             "title": "Funding Amount",
             "description": "Amount debited from the funding account in its own currency"
           },
-          "over_under_decision": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "carry",
-                  "overpay",
-                  "reconcile"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Over Under Decision"
-          },
           "idempotency_key": {
             "type": "string",
             "maxLength": 255,
             "minLength": 8,
             "title": "Idempotency Key"
+          },
+          "expected_snapshot_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Snapshot Fingerprint"
+          },
+          "approved_payment_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Payment Amount"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "mode",
@@ -25944,9 +26090,24 @@
             "type": "number",
             "title": "Previous Balance"
           },
+          "confirmed_balance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Balance"
+          },
           "new_charges": {
             "type": "number",
             "title": "New Charges"
+          },
+          "new_charges_display": {
+            "type": "number",
+            "title": "New Charges Display"
           },
           "payments_credits": {
             "type": "number",
@@ -25964,48 +26125,102 @@
             "type": "number",
             "title": "Paid Amount"
           },
-          "cash_payment_transaction_ids": {
+          "minimum_remaining_due": {
+            "type": "number",
+            "title": "Minimum Remaining Due"
+          },
+          "full_payment_available": {
+            "type": "boolean",
+            "title": "Full Payment Available"
+          },
+          "minimum_payment_available": {
+            "type": "boolean",
+            "title": "Minimum Payment Available"
+          },
+          "later_applied_amount": {
+            "type": "number",
+            "title": "Later Applied Amount"
+          },
+          "previous_balance_display": {
+            "type": "number",
+            "title": "Previous Balance Display"
+          },
+          "carry_forward_balance": {
+            "type": "number",
+            "title": "Carry Forward Balance"
+          },
+          "carry_forward_kind": {
+            "type": "string",
+            "enum": [
+              "owing",
+              "overpaid",
+              "settled"
+            ],
+            "title": "Carry Forward Kind"
+          },
+          "activity_amounts": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Activity Amounts"
+          },
+          "credit_activity_total": {
+            "type": "number",
+            "title": "Credit Activity Total"
+          },
+          "correction_activity_total": {
+            "type": "number",
+            "title": "Correction Activity Total"
+          },
+          "charge_transaction_ids": {
             "items": {
               "type": "string"
             },
             "type": "array",
-            "title": "Cash Payment Transaction Ids",
-            "description": "Explicit payments owned by this statement's original cash window, unaffected by manual close"
+            "title": "Charge Transaction Ids"
+          },
+          "credit_transaction_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Credit Transaction Ids"
+          },
+          "correction_transaction_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Correction Transaction Ids"
           },
           "cash_paid_amount": {
             "type": "number",
-            "title": "Cash Paid Amount",
-            "default": 0
+            "title": "Cash Paid Amount"
           },
           "effective_paid_amount": {
             "type": "number",
-            "title": "Effective Paid Amount",
-            "default": 0
+            "title": "Effective Paid Amount"
           },
           "statement_credit_amount": {
             "type": "number",
-            "title": "Statement Credit Amount",
-            "default": 0
+            "title": "Statement Credit Amount"
           },
           "balance_correction_amount": {
             "type": "number",
-            "title": "Balance Correction Amount",
-            "default": 0
+            "title": "Balance Correction Amount"
           },
           "signed_remainder": {
             "type": "number",
-            "title": "Signed Remainder",
-            "default": 0
+            "title": "Signed Remainder"
           },
           "remaining_due": {
             "type": "number",
-            "title": "Remaining Due",
-            "default": 0
+            "title": "Remaining Due"
           },
           "settlement_remaining_due": {
             "type": "number",
-            "title": "Settlement Remaining Due",
-            "default": 0
+            "title": "Settlement Remaining Due"
           },
           "payment_progress_label": {
             "type": "string",
@@ -26262,10 +26477,28 @@
           "due_date",
           "previous_balance",
           "new_charges",
+          "new_charges_display",
           "payments_credits",
           "statement_balance",
           "minimum_payment_due",
           "paid_amount",
+          "minimum_remaining_due",
+          "full_payment_available",
+          "minimum_payment_available",
+          "later_applied_amount",
+          "previous_balance_display",
+          "carry_forward_balance",
+          "carry_forward_kind",
+          "activity_amounts",
+          "credit_activity_total",
+          "correction_activity_total",
+          "cash_paid_amount",
+          "effective_paid_amount",
+          "statement_credit_amount",
+          "balance_correction_amount",
+          "signed_remainder",
+          "remaining_due",
+          "settlement_remaining_due",
           "payment_progress_label",
           "payment_progress_kind",
           "payment_progress_paid_percent",
@@ -29722,172 +29955,6 @@
         ],
         "title": "CsvReviewResolutionStartRequest"
       },
-      "CuratedMemoryItem": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Id"
-          },
-          "user_id": {
-            "type": "string",
-            "title": "User Id"
-          },
-          "memory_type": {
-            "type": "string",
-            "title": "Memory Type"
-          },
-          "title": {
-            "type": "string",
-            "title": "Title"
-          },
-          "body": {
-            "type": "string",
-            "title": "Body"
-          },
-          "source": {
-            "type": "string",
-            "title": "Source"
-          },
-          "source_session_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Session Id"
-          },
-          "confidence": {
-            "type": "number",
-            "title": "Confidence"
-          },
-          "superseded_by": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Superseded By"
-          },
-          "last_referenced_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Referenced At"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Updated At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "user_id",
-          "memory_type",
-          "title",
-          "body",
-          "source",
-          "confidence",
-          "created_at",
-          "updated_at"
-        ],
-        "title": "CuratedMemoryItem",
-        "description": "A single curated-memory row exposed via the admin API.\n\nMatches the dict shape historically returned by\n``admin_list_curated_memory`` so the existing operator tooling and\nthe new orval-generated frontend can share one type."
-      },
-      "CuratedMemoryListResponse": {
-        "properties": {
-          "user_id": {
-            "type": "string",
-            "title": "User Id"
-          },
-          "memory_type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Memory Type"
-          },
-          "count": {
-            "type": "integer",
-            "title": "Count"
-          },
-          "memories": {
-            "items": {
-              "$ref": "#/components/schemas/CuratedMemoryItem"
-            },
-            "type": "array",
-            "title": "Memories"
-          }
-        },
-        "type": "object",
-        "required": [
-          "user_id",
-          "count",
-          "memories"
-        ],
-        "title": "CuratedMemoryListResponse",
-        "description": "Envelope returned by ``GET /admin/memory/curated``."
-      },
-      "CuratedMemoryUsersResponse": {
-        "properties": {
-          "users": {
-            "items": {
-              "$ref": "#/components/schemas/CuratedUserSummary"
-            },
-            "type": "array",
-            "title": "Users"
-          }
-        },
-        "type": "object",
-        "required": [
-          "users"
-        ],
-        "title": "CuratedMemoryUsersResponse",
-        "description": "Response for ``GET /admin/memory/users``."
-      },
-      "CuratedUserSummary": {
-        "properties": {
-          "user_id": {
-            "type": "string",
-            "title": "User Id"
-          },
-          "count": {
-            "type": "integer",
-            "title": "Count"
-          }
-        },
-        "type": "object",
-        "required": [
-          "user_id",
-          "count"
-        ],
-        "title": "CuratedUserSummary",
-        "description": "Per-user roll-up surfaced in the user combobox."
-      },
       "DecideDuplicateAction": {
         "properties": {
           "kind": {
@@ -30515,60 +30582,6 @@
         "title": "DreamProfileWriteRequest",
         "description": "Replace the current-user Dream profile Markdown document."
       },
-      "EditCuratedRequest": {
-        "properties": {
-          "new_title": {
-            "type": "string",
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "New Title"
-          },
-          "new_body": {
-            "type": "string",
-            "minLength": 1,
-            "title": "New Body"
-          },
-          "confidence": {
-            "anyOf": [
-              {
-                "type": "number",
-                "maximum": 1.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Confidence"
-          }
-        },
-        "type": "object",
-        "required": [
-          "new_title",
-          "new_body"
-        ],
-        "title": "EditCuratedRequest",
-        "description": "Body for ``PATCH /admin/memory/curated/{memory_id}``.\n\nEdits never UPDATE in place — they call ``curated.supersede`` which\ninserts a new row and points the old row's ``superseded_by`` at it,\npreserving the audit chain."
-      },
-      "EditCuratedResponse": {
-        "properties": {
-          "old_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Old Id"
-          },
-          "new": {
-            "$ref": "#/components/schemas/CuratedMemoryItem"
-          }
-        },
-        "type": "object",
-        "required": [
-          "old_id",
-          "new"
-        ],
-        "title": "EditCuratedResponse",
-        "description": "Response for ``PATCH /admin/memory/curated/{memory_id}``."
-      },
       "EntityAssignment": {
         "properties": {
           "row_id": {
@@ -30805,7 +30818,8 @@
               "market",
               "ledger",
               "web",
-              "user"
+              "user",
+              "document"
             ],
             "title": "Source"
           },
@@ -30927,6 +30941,16 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Metadata"
+          },
+          "presentation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EvidencePresentation"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -30994,7 +31018,8 @@
               "market",
               "ledger",
               "web",
-              "user"
+              "user",
+              "document"
             ],
             "title": "Source"
           },
@@ -31360,6 +31385,29 @@
         ],
         "title": "EvidenceObservation",
         "description": "Strict tool-engine observation before run-scoped evidence materialization."
+      },
+      "EvidencePresentation": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Value"
+          },
+          "amounts": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Amounts"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "value"
+        ],
+        "title": "EvidencePresentation",
+        "description": "Server-derived display; immutable source text and identity stay separate."
       },
       "ExpenseChartAverages": {
         "properties": {
@@ -32325,18 +32373,7 @@
         "title": "FinancialMissionNodeEffectiveState"
       },
       "FinancialMissionNodeKind": {
-        "type": "string",
-        "enum": [
-          "research",
-          "compute",
-          "compare",
-          "verify",
-          "synthesize",
-          "evaluate",
-          "publish",
-          "monitor"
-        ],
-        "title": "FinancialMissionNodeKind"
+        "type": "string"
       },
       "FinancialMissionNodeProjection": {
         "properties": {
@@ -32801,12 +32838,30 @@
       "FinancialStructure": {
         "properties": {
           "liquidity_coverage": {
-            "$ref": "#/components/schemas/LiquidityCoverageMetric"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiquidityCoverageMetric"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "mortgage_debt": {
             "anyOf": [
               {
+                "type": "integer"
+              },
+              {
                 "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
               },
               {
                 "type": "null"
@@ -32817,7 +32872,18 @@
           "other_debt": {
             "anyOf": [
               {
+                "type": "integer"
+              },
+              {
                 "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
               },
               {
                 "type": "null"
@@ -32826,29 +32892,74 @@
             "title": "Other Debt"
           },
           "installment_commitments": {
-            "type": "number",
-            "minimum": 0.0,
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+              }
+            ],
             "title": "Installment Commitments",
             "description": "Remaining installment commitments not yet posted into account balances",
-            "default": 0.0
+            "default": 0
           },
           "liquid_assets": {
             "anyOf": [
               {
+                "type": "integer"
+              },
+              {
                 "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
               },
               {
                 "type": "null"
               }
             ],
             "title": "Liquid Assets"
+          },
+          "cash_assets": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Assets"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
-          "liquidity_coverage",
-          "mortgage_debt",
-          "other_debt",
           "liquid_assets"
         ],
         "title": "FinancialStructure",
@@ -40235,6 +40346,10 @@
       },
       "LedgerObligationQueryScope": {
         "properties": {
+          "ledger_id": {
+            "type": "string",
+            "title": "Ledger Id"
+          },
           "entity_scope": {
             "type": "string",
             "title": "Entity Scope"
@@ -40279,6 +40394,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "ledger_id",
           "entity_scope",
           "as_of",
           "horizon_start",
@@ -40832,6 +40948,10 @@
       },
       "LedgerSubscriptionFrequencyTotal": {
         "properties": {
+          "active": {
+            "type": "boolean",
+            "title": "Active"
+          },
           "frequency": {
             "type": "string",
             "title": "Frequency"
@@ -40852,6 +40972,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "active",
           "frequency",
           "currency",
           "amount",
@@ -41423,12 +41544,29 @@
       "LiquidityCoverageMetric": {
         "properties": {
           "state": {
-            "$ref": "#/components/schemas/MetricAvailability"
+            "type": "string",
+            "enum": [
+              "available",
+              "unavailable",
+              "not_applicable"
+            ],
+            "title": "State"
           },
           "months": {
             "anyOf": [
               {
+                "type": "integer"
+              },
+              {
                 "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
               },
               {
                 "type": "null"
@@ -41439,7 +41577,18 @@
           "liquid_assets": {
             "anyOf": [
               {
+                "type": "integer"
+              },
+              {
                 "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
               },
               {
                 "type": "null"
@@ -41450,7 +41599,18 @@
           "average_monthly_expense": {
             "anyOf": [
               {
+                "type": "integer"
+              },
+              {
                 "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
               },
               {
                 "type": "null"
@@ -41470,15 +41630,60 @@
             "title": "Reason"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "state",
-          "months",
-          "liquid_assets",
-          "average_monthly_expense"
+          "months"
         ],
         "title": "LiquidityCoverageMetric",
         "description": "Availability-aware zero-income expense coverage."
+      },
+      "ListOutput": {
+        "properties": {
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryEntry"
+            },
+            "type": "array",
+            "title": "Entries"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "path",
+          "entries",
+          "next_cursor",
+          "truncated"
+        ],
+        "title": "ListOutput"
       },
       "LiteralSemanticKey": {
         "properties": {
@@ -41661,6 +41866,115 @@
         ],
         "title": "MaterializedToolEvidence",
         "description": "One model-visible handle paired with its canonical evidence record."
+      },
+      "MemoryEntry": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "entry_type": {
+            "type": "string",
+            "enum": [
+              "file",
+              "directory"
+            ],
+            "title": "Entry Type"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "path",
+          "entry_type"
+        ],
+        "title": "MemoryEntry"
+      },
+      "MemoryFileResponse": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "start_line_number": {
+            "type": "integer",
+            "title": "Start Line Number"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MemoryFileSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "path",
+          "start_line_number",
+          "content",
+          "truncated"
+        ],
+        "title": "MemoryFileResponse"
+      },
+      "MemoryFileSource": {
+        "properties": {
+          "thread_id": {
+            "type": "string",
+            "title": "Thread Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "request": {
+            "type": "string",
+            "title": "Request"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "thread_id",
+          "title",
+          "request",
+          "created_at"
+        ],
+        "title": "MemoryFileSource"
+      },
+      "MemoryModeRequest": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "enabled",
+              "disabled"
+            ],
+            "title": "Mode"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "title": "MemoryModeRequest"
       },
       "MetricAvailability": {
         "type": "string",
@@ -43620,7 +43934,18 @@
           "avg_monthly_income": {
             "anyOf": [
               {
+                "type": "integer"
+              },
+              {
                 "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
               },
               {
                 "type": "null"
@@ -43631,7 +43956,18 @@
           "avg_monthly_expense": {
             "anyOf": [
               {
+                "type": "integer"
+              },
+              {
                 "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
               },
               {
                 "type": "null"
@@ -43642,7 +43978,18 @@
           "avg_monthly_net_flow": {
             "anyOf": [
               {
+                "type": "integer"
+              },
+              {
                 "type": "number"
+              },
+              {
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+              },
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$"
               },
               {
                 "type": "null"
@@ -45173,7 +45520,8 @@
           "monthly_net_burn": {
             "anyOf": [
               {
-                "type": "number"
+                "type": "string",
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
               },
               {
                 "type": "null"
@@ -46785,22 +47133,45 @@
         ],
         "title": "SubscriptionUpdateRequest"
       },
-      "SupersedeChainResponse": {
+      "TargetBalancePreviewRequest": {
         "properties": {
-          "chain": {
-            "items": {
-              "$ref": "#/components/schemas/CuratedMemoryItem"
-            },
-            "type": "array",
-            "title": "Chain"
+          "target_balance": {
+            "type": "string",
+            "title": "Target Balance"
           }
         },
         "type": "object",
         "required": [
-          "chain"
+          "target_balance"
         ],
-        "title": "SupersedeChainResponse",
-        "description": "Response for ``GET /admin/memory/curated/{memory_id}/history``."
+        "title": "TargetBalancePreviewRequest"
+      },
+      "TargetBalancePreviewResponse": {
+        "properties": {
+          "amount": {
+            "type": "string",
+            "title": "Amount"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "increase",
+              "decrease"
+            ],
+            "title": "Direction"
+          },
+          "current_balance": {
+            "type": "string",
+            "title": "Current Balance"
+          }
+        },
+        "type": "object",
+        "required": [
+          "amount",
+          "direction",
+          "current_balance"
+        ],
+        "title": "TargetBalancePreviewResponse"
       },
       "TargetBalanceReconcileRequest": {
         "properties": {
@@ -47283,7 +47654,8 @@
                   "market",
                   "ledger",
                   "web",
-                  "user"
+                  "user",
+                  "document"
                 ]
               },
               {
@@ -48329,6 +48701,45 @@
             "type": "string",
             "title": "Entry Kind"
           },
+          "installment_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "charge",
+                  "fee",
+                  "adjustment"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installment Kind",
+            "description": "Installment business role from journal provenance."
+          },
+          "installment_payment_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installment Payment Number"
+          },
+          "installment_payments_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installment Payments Total"
+          },
           "subscription_id": {
             "anyOf": [
               {
@@ -49258,14 +49669,14 @@
       },
       "UserRuntimeCapabilities": {
         "properties": {
-          "curated_memory": {
-            "type": "boolean",
-            "title": "Curated Memory",
-            "default": false
-          },
           "dream_profile": {
             "type": "boolean",
             "title": "Dream Profile",
+            "default": false
+          },
+          "financial_missions": {
+            "type": "boolean",
+            "title": "Financial Missions",
             "default": false
           }
         },
@@ -49347,20 +49758,6 @@
         ],
         "title": "VerifiableDerivationObservation",
         "description": "Machine-readable derivation emitted only when every input is localizable.\n\nA prose calculation description is deliberately not a derivation contract.\nThe runtime may promote an observation to ``EvidenceDraft.kind='calculation'``\nonly when this record is complete and can later be bound to concrete input\nevidence IDs."
-      },
-      "CategoryUndoDeleteRequest": {
-        "properties": {
-          "undo_token": {
-            "type": "string",
-            "title": "Undo Token"
-          }
-        },
-        "type": "object",
-        "required": [
-          "undo_token"
-        ],
-        "title": "CategoryUndoDeleteRequest",
-        "description": "An opaque server-owned category removal receipt."
       }
     }
   }

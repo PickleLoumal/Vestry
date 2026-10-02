@@ -22,6 +22,7 @@ import type {
 } from '@tanstack/react-query'
 
 import type {
+  AccountActivitySummaryResponse,
   AccountArchiveResponse,
   AccountCreateRequest,
   AccountCreateResponse,
@@ -33,6 +34,8 @@ import type {
   AccountUpdateResponse,
   CreditCardStatementCarryForwardRequest,
   CreditCardStatementManualCloseRequest,
+  CreditCardStatementPaymentPreviewRequest,
+  CreditCardStatementPaymentPreviewResponse,
   CreditCardStatementPaymentRequest,
   CreditCardStatementPaymentResponse,
   CreditCardStatementResponse,
@@ -44,6 +47,8 @@ import type {
   ReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetParams,
   ReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetParams,
   ReconciliationRecordResponse,
+  TargetBalancePreviewRequest,
+  TargetBalancePreviewResponse,
   TargetBalanceReconcileRequest,
   TargetBalanceReconcileResponse,
 } from '../../model'
@@ -65,6 +70,117 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   return result
 }
 
+export const getPreviewAccountReconciliationAccountsAccountIdReconciliationsPreviewPostUrl = (
+  accountId: string
+) => {
+  return `/accounts/${accountId}/reconciliations/preview`
+}
+
+/**
+ * @summary Preview Account Reconciliation
+ */
+export const previewAccountReconciliationAccountsAccountIdReconciliationsPreviewPost = async (
+  accountId: string,
+  targetBalancePreviewRequest: TargetBalancePreviewRequest,
+  options?: RequestInit
+): Promise<TargetBalancePreviewResponse> => {
+  return customFetch<TargetBalancePreviewResponse>(
+    getPreviewAccountReconciliationAccountsAccountIdReconciliationsPreviewPostUrl(accountId),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(targetBalancePreviewRequest),
+    }
+  )
+}
+
+export const getPreviewAccountReconciliationAccountsAccountIdReconciliationsPreviewPostMutationOptions =
+  <TError = HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<typeof previewAccountReconciliationAccountsAccountIdReconciliationsPreviewPost>
+      >,
+      TError,
+      { accountId: string; data: TargetBalancePreviewRequest },
+      TContext
+    >
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<typeof previewAccountReconciliationAccountsAccountIdReconciliationsPreviewPost>
+    >,
+    TError,
+    { accountId: string; data: TargetBalancePreviewRequest },
+    TContext
+  > => {
+    const mutationKey = ['previewAccountReconciliationAccountsAccountIdReconciliationsPreviewPost']
+    const { mutation: mutationOptions } = options
+      ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } }
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<typeof previewAccountReconciliationAccountsAccountIdReconciliationsPreviewPost>
+      >,
+      { accountId: string; data: TargetBalancePreviewRequest }
+    > = (props) => {
+      const { accountId, data } = props ?? {}
+
+      return previewAccountReconciliationAccountsAccountIdReconciliationsPreviewPost(
+        accountId,
+        data
+      )
+    }
+
+    return { mutationFn, ...mutationOptions }
+  }
+
+export type PreviewAccountReconciliationAccountsAccountIdReconciliationsPreviewPostMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<typeof previewAccountReconciliationAccountsAccountIdReconciliationsPreviewPost>
+    >
+  >
+export type PreviewAccountReconciliationAccountsAccountIdReconciliationsPreviewPostMutationBody =
+  TargetBalancePreviewRequest
+export type PreviewAccountReconciliationAccountsAccountIdReconciliationsPreviewPostMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Preview Account Reconciliation
+ */
+export const usePreviewAccountReconciliationAccountsAccountIdReconciliationsPreviewPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<typeof previewAccountReconciliationAccountsAccountIdReconciliationsPreviewPost>
+      >,
+      TError,
+      { accountId: string; data: TargetBalancePreviewRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<
+    ReturnType<typeof previewAccountReconciliationAccountsAccountIdReconciliationsPreviewPost>
+  >,
+  TError,
+  { accountId: string; data: TargetBalancePreviewRequest },
+  TContext
+> => {
+  return useMutation(
+    getPreviewAccountReconciliationAccountsAccountIdReconciliationsPreviewPostMutationOptions(
+      options
+    ),
+    queryClient
+  )
+}
 export const getReconcileAccountTargetBalanceAccountsAccountIdReconciliationsTargetBalancePostUrl =
   (accountId: string) => {
     return `/accounts/${accountId}/reconciliations/target-balance`
@@ -598,6 +714,173 @@ export function useGetAccountReconciliationAccountsAccountIdReconciliationsRecon
       reconciliationId,
       options
     )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
+
+  return withQueryKey(query, queryOptions.queryKey)
+}
+
+export const getAccountActivitySummaryAccountsAccountIdActivitySummaryGetUrl = (
+  accountId: string
+) => {
+  return `/accounts/${accountId}/activity-summary`
+}
+
+/**
+ * @summary Account Activity Summary
+ */
+export const accountActivitySummaryAccountsAccountIdActivitySummaryGet = async (
+  accountId: string,
+  options?: RequestInit
+): Promise<AccountActivitySummaryResponse> => {
+  return customFetch<AccountActivitySummaryResponse>(
+    getAccountActivitySummaryAccountsAccountIdActivitySummaryGetUrl(accountId),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getAccountActivitySummaryAccountsAccountIdActivitySummaryGetQueryKey = (
+  accountId: string
+) => {
+  return [`/accounts/${accountId}/activity-summary`] as const
+}
+
+export const getAccountActivitySummaryAccountsAccountIdActivitySummaryGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof accountActivitySummaryAccountsAccountIdActivitySummaryGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof accountActivitySummaryAccountsAccountIdActivitySummaryGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getAccountActivitySummaryAccountsAccountIdActivitySummaryGetQueryKey(accountId)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof accountActivitySummaryAccountsAccountIdActivitySummaryGet>>
+  > = () => accountActivitySummaryAccountsAccountIdActivitySummaryGet(accountId)
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: accountId !== null && accountId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof accountActivitySummaryAccountsAccountIdActivitySummaryGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type AccountActivitySummaryAccountsAccountIdActivitySummaryGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof accountActivitySummaryAccountsAccountIdActivitySummaryGet>>
+>
+export type AccountActivitySummaryAccountsAccountIdActivitySummaryGetQueryError =
+  HTTPValidationError
+
+export function useAccountActivitySummaryAccountsAccountIdActivitySummaryGet<
+  TData = Awaited<ReturnType<typeof accountActivitySummaryAccountsAccountIdActivitySummaryGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof accountActivitySummaryAccountsAccountIdActivitySummaryGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof accountActivitySummaryAccountsAccountIdActivitySummaryGet>>,
+          TError,
+          Awaited<ReturnType<typeof accountActivitySummaryAccountsAccountIdActivitySummaryGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useAccountActivitySummaryAccountsAccountIdActivitySummaryGet<
+  TData = Awaited<ReturnType<typeof accountActivitySummaryAccountsAccountIdActivitySummaryGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof accountActivitySummaryAccountsAccountIdActivitySummaryGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof accountActivitySummaryAccountsAccountIdActivitySummaryGet>>,
+          TError,
+          Awaited<ReturnType<typeof accountActivitySummaryAccountsAccountIdActivitySummaryGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useAccountActivitySummaryAccountsAccountIdActivitySummaryGet<
+  TData = Awaited<ReturnType<typeof accountActivitySummaryAccountsAccountIdActivitySummaryGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof accountActivitySummaryAccountsAccountIdActivitySummaryGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Account Activity Summary
+ */
+
+export function useAccountActivitySummaryAccountsAccountIdActivitySummaryGet<
+  TData = Awaited<ReturnType<typeof accountActivitySummaryAccountsAccountIdActivitySummaryGet>>,
+  TError = HTTPValidationError,
+>(
+  accountId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof accountActivitySummaryAccountsAccountIdActivitySummaryGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAccountActivitySummaryAccountsAccountIdActivitySummaryGetQueryOptions(
+    accountId,
+    options
+  )
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>
@@ -1484,6 +1767,136 @@ export function useListCreditCardStatementsAccountsAccountIdStatementsGet<
   return withQueryKey(query, queryOptions.queryKey)
 }
 
+export const getPreviewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPostUrl =
+  (accountId: string, statementId: string) => {
+    return `/accounts/${accountId}/statements/${statementId}/payment-preview`
+  }
+
+/**
+ * @summary Preview Credit Card Payment
+ */
+export const previewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPost =
+  async (
+    accountId: string,
+    statementId: string,
+    creditCardStatementPaymentPreviewRequest: CreditCardStatementPaymentPreviewRequest,
+    options?: RequestInit
+  ): Promise<CreditCardStatementPaymentPreviewResponse> => {
+    return customFetch<CreditCardStatementPaymentPreviewResponse>(
+      getPreviewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPostUrl(
+        accountId,
+        statementId
+      ),
+      {
+        ...options,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...options?.headers },
+        body: JSON.stringify(creditCardStatementPaymentPreviewRequest),
+      }
+    )
+  }
+
+export const getPreviewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPostMutationOptions =
+  <TError = HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof previewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPost
+        >
+      >,
+      TError,
+      { accountId: string; statementId: string; data: CreditCardStatementPaymentPreviewRequest },
+      TContext
+    >
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<
+        typeof previewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPost
+      >
+    >,
+    TError,
+    { accountId: string; statementId: string; data: CreditCardStatementPaymentPreviewRequest },
+    TContext
+  > => {
+    const mutationKey = [
+      'previewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPost',
+    ]
+    const { mutation: mutationOptions } = options
+      ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } }
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof previewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPost
+        >
+      >,
+      { accountId: string; statementId: string; data: CreditCardStatementPaymentPreviewRequest }
+    > = (props) => {
+      const { accountId, statementId, data } = props ?? {}
+
+      return previewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPost(
+        accountId,
+        statementId,
+        data
+      )
+    }
+
+    return { mutationFn, ...mutationOptions }
+  }
+
+export type PreviewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPostMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof previewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPost
+      >
+    >
+  >
+export type PreviewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPostMutationBody =
+  CreditCardStatementPaymentPreviewRequest
+export type PreviewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPostMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Preview Credit Card Payment
+ */
+export const usePreviewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof previewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPost
+        >
+      >,
+      TError,
+      { accountId: string; statementId: string; data: CreditCardStatementPaymentPreviewRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<
+    ReturnType<
+      typeof previewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPost
+    >
+  >,
+  TError,
+  { accountId: string; statementId: string; data: CreditCardStatementPaymentPreviewRequest },
+  TContext
+> => {
+  return useMutation(
+    getPreviewCreditCardPaymentAccountsAccountIdStatementsStatementIdPaymentPreviewPostMutationOptions(
+      options
+    ),
+    queryClient
+  )
+}
 export const getPayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostUrl = (
   accountId: string,
   statementId: string

@@ -7,6 +7,6 @@
  */
 
 export interface UserRuntimeCapabilities {
-  curated_memory?: boolean
   dream_profile?: boolean
+  financial_missions?: boolean
 }

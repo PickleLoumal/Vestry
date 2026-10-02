@@ -23,21 +23,22 @@ import type {
 
 import type {
   CompareDreamProfileMemoryDreamProfileCompareGetParams,
-  CreateCuratedRequest,
-  CreateCuratedResponse,
-  CuratedMemoryListResponse,
-  DeleteCuratedMemoryMemoryCuratedMemoryIdDelete200,
-  DeleteCuratedMemoryMemoryCuratedMemoryIdDeleteParams,
   DreamProfileComparisonResponse,
   DreamProfileEvaluationResponse,
   DreamProfileReadStateUpdate,
   DreamProfileResponse,
   DreamProfileStatusResponse,
   DreamProfileWriteRequest,
-  EditCuratedRequest,
-  EditCuratedResponse,
   HTTPValidationError,
-  ListCuratedMemoryMemoryCuratedGetParams,
+  ListMemoryFilesMemoryFilesGetParams,
+  ListOutput,
+  MemoryFileResponse,
+  MemoryModeRequest,
+  MemoryStatusMemoryStatusGet200,
+  MemoryStatusMemoryStatusGetParams,
+  ReadMemoryFileMemoryFileGetParams,
+  ResetMemoriesMemoryResetPost200,
+  SetMemoryModeMemoryThreadsThreadIdModePut200,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
@@ -57,8 +58,8 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   return result
 }
 
-export const getListCuratedMemoryMemoryCuratedGetUrl = (
-  params?: ListCuratedMemoryMemoryCuratedGetParams
+export const getListMemoryFilesMemoryFilesGetUrl = (
+  params?: ListMemoryFilesMemoryFilesGetParams
 ) => {
   const normalizedParams = new URLSearchParams()
 
@@ -70,128 +71,127 @@ export const getListCuratedMemoryMemoryCuratedGetUrl = (
 
   const stringifiedParams = normalizedParams.toString()
 
-  return stringifiedParams.length > 0 ? `/memory/curated?${stringifiedParams}` : `/memory/curated`
+  return stringifiedParams.length > 0 ? `/memory/files?${stringifiedParams}` : `/memory/files`
 }
 
 /**
- * @summary List Curated Memory
+ * @summary List Memory Files
  */
-export const listCuratedMemoryMemoryCuratedGet = async (
-  params?: ListCuratedMemoryMemoryCuratedGetParams,
+export const listMemoryFilesMemoryFilesGet = async (
+  params?: ListMemoryFilesMemoryFilesGetParams,
   options?: RequestInit
-): Promise<CuratedMemoryListResponse> => {
-  return customFetch<CuratedMemoryListResponse>(getListCuratedMemoryMemoryCuratedGetUrl(params), {
+): Promise<ListOutput> => {
+  return customFetch<ListOutput>(getListMemoryFilesMemoryFilesGetUrl(params), {
     ...options,
     method: 'GET',
   })
 }
 
-export const getListCuratedMemoryMemoryCuratedGetQueryKey = (
-  params?: ListCuratedMemoryMemoryCuratedGetParams
+export const getListMemoryFilesMemoryFilesGetQueryKey = (
+  params?: ListMemoryFilesMemoryFilesGetParams
 ) => {
-  return [`/memory/curated`, ...(params ? [params] : [])] as const
+  return [`/memory/files`, ...(params ? [params] : [])] as const
 }
 
-export const getListCuratedMemoryMemoryCuratedGetQueryOptions = <
-  TData = Awaited<ReturnType<typeof listCuratedMemoryMemoryCuratedGet>>,
+export const getListMemoryFilesMemoryFilesGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof listMemoryFilesMemoryFilesGet>>,
   TError = HTTPValidationError,
 >(
-  params?: ListCuratedMemoryMemoryCuratedGetParams,
+  params?: ListMemoryFilesMemoryFilesGetParams,
   options?: {
     query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listCuratedMemoryMemoryCuratedGet>>, TError, TData>
+      UseQueryOptions<Awaited<ReturnType<typeof listMemoryFilesMemoryFilesGet>>, TError, TData>
     >
   }
 ) => {
   const { query: queryOptions } = options ?? {}
 
-  const queryKey = queryOptions?.queryKey ?? getListCuratedMemoryMemoryCuratedGetQueryKey(params)
+  const queryKey = queryOptions?.queryKey ?? getListMemoryFilesMemoryFilesGetQueryKey(params)
 
-  const queryFn: QueryFunction<
-    Awaited<ReturnType<typeof listCuratedMemoryMemoryCuratedGet>>
-  > = () => listCuratedMemoryMemoryCuratedGet(params)
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listMemoryFilesMemoryFilesGet>>> = () =>
+    listMemoryFilesMemoryFilesGet(params)
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
-    Awaited<ReturnType<typeof listCuratedMemoryMemoryCuratedGet>>,
+    Awaited<ReturnType<typeof listMemoryFilesMemoryFilesGet>>,
     TError,
     TData
   > & { queryKey: DataTag<QueryKey, TData, TError> }
 }
 
-export type ListCuratedMemoryMemoryCuratedGetQueryResult = NonNullable<
-  Awaited<ReturnType<typeof listCuratedMemoryMemoryCuratedGet>>
+export type ListMemoryFilesMemoryFilesGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listMemoryFilesMemoryFilesGet>>
 >
-export type ListCuratedMemoryMemoryCuratedGetQueryError = HTTPValidationError
+export type ListMemoryFilesMemoryFilesGetQueryError = HTTPValidationError
 
-export function useListCuratedMemoryMemoryCuratedGet<
-  TData = Awaited<ReturnType<typeof listCuratedMemoryMemoryCuratedGet>>,
+export function useListMemoryFilesMemoryFilesGet<
+  TData = Awaited<ReturnType<typeof listMemoryFilesMemoryFilesGet>>,
   TError = HTTPValidationError,
 >(
-  params: undefined | ListCuratedMemoryMemoryCuratedGetParams,
+  params: undefined | ListMemoryFilesMemoryFilesGetParams,
   options: {
     query: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listCuratedMemoryMemoryCuratedGet>>, TError, TData>
+      UseQueryOptions<Awaited<ReturnType<typeof listMemoryFilesMemoryFilesGet>>, TError, TData>
     > &
       Pick<
         DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listCuratedMemoryMemoryCuratedGet>>,
+          Awaited<ReturnType<typeof listMemoryFilesMemoryFilesGet>>,
           TError,
-          Awaited<ReturnType<typeof listCuratedMemoryMemoryCuratedGet>>
+          Awaited<ReturnType<typeof listMemoryFilesMemoryFilesGet>>
         >,
         'initialData'
       >
   },
   queryClient?: QueryClient
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListCuratedMemoryMemoryCuratedGet<
-  TData = Awaited<ReturnType<typeof listCuratedMemoryMemoryCuratedGet>>,
+export function useListMemoryFilesMemoryFilesGet<
+  TData = Awaited<ReturnType<typeof listMemoryFilesMemoryFilesGet>>,
   TError = HTTPValidationError,
 >(
-  params?: ListCuratedMemoryMemoryCuratedGetParams,
+  params?: ListMemoryFilesMemoryFilesGetParams,
   options?: {
     query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listCuratedMemoryMemoryCuratedGet>>, TError, TData>
+      UseQueryOptions<Awaited<ReturnType<typeof listMemoryFilesMemoryFilesGet>>, TError, TData>
     > &
       Pick<
         UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof listCuratedMemoryMemoryCuratedGet>>,
+          Awaited<ReturnType<typeof listMemoryFilesMemoryFilesGet>>,
           TError,
-          Awaited<ReturnType<typeof listCuratedMemoryMemoryCuratedGet>>
+          Awaited<ReturnType<typeof listMemoryFilesMemoryFilesGet>>
         >,
         'initialData'
       >
   },
   queryClient?: QueryClient
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useListCuratedMemoryMemoryCuratedGet<
-  TData = Awaited<ReturnType<typeof listCuratedMemoryMemoryCuratedGet>>,
+export function useListMemoryFilesMemoryFilesGet<
+  TData = Awaited<ReturnType<typeof listMemoryFilesMemoryFilesGet>>,
   TError = HTTPValidationError,
 >(
-  params?: ListCuratedMemoryMemoryCuratedGetParams,
+  params?: ListMemoryFilesMemoryFilesGetParams,
   options?: {
     query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listCuratedMemoryMemoryCuratedGet>>, TError, TData>
+      UseQueryOptions<Awaited<ReturnType<typeof listMemoryFilesMemoryFilesGet>>, TError, TData>
     >
   },
   queryClient?: QueryClient
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * @summary List Curated Memory
+ * @summary List Memory Files
  */
 
-export function useListCuratedMemoryMemoryCuratedGet<
-  TData = Awaited<ReturnType<typeof listCuratedMemoryMemoryCuratedGet>>,
+export function useListMemoryFilesMemoryFilesGet<
+  TData = Awaited<ReturnType<typeof listMemoryFilesMemoryFilesGet>>,
   TError = HTTPValidationError,
 >(
-  params?: ListCuratedMemoryMemoryCuratedGetParams,
+  params?: ListMemoryFilesMemoryFilesGetParams,
   options?: {
     query?: Partial<
-      UseQueryOptions<Awaited<ReturnType<typeof listCuratedMemoryMemoryCuratedGet>>, TError, TData>
+      UseQueryOptions<Awaited<ReturnType<typeof listMemoryFilesMemoryFilesGet>>, TError, TData>
     >
   },
   queryClient?: QueryClient
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-  const queryOptions = getListCuratedMemoryMemoryCuratedGetQueryOptions(params, options)
+  const queryOptions = getListMemoryFilesMemoryFilesGetQueryOptions(params, options)
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>
@@ -200,42 +200,326 @@ export function useListCuratedMemoryMemoryCuratedGet<
   return withQueryKey(query, queryOptions.queryKey)
 }
 
-export const getCreateCuratedMemoryMemoryCuratedPostUrl = () => {
-  return `/memory/curated`
+export const getReadMemoryFileMemoryFileGetUrl = (params: ReadMemoryFileMemoryFileGetParams) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0 ? `/memory/file?${stringifiedParams}` : `/memory/file`
 }
 
 /**
- * @summary Create Curated Memory
+ * @summary Read Memory File
  */
-export const createCuratedMemoryMemoryCuratedPost = async (
-  createCuratedRequest: CreateCuratedRequest,
+export const readMemoryFileMemoryFileGet = async (
+  params: ReadMemoryFileMemoryFileGetParams,
   options?: RequestInit
-): Promise<CreateCuratedResponse> => {
-  return customFetch<CreateCuratedResponse>(getCreateCuratedMemoryMemoryCuratedPostUrl(), {
+): Promise<MemoryFileResponse> => {
+  return customFetch<MemoryFileResponse>(getReadMemoryFileMemoryFileGetUrl(params), {
     ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...options?.headers },
-    body: JSON.stringify(createCuratedRequest),
+    method: 'GET',
   })
 }
 
-export const getCreateCuratedMemoryMemoryCuratedPostMutationOptions = <
+export const getReadMemoryFileMemoryFileGetQueryKey = (
+  params?: ReadMemoryFileMemoryFileGetParams
+) => {
+  return [`/memory/file`, ...(params ? [params] : [])] as const
+}
+
+export const getReadMemoryFileMemoryFileGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof readMemoryFileMemoryFileGet>>,
+  TError = HTTPValidationError,
+>(
+  params: ReadMemoryFileMemoryFileGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof readMemoryFileMemoryFileGet>>, TError, TData>
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey = queryOptions?.queryKey ?? getReadMemoryFileMemoryFileGetQueryKey(params)
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof readMemoryFileMemoryFileGet>>> = () =>
+    readMemoryFileMemoryFileGet(params)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof readMemoryFileMemoryFileGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ReadMemoryFileMemoryFileGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof readMemoryFileMemoryFileGet>>
+>
+export type ReadMemoryFileMemoryFileGetQueryError = HTTPValidationError
+
+export function useReadMemoryFileMemoryFileGet<
+  TData = Awaited<ReturnType<typeof readMemoryFileMemoryFileGet>>,
+  TError = HTTPValidationError,
+>(
+  params: ReadMemoryFileMemoryFileGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof readMemoryFileMemoryFileGet>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof readMemoryFileMemoryFileGet>>,
+          TError,
+          Awaited<ReturnType<typeof readMemoryFileMemoryFileGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useReadMemoryFileMemoryFileGet<
+  TData = Awaited<ReturnType<typeof readMemoryFileMemoryFileGet>>,
+  TError = HTTPValidationError,
+>(
+  params: ReadMemoryFileMemoryFileGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof readMemoryFileMemoryFileGet>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof readMemoryFileMemoryFileGet>>,
+          TError,
+          Awaited<ReturnType<typeof readMemoryFileMemoryFileGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useReadMemoryFileMemoryFileGet<
+  TData = Awaited<ReturnType<typeof readMemoryFileMemoryFileGet>>,
+  TError = HTTPValidationError,
+>(
+  params: ReadMemoryFileMemoryFileGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof readMemoryFileMemoryFileGet>>, TError, TData>
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Read Memory File
+ */
+
+export function useReadMemoryFileMemoryFileGet<
+  TData = Awaited<ReturnType<typeof readMemoryFileMemoryFileGet>>,
+  TError = HTTPValidationError,
+>(
+  params: ReadMemoryFileMemoryFileGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof readMemoryFileMemoryFileGet>>, TError, TData>
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getReadMemoryFileMemoryFileGetQueryOptions(params, options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
+
+  return withQueryKey(query, queryOptions.queryKey)
+}
+
+export const getMemoryStatusMemoryStatusGetUrl = (params?: MemoryStatusMemoryStatusGetParams) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0 ? `/memory/status?${stringifiedParams}` : `/memory/status`
+}
+
+/**
+ * @summary Memory Status
+ */
+export const memoryStatusMemoryStatusGet = async (
+  params?: MemoryStatusMemoryStatusGetParams,
+  options?: RequestInit
+): Promise<MemoryStatusMemoryStatusGet200> => {
+  return customFetch<MemoryStatusMemoryStatusGet200>(getMemoryStatusMemoryStatusGetUrl(params), {
+    ...options,
+    method: 'GET',
+  })
+}
+
+export const getMemoryStatusMemoryStatusGetQueryKey = (
+  params?: MemoryStatusMemoryStatusGetParams
+) => {
+  return [`/memory/status`, ...(params ? [params] : [])] as const
+}
+
+export const getMemoryStatusMemoryStatusGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof memoryStatusMemoryStatusGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: MemoryStatusMemoryStatusGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof memoryStatusMemoryStatusGet>>, TError, TData>
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey = queryOptions?.queryKey ?? getMemoryStatusMemoryStatusGetQueryKey(params)
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof memoryStatusMemoryStatusGet>>> = () =>
+    memoryStatusMemoryStatusGet(params)
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof memoryStatusMemoryStatusGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type MemoryStatusMemoryStatusGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof memoryStatusMemoryStatusGet>>
+>
+export type MemoryStatusMemoryStatusGetQueryError = HTTPValidationError
+
+export function useMemoryStatusMemoryStatusGet<
+  TData = Awaited<ReturnType<typeof memoryStatusMemoryStatusGet>>,
+  TError = HTTPValidationError,
+>(
+  params: undefined | MemoryStatusMemoryStatusGetParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof memoryStatusMemoryStatusGet>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof memoryStatusMemoryStatusGet>>,
+          TError,
+          Awaited<ReturnType<typeof memoryStatusMemoryStatusGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useMemoryStatusMemoryStatusGet<
+  TData = Awaited<ReturnType<typeof memoryStatusMemoryStatusGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: MemoryStatusMemoryStatusGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof memoryStatusMemoryStatusGet>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof memoryStatusMemoryStatusGet>>,
+          TError,
+          Awaited<ReturnType<typeof memoryStatusMemoryStatusGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useMemoryStatusMemoryStatusGet<
+  TData = Awaited<ReturnType<typeof memoryStatusMemoryStatusGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: MemoryStatusMemoryStatusGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof memoryStatusMemoryStatusGet>>, TError, TData>
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Memory Status
+ */
+
+export function useMemoryStatusMemoryStatusGet<
+  TData = Awaited<ReturnType<typeof memoryStatusMemoryStatusGet>>,
+  TError = HTTPValidationError,
+>(
+  params?: MemoryStatusMemoryStatusGetParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof memoryStatusMemoryStatusGet>>, TError, TData>
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getMemoryStatusMemoryStatusGetQueryOptions(params, options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
+
+  return withQueryKey(query, queryOptions.queryKey)
+}
+
+export const getSetMemoryModeMemoryThreadsThreadIdModePutUrl = (threadId: string) => {
+  return `/memory/threads/${threadId}/mode`
+}
+
+/**
+ * @summary Set Memory Mode
+ */
+export const setMemoryModeMemoryThreadsThreadIdModePut = async (
+  threadId: string,
+  memoryModeRequest: MemoryModeRequest,
+  options?: RequestInit
+): Promise<SetMemoryModeMemoryThreadsThreadIdModePut200> => {
+  return customFetch<SetMemoryModeMemoryThreadsThreadIdModePut200>(
+    getSetMemoryModeMemoryThreadsThreadIdModePutUrl(threadId),
+    {
+      ...options,
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(memoryModeRequest),
+    }
+  )
+}
+
+export const getSetMemoryModeMemoryThreadsThreadIdModePutMutationOptions = <
   TError = HTTPValidationError,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof createCuratedMemoryMemoryCuratedPost>>,
+    Awaited<ReturnType<typeof setMemoryModeMemoryThreadsThreadIdModePut>>,
     TError,
-    { data: CreateCuratedRequest },
+    { threadId: string; data: MemoryModeRequest },
     TContext
   >
 }): UseMutationOptions<
-  Awaited<ReturnType<typeof createCuratedMemoryMemoryCuratedPost>>,
+  Awaited<ReturnType<typeof setMemoryModeMemoryThreadsThreadIdModePut>>,
   TError,
-  { data: CreateCuratedRequest },
+  { threadId: string; data: MemoryModeRequest },
   TContext
 > => {
-  const mutationKey = ['createCuratedMemoryMemoryCuratedPost']
+  const mutationKey = ['setMemoryModeMemoryThreadsThreadIdModePut']
   const { mutation: mutationOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
@@ -243,46 +527,125 @@ export const getCreateCuratedMemoryMemoryCuratedPostMutationOptions = <
     : { mutation: { mutationKey } }
 
   const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof createCuratedMemoryMemoryCuratedPost>>,
-    { data: CreateCuratedRequest }
+    Awaited<ReturnType<typeof setMemoryModeMemoryThreadsThreadIdModePut>>,
+    { threadId: string; data: MemoryModeRequest }
   > = (props) => {
-    const { data } = props ?? {}
+    const { threadId, data } = props ?? {}
 
-    return createCuratedMemoryMemoryCuratedPost(data)
+    return setMemoryModeMemoryThreadsThreadIdModePut(threadId, data)
   }
 
   return { mutationFn, ...mutationOptions }
 }
 
-export type CreateCuratedMemoryMemoryCuratedPostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof createCuratedMemoryMemoryCuratedPost>>
+export type SetMemoryModeMemoryThreadsThreadIdModePutMutationResult = NonNullable<
+  Awaited<ReturnType<typeof setMemoryModeMemoryThreadsThreadIdModePut>>
 >
-export type CreateCuratedMemoryMemoryCuratedPostMutationBody = CreateCuratedRequest
-export type CreateCuratedMemoryMemoryCuratedPostMutationError = HTTPValidationError
+export type SetMemoryModeMemoryThreadsThreadIdModePutMutationBody = MemoryModeRequest
+export type SetMemoryModeMemoryThreadsThreadIdModePutMutationError = HTTPValidationError
 
 /**
- * @summary Create Curated Memory
+ * @summary Set Memory Mode
  */
-export const useCreateCuratedMemoryMemoryCuratedPost = <
+export const useSetMemoryModeMemoryThreadsThreadIdModePut = <
   TError = HTTPValidationError,
   TContext = unknown,
 >(
   options?: {
     mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof createCuratedMemoryMemoryCuratedPost>>,
+      Awaited<ReturnType<typeof setMemoryModeMemoryThreadsThreadIdModePut>>,
       TError,
-      { data: CreateCuratedRequest },
+      { threadId: string; data: MemoryModeRequest },
       TContext
     >
   },
   queryClient?: QueryClient
 ): UseMutationResult<
-  Awaited<ReturnType<typeof createCuratedMemoryMemoryCuratedPost>>,
+  Awaited<ReturnType<typeof setMemoryModeMemoryThreadsThreadIdModePut>>,
   TError,
-  { data: CreateCuratedRequest },
+  { threadId: string; data: MemoryModeRequest },
   TContext
 > => {
-  return useMutation(getCreateCuratedMemoryMemoryCuratedPostMutationOptions(options), queryClient)
+  return useMutation(
+    getSetMemoryModeMemoryThreadsThreadIdModePutMutationOptions(options),
+    queryClient
+  )
+}
+export const getResetMemoriesMemoryResetPostUrl = () => {
+  return `/memory/reset`
+}
+
+/**
+ * @summary Reset Memories
+ */
+export const resetMemoriesMemoryResetPost = async (
+  options?: RequestInit
+): Promise<ResetMemoriesMemoryResetPost200> => {
+  return customFetch<ResetMemoriesMemoryResetPost200>(getResetMemoriesMemoryResetPostUrl(), {
+    ...options,
+    method: 'POST',
+  })
+}
+
+export const getResetMemoriesMemoryResetPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof resetMemoriesMemoryResetPost>>,
+    TError,
+    void,
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof resetMemoriesMemoryResetPost>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ['resetMemoriesMemoryResetPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof resetMemoriesMemoryResetPost>>,
+    void
+  > = () => {
+    return resetMemoriesMemoryResetPost()
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type ResetMemoriesMemoryResetPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof resetMemoriesMemoryResetPost>>
+>
+
+export type ResetMemoriesMemoryResetPostMutationError = HTTPValidationError
+
+/**
+ * @summary Reset Memories
+ */
+export const useResetMemoriesMemoryResetPost = <TError = HTTPValidationError, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof resetMemoriesMemoryResetPost>>,
+      TError,
+      void,
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof resetMemoriesMemoryResetPost>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getResetMemoriesMemoryResetPostMutationOptions(options), queryClient)
 }
 export const getGetDreamProfileMemoryDreamProfileGetUrl = () => {
   return `/memory/dream/profile`
@@ -1119,200 +1482,4 @@ export function useGetDreamProfileEvaluationMemoryDreamProfileEvaluationsEvaluat
   }
 
   return withQueryKey(query, queryOptions.queryKey)
-}
-
-export const getEditCuratedMemoryMemoryCuratedMemoryIdPatchUrl = (memoryId: string) => {
-  return `/memory/curated/${memoryId}`
-}
-
-/**
- * @summary Edit Curated Memory
- */
-export const editCuratedMemoryMemoryCuratedMemoryIdPatch = async (
-  memoryId: string,
-  editCuratedRequest: EditCuratedRequest,
-  options?: RequestInit
-): Promise<EditCuratedResponse> => {
-  return customFetch<EditCuratedResponse>(
-    getEditCuratedMemoryMemoryCuratedMemoryIdPatchUrl(memoryId),
-    {
-      ...options,
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(editCuratedRequest),
-    }
-  )
-}
-
-export const getEditCuratedMemoryMemoryCuratedMemoryIdPatchMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof editCuratedMemoryMemoryCuratedMemoryIdPatch>>,
-    TError,
-    { memoryId: string; data: EditCuratedRequest },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof editCuratedMemoryMemoryCuratedMemoryIdPatch>>,
-  TError,
-  { memoryId: string; data: EditCuratedRequest },
-  TContext
-> => {
-  const mutationKey = ['editCuratedMemoryMemoryCuratedMemoryIdPatch']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof editCuratedMemoryMemoryCuratedMemoryIdPatch>>,
-    { memoryId: string; data: EditCuratedRequest }
-  > = (props) => {
-    const { memoryId, data } = props ?? {}
-
-    return editCuratedMemoryMemoryCuratedMemoryIdPatch(memoryId, data)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type EditCuratedMemoryMemoryCuratedMemoryIdPatchMutationResult = NonNullable<
-  Awaited<ReturnType<typeof editCuratedMemoryMemoryCuratedMemoryIdPatch>>
->
-export type EditCuratedMemoryMemoryCuratedMemoryIdPatchMutationBody = EditCuratedRequest
-export type EditCuratedMemoryMemoryCuratedMemoryIdPatchMutationError = HTTPValidationError
-
-/**
- * @summary Edit Curated Memory
- */
-export const useEditCuratedMemoryMemoryCuratedMemoryIdPatch = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof editCuratedMemoryMemoryCuratedMemoryIdPatch>>,
-      TError,
-      { memoryId: string; data: EditCuratedRequest },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof editCuratedMemoryMemoryCuratedMemoryIdPatch>>,
-  TError,
-  { memoryId: string; data: EditCuratedRequest },
-  TContext
-> => {
-  return useMutation(
-    getEditCuratedMemoryMemoryCuratedMemoryIdPatchMutationOptions(options),
-    queryClient
-  )
-}
-export const getDeleteCuratedMemoryMemoryCuratedMemoryIdDeleteUrl = (
-  memoryId: string,
-  params?: DeleteCuratedMemoryMemoryCuratedMemoryIdDeleteParams
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/memory/curated/${memoryId}?${stringifiedParams}`
-    : `/memory/curated/${memoryId}`
-}
-
-/**
- * @summary Delete Curated Memory
- */
-export const deleteCuratedMemoryMemoryCuratedMemoryIdDelete = async (
-  memoryId: string,
-  params?: DeleteCuratedMemoryMemoryCuratedMemoryIdDeleteParams,
-  options?: RequestInit
-): Promise<DeleteCuratedMemoryMemoryCuratedMemoryIdDelete200> => {
-  return customFetch<DeleteCuratedMemoryMemoryCuratedMemoryIdDelete200>(
-    getDeleteCuratedMemoryMemoryCuratedMemoryIdDeleteUrl(memoryId, params),
-    {
-      ...options,
-      method: 'DELETE',
-    }
-  )
-}
-
-export const getDeleteCuratedMemoryMemoryCuratedMemoryIdDeleteMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof deleteCuratedMemoryMemoryCuratedMemoryIdDelete>>,
-    TError,
-    { memoryId: string; params?: DeleteCuratedMemoryMemoryCuratedMemoryIdDeleteParams },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof deleteCuratedMemoryMemoryCuratedMemoryIdDelete>>,
-  TError,
-  { memoryId: string; params?: DeleteCuratedMemoryMemoryCuratedMemoryIdDeleteParams },
-  TContext
-> => {
-  const mutationKey = ['deleteCuratedMemoryMemoryCuratedMemoryIdDelete']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof deleteCuratedMemoryMemoryCuratedMemoryIdDelete>>,
-    { memoryId: string; params?: DeleteCuratedMemoryMemoryCuratedMemoryIdDeleteParams }
-  > = (props) => {
-    const { memoryId, params } = props ?? {}
-
-    return deleteCuratedMemoryMemoryCuratedMemoryIdDelete(memoryId, params)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type DeleteCuratedMemoryMemoryCuratedMemoryIdDeleteMutationResult = NonNullable<
-  Awaited<ReturnType<typeof deleteCuratedMemoryMemoryCuratedMemoryIdDelete>>
->
-
-export type DeleteCuratedMemoryMemoryCuratedMemoryIdDeleteMutationError = HTTPValidationError
-
-/**
- * @summary Delete Curated Memory
- */
-export const useDeleteCuratedMemoryMemoryCuratedMemoryIdDelete = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof deleteCuratedMemoryMemoryCuratedMemoryIdDelete>>,
-      TError,
-      { memoryId: string; params?: DeleteCuratedMemoryMemoryCuratedMemoryIdDeleteParams },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof deleteCuratedMemoryMemoryCuratedMemoryIdDelete>>,
-  TError,
-  { memoryId: string; params?: DeleteCuratedMemoryMemoryCuratedMemoryIdDeleteParams },
-  TContext
-> => {
-  return useMutation(
-    getDeleteCuratedMemoryMemoryCuratedMemoryIdDeleteMutationOptions(options),
-    queryClient
-  )
 }

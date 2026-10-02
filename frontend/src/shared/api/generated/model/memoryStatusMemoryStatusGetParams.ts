@@ -6,6 +6,10 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type DeleteCuratedMemoryMemoryCuratedMemoryIdDeleteParams = {
-  force?: boolean
+export type MemoryStatusMemoryStatusGetParams = {
+  /**
+   * @minimum 1
+   * @maximum 4096
+   */
+  min_consolidated_threads?: number
 }

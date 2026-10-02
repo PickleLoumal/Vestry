@@ -6,6 +6,8 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type AdminCreateCuratedMemoryAdminMemoryCuratedPostParams = {
-  user_id?: string | null
+export interface AccountActivitySummaryResponse {
+  inflow: number
+  outflow: number
+  month_change_percent: number | null
 }

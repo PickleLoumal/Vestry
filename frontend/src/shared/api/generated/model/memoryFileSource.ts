@@ -6,4 +6,9 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type AdminDeleteCuratedMemoryAdminMemoryCuratedMemoryIdDelete200 = { [key: string]: unknown }
+export interface MemoryFileSource {
+  thread_id: string
+  title: string
+  request: string
+  created_at: string
+}

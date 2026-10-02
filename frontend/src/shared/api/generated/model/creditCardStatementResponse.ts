@@ -5,6 +5,8 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { CreditCardStatementResponseActivityAmounts } from './creditCardStatementResponseActivityAmounts'
+import type { CreditCardStatementResponseCarryForwardKind } from './creditCardStatementResponseCarryForwardKind'
 import type { CreditCardStatementResponseCycleState } from './creditCardStatementResponseCycleState'
 import type { CreditCardStatementResponseObligationState } from './creditCardStatementResponseObligationState'
 import type { CreditCardStatementResponsePaymentProgressKind } from './creditCardStatementResponsePaymentProgressKind'
@@ -21,20 +23,33 @@ export interface CreditCardStatementResponse {
   closing_date: string
   due_date: string
   previous_balance: number
+  confirmed_balance?: number | null
   new_charges: number
+  new_charges_display: number
   payments_credits: number
   statement_balance: number
   minimum_payment_due: number
   paid_amount: number
-  /** Explicit payments owned by this statement's original cash window, unaffected by manual close */
-  cash_payment_transaction_ids?: string[]
-  cash_paid_amount?: number
-  effective_paid_amount?: number
-  statement_credit_amount?: number
-  balance_correction_amount?: number
-  signed_remainder?: number
-  remaining_due?: number
-  settlement_remaining_due?: number
+  minimum_remaining_due: number
+  full_payment_available: boolean
+  minimum_payment_available: boolean
+  later_applied_amount: number
+  previous_balance_display: number
+  carry_forward_balance: number
+  carry_forward_kind: CreditCardStatementResponseCarryForwardKind
+  activity_amounts: CreditCardStatementResponseActivityAmounts
+  credit_activity_total: number
+  correction_activity_total: number
+  charge_transaction_ids?: string[]
+  credit_transaction_ids?: string[]
+  correction_transaction_ids?: string[]
+  cash_paid_amount: number
+  effective_paid_amount: number
+  statement_credit_amount: number
+  balance_correction_amount: number
+  signed_remainder: number
+  remaining_due: number
+  settlement_remaining_due: number
   payment_progress_label: string
   payment_progress_kind: CreditCardStatementResponsePaymentProgressKind
   /**

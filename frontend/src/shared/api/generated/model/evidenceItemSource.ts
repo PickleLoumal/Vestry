@@ -15,4 +15,5 @@ export const EvidenceItemSource = {
   ledger: 'ledger',
   web: 'web',
   user: 'user',
+  document: 'document',
 } as const

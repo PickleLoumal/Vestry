@@ -6,12 +6,12 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type AdminListCuratedMemoryAdminMemoryCuratedGetParams = {
-  user_id?: string | null
-  memory_type?: string | null
+export type ListMemoryFilesMemoryFilesGetParams = {
+  path?: string | null
+  cursor?: string | null
   /**
    * @minimum 1
-   * @maximum 500
+   * @maximum 2000
    */
-  limit?: number
+  max_results?: number
 }

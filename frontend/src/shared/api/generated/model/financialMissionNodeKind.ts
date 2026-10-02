@@ -6,16 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type FinancialMissionNodeKind =
-  (typeof FinancialMissionNodeKind)[keyof typeof FinancialMissionNodeKind]
-
-export const FinancialMissionNodeKind = {
-  research: 'research',
-  compute: 'compute',
-  compare: 'compare',
-  verify: 'verify',
-  synthesize: 'synthesize',
-  evaluate: 'evaluate',
-  publish: 'publish',
-  monitor: 'monitor',
-} as const
+export type FinancialMissionNodeKind = string

@@ -6,7 +6,6 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { CreditCardStatementPaymentRequestMode } from './creditCardStatementPaymentRequestMode'
-import type { CreditCardStatementPaymentRequestOverUnderDecision } from './creditCardStatementPaymentRequestOverUnderDecision'
 
 export interface CreditCardStatementPaymentRequest {
   mode: CreditCardStatementPaymentRequestMode
@@ -14,10 +13,11 @@ export interface CreditCardStatementPaymentRequest {
   funding_account_id: string
   /** Amount debited from the funding account in its own currency */
   funding_amount?: number | string | null
-  over_under_decision?: CreditCardStatementPaymentRequestOverUnderDecision
   /**
    * @minLength 8
    * @maxLength 255
    */
   idempotency_key: string
+  expected_snapshot_fingerprint?: string | null
+  approved_payment_amount?: number | string | null
 }

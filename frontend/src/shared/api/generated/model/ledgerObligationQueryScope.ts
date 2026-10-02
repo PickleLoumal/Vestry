@@ -8,6 +8,7 @@
 import type { LedgerObligationQueryScopeSourceTypesItem } from './ledgerObligationQueryScopeSourceTypesItem'
 
 export interface LedgerObligationQueryScope {
+  ledger_id: string
   entity_scope: string
   as_of: string
   horizon_start: string

@@ -64,6 +64,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/chat-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Chat Suggestions */
+        get: operations["get_chat_suggestions_chat_suggestions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/chat-suggestions/consumed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Consume Chat Suggestion */
+        post: operations["consume_chat_suggestion_chat_suggestions_consumed_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sync/reference": {
         parameters: {
             query?: never;
@@ -241,18 +275,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/memory/curated": {
+    "/memory/files": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** List Curated Memory */
-        get: operations["list_curated_memory_memory_curated_get"];
+        /** List Memory Files */
+        get: operations["list_memory_files_memory_files_get"];
         put?: never;
-        /** Create Curated Memory */
-        post: operations["create_curated_memory_memory_curated_post"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/memory/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Memory File */
+        get: operations["read_memory_file_memory_file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/memory/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Memory Status */
+        get: operations["memory_status_memory_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/memory/threads/{thread_id}/mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Memory Mode */
+        put: operations["set_memory_mode_memory_threads__thread_id__mode_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/memory/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reset Memories */
+        post: operations["reset_memories_memory_reset_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -343,24 +444,6 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
-        trace?: never;
-    };
-    "/memory/curated/{memory_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Delete Curated Memory */
-        delete: operations["delete_curated_memory_memory_curated__memory_id__delete"];
-        options?: never;
-        head?: never;
-        /** Edit Curated Memory */
-        patch: operations["edit_curated_memory_memory_curated__memory_id__patch"];
         trace?: never;
     };
     "/admin/auth/login": {
@@ -469,114 +552,6 @@ export interface paths {
         };
         /** Admin Diag Month */
         get: operations["admin_diag_month_admin_diag_month_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/memory/curated": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Admin List Curated Memory
-         * @description List active curated memories, optionally filtered by ``user_id``
-         *     and ``memory_type``. Operator-only — surfaces every confidence /
-         *     source / superseded_by field for audit so we deliberately do not
-         *     expose this through the user-facing API.
-         */
-        get: operations["admin_list_curated_memory_admin_memory_curated_get"];
-        put?: never;
-        /**
-         * Admin Create Curated Memory
-         * @description Manually create a curated memory.
-         *
-         *     ``financial_state`` is rejected unless ``force=true`` — financial
-         *     numbers should normally come from tools (see AI critic Rule F).
-         *     Operators occasionally need to seed one by hand; the force path
-         *     audit-logs the override.
-         */
-        post: operations["admin_create_curated_memory_admin_memory_curated_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/memory/curated/{memory_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /**
-         * Admin Delete Curated Memory
-         * @description Hard-delete a curated memory. Refuses ``user_profile`` rows
-         *     unless ``force=true`` — the same protected-profile guardrail used by the
-         *     ``/forget`` slash command.
-         */
-        delete: operations["admin_delete_curated_memory_admin_memory_curated__memory_id__delete"];
-        options?: never;
-        head?: never;
-        /**
-         * Admin Edit Curated Memory
-         * @description Edit a curated memory by *superseding* it.
-         *
-         *     Inserts a new row and points ``old.superseded_by`` at it — never an
-         *     in-place UPDATE. Same audit semantics as agent edits.
-         */
-        patch: operations["admin_edit_curated_memory_admin_memory_curated__memory_id__patch"];
-        trace?: never;
-    };
-    "/admin/memory/users": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Admin List Curated Users
-         * @description List every user_id that has at least one active curated memory.
-         *
-         *     Implemented inline against ``memory._connection()`` to avoid spinning up
-         *     a new service surface for a single query.
-         */
-        get: operations["admin_list_curated_users_admin_memory_users_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/memory/curated/{memory_id}/history": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Admin Curated Memory History
-         * @description Return the full supersede chain containing ``memory_id``.
-         *
-         *     Walks backward from ``memory_id`` (older versions) and forward via
-         *     ``superseded_by`` (newer versions), returning rows in chronological
-         *     order (oldest first).
-         */
-        get: operations["admin_curated_memory_history_admin_memory_curated__memory_id__history_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -889,6 +864,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/accounts/{account_id}/reconciliations/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Account Reconciliation */
+        post: operations["preview_account_reconciliation_accounts__account_id__reconciliations_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts/{account_id}/reconciliations/target-balance": {
         parameters: {
             query?: never;
@@ -932,6 +924,23 @@ export interface paths {
         };
         /** Get Account Reconciliation */
         get: operations["get_account_reconciliation_accounts__account_id__reconciliations__reconciliation_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{account_id}/activity-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Account Activity Summary */
+        get: operations["account_activity_summary_accounts__account_id__activity_summary_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1025,6 +1034,23 @@ export interface paths {
         get: operations["list_credit_card_statements_accounts__account_id__statements_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{account_id}/statements/{statement_id}/payment-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Credit Card Payment */
+        post: operations["preview_credit_card_payment_accounts__account_id__statements__statement_id__payment_preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1254,6 +1280,23 @@ export interface paths {
          * @description Delete a category selection only when the full operation is valid.
          */
         post: operations["bulk_delete_categories_categories_bulk_delete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/categories/undo-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Undo Delete Category */
+        post: operations["undo_delete_category_categories_undo_delete_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3600,23 +3643,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/categories/undo-delete": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Undo Delete Category */
-        post: operations["undo_delete_category_categories_undo_delete_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3800,6 +3826,15 @@ export interface components {
             today_vs_yesterday_delta: number;
             /** Half Over Half Trend Pct */
             half_over_half_trend_pct?: number | null;
+        };
+        /** AccountActivitySummaryResponse */
+        AccountActivitySummaryResponse: {
+            /** Inflow */
+            inflow: number;
+            /** Outflow */
+            outflow: number;
+            /** Month Change Percent */
+            month_change_percent: number | null;
         };
         /**
          * AccountArchiveResponse
@@ -4476,12 +4511,18 @@ export interface components {
         AssetBreakdownItem: {
             /** Account Id */
             account_id?: string | null;
+            /** Account Type */
+            account_type?: ("asset" | "liability" | "credit_card") | null;
+            /** Liquidity Class */
+            liquidity_class?: ("cash" | "marketable" | "restricted" | "illiquid" | "unclassified") | null;
+            /** Debt Class */
+            debt_class?: ("mortgage" | "other" | "unclassified") | null;
             /** Name */
             name: string;
             /** Value */
-            value: number;
+            value: number | string;
             /** Allocation */
-            allocation: number;
+            allocation: number | string;
         };
         /** AttributionCitationCounts */
         AttributionCitationCounts: {
@@ -4586,8 +4627,6 @@ export interface components {
             via?: string | null;
             /** Expires In Seconds */
             expires_in_seconds?: number | null;
-            /** Curated Enabled */
-            curated_enabled: boolean;
             /**
              * Default User Id
              * @description Canonical user_id this single-tenant deployment owns. MemoryManagerPage pre-selects this in the user combobox so operators don't have to guess the magic string.
@@ -6069,6 +6108,14 @@ export interface components {
             category_view: "root" | "leaf" | "full_path";
         };
         /**
+         * CategoryUndoDeleteRequest
+         * @description An opaque server-owned category removal receipt.
+         */
+        CategoryUndoDeleteRequest: {
+            /** Undo Token */
+            undo_token: string;
+        };
+        /**
          * CategoryUpdateRequest
          * @description Request payload for updating a category.
          */
@@ -6115,6 +6162,26 @@ export interface components {
             byteLength: number;
             /** Contenthref */
             contentHref: string;
+        };
+        /** ChatSuggestion */
+        ChatSuggestion: {
+            /** Title */
+            title: string;
+            /** Prompt */
+            prompt: string;
+            /** Id */
+            id: string;
+        };
+        /** ChatSuggestionsResponse */
+        ChatSuggestionsResponse: {
+            /** Items */
+            items?: components["schemas"]["ChatSuggestion"][];
+            /** Status */
+            status: string;
+            /** Generated At */
+            generated_at?: string | null;
+            /** Expires At */
+            expires_at?: string | null;
         };
         /** ClaimEvaluation */
         ClaimEvaluation: {
@@ -6184,40 +6251,14 @@ export interface components {
             /** Assignments */
             assignments: components["schemas"]["EntityAssignment"][];
         };
-        /**
-         * CreateCuratedRequest
-         * @description Body for ``POST /admin/memory/curated``.
-         */
-        CreateCuratedRequest: {
-            /**
-             * Memory Type
-             * @description One of MEMORY_TYPES.
-             */
-            memory_type: string;
+        /** ConsumedPromptRequest */
+        ConsumedPromptRequest: {
             /** Title */
             title: string;
-            /** Body */
-            body: string;
-            /**
-             * Confidence
-             * @default 0.7
-             */
-            confidence: number;
-            /** Source Session Id */
-            source_session_id?: string | null;
-            /**
-             * Force
-             * @description Override safety guards. Required to create a `financial_state` row from the UI — financial numbers should normally come from tools, not from operators.
-             * @default false
-             */
-            force: boolean;
-        };
-        /**
-         * CreateCuratedResponse
-         * @description Response for ``POST /admin/memory/curated``.
-         */
-        CreateCuratedResponse: {
-            memory: components["schemas"]["CuratedMemoryItem"];
+            /** Prompt */
+            prompt: string;
+            /** Id */
+            id: string;
         };
         /** CredentialStatusResponse */
         CredentialStatusResponse: {
@@ -6349,6 +6390,36 @@ export interface components {
             /** Note */
             note?: string | null;
         };
+        /** CreditCardStatementPaymentPreviewRequest */
+        CreditCardStatementPaymentPreviewRequest: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "minimum" | "full" | "custom";
+            /** Custom Amount */
+            custom_amount?: number | string | null;
+            /** Funding Account Id */
+            funding_account_id: string;
+            /**
+             * Funding Amount
+             * @description Amount debited from the funding account in its own currency
+             */
+            funding_amount?: number | string | null;
+        };
+        /** CreditCardStatementPaymentPreviewResponse */
+        CreditCardStatementPaymentPreviewResponse: {
+            /** Payment Amount */
+            payment_amount: string;
+            /** Funding Amount */
+            funding_amount: string;
+            /** Remaining Due */
+            remaining_due: string;
+            /** Card Credit */
+            card_credit: string;
+            /** Snapshot Fingerprint */
+            snapshot_fingerprint: string;
+        };
         /** CreditCardStatementPaymentRequest */
         CreditCardStatementPaymentRequest: {
             /**
@@ -6365,10 +6436,12 @@ export interface components {
              * @description Amount debited from the funding account in its own currency
              */
             funding_amount?: number | string | null;
-            /** Over Under Decision */
-            over_under_decision?: ("carry" | "overpay" | "reconcile") | null;
             /** Idempotency Key */
             idempotency_key: string;
+            /** Expected Snapshot Fingerprint */
+            expected_snapshot_fingerprint?: string | null;
+            /** Approved Payment Amount */
+            approved_payment_amount?: number | string | null;
         };
         /** CreditCardStatementPaymentResponse */
         CreditCardStatementPaymentResponse: {
@@ -6403,8 +6476,12 @@ export interface components {
             due_date: string;
             /** Previous Balance */
             previous_balance: number;
+            /** Confirmed Balance */
+            confirmed_balance?: number | null;
             /** New Charges */
             new_charges: number;
+            /** New Charges Display */
+            new_charges_display: number;
             /** Payments Credits */
             payments_credits: number;
             /** Statement Balance */
@@ -6413,45 +6490,50 @@ export interface components {
             minimum_payment_due: number;
             /** Paid Amount */
             paid_amount: number;
+            /** Minimum Remaining Due */
+            minimum_remaining_due: number;
+            /** Full Payment Available */
+            full_payment_available: boolean;
+            /** Minimum Payment Available */
+            minimum_payment_available: boolean;
+            /** Later Applied Amount */
+            later_applied_amount: number;
+            /** Previous Balance Display */
+            previous_balance_display: number;
+            /** Carry Forward Balance */
+            carry_forward_balance: number;
             /**
-             * Cash Payment Transaction Ids
-             * @description Explicit payments owned by this statement's original cash window, unaffected by manual close
+             * Carry Forward Kind
+             * @enum {string}
              */
-            cash_payment_transaction_ids?: string[];
-            /**
-             * Cash Paid Amount
-             * @default 0
-             */
+            carry_forward_kind: "owing" | "overpaid" | "settled";
+            /** Activity Amounts */
+            activity_amounts: {
+                [key: string]: number;
+            };
+            /** Credit Activity Total */
+            credit_activity_total: number;
+            /** Correction Activity Total */
+            correction_activity_total: number;
+            /** Charge Transaction Ids */
+            charge_transaction_ids?: string[];
+            /** Credit Transaction Ids */
+            credit_transaction_ids?: string[];
+            /** Correction Transaction Ids */
+            correction_transaction_ids?: string[];
+            /** Cash Paid Amount */
             cash_paid_amount: number;
-            /**
-             * Effective Paid Amount
-             * @default 0
-             */
+            /** Effective Paid Amount */
             effective_paid_amount: number;
-            /**
-             * Statement Credit Amount
-             * @default 0
-             */
+            /** Statement Credit Amount */
             statement_credit_amount: number;
-            /**
-             * Balance Correction Amount
-             * @default 0
-             */
+            /** Balance Correction Amount */
             balance_correction_amount: number;
-            /**
-             * Signed Remainder
-             * @default 0
-             */
+            /** Signed Remainder */
             signed_remainder: number;
-            /**
-             * Remaining Due
-             * @default 0
-             */
+            /** Remaining Due */
             remaining_due: number;
-            /**
-             * Settlement Remaining Due
-             * @default 0
-             */
+            /** Settlement Remaining Due */
             settlement_remaining_due: number;
             /** Payment Progress Label */
             payment_progress_label: string;
@@ -7582,81 +7664,6 @@ export interface components {
             /** Row Ids */
             row_ids: string[];
         };
-        /**
-         * CuratedMemoryItem
-         * @description A single curated-memory row exposed via the admin API.
-         *
-         *     Matches the dict shape historically returned by
-         *     ``admin_list_curated_memory`` so the existing operator tooling and
-         *     the new orval-generated frontend can share one type.
-         */
-        CuratedMemoryItem: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** User Id */
-            user_id: string;
-            /** Memory Type */
-            memory_type: string;
-            /** Title */
-            title: string;
-            /** Body */
-            body: string;
-            /** Source */
-            source: string;
-            /** Source Session Id */
-            source_session_id?: string | null;
-            /** Confidence */
-            confidence: number;
-            /** Superseded By */
-            superseded_by?: string | null;
-            /** Last Referenced At */
-            last_referenced_at?: string | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
-        };
-        /**
-         * CuratedMemoryListResponse
-         * @description Envelope returned by ``GET /admin/memory/curated``.
-         */
-        CuratedMemoryListResponse: {
-            /** User Id */
-            user_id: string;
-            /** Memory Type */
-            memory_type?: string | null;
-            /** Count */
-            count: number;
-            /** Memories */
-            memories: components["schemas"]["CuratedMemoryItem"][];
-        };
-        /**
-         * CuratedMemoryUsersResponse
-         * @description Response for ``GET /admin/memory/users``.
-         */
-        CuratedMemoryUsersResponse: {
-            /** Users */
-            users: components["schemas"]["CuratedUserSummary"][];
-        };
-        /**
-         * CuratedUserSummary
-         * @description Per-user roll-up surfaced in the user combobox.
-         */
-        CuratedUserSummary: {
-            /** User Id */
-            user_id: string;
-            /** Count */
-            count: number;
-        };
         /** DecideDuplicateAction */
         DecideDuplicateAction: {
             /**
@@ -7873,34 +7880,6 @@ export interface components {
             /** Content Markdown */
             content_markdown: string;
         };
-        /**
-         * EditCuratedRequest
-         * @description Body for ``PATCH /admin/memory/curated/{memory_id}``.
-         *
-         *     Edits never UPDATE in place — they call ``curated.supersede`` which
-         *     inserts a new row and points the old row's ``superseded_by`` at it,
-         *     preserving the audit chain.
-         */
-        EditCuratedRequest: {
-            /** New Title */
-            new_title: string;
-            /** New Body */
-            new_body: string;
-            /** Confidence */
-            confidence?: number | null;
-        };
-        /**
-         * EditCuratedResponse
-         * @description Response for ``PATCH /admin/memory/curated/{memory_id}``.
-         */
-        EditCuratedResponse: {
-            /**
-             * Old Id
-             * Format: uuid
-             */
-            old_id: string;
-            new: components["schemas"]["CuratedMemoryItem"];
-        };
         /** EntityAssignment */
         EntityAssignment: {
             /**
@@ -7979,7 +7958,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "quant" | "calc" | "market" | "ledger" | "web" | "user";
+            source: "quant" | "calc" | "market" | "ledger" | "web" | "user" | "document";
             /**
              * Kind
              * @enum {string}
@@ -8014,6 +7993,7 @@ export interface components {
             metadata?: {
                 [key: string]: unknown;
             };
+            presentation?: components["schemas"]["EvidencePresentation"] | null;
         };
         /** EvidenceNecessityResult */
         EvidenceNecessityResult: {
@@ -8036,7 +8016,7 @@ export interface components {
              * Source
              * @enum {string}
              */
-            source: "quant" | "calc" | "market" | "ledger" | "web" | "user";
+            source: "quant" | "calc" | "market" | "ledger" | "web" | "user" | "document";
             /** Source Revision */
             source_revision?: string | null;
             /**
@@ -8109,6 +8089,18 @@ export interface components {
             allowed_display_quantums?: string[];
             derivation?: components["schemas"]["VerifiableDerivationObservation"] | null;
             unresolved_derivation?: components["schemas"]["UnresolvedDerivationObservation"] | null;
+        };
+        /**
+         * EvidencePresentation
+         * @description Server-derived display; immutable source text and identity stay separate.
+         */
+        EvidencePresentation: {
+            /** Value */
+            value: string;
+            /** Amounts */
+            amounts?: {
+                [key: string]: string;
+            };
         };
         /**
          * ExpenseChartAverages
@@ -8494,11 +8486,7 @@ export interface components {
          * @enum {string}
          */
         FinancialMissionNodeEffectiveState: "pending" | "ready" | "running" | "succeeded" | "stale" | "failed" | "blocked" | "cancelled";
-        /**
-         * FinancialMissionNodeKind
-         * @enum {string}
-         */
-        FinancialMissionNodeKind: "research" | "compute" | "compare" | "verify" | "synthesize" | "evaluate" | "publish" | "monitor";
+        FinancialMissionNodeKind: string;
         /** FinancialMissionNodeProjection */
         FinancialMissionNodeProjection: {
             /**
@@ -8696,19 +8684,21 @@ export interface components {
          * @description Financial structure analysis from ledger-derived metrics.
          */
         FinancialStructure: {
-            liquidity_coverage: components["schemas"]["LiquidityCoverageMetric"];
+            liquidity_coverage?: components["schemas"]["LiquidityCoverageMetric"] | null;
             /** Mortgage Debt */
-            mortgage_debt: number | null;
+            mortgage_debt?: number | string | null;
             /** Other Debt */
-            other_debt: number | null;
+            other_debt?: number | string | null;
             /**
              * Installment Commitments
              * @description Remaining installment commitments not yet posted into account balances
              * @default 0
              */
-            installment_commitments: number;
+            installment_commitments: number | string;
             /** Liquid Assets */
-            liquid_assets: number | null;
+            liquid_assets: number | string | null;
+            /** Cash Assets */
+            cash_assets?: number | string | null;
         };
         /** GlobalSearchGroup */
         GlobalSearchGroup: {
@@ -11306,6 +11296,8 @@ export interface components {
         };
         /** LedgerObligationQueryScope */
         LedgerObligationQueryScope: {
+            /** Ledger Id */
+            ledger_id: string;
             /** Entity Scope */
             entity_scope: string;
             /** As Of */
@@ -11496,6 +11488,8 @@ export interface components {
         };
         /** LedgerSubscriptionFrequencyTotal */
         LedgerSubscriptionFrequencyTotal: {
+            /** Active */
+            active: boolean;
             /** Frequency */
             frequency: string;
             /** Currency */
@@ -11689,15 +11683,30 @@ export interface components {
          * @description Availability-aware zero-income expense coverage.
          */
         LiquidityCoverageMetric: {
-            state: components["schemas"]["MetricAvailability"];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "available" | "unavailable" | "not_applicable";
             /** Months */
-            months: number | null;
+            months: number | string | null;
             /** Liquid Assets */
-            liquid_assets: number | null;
+            liquid_assets?: number | string | null;
             /** Average Monthly Expense */
-            average_monthly_expense: number | null;
+            average_monthly_expense?: number | string | null;
             /** Reason */
             reason?: string | null;
+        };
+        /** ListOutput */
+        ListOutput: {
+            /** Path */
+            path: string | null;
+            /** Entries */
+            entries: components["schemas"]["MemoryEntry"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Truncated */
+            truncated: boolean;
         };
         /**
          * LiteralSemanticKey
@@ -11768,6 +11777,50 @@ export interface components {
             model_ref: string;
             handle: components["schemas"]["EvidenceHandle"];
             item: components["schemas"]["EvidenceItem"];
+        };
+        /** MemoryEntry */
+        MemoryEntry: {
+            /** Path */
+            path: string;
+            /**
+             * Entry Type
+             * @enum {string}
+             */
+            entry_type: "file" | "directory";
+        };
+        /** MemoryFileResponse */
+        MemoryFileResponse: {
+            /** Path */
+            path: string;
+            /** Start Line Number */
+            start_line_number: number;
+            /** Content */
+            content: string;
+            /** Truncated */
+            truncated: boolean;
+            source?: components["schemas"]["MemoryFileSource"] | null;
+        };
+        /** MemoryFileSource */
+        MemoryFileSource: {
+            /** Thread Id */
+            thread_id: string;
+            /** Title */
+            title: string;
+            /** Request */
+            request: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** MemoryModeRequest */
+        MemoryModeRequest: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "enabled" | "disabled";
         };
         /**
          * MetricAvailability
@@ -12511,11 +12564,11 @@ export interface components {
             income_summary: components["schemas"]["CategorySummary"][];
             net_worth?: components["schemas"]["NetWorth"] | null;
             /** Avg Monthly Income */
-            avg_monthly_income?: number | null;
+            avg_monthly_income?: number | string | null;
             /** Avg Monthly Expense */
-            avg_monthly_expense?: number | null;
+            avg_monthly_expense?: number | string | null;
             /** Avg Monthly Net Flow */
-            avg_monthly_net_flow?: number | null;
+            avg_monthly_net_flow?: number | string | null;
             resilience_floor?: components["schemas"]["ResilienceFloor"] | null;
             /**
              * Savings Rate Ratio
@@ -13126,7 +13179,7 @@ export interface components {
             months: number | null;
             state: components["schemas"]["RunwayState"];
             /** Monthly Net Burn */
-            monthly_net_burn: number | null;
+            monthly_net_burn: string | null;
         };
         /**
          * RunwayState
@@ -13712,13 +13765,22 @@ export interface components {
              */
             as_of: string;
         };
-        /**
-         * SupersedeChainResponse
-         * @description Response for ``GET /admin/memory/curated/{memory_id}/history``.
-         */
-        SupersedeChainResponse: {
-            /** Chain */
-            chain: components["schemas"]["CuratedMemoryItem"][];
+        /** TargetBalancePreviewRequest */
+        TargetBalancePreviewRequest: {
+            /** Target Balance */
+            target_balance: string;
+        };
+        /** TargetBalancePreviewResponse */
+        TargetBalancePreviewResponse: {
+            /** Amount */
+            amount: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "increase" | "decrease";
+            /** Current Balance */
+            current_balance: string;
         };
         /** TargetBalanceReconcileRequest */
         TargetBalanceReconcileRequest: {
@@ -13930,7 +13992,7 @@ export interface components {
             /** Emits Evidence */
             emits_evidence: boolean;
             /** Evidence Source Override */
-            evidence_source_override?: ("quant" | "calc" | "market" | "ledger" | "web" | "user") | null;
+            evidence_source_override?: ("quant" | "calc" | "market" | "ledger" | "web" | "user" | "document") | null;
             /** Default Summary */
             default_summary: string;
         };
@@ -14304,6 +14366,15 @@ export interface components {
             /** Entry Kind */
             entry_kind: string;
             /**
+             * Installment Kind
+             * @description Installment business role from journal provenance.
+             */
+            installment_kind?: ("charge" | "fee" | "adjustment") | null;
+            /** Installment Payment Number */
+            installment_payment_number?: number | null;
+            /** Installment Payments Total */
+            installment_payments_total?: number | null;
+            /**
              * Subscription Id
              * @description Source subscription id when this row is a posted subscription charge.
              */
@@ -14552,15 +14623,15 @@ export interface components {
         /** UserRuntimeCapabilities */
         UserRuntimeCapabilities: {
             /**
-             * Curated Memory
-             * @default false
-             */
-            curated_memory: boolean;
-            /**
              * Dream Profile
              * @default false
              */
             dream_profile: boolean;
+            /**
+             * Financial Missions
+             * @default false
+             */
+            financial_missions: boolean;
         };
         /** ValidationError */
         ValidationError: {
@@ -14601,14 +14672,6 @@ export interface components {
              * @default ROUND_HALF_EVEN
              */
             rounding_mode: string;
-        };
-        /**
-         * CategoryUndoDeleteRequest
-         * @description An opaque server-owned category removal receipt.
-         */
-        CategoryUndoDeleteRequest: {
-            /** Undo Token */
-            undo_token: string;
         };
     };
     responses: never;
@@ -14688,6 +14751,75 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AIResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_chat_suggestions_chat_suggestions_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatSuggestionsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    consume_chat_suggestion_chat_suggestions_consumed_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Vestry-User"?: string | null;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConsumedPromptRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -15081,11 +15213,12 @@ export interface operations {
             };
         };
     };
-    list_curated_memory_memory_curated_get: {
+    list_memory_files_memory_files_get: {
         parameters: {
             query?: {
-                memory_type?: string | null;
-                limit?: number;
+                path?: string | null;
+                cursor?: string | null;
+                max_results?: number;
             };
             header?: {
                 authorization?: string | null;
@@ -15103,7 +15236,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CuratedMemoryListResponse"];
+                    "application/json": components["schemas"]["ListOutput"];
                 };
             };
             /** @description Validation Error */
@@ -15117,7 +15250,123 @@ export interface operations {
             };
         };
     };
-    create_curated_memory_memory_curated_post: {
+    read_memory_file_memory_file_get: {
+        parameters: {
+            query: {
+                path: string;
+                line_offset?: number | null;
+                max_lines?: number | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryFileResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    memory_status_memory_status_get: {
+        parameters: {
+            query?: {
+                min_consolidated_threads?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_memory_mode_memory_threads__thread_id__mode_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Vestry-User"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                thread_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemoryModeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_memories_memory_reset_post: {
         parameters: {
             query?: never;
             header?: {
@@ -15129,11 +15378,7 @@ export interface operations {
                 vestry_session?: string | null;
             };
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateCuratedRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -15141,7 +15386,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CreateCuratedResponse"];
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -15367,86 +15614,6 @@ export interface operations {
             };
         };
     };
-    delete_curated_memory_memory_curated__memory_id__delete: {
-        parameters: {
-            query?: {
-                force?: boolean;
-            };
-            header?: {
-                "X-Vestry-User"?: string | null;
-                authorization?: string | null;
-            };
-            path: {
-                memory_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    edit_curated_memory_memory_curated__memory_id__patch: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-Vestry-User"?: string | null;
-                authorization?: string | null;
-            };
-            path: {
-                memory_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["EditCuratedRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EditCuratedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     admin_login_admin_auth_login_post: {
         parameters: {
             query?: never;
@@ -15632,236 +15799,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DiagMonthResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    admin_list_curated_memory_admin_memory_curated_get: {
-        parameters: {
-            query?: {
-                user_id?: string | null;
-                memory_type?: string | null;
-                limit?: number;
-            };
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_admin_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CuratedMemoryListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    admin_create_curated_memory_admin_memory_curated_post: {
-        parameters: {
-            query?: {
-                user_id?: string | null;
-            };
-            header?: {
-                authorization?: string | null;
-                "X-Vestry-Admin"?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_admin_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateCuratedRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CreateCuratedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    admin_delete_curated_memory_admin_memory_curated__memory_id__delete: {
-        parameters: {
-            query?: {
-                user_id?: string | null;
-                force?: boolean;
-            };
-            header?: {
-                authorization?: string | null;
-                "X-Vestry-Admin"?: string | null;
-            };
-            path: {
-                memory_id: string;
-            };
-            cookie?: {
-                vestry_admin_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    admin_edit_curated_memory_admin_memory_curated__memory_id__patch: {
-        parameters: {
-            query?: {
-                user_id?: string | null;
-            };
-            header?: {
-                authorization?: string | null;
-                "X-Vestry-Admin"?: string | null;
-            };
-            path: {
-                memory_id: string;
-            };
-            cookie?: {
-                vestry_admin_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["EditCuratedRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EditCuratedResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    admin_list_curated_users_admin_memory_users_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_admin_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CuratedMemoryUsersResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    admin_curated_memory_history_admin_memory_curated__memory_id__history_get: {
-        parameters: {
-            query?: {
-                user_id?: string | null;
-            };
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                memory_id: string;
-            };
-            cookie?: {
-                vestry_admin_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SupersedeChainResponse"];
                 };
             };
             /** @description Validation Error */
@@ -16466,6 +16403,45 @@ export interface operations {
             };
         };
     };
+    preview_account_reconciliation_accounts__account_id__reconciliations_preview_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                account_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TargetBalancePreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TargetBalancePreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     reconcile_account_target_balance_accounts__account_id__reconciliations_target_balance_post: {
         parameters: {
             query?: never;
@@ -16567,6 +16543,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReconciliationRecordResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    account_activity_summary_accounts__account_id__activity_summary_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                account_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountActivitySummaryResponse"];
                 };
             };
             /** @description Validation Error */
@@ -16743,6 +16754,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreditCardStatementResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_credit_card_payment_accounts__account_id__statements__statement_id__payment_preview_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                account_id: string;
+                statement_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreditCardStatementPaymentPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreditCardStatementPaymentPreviewResponse"];
                 };
             };
             /** @description Validation Error */
@@ -17270,6 +17321,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CategoryBulkDeleteResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_delete_category_categories_undo_delete_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CategoryUndoDeleteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CategoryDeleteResponse"];
                 };
             };
             /** @description Validation Error */
@@ -22696,43 +22784,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccessRequestListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    undo_delete_category_categories_undo_delete_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CategoryUndoDeleteRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CategoryDeleteResponse"];
                 };
             };
             /** @description Validation Error */

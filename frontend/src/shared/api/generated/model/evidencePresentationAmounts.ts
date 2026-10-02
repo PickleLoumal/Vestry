@@ -6,11 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type ListCuratedMemoryMemoryCuratedGetParams = {
-  memory_type?: string | null
-  /**
-   * @minimum 1
-   * @maximum 500
-   */
-  limit?: number
-}
+export type EvidencePresentationAmounts = { [key: string]: string }
