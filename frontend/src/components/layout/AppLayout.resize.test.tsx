@@ -286,7 +286,7 @@ describe('AppLayout sidebar resize', () => {
     expect(screen.getByTestId('app-layout-spend-toolbar')).not.toHaveClass('electron-no-drag')
   })
 
-  it('keeps new chat tabs distinct, switchable, and closable', () => {
+  it('keeps new chat tabs distinct, switchable, and closable', async () => {
     const { container } = render(
       <MemoryRouter initialEntries={['/quant']}>
         <Routes>
