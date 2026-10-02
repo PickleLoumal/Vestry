@@ -346,6 +346,21 @@ def _project_model_evidence(output: dict[str, Any]) -> dict[str, Any]:
                 cell[name] = item[name]
         if metadata.get("url"):
             cell["url"] = metadata["url"]
+        for name in (
+            "account_id",
+            "account_type",
+            "liquidity_class",
+            "debt_class",
+            "included_in_liquid_assets",
+            "included_in_cash_assets",
+        ):
+            if metadata.get(name) is not None:
+                cell[name] = metadata[name]
+        scope = output.get("query_scope")
+        if isinstance(scope, dict):
+            for name in ("ledger_id", "entity_scope"):
+                if name in cell and cell[name] == scope.get(name):
+                    cell.pop(name)
         cells.append(cell)
     return {**output, "evidence": cells}
 
@@ -407,7 +422,7 @@ def project_model_output(output: Any, model_view: str) -> Any:
     if availability is not None:
         projected["availability"] = availability
     # Observation metadata must survive both live projection and history replay.
-    for key in ("retrieved_at", "source_issues"):
+    for key in ("query_scope", "retrieved_at", "source_issues"):
         if key in output:
             projected[key] = output[key]
     claim_constraints = output.get("claim_constraints")

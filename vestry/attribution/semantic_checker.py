@@ -67,7 +67,7 @@ SEMANTIC_CHECKER_SYSTEM_PROMPT: Final[str] = get_prompt(
 class LLMSemanticChecker:
     """Model-routed semantic checker used only by ``ShadowEvaluationRunner``."""
 
-    version = "claim-evidence-llm-v1"
+    version = "claim-evidence-llm-v2"
 
     def __init__(
         self,
@@ -76,7 +76,7 @@ class LLMSemanticChecker:
         client_resolver: Callable[[], tuple[Any, str]] | None = None,
         enabled_resolver: Callable[[], bool] | None = None,
         response_text_extractor: Callable[[Any], str] | None = None,
-        max_output_tokens: int = 768,
+        max_output_tokens: int | None = None,
     ) -> None:
         self._provider_registry = provider_registry
         self._client_resolver = client_resolver or self._resolve_client
@@ -114,7 +114,11 @@ class LLMSemanticChecker:
             ],
             stream=False,
             temperature=0.0,
-            max_output_tokens=self._max_output_tokens,
+            **(
+                {"max_output_tokens": self._max_output_tokens}
+                if self._max_output_tokens is not None
+                else {}
+            ),
             text={"format": {"type": "json_schema", **_SEMANTIC_CHECK_SCHEMA}},
             metadata={
                 "usage_scenario": "attribution_evaluator",

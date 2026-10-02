@@ -13,11 +13,8 @@ from vestry.attribution.source_snapshot import (
     ToolResultSnapshot,
     persist_tool_result_snapshot_with_retry,
 )
-from vestry.infrastructure.rag.memory import MemoryService
-from vestry.infrastructure.rag.models import Interaction
-from vestry.runtime.retrieval.provenance import (
-    interaction_to_retrieved_item,
-)
+from vestry.infrastructure.runtime_store.store import RuntimeStore
+from vestry.infrastructure.runtime_store.models import Interaction
 
 
 def _attributed_answer():
@@ -96,7 +93,7 @@ def test_non_chat_interaction_may_omit_an_answer() -> None:
 def test_persisted_json_wire_round_trips_through_strict_attribution_models() -> None:
     answer = _attributed_answer()
 
-    restored = MemoryService._attributed_answer_from_jsonb(
+    restored = RuntimeStore._attributed_answer_from_jsonb(
         document_value=answer.document.model_dump_json(),
         attribution_value=answer.attribution.model_dump_json(),
     )
@@ -124,22 +121,6 @@ def test_history_projection_exposes_only_the_typed_answer_contract() -> None:
     assert "stream_version" not in row
 
 
-def test_retrieval_uses_canonical_document_plain_text() -> None:
-    answer = _attributed_answer()
-    interaction = Interaction(
-        **_interaction_kwargs(),
-        document=answer.document,
-        attribution=answer.attribution,
-    )
-
-    retrieved = interaction_to_retrieved_item(
-        interaction,
-        item_kind="session_interaction",
-    )
-
-    assert retrieved.content == "Cash flow remains stable."
-    assert retrieved.provenance.locator is not None
-    assert retrieved.provenance.locator.path == "document.plain_text"
 
 
 def _tool_result_snapshot() -> ToolResultSnapshot:

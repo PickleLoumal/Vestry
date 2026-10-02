@@ -27,17 +27,11 @@ from vestry.runtime.loop.models import (
     TurnExecutionContext,
     TurnRequest,
 )
-from vestry.runtime.loop.source_evidence import current_turn_evidence_sources
 from vestry.runtime.providers.contracts import (
     ProviderCapabilities,
     ProviderClientProtocol,
     ProviderName,
     ResolvedProvider,
-)
-from vestry.runtime.retrieval.types import (
-    RetrievalState,
-    SelectedContext,
-    SelectedContextItem,
 )
 
 
@@ -78,7 +72,6 @@ def _context(
     run_id: str,
     *,
     client: ProviderClientProtocol | None = None,
-    retrieval: RetrievalState | None = None,
     query: str = "Check the answer",
     automation_id: str | None = None,
 ) -> TurnExecutionContext:
@@ -103,7 +96,6 @@ def _context(
             ),
         ),
         emitter=RunEventEmitter(run_id=run_id),
-        retrieval=retrieval,
     )
 
 
@@ -154,53 +146,6 @@ def test_validation_issue_merge_preserves_sentence_citation_links() -> None:
     assert updated.attribution.issues == issues
 
 
-def test_retrieved_profile_quantities_become_current_turn_evidence() -> None:
-    retrieval = RetrievalState(
-        selected_context=SelectedContext(
-            query="project monthly spending",
-            sources=("memory",),
-            items=(
-                SelectedContextItem(
-                    item_id="dream-profile",
-                    source="memory",
-                    item_kind="dream_financial_profile",
-                    title="Dream financial profile",
-                    content="月度预算为 16,000 HKD, 目标储蓄率为 30%。",
-                    provenance_id="prov-dream-profile",
-                ),
-            ),
-        ),
-        retrieved_item_count=1,
-        selected_item_count=1,
-    )
-    context = _context("run-profile-quantity", retrieval=retrieval)
-
-    profile_sources = current_turn_evidence_sources(
-        query=context.request.query,
-        reporting_currency=None,
-        ledger_id=None,
-        retrieval_state=context.retrieval,
-        automation_trigger_evidence=(),
-    )
-
-    assert len(profile_sources) == 1
-    profile = profile_sources[0]
-    drafts = profile.drafts
-    assert profile.call_id == "prov-dream-profile"
-    assert profile.tool_name == "dream_profile_context"
-    assert [draft.quantity.dimension for draft in drafts] == [
-        "currency",
-        "percentage",
-    ]
-    assert [draft.quantity.semantic_role for draft in drafts] == [
-        "observation",
-        "policy_threshold",
-    ]
-    assert drafts[0].quantity.decimal_value == Decimal("16000")
-    assert drafts[0].metadata["source_title"] == "Dream financial profile"
-    assert drafts[1].metadata["source_quote"] == "目标储蓄率为 30%"
-
-
 @pytest.mark.asyncio
 async def test_answer_verifier_delivers_a_flagged_answer_without_emitting() -> None:
     context = _context("run-flagged-attribution")
@@ -247,7 +192,7 @@ async def test_answer_verifier_compiles_publication_independently_from_body() ->
         attribution_snapshot=snapshot,
         automation_finalization=AutomationFinalizationDraft(
             title="Cash runway improved",
-            summary="Lower discretionary spending extended the available runway.",
+            summary="Lower spending extended the available runway by 3 months.",
             body_markdown="The full report starts with operational context.",
         ),
     )
@@ -260,7 +205,7 @@ async def test_answer_verifier_compiles_publication_independently_from_body() ->
     assert result.publication is not None
     assert result.publication.title == "Cash runway improved"
     assert result.publication.summary == (
-        "Lower discretionary spending extended the available runway."
+        "Lower spending extended the available runway by 3 months."
     )
     assert result.publication.title_document.document_id == (
         "run-independent-publication:publication:title"
@@ -486,8 +431,8 @@ async def test_answer_verifier_removes_internal_formula_metadata_from_user_text(
     )
     agent = AgentOutcome(
         draft_markdown=(
-            "其中健身房月费与 App 订阅等固定月初扣款合计 [value:v4]"
-            "（其中健身房月费 [value:v1]，"  # noqa: RUF001
+            "其中健身房月费与 App 订阅等固定月初扣款合计 [HKD 152.64](value:v4)"
+            "（其中健身房月费 [HKD 100.00](value:v1)，"  # noqa: RUF001
             "通过 `quant_get_cashflow` 叠加 v1+v2+v3），叠加机场交通。"  # noqa: RUF001
         ),
         draft_visibility="user",
@@ -563,9 +508,7 @@ async def test_answer_verifier_removes_failed_tool_name_without_evidence() -> No
 
 
 @pytest.mark.asyncio
-async def test_answer_verifier_withholds_detached_values_without_legacy_binding() -> (
-    None
-):
+async def test_answer_verifier_does_not_bind_value_slots_to_preceding_prose() -> None:
     context = _context("run-detached-value-reconciliation")
     run = AttributionRun.open(
         run_id=context.request.run_id,
@@ -620,24 +563,25 @@ async def test_answer_verifier_withholds_detached_values_without_legacy_binding(
     ]
     assert result.record.status == "flagged"
     assert result.answer.document.plain_text == (
-        "本周总支出 897.50 HKD，比上周同期的 5,185.19 HKD 低。"  # noqa: RUF001
+        "本周总支出 897.50 HKD，比上周同期的 5,185.19 HKD 低。\n\n"  # noqa: RUF001
+        "HKD 897.50\n\nHKD 5,185.19"
     )
-    assert len(result.answer.document.blocks) == 1
-    assert evidence_values == []
-    assert result.answer.attribution.evidence == ()
-    assert result.record.checked_mention_count == 0
+    assert len(result.answer.document.blocks) == 3
+    assert len(evidence_values) == 2
+    first_claim = result.answer.attribution.claims[0]
+    assert not any(
+        edge.claim_id == first_claim.claim_id
+        for edge in result.answer.attribution.edges
+    )
+    assert result.record.checked_mention_count == 2
     assert {issue.code for issue in result.answer.attribution.issues} == {
         "BARE_QUANTITY",
-        "LEGACY_VALUE_MARKER",
-        "DETACHED_CITATION_MARKER",
         "UNCITED_VERIFIABLE_CLAIM",
     }
 
 
 @pytest.mark.asyncio
-async def test_answer_verifier_withholds_detached_signed_value_without_guessing() -> (
-    None
-):
+async def test_answer_verifier_does_not_repair_sign_from_another_value_slot() -> None:
     context = _context("run-detached-signed-value")
     run = AttributionRun.open(
         run_id=context.request.run_id,
@@ -672,13 +616,15 @@ async def test_answer_verifier_withholds_detached_signed_value_without_guessing(
     result = await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
 
     assert result.record.status == "flagged"
-    assert result.answer.document.plain_text == "支出下降 82.69%。"
-    assert len(result.answer.document.blocks) == 1
-    assert result.answer.attribution.evidence == ()
+    assert result.answer.document.plain_text == "支出下降 82.69%。\n\n-82.69%"
+    assert len(result.answer.document.blocks) == 2
+    first_claim = result.answer.attribution.claims[0]
+    assert not any(
+        edge.claim_id == first_claim.claim_id
+        for edge in result.answer.attribution.edges
+    )
     assert {issue.code for issue in result.answer.attribution.issues} == {
         "BARE_QUANTITY",
-        "LEGACY_VALUE_MARKER",
-        "DETACHED_CITATION_MARKER",
         "UNCITED_VERIFIABLE_CLAIM",
     }
 
@@ -777,7 +723,8 @@ async def test_answer_verifier_unwraps_evidence_table_from_code_fence() -> None:
     )
     agent = AgentOutcome(
         draft_markdown=(
-            "```text\n| 类别 | 金额 |\n| --- | --- |\n| 餐饮 | [value:v1] |\n```"
+            "```text\n| 类别 | 金额 |\n| --- | --- |\n"
+            "| 餐饮 | [HKD 28,479.19](value:v1) |\n```"
         ),
         draft_visibility="user",
         final_response_identity=_final_identity(),
@@ -974,7 +921,10 @@ async def test_answer_verifier_does_not_infer_contextual_omitted_value() -> None
         query="严格走 evidence citation 链路，金额不能使用占位符。",  # noqa: RUF001
     )
     agent = AgentOutcome(
-        draft_markdown="Kiona Birdie 晚餐金额为…。",
+        draft_markdown=(
+            f"Confirmed amount: [value:{handle.alias}], other…context.\n\n"
+            "Kiona Birdie 晚餐金额为…。"
+        ),
         draft_visibility="user",
         final_response_identity=_final_identity(),
         attribution_snapshot=attribution_run.freeze(),
@@ -984,10 +934,18 @@ async def test_answer_verifier_does_not_infer_contextual_omitted_value() -> None
 
     assert client.calls == []
     assert result.record.status == "flagged"
-    assert result.answer.document.plain_text == "Kiona Birdie 晚餐金额为…。"
-    assert "OMITTED_EXACT_VALUE_PLACEHOLDER" in {
-        issue.code for issue in result.answer.attribution.issues
-    }
+    assert result.answer.document.plain_text == (
+        "Confirmed amount: HKD 1,000.00, other…context.\n\nKiona Birdie 晚餐金额为…。"
+    )
+    claims = {claim.claim_id: claim for claim in result.answer.attribution.claims}
+    omissions = [
+        issue
+        for issue in result.answer.attribution.issues
+        if issue.code == "OMITTED_EXACT_VALUE_PLACEHOLDER"
+    ]
+    assert len(omissions) == 1
+    assert claims[omissions[0].claim_id].claim_text == "Kiona Birdie 晚餐金额为…。"
+    assert result.record.checked_mention_count == 1
 
 
 @pytest.mark.asyncio
@@ -1062,6 +1020,9 @@ async def test_answer_verifier_flags_unmarked_scoped_budget_values() -> None:
     assert result.answer.document.plain_text == agent.draft_markdown
     assert result.record.checked_mention_count == 0
     assert len(result.answer.attribution.evidence) == 0
-    assert [issue.code for issue in result.answer.attribution.issues] == [
-        "BARE_QUANTITY"
-    ] * 3
+    assert sorted(issue.code for issue in result.answer.attribution.issues) == [
+        "BARE_QUANTITY",
+        "BARE_QUANTITY",
+        "BARE_QUANTITY",
+        "UNCITED_VERIFIABLE_CLAIM",
+    ]

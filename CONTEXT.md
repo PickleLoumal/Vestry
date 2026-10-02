@@ -119,8 +119,11 @@ dependencies, or Generation-time proof identity. A later Attributed tool run
 may expose a synthesis alias for that same evidence, but the alias is only a
 model-facing handle and does not create a new evidence record or proof.
 
-Tool projections share one evidence cell contract: `ref`, `value`, and
-`citation_marker`, plus `value_marker` and `formula_ref` for typed quantities.
+Tool projections share one evidence cell contract: a qualitative item has
+`ref`, `value`, and `citation_marker`; a typed quantity has `ref`, `value_marker`,
+`formula_value`, and its canonical quantity identity. Quantitative cells do not
+repeat a separate citation marker or formula alias. Published analysis outputs
+use these same references; command-local recipe keys do not become public aliases.
 This applies to full, analysis, evidence-only, and producer-specific views.
 There is no per-tool duplicate catalog message. The initial/compacted catalog
 projects only the selected working set; `ResponsesLoopState` v13 persists its
@@ -173,6 +176,20 @@ constants describe their provenance, not an observation period for the result.
 Income, expense, and net-flow observations may therefore have distinct metric
 IDs while sharing one cash-flow amount measure when a producer explicitly
 derives their difference.
+
+Source arithmetic retains exact Decimal values; formatting is applied only at
+presentation. Explicit value references are checked against the source at the
+authored decimal precision, not against an enumeration of display presets.
+Publication retains the source's canonical display and identity. This check never
+selects a reference for an unbound number or accepts conflicting units or signs.
+
+The shared formula inference uses exact calendar bounds to average complete
+period totals and exact rational scaling for year/month and week/day rates.
+Month/day conversion has no fixed factor. An output cadence or a compatible
+additive operand supplies the target cadence; the arithmetic must contain its
+actual conversion factor. Unspecified units in raw user text may be constrained
+by authored arithmetic and the output identity, including the output unit.
+Structured producer identities are complete and are not reinterpreted as text.
 
 Formula scope composition is deterministic and owned by the attribution Module.
 Callers provide evidence references and typed constants, with no model-authored
@@ -230,6 +247,10 @@ separately anchored claims remains valid and creates two distinct mentions.
 Deterministic quantity binding is the finalization step that resolves a Model
 evidence reference to one canonical evidence value marker. Reference resolution
 is the only live identity path, whether or not the draft contains markers.
+An explicit value link may omit its unit or frequency: its reference already
+selects that identity, and publication renders the complete canonical value.
+An authored conflicting unit, frequency, sign or number remains unbound; this
+does not permit binding ordinary unreferenced numbers by equality.
 Provider-written quantities remain visible and unbound with claim-local flags;
 the runtime never guesses a binding from an equal number. Narrative source
 citations select evidence but remain semantically unverified on the hot path.

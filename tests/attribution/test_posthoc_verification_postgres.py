@@ -22,8 +22,8 @@ from vestry.attribution.contracts import (
 )
 from vestry.attribution.source_snapshot import ToolResultProofRef, ToolResultSnapshot
 from vestry.attribution.tool_evidence import tool_result_payload_hash
-from vestry.infrastructure.rag.memory import MemoryService
-from vestry.infrastructure.rag.models import Interaction
+from vestry.infrastructure.runtime_store.store import RuntimeStore
+from vestry.infrastructure.runtime_store.models import Interaction
 
 
 def _database_dsn(dsn: str, database: str) -> str:
@@ -61,13 +61,11 @@ async def test_postgres_resolves_cross_turn_proof_with_owner_isolation() -> None
 
     database = f"vestry_posthoc_proof_{uuid.uuid4().hex}"
     admin = await asyncpg.connect(admin_dsn, timeout=5.0)
-    memory: MemoryService | None = None
+    memory: RuntimeStore | None = None
     try:
         await admin.execute(f'CREATE DATABASE "{database}" TEMPLATE template0')
-        memory = MemoryService(
+        memory = RuntimeStore(
             dsn=_database_dsn(admin_dsn, database),
-            use_voyage_embeddings=False,
-            use_tiered_memory=False,
         )
         await memory.initialize()
         async with memory._pool.acquire() as conn:  # type: ignore[union-attr]

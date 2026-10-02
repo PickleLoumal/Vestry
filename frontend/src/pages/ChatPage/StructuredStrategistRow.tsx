@@ -29,7 +29,11 @@ import {
   ThumbsUpIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import type { AnswerBlock } from '@vestry/runtime-contracts'
+import {
+  type AnswerBlock,
+  attributedAnswerDisplayText,
+  evidenceDisplayValue,
+} from '@vestry/runtime-contracts'
 import {
   type ReactElement,
   type ReactNode,
@@ -41,6 +45,7 @@ import {
   useState,
 } from 'react'
 import { toast } from 'sonner'
+import { Link } from 'react-router'
 import { ASK_USER_QUESTION_TOOL_NAME } from './AskQuestionCard'
 import { RunActivityTimeline } from './RunActivityTimeline'
 import type { RunTimelineRenderContext } from './RunActivityTimeline'
@@ -507,14 +512,27 @@ const ToolPermissionSection = ({
   )
 }
 
-const SourcesGroup = ({ sourceUrls }: { sourceUrls: string[] }) => {
-  if (sourceUrls.length === 0) {
+const SourcesGroup = ({
+  sourceUrls,
+  memoryCitation,
+}: { sourceUrls: string[]; memoryCitation?: ChatMessage['memoryCitation'] }) => {
+  const threads = memoryCitation?.rollout_ids ?? []
+  if (sourceUrls.length === 0 && threads.length === 0) {
     return null
   }
 
   return (
     <div className="ml-1 flex items-center gap-2 border-l border-zinc-200 pl-2">
       <span className="shrink-0 text-[11px] text-zinc-500">Sources</span>
+      {threads.map((thread, index) => (
+        <Link
+          key={thread}
+          to={`/chat?session=${encodeURIComponent(thread)}`}
+          className="text-[11px] text-zinc-500 underline underline-offset-2"
+        >
+          Past conversation{threads.length > 1 ? ` ${index + 1}` : ''}
+        </Link>
+      ))}
       <div className="flex items-center -space-x-1.5">
         {sourceUrls.slice(0, 5).map((url, index) => {
           const domain = getDomain(url)
@@ -766,8 +784,10 @@ const MessageFooterToolbar = ({
   const canVerify = !!msg.interactionId && hasPostHocVerifiableNumericEvidence(msg.attribution)
 
   const textToCopy = useMemo(() => {
-    return msg.document?.plain_text.trim() ?? msg.content.trim()
-  }, [msg.content, msg.document])
+    return msg.document && msg.attribution
+      ? attributedAnswerDisplayText({ document: msg.document, attribution: msg.attribution }).trim()
+      : msg.content.trim()
+  }, [msg.content, msg.document, msg.attribution])
 
   const [copyIconState, setCopyIconState] = useState<'a' | 'b'>('a')
   const copyRevertTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -908,7 +928,7 @@ const MessageFooterToolbar = ({
           onVerify={onVerifyCitations}
         />
 
-        <SourcesGroup sourceUrls={sourceUrls} />
+        <SourcesGroup sourceUrls={sourceUrls} memoryCitation={msg.memoryCitation} />
       </div>
     </TooltipProvider>
   )
@@ -965,7 +985,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
         1,
         ...(msg.attribution?.evidence ?? [])
           .filter((evidence) => evidence.quantity !== null)
-          .map((evidence) => Array.from(evidence.display_value).length)
+          .map((evidence) => Array.from(evidenceDisplayValue(evidence)).length)
       ),
     [msg.attribution?.evidence]
   )

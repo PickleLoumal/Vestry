@@ -14,7 +14,9 @@ _CURRENCY = (
 _NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
 _MAGNITUDE = r"(?:[kKmM](?![A-Za-z])|万|萬)"
 _SUFFIX = (
-    r"%|(?:months?|years?|days?|weeks?|transactions?|records?|items?|entry|entries|"
+    r"percentage points?(?![A-Za-z])|pp(?![A-Za-z])|"
+    r"个百分点|個百分點|百分点|百分點|%|(?:months?|years?|days?|weeks?|"
+    r"transactions?|records?|items?|entry|entries|"
     r"payments?|invoices?|charges?|orders?|accounts?)(?![A-Za-z])|"
     r"个月|個月|年|天|周|週|笔|筆|项|項|个|個|次|条|條|户|戶|张|張"
 )
@@ -23,7 +25,7 @@ _VISIBLE_QUANTITY_RE = re.compile(
     # space (for example, ``预算16000``). Block ASCII identifier fragments,
     # while allowing an adjacent CJK label.
     rf"(?<![A-Za-z0-9_.])(?P<currency>(?:{_CURRENCY}))?\s*"
-    rf"(?P<sign>[-−])?(?P<number>{_NUMBER})\s*"  # noqa: RUF001
+    rf"(?P<sign>[+−-])?(?P<number>{_NUMBER})\s*"  # noqa: RUF001
     rf"(?P<magnitude>(?:{_MAGNITUDE}))?\s*"
     rf"(?:(?P<suffix>(?:{_SUFFIX}))"
     rf"|(?P<currency_after>(?:{_CURRENCY})(?![A-Za-z])))?",
@@ -63,16 +65,25 @@ _CJK_CALENDAR_TOKEN_RE = re.compile(
     r"|(?:19|20)\d{2}\s*年?\s*Q[1-4]"
     r"|Q[1-4]\s*(?:季度)?"
     r"|第?\s*[一二三四1-4]\s*季度"
-    r"|(?:1[0-2]|0?[1-9])\s*月(?!个|個)"
+    r"|(?:(?:19|20)\d{2}\s*年\s*)?(?:1[0-2]|0?[1-9])\s*"
+    r"(?:月?\s*(?:至|到|、|和|及|[-\u2013\u2014])\s*(?:1[0-2]|0?[1-9])\s*)*月(?!个|個)"
     r"(?:\s*(?:0?[1-9]|[12]\d|3[01])\s*"
     r"(?:[日号號])?"
     r"(?:\s*(?:至|到|[-\u2013\u2014])\s*"
+    r"(?:(?:1[0-2]|0?[1-9])\s*月\s*)?"
     r"(?:0?[1-9]|[12]\d|3[01])\s*[日号號]?)?"
     r")?"
     r")(?!\d)",
     re.IGNORECASE,
 )
 _CLOCK = r"(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?"
+_UUID_TOKEN_RE = re.compile(
+    r"(?<![\w-])[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(?![\w-])"
+)
+_ORDINAL_TOKEN_RE = re.compile(
+    r"第\s*\d+(?:\s*(?:至|到|、|和|及|[-\u2013\u2014])\s*\d+)*"
+    r"\s*(?:步|项|項|条|條|章|节|節)"
+)
 _CLOCK_TOKEN_RE = re.compile(
     rf"(?<![\d:])(?:\d{{4}}-\d{{2}}-\d{{2}}[ T]{_CLOCK}"
     rf"|{_CLOCK}\s*(?:至|到|[-\u2013\u2014])\s*{_CLOCK})(?![\d:])"
@@ -85,11 +96,23 @@ _CARD_LAST4_TOKEN_RE = re.compile(
     re.IGNORECASE,
 )
 _UNIT_ALIASES = {
+    "scalar": "1",
     "%": "percent",
     "percent": "percent",
     "pct": "percent",
+    "percentage": "percent",
+    "pp": "percentage_point",
+    "percentage_point": "percentage_point",
+    "percentage_points": "percentage_point",
+    "percentage point": "percentage_point",
+    "percentage points": "percentage_point",
+    "个百分点": "percentage_point",
+    "個百分點": "percentage_point",
+    "百分点": "percentage_point",
+    "百分點": "percentage_point",
     "month": "month",
     "months": "month",
+    "月": "month",
     "个月": "month",
     "個月": "month",
     "year": "year",
@@ -178,6 +201,8 @@ def parse_visible_quantities(text: str) -> tuple[ParsedVisibleQuantity, ...]:
             _CJK_CALENDAR_TOKEN_RE,
             _CLOCK_TOKEN_RE,
             _CARD_LAST4_TOKEN_RE,
+            _ORDINAL_TOKEN_RE,
+            _UUID_TOKEN_RE,
         )
         for match in pattern.finditer(text)
     )
@@ -195,7 +220,7 @@ def parse_visible_quantities(text: str) -> tuple[ParsedVisibleQuantity, ...]:
             value = Decimal(number_text)
         except InvalidOperation:
             continue
-        if match.group("sign"):
+        if match.group("sign") in {"-", "−"}:  # noqa: RUF001
             value = -value
         magnitude = match.group("magnitude")
         scale = {

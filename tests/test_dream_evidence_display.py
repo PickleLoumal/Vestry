@@ -78,7 +78,7 @@ def test_dream_snapshot_evidence_formats_currency_percent_and_months() -> None:
     )
 
     net_worth = _by_locator(observations, "sections.net_worth.value.net_worth")
-    assert net_worth.display_value == "HKD 101,887.20"
+    assert net_worth.display_value == "101,887.20 HKD"
     assert net_worth.numeric_value == Decimal("101887.19780025302")
 
     allocation = _by_locator(observations, "allocation_pct")
@@ -101,10 +101,10 @@ def test_dream_snapshot_evidence_formats_currency_percent_and_months() -> None:
     assert window_months.display_value == "3"
 
     spent = _by_locator(observations, "spent_amount")
-    assert spent.display_value == "HKD 3,248.12"
+    assert spent.display_value == "3,248.12 HKD"
 
 
-def test_dream_display_rounding_matches_attribution_half_even_policy() -> None:
+def test_dream_display_uses_currency_half_up_and_duration_half_even() -> None:
     observations = extract_dream_snapshot_evidence(
         {
             "snapshot_id": "snap-rounding",
@@ -127,7 +127,7 @@ def test_dream_display_rounding_matches_attribution_half_even_policy() -> None:
     )
 
     net_worth = _by_locator(observations, "sections.net_worth.value.net_worth")
-    assert net_worth.display_value == "HKD 1.00"
+    assert net_worth.display_value == "1.01 HKD"
     draft = observation_to_evidence(
         net_worth,
         source_revision="dream-rounding-v1",
@@ -135,8 +135,8 @@ def test_dream_display_rounding_matches_attribution_half_even_policy() -> None:
     assert draft.quantity is not None
     assert draft.quantity.decimal_value == Decimal("1.005")
     assert len(draft.presentations) == 1
-    assert draft.presentations[0].display_decimal == Decimal("1.00")
-    assert draft.presentations[0].rounding_mode == "ROUND_HALF_EVEN"
+    assert draft.presentations[0].display_decimal == Decimal("1.01")
+    assert draft.presentations[0].rounding_mode == "ROUND_HALF_UP"
 
     drafts = observations_to_evidence(
         observations,
@@ -174,8 +174,12 @@ def test_large_finite_decimal_does_not_abort_dream_evidence_extraction() -> None
     large = _by_locator(observations, "sections.net_worth.value.net_worth")
     following = _by_locator(observations, "sections.net_worth.value.liquid_assets")
     assert large.numeric_value == large_value
-    assert large.display_value == "HKD 1E+1000"
-    assert following.display_value == "HKD 2.00"
+    assert large.display_value.endswith(".00 HKD")
+    assert (
+        Decimal(large.display_value.removesuffix(" HKD").replace(",", ""))
+        == large_value
+    )
+    assert following.display_value == "2.01 HKD"
 
     drafts = observations_to_evidence(
         observations,
@@ -218,7 +222,6 @@ def test_dream_evidence_extraction_never_silently_drops_late_sections() -> None:
 
     assert len(observations) > 120
     assert any(
-        observation.locator
-        == "context.sections.goals.value.items.0.current_amount"
+        observation.locator == "context.sections.goals.value.items.0.current_amount"
         for observation in observations
     )

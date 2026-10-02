@@ -5,14 +5,14 @@ from decimal import Decimal
 
 import pytest
 
-from vestry.attribution.compiler import AnswerAttributor
-from vestry.attribution.run import AttributionRun
 from vestry.attribution.anchors import value_anchor
+from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
 from vestry.attribution.evaluation import (
     ShadowEvaluationInput,
     build_semantic_check_requests,
 )
+from vestry.attribution.run import AttributionRun
 from vestry.attribution.semantic_checker import LLMSemanticChecker
 
 
@@ -89,6 +89,7 @@ async def test_llm_semantic_checker_returns_typed_edge_judgment() -> None:
     assert result.evidence_necessity[0].evidence_id == handle.evidence_id
     assert client.calls[0]["model"] == "judge-model"
     assert client.calls[0]["metadata"]["usage_scenario"] == "attribution_evaluator"
+    assert "max_output_tokens" not in client.calls[0]
 
 
 def test_llm_semantic_checker_exposes_dynamic_enablement() -> None:

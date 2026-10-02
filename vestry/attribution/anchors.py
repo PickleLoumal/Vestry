@@ -3,7 +3,7 @@
 Single source of truth for the authoring syntax the attribution compiler
 parses out of model/tool answer text:
 
-- inline anchors: ``[visible value](value:<alias>)`` and ``[cite:<alias>[,<alias>...]]``
+- inline anchors: ``[value:<alias>]`` and ``[cite:<alias>[,<alias>...]]``
 - block anchors:  ``[artifact:<artifact_id>]`` and ``[proposal:<group_id>]``,
   which must be the only content of their Markdown block and compile into
   ``ArtifactRefBlock`` / ``ProposalRefBlock``.
@@ -65,12 +65,12 @@ def artifact_anchor(artifact_id: str) -> str:
 
 
 def value_anchor(alias: str, display: str) -> str:
-    """Annotate exactly one visible value; escape Markdown without changing it."""
+    """Keep the authored quantity and its source identity in one Markdown link."""
     if re.fullmatch(r"[A-Za-z0-9_.-]+", alias) is None:
         raise ValueError("Invalid value annotation reference")
     if not display or "\n" in display or "\r" in display:
         raise ValueError("Value annotations require a nonempty inline display")
-    label = re.sub(r"([\\`*_\[\]<>|])", r"\\\1", display)
+    label = re.sub(r"([\\\[\]])", r"\\\1", display)
     return f"[{label}](value:{alias})"
 
 

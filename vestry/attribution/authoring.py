@@ -2,8 +2,8 @@
 
 The model selects short, run-local ``vN`` references. This module is the only
 adapter that resolves those references for canonical answer compilation.
-Streaming displays the authored annotation label; downstream attribution code
-uses immutable evidence handles and IDs.
+Streaming and final compilation resolve selected values from the same evidence;
+downstream attribution code uses immutable evidence handles and IDs.
 """
 
 from __future__ import annotations
@@ -54,14 +54,6 @@ _BARE_REFERENCE_EXPRESSION_RE = re.compile(
     r")(?![A-Za-z0-9_])"
 )
 _PRIVATE_ALIAS_RE = re.compile(r"(?<![A-Za-z0-9_])e_[a-f0-9]{20}(?![A-Za-z0-9_])")
-_PRIVATE_CALL_ID_RE = re.compile(
-    r"(?<![A-Za-z0-9_])(?:call|tool_call)_[A-Za-z0-9_-]+(?![A-Za-z0-9_])",
-    re.IGNORECASE,
-)
-_BACKTICKED_MACHINE_IDENTIFIER_RE = re.compile(
-    r"`(?P<identifier>[a-z][a-z0-9_]*_[a-z0-9_]+(?:@[0-9]+(?:\.[0-9]+)*)?)`",
-    re.IGNORECASE,
-)
 _METHOD_CONTEXT_RE = re.compile(
     r"(?:通过|使用|利用|借助|基于|由|证据|引用|输入|公式|"
     r"via\b|using\b|computed\b|calculated\b|evidence\b|"
@@ -183,23 +175,12 @@ class EvidenceAuthoringResolver:
             aliases = tuple(
                 self.canonical_alias_for_reference(ref) for ref in references
             )
-            if kind == "value":
-                # Legacy checkpoints remain readable, but a textless reference
-                # cannot authorize the compiler to insert a quantity.
-                resolved = ",".join(
-                    alias or ref for alias, ref in zip(aliases, references, strict=True)
-                )
-                return f"[value:{resolved}]"
-            known = tuple(alias for alias in aliases if alias is not None)
-            if len(known) != len(aliases):
-                issues.append(
-                    AttributionIssue(
-                        code="UNKNOWN_EVIDENCE_ALIAS",
-                        severity="warning",
-                        message="A citation could not be bound to current evidence.",
-                    )
-                )
-            return f"[cite:{','.join(known)}]" if known else ""
+            # Preserve unresolved references at their authored position. The
+            # compiler owns the enclosing claim and can flag that exact claim.
+            resolved = ",".join(
+                alias or ref for alias, ref in zip(aliases, references, strict=True)
+            )
+            return f"[{kind}:{resolved}]"
 
         normalized = VALUE_LINK_RE.sub(replace_link, raw_markdown)
         normalized = _transform_outside_value_links(
@@ -293,9 +274,11 @@ class EvidenceAuthoringResolver:
                 def _replace_alias(match: re.Match[str]) -> str:
                     nonlocal has_private_identifier, removed_reference
                     alias = match.group(0)
+                    if alias not in metadata.aliases:
+                        return alias
                     has_private_identifier = True
                     removed_reference = True
-                    return f"[cite:{alias}]" if alias in metadata.aliases else ""
+                    return f"[cite:{alias}]"
 
                 sanitized_segment = _PRIVATE_ALIAS_RE.sub(
                     _replace_alias,
@@ -315,7 +298,7 @@ class EvidenceAuthoringResolver:
                         for reference in references
                         if reference in current_references
                     )
-                    if len(known) != len(references) and not method_context:
+                    if len(known) != len(references):
                         return match.group(0)
                     has_private_identifier = True
                     removed_reference = True
@@ -334,15 +317,11 @@ class EvidenceAuthoringResolver:
                         reference_start=match.start(),
                     ):
                         return match.group(0)
-                    if reference not in current_references and not method_context:
-                        return match.group(0)
-                    if reference in current_references and not method_context:
+                    if reference not in current_references or not method_context:
                         return match.group(0)
                     has_private_identifier = True
                     removed_reference = True
-                    return (
-                        f"[cite:{reference}]" if reference in current_references else ""
-                    )
+                    return f"[cite:{reference}]"
 
                 sanitized_segment = _transform_outside_markers(
                     sanitized_segment,
@@ -352,25 +331,6 @@ class EvidenceAuthoringResolver:
                     ),
                 )
 
-                if method_context:
-                    sanitized_segment, count = _PRIVATE_CALL_ID_RE.subn(
-                        replacement,
-                        sanitized_segment,
-                    )
-                    if count:
-                        has_private_identifier = True
-                        removed_reference = True
-
-                    def _replace_machine_identifier(_match: re.Match[str]) -> str:
-                        nonlocal has_private_identifier, removed_tool_name
-                        has_private_identifier = True
-                        removed_tool_name = True
-                        return replacement
-
-                    sanitized_segment = _BACKTICKED_MACHINE_IDENTIFIER_RE.sub(
-                        _replace_machine_identifier,
-                        sanitized_segment,
-                    )
                 return sanitized_segment
 
             sanitized_clause = _transform_outside_markers(
@@ -384,6 +344,8 @@ class EvidenceAuthoringResolver:
                 tool_patterns=tool_patterns,
                 call_patterns=call_patterns,
                 method_context=method_context,
+                aliases=metadata.aliases,
+                references=current_references,
             ):
                 return None
             return _normalize_sanitized_spacing(sanitized_clause)
@@ -521,6 +483,8 @@ def _is_internal_only_clause(
     tool_patterns: tuple[re.Pattern[str], ...],
     call_patterns: tuple[re.Pattern[str], ...],
     method_context: bool,
+    aliases: frozenset[str],
+    references: frozenset[str],
 ) -> bool:
     """Classify only clauses whose remaining content is authoring plumbing."""
 
@@ -529,12 +493,25 @@ def _is_internal_only_clause(
     residue = clause
     for pattern in (*tool_patterns, *call_patterns):
         residue = pattern.sub("", residue)
-    residue = _PRIVATE_ALIAS_RE.sub("", residue)
-    residue = _BARE_REFERENCE_EXPRESSION_RE.sub("", residue)
+    residue = _PRIVATE_ALIAS_RE.sub(
+        lambda match: "" if match.group(0) in aliases else match.group(0), residue
+    )
+    residue = _BARE_REFERENCE_EXPRESSION_RE.sub(
+        lambda match: ""
+        if all(
+            ref.group("reference") in references
+            for ref in _BARE_MODEL_REFERENCE_RE.finditer(match.group("expression"))
+        )
+        else match.group(0),
+        residue,
+    )
     if method_context:
-        residue = _BARE_MODEL_REFERENCE_RE.sub("", residue)
-        residue = _PRIVATE_CALL_ID_RE.sub("", residue)
-        residue = _BACKTICKED_MACHINE_IDENTIFIER_RE.sub("", residue)
+        residue = _BARE_MODEL_REFERENCE_RE.sub(
+            lambda match: ""
+            if match.group("reference") in references
+            else match.group(0),
+            residue,
+        )
     residue = _AUTHORING_PLUMBING_RE.sub("", residue)
     residue = re.sub(
         r"[\s`*_~+\-/\\|=,:;.!?\u3001\u3002\uFF0C\uFF1B\uFF1A\uFF01\uFF1F"

@@ -50,7 +50,7 @@ QuantityDimension = Literal[
     "scalar",
     "shares",
 ]
-EvidenceSource = Literal["quant", "calc", "market", "ledger", "web", "user"]
+EvidenceSource = Literal["quant", "calc", "market", "ledger", "web", "user", "document"]
 EvidenceKind = Literal["fact", "quote", "observation", "calculation"]
 EvidenceAuthorityClass = Literal[
     "current_run_live",
@@ -307,6 +307,13 @@ class EvidenceDraft(AttributionModel):
         return self
 
 
+class EvidencePresentation(AttributionModel):
+    """Server-derived display; immutable source text and identity stay separate."""
+
+    value: str = Field(min_length=1)
+    amounts: dict[str, str] = Field(default_factory=dict)
+
+
 class EvidenceItem(AttributionModel):
     """Immutable evidence record carried by the runtime and persisted graph."""
 
@@ -329,6 +336,7 @@ class EvidenceItem(AttributionModel):
     fingerprint: str = Field(min_length=64, max_length=64)
     source_span_ids: tuple[str, ...] = Field(min_length=1)
     metadata: dict[str, Any] = Field(default_factory=dict)
+    presentation: EvidencePresentation | None = None
 
     @model_validator(mode="after")
     def validate_presentations(self) -> EvidenceItem:
@@ -341,6 +349,13 @@ class EvidenceItem(AttributionModel):
             quantity=self.quantity,
             presentations=self.presentations,
         )
+        from vestry.attribution.financial_evidence import evidence_presentation
+
+        # Presentation is a derived view, not part of the immutable source.
+        # Recompute it on read so a formatter change cannot invalidate evidence
+        # and a supplied display cache can never replace the canonical value.
+        presentation = evidence_presentation(self)
+        object.__setattr__(self, "presentation", presentation)
         return self
 
 
@@ -758,6 +773,9 @@ def _stable_attribution_graph_hash_payload(
             evidence.append(raw_item)
             continue
         item = dict(raw_item)
+        # Derived display is checked by EvidenceItem, never part of source proof.
+        # This keeps persisted graphs and verification receipts stable on replay.
+        item.pop("presentation", None)
         if item.get("source_authority") is None:
             item.pop("source_authority", None)
         if item.get("presentations") == []:

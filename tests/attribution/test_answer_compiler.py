@@ -2,16 +2,116 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+import pytest
+
 from vestry.agents.guardian import GuardianAgent
-from vestry.attribution.compiler import AnswerAttributor
-from vestry.attribution.run import AttributionRun
 from vestry.attribution.anchors import value_anchor
+from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import (
     CanonicalQuantity,
     EvidenceDerivationDraft,
     EvidenceDerivationInput,
     EvidenceDraft,
 )
+from vestry.attribution.run import AttributionRun
+from vestry.attribution.tool_evidence import (
+    EvidenceObservation,
+    observations_to_evidence,
+)
+
+
+@pytest.mark.parametrize(
+    ("label", "bound"),
+    [
+        ("-26251.830 HKD", True),
+        ("HKD -26,251.83", True),
+        ("-26,251.83 港元", True),
+        ("-26,252 HKD", True),
+        ("26,251.83 HKD", False),
+        ("-26,251.83 USD", False),
+        ("-26,251.83 HKD/月", False),
+        ("-26,251.83 HKD/year", False),
+        ("-26251.83", True),
+        ("-26,251.82 HKD", False),
+        ("-26,251.83 HKD and no risk", False),
+    ],
+)
+@pytest.mark.parametrize("per_unit", [None, "month"])
+def test_explicit_value_reference_uses_quantity_not_typography(label, bound, per_unit):
+    run = AttributionRun.open(run_id="label-quantity", session_id="label-session")
+    (handle,) = run.ingest_tool_result(
+        call_id="label-source",
+        tool_name="ledger",
+        drafts=observations_to_evidence(
+            (
+                EvidenceObservation(
+                    source="ledger",
+                    kind="metric",
+                    label="Signed target margin",
+                    display_value="-26,251.83 HKD" + ("/month" if per_unit else ""),
+                    numeric_value=Decimal("-26251.83"),
+                    unit="currency",
+                    currency="HKD",
+                    per_unit=per_unit,
+                    locator="margin",
+                    allowed_display_quantums=(Decimal("1"),),
+                ),
+            ),
+            source_revision="source-1",
+        ),
+    )
+    answer = AnswerAttributor.compile(
+        raw_markdown=f"Signed target margin: [{label}](value:{handle.alias}).",
+        evidence=run.freeze(),
+    )
+    check = GuardianAgent().validate(answer)
+    bound = bound or (per_unit == "month" and label == "-26,251.83 HKD/月")
+    assert check.checked_mention_count == int(bound)
+    assert ("VALUE_LABEL_MISMATCH" in {i.code for i in check.issues}) is not bound
+    assert answer.document.plain_text == (
+        f"Signed target margin: {handle.display_value if bound else label}."
+    )
+
+
+@pytest.mark.parametrize(
+    ("label", "bound"),
+    [
+        ("4.65%", True),
+        ("4.649%", True),
+        ("4.6%", True),
+        ("4.64%", False),
+        ("-4.65%", False),
+        ("4.65 HKD", False),
+        ("4.65%/month", False),
+    ],
+)
+def test_selected_quantity_rounding_is_not_limited_to_display_presets(label, bound):
+    run = AttributionRun.open(run_id="rounding", session_id="rounding-session")
+    (handle,) = run.ingest_tool_result(
+        call_id="share-source",
+        tool_name="ledger",
+        drafts=observations_to_evidence(
+            (
+                EvidenceObservation(
+                    source="ledger",
+                    kind="metric",
+                    label="Expense share",
+                    display_value="4.6%",
+                    numeric_value=Decimal("4.648546874194259452160592246"),
+                    unit="percent",
+                    locator="percentage",
+                ),
+            ),
+            source_revision="source-1",
+        ),
+    )
+    answer = AnswerAttributor.compile(
+        raw_markdown=f"Share: [{label}](value:{handle.alias}).",
+        evidence=run.freeze(),
+    )
+    check = GuardianAgent().validate(answer)
+    assert check.checked_mention_count == int(bound)
+    assert ("VALUE_LABEL_MISMATCH" in {i.code for i in check.issues}) is not bound
 
 
 def test_visible_annotation_preserves_each_typed_mention() -> None:
@@ -98,7 +198,7 @@ def test_repeated_exact_quantity_stays_unbound_without_its_own_annotation() -> N
         len(
             [
                 issue
-                for issue in compiled.attribution.issues
+                for issue in GuardianAgent().validate(compiled).issues
                 if issue.code == "BARE_QUANTITY"
             ]
         )
@@ -151,7 +251,7 @@ def test_count_labels_do_not_bind_unannotated_numbers() -> None:
         len(
             [
                 issue
-                for issue in compiled.attribution.issues
+                for issue in GuardianAgent().validate(compiled).issues
                 if issue.code == "BARE_QUANTITY"
             ]
         )
@@ -164,7 +264,8 @@ def test_count_labels_do_not_bind_unannotated_numbers() -> None:
         evidence=run.freeze(),
     )
     assert any(
-        issue.code == "BARE_QUANTITY" for issue in first_binding.attribution.issues
+        issue.code == "BARE_QUANTITY"
+        for issue in GuardianAgent().validate(first_binding).issues
     )
     assert first_binding.document.plain_text == "Matched transaction count: 10."
     assert first_binding.attribution.evidence == ()
@@ -210,7 +311,10 @@ def test_unitless_number_cannot_become_a_currency_annotation() -> None:
         "Dining average: HKD 4,779.92. Average attendance was 4,780 guests."
     )
     assert compiled.document.plain_text.count("HKD 4,779.92") == 1
-    assert any(issue.code == "BARE_QUANTITY" for issue in compiled.attribution.issues)
+    assert any(
+        issue.code == "BARE_QUANTITY"
+        for issue in GuardianAgent().validate(compiled).issues
+    )
 
 
 def test_ordinary_prose_cannot_reuse_an_annotation_from_another_claim() -> None:
@@ -252,7 +356,10 @@ def test_ordinary_prose_cannot_reuse_an_annotation_from_another_claim() -> None:
     assert compiled.document.plain_text == (
         "Dining monthly average: HKD 4,779.92. Acme invoice: HKD 4,779.92."
     )
-    assert any(issue.code == "BARE_QUANTITY" for issue in compiled.attribution.issues)
+    assert any(
+        issue.code == "BARE_QUANTITY"
+        for issue in GuardianAgent().validate(compiled).issues
+    )
     assert (
         sum(
             len(binding.value_mention_ids)
@@ -302,7 +409,9 @@ def test_calendar_year_in_natural_month_phrase_is_not_a_bare_quantity() -> None:
     )
 
     assert not [
-        issue for issue in compiled.attribution.issues if issue.code == "BARE_QUANTITY"
+        issue
+        for issue in GuardianAgent().validate(compiled).issues
+        if issue.code == "BARE_QUANTITY"
     ]
     assert {
         binding.evidence_id
@@ -324,7 +433,9 @@ def test_fiscal_year_and_slash_date_are_not_bare_quantities() -> None:
     )
 
     assert not [
-        issue for issue in compiled.attribution.issues if issue.code == "BARE_QUANTITY"
+        issue
+        for issue in GuardianAgent().validate(compiled).issues
+        if issue.code == "BARE_QUANTITY"
     ]
 
 
@@ -341,7 +452,9 @@ def test_spelled_out_quarter_and_year_are_not_bare_quantities() -> None:
     )
 
     assert not [
-        issue for issue in compiled.attribution.issues if issue.code == "BARE_QUANTITY"
+        issue
+        for issue in GuardianAgent().validate(compiled).issues
+        if issue.code == "BARE_QUANTITY"
     ]
 
 
@@ -385,7 +498,7 @@ def test_repeated_undeclared_rounded_currency_copies_remain_visible() -> None:
         len(
             [
                 issue
-                for issue in compiled.attribution.issues
+                for issue in GuardianAgent().validate(compiled).issues
                 if issue.code == "BARE_QUANTITY"
             ]
         )
@@ -431,7 +544,7 @@ def test_ambiguous_repeated_amount_remains_unbound() -> None:
         len(
             [
                 issue
-                for issue in compiled.attribution.issues
+                for issue in GuardianAgent().validate(compiled).issues
                 if issue.code == "BARE_QUANTITY"
             ]
         )
@@ -516,9 +629,15 @@ def test_causal_sentence_has_atomic_claims_and_one_sentence_citation() -> None:
     ]
     paragraph = compiled.document.blocks[0]
     assert [inline.type for inline in paragraph.inlines][-1] == "terminal_citation"
-    assert compiled.attribution.edges[0].relation == "supports"
-    assert compiled.attribution.assessments[0].status == "verified_direct"
-    assert compiled.attribution.assessments[1].status == "unsupported"
+    assert compiled.attribution.edges[0].relation == "insufficient"
+    assert compiled.attribution.assessments[0].status == "unverifiable"
+    assert "VALUE_BINDINGS_CHECKED" in compiled.attribution.assessments[0].reason_codes
+    # Syntax cannot establish the causal prose's meaning or truth from "比".
+    causal_assessment = compiled.attribution.assessments[1]
+    assert causal_assessment.status == "unverifiable"
+    assert causal_assessment.confidence == 0
+    assert causal_assessment.edge_ids == ()
+    assert causal_assessment.reason_codes == ("SEMANTIC_CHECK_PENDING",)
     group = compiled.attribution.citation_groups[0]
     assert group.claim_ids == tuple(
         claim.claim_id for claim in compiled.attribution.claims
@@ -660,7 +779,7 @@ def test_resolved_decimal_derivation_compiles_and_validates_as_verified() -> Non
     annotated_value_1 = value_anchor(handles[2].alias, handles[2].display_value)
     annotated_value_2 = value_anchor(handles[0].alias, handles[0].display_value)
     compiled = AnswerAttributor.compile(
-        raw_markdown=f"Net worth is {annotated_value_1}.",
+        raw_markdown=f"Net worth: {annotated_value_1}.",
         evidence=snapshot,
     )
     report = GuardianAgent().validate(compiled)
@@ -683,7 +802,9 @@ def test_resolved_decimal_derivation_compiles_and_validates_as_verified() -> Non
     )
     joint_report = GuardianAgent().validate(joint)
     assert joint.attribution.edges[0].support_mode == "derived"
-    assert joint.attribution.assessments[0].status == "verified_derived"
+    assert joint.attribution.assessments[0].status == "unverifiable"
+    assert "VALUE_BINDINGS_CHECKED" in joint.attribution.assessments[0].reason_codes
+    assert joint_report.checked_formula_count == 1
     assert joint_report.is_valid is True, joint_report.issues
 
 
@@ -794,7 +915,10 @@ def test_terminal_citations_are_prose_only_and_precede_hard_breaks() -> None:
         claim.claim_id for claim in answer.attribution.claims
     }
     assert all(inline.type != "terminal_citation" for inline in heading.inlines)
-    assert all(issue.code != "BARE_QUANTITY" for issue in answer.attribution.issues)
+    assert all(
+        issue.code != "BARE_QUANTITY"
+        for issue in GuardianAgent().validate(answer).issues
+    )
     guardian_report = GuardianAgent().validate(answer)
     assert all(issue.code != "BARE_QUANTITY" for issue in guardian_report.issues)
     paragraph_types = [inline.type for inline in paragraph.inlines]
@@ -890,6 +1014,48 @@ def test_citation_after_cjk_sentence_and_whitespace_binds_to_previous_claim() ->
     assert answer.attribution.sentence_spans[0].quote == "这是结论。"
 
 
+@pytest.mark.parametrize("separator", [" ", "\t", "\n", "  \n"])
+def test_citation_follows_last_visible_leaf_before_trailing_space(
+    separator: str,
+) -> None:
+    run = AttributionRun.open(run_id="run-trailing-space", session_id="session-a")
+    handle = run.ingest_tool_result(
+        call_id="call-balance",
+        tool_name="ledger",
+        drafts=[
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Balance",
+                display_value="HKD 10.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("10.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="ledger-v1",
+                locator="balance",
+            )
+        ],
+    )[0]
+    answer = AnswerAttributor.compile(
+        raw_markdown=(
+            f"余额 {value_anchor(handle.alias, handle.display_value)}"
+            f"{separator}[cite:{handle.alias}]"
+        ),
+        evidence=run.freeze(),
+    )
+    inlines = answer.document.blocks[0].inlines
+    span = answer.attribution.sentence_spans[0]
+    end_index = next(
+        i for i, node in enumerate(inlines) if node.node_id == span.end.leaf_id
+    )
+    assert inlines[end_index + 1].type == "terminal_citation"
+    assert span.quote == "余额 HKD 10.00"
+    assert GuardianAgent().validate(answer).is_valid is True
+
+
 def test_citation_after_hard_break_binds_before_break() -> None:
     run = AttributionRun.open(run_id="run-hard-break-cite", session_id="session-a")
     handle = run.ingest_tool_result(
@@ -919,7 +1085,7 @@ def test_citation_after_hard_break_binds_before_break() -> None:
     assert len(answer.attribution.citation_groups) == 1
     assert not [
         issue
-        for issue in answer.attribution.issues
+        for issue in GuardianAgent().validate(answer).issues
         if issue.code == "DETACHED_CITATION_MARKER"
     ]
     assert GuardianAgent().validate(answer).is_valid is True
@@ -951,7 +1117,7 @@ def test_standalone_citation_paragraph_is_warning_not_turn_failure() -> None:
     assert len(answer.document.blocks) == 1
     detached = [
         issue
-        for issue in answer.attribution.issues
+        for issue in GuardianAgent().validate(answer).issues
         if issue.code == "DETACHED_CITATION_MARKER"
     ]
     assert len(detached) == 1
@@ -959,7 +1125,7 @@ def test_standalone_citation_paragraph_is_warning_not_turn_failure() -> None:
     assert GuardianAgent().validate(answer).is_valid is True
 
 
-def test_legacy_value_marker_without_visible_text_cannot_insert_amount() -> None:
+def test_selected_value_marker_inserts_the_producer_display() -> None:
     run = AttributionRun.open(run_id="run-detached-value", session_id="session-a")
     handle = run.ingest_tool_result(
         call_id="call-detached-value",
@@ -983,18 +1149,16 @@ def test_legacy_value_marker_without_visible_text_cannot_insert_amount() -> None
     )[0]
 
     answer = AnswerAttributor.compile(
-        raw_markdown=f"支出是 10.00 HKD。\n\n[value:{handle.alias}]",
+        raw_markdown=f"支出是 [value:{handle.alias}]。",
         evidence=run.freeze(),
     )
 
-    assert answer.document.plain_text == "支出是 10.00 HKD。"
+    assert answer.document.plain_text == "支出是 HKD 10.00。"
     assert len(answer.document.blocks) == 1
-    assert answer.attribution.evidence == ()
-    assert {issue.code for issue in answer.attribution.issues} == {
-        "BARE_QUANTITY",
-        "DETACHED_CITATION_MARKER",
-        "LEGACY_VALUE_MARKER",
-    }
+    assert [item.evidence_id for item in answer.attribution.evidence] == [
+        handle.evidence_id
+    ]
+    assert not GuardianAgent().validate(answer).issues
 
 
 def test_compiler_preserves_value_only_table_cell_structural_anchor() -> None:
@@ -1034,7 +1198,7 @@ def test_compiler_preserves_value_only_table_cell_structural_anchor() -> None:
         for cell in row
         for inline in cell.inlines
     )
-    assert not answer.attribution.issues
+    assert not GuardianAgent().validate(answer).issues
 
 
 def test_compiler_preserves_a_value_only_direct_answer() -> None:
@@ -1069,7 +1233,7 @@ def test_compiler_preserves_a_value_only_direct_answer() -> None:
     assert answer.document.plain_text == "HKD 10.00"
     assert len(answer.attribution.claims) == 1
     assert len(answer.attribution.edges) == 1
-    assert not answer.attribution.issues
+    assert not GuardianAgent().validate(answer).issues
 
 
 def test_compiler_preserves_visible_value_only_list_item() -> None:
@@ -1104,7 +1268,7 @@ def test_compiler_preserves_visible_value_only_list_item() -> None:
     assert answer.document.plain_text == "总结。\n\nHKD 10.00"
     assert [block.type for block in answer.document.blocks] == ["paragraph", "list"]
     assert len(answer.attribution.edges) == 1
-    assert not answer.attribution.issues
+    assert not GuardianAgent().validate(answer).issues
 
 
 def test_compiler_preserves_date_anchored_list_value() -> None:
@@ -1139,7 +1303,7 @@ def test_compiler_preserves_date_anchored_list_value() -> None:
 
     assert answer.document.plain_text == "每日节奏\n\n7/27：HKD 186.40"  # noqa: RUF001
     assert len(answer.attribution.edges) == 1
-    assert not answer.attribution.issues
+    assert not GuardianAgent().validate(answer).issues
 
 
 def test_citation_only_table_cell_is_warning_not_atomic_claim() -> None:
@@ -1178,7 +1342,7 @@ def test_citation_only_table_cell_is_warning_not_atomic_claim() -> None:
     assert len(answer.attribution.claims) == 1
     detached = [
         issue
-        for issue in answer.attribution.issues
+        for issue in GuardianAgent().validate(answer).issues
         if issue.code == "DETACHED_CITATION_MARKER"
     ]
     assert len(detached) == 1
@@ -1238,7 +1402,10 @@ def test_cited_arithmetic_cannot_create_formula_evidence() -> None:
         assessment.status != "verified_derived"
         for assessment in answer.attribution.assessments
     )
-    assert any(issue.code == "BARE_QUANTITY" for issue in answer.attribution.issues)
+    assert any(
+        issue.code == "BARE_QUANTITY"
+        for issue in GuardianAgent().validate(answer).issues
+    )
     assert not any(
         binding.value_mention_ids
         for edge in answer.attribution.edges
@@ -1267,7 +1434,7 @@ def test_headings_table_headers_and_month_axes_are_not_claims() -> None:
     ]
     bare_surfaces = [
         issue.message
-        for issue in answer.attribution.issues
+        for issue in GuardianAgent().validate(answer).issues
         if issue.code == "BARE_QUANTITY"
     ]
     assert all("4" not in message and "5" not in message for message in bare_surfaces)
@@ -1328,7 +1495,10 @@ def test_guardian_uses_claim_spans_instead_of_reparsing_layout_ordinals() -> Non
     ]
 
 
-def test_transaction_table_rank_date_and_card_last4_are_not_bare_quantities() -> None:
+@pytest.mark.parametrize("date_label", ["2026-07-05", "07-05", "02-29"])
+def test_transaction_table_rank_date_and_card_last4_are_not_bare_quantities(
+    date_label: str,
+) -> None:
     run = AttributionRun.open(
         run_id="run-transaction-table",
         session_id="session-a",
@@ -1359,10 +1529,30 @@ def test_transaction_table_rank_date_and_card_last4_are_not_bare_quantities() ->
         raw_markdown=(
             "| # | 日期 | 描述 | 金额 | 账户 |\n"
             "|---:|---|---|---:|---|\n"
-            "| 1 | 2026-07-05 | Kiona Birdie 晚餐 | "
+            f"| 1 | {date_label} | Kiona Birdie 晚餐 | "
             f"{annotated_value} | HSBC Mastercard ···3197[cite:{handle.alias}] |"
         ),
         evidence=run.freeze(),
     )
 
-    assert all(issue.code != "BARE_QUANTITY" for issue in answer.attribution.issues)
+    assert all(
+        issue.code != "BARE_QUANTITY"
+        for issue in GuardianAgent().validate(answer).issues
+    )
+
+
+def test_date_column_does_not_hide_invalid_dates_or_unattributed_amounts() -> None:
+    answer = AnswerAttributor.compile(
+        raw_markdown=("| 日期 | 金额 |\n|---|---:|\n| 99-99 | 12 |\n| 07-05 | 07-05 |"),
+        evidence=AttributionRun.open(
+            run_id="run-date-column-boundary", session_id="session-a"
+        ).freeze(),
+    )
+    quantities = [
+        issue.message
+        for issue in GuardianAgent().validate(answer).issues
+        if issue.code == "BARE_QUANTITY"
+    ]
+    # The same unbound number twice in one claim has one diagnostic.
+    assert len(quantities) == 4
+    assert "Visible quantity '12' is not owned by an evidence_value node." in quantities

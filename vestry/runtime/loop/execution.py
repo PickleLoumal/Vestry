@@ -18,8 +18,8 @@ from vestry.attribution.contracts import (
     AttributedAnswer,
     AttributionIssue,
     AttributionRunSnapshot,
+    EvidenceDraft,
 )
-from vestry.attribution.quantity_parser import parse_visible_quantities
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_snapshot import (
     TOOL_RESULT_PROOF_ATTEMPT_TIMEOUT_SECONDS,
@@ -29,15 +29,17 @@ from vestry.attribution.source_snapshot import (
     ToolResultSnapshot,
     persist_tool_result_snapshot_with_retry,
 )
-from vestry.attribution.tool_evidence import MaterializedToolEvidence
-from vestry.attribution.user_evidence import query_requires_reporting_currency
+from vestry.attribution.tool_evidence import (
+    MaterializedToolEvidence,
+    tool_result_payload_hash,
+)
 from vestry.automation.memory_store import AutomationMemoryStore
 from vestry.automation.publication import (
     AUTOMATION_PUBLICATION_SYSTEM_PROMPT,
     AutomationPublication,
 )
 from vestry.config import get_settings
-from vestry.infrastructure.rag.memory import MemoryService
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.ledger.repositories.ledger import (
     LedgerReportingContext,
     LedgerRepository,
@@ -1552,7 +1554,6 @@ def _skill_prompt_section(
     )
 
 
-
 async def _automation_prompt_sections(
     *,
     execution_snapshot: ToolExecutionSnapshot,
@@ -2826,29 +2827,72 @@ class AgentTurnExecutor:
             source_snapshots=source_snapshots,
         )
         initial_snapshot = attribution_run.freeze()
+        goal_source = admitted.goal_source
+        goal_evidence = {
+            item.evidence_id: item
+            for item in initial_snapshot.evidence
+            if goal_source is not None and item.origin_call_id == goal_source.call_id
+        }
         initial_evidence_ids = (
-            frozenset()
+            frozenset(goal_evidence)
             if admitted.resume.is_resume
             else select_initial_evidence_ids(
                 initial_snapshot,
                 historical_evidence_ids=set(
                     admitted.transcript_store.checkpoint_evidence_ids()
-                    if isinstance(admitted.transcript_store, CanonicalChatTranscriptStore)
+                    if isinstance(
+                        admitted.transcript_store, CanonicalChatTranscriptStore
+                    )
                     else ()
-                ) | evidence_ids_referenced_by_provider_input(
+                )
+                | evidence_ids_referenced_by_provider_input(
                     initial_snapshot,
                     ContextAssembler(
-                        system_prompt="", query="",
+                        system_prompt="",
+                        query="",
                         transcript_store=admitted.transcript_store,
                         attribution_snapshot=initial_snapshot,
-                    ).assemble().provider_input() if not admitted.is_direct else [],
+                    )
+                    .assemble()
+                    .provider_input()
+                    if not admitted.is_direct
+                    else [],
                 ),
             )
         )
         projection = project_evidence_catalog(
             initial_snapshot,
-            evidence_ids=initial_evidence_ids,
+            evidence_ids=initial_evidence_ids - goal_evidence.keys(),
         )
+        initial_catalog = projection.text
+        visible_evidence_ids = projection.evidence_ids
+        if goal_source is not None:
+            references = EvidenceAuthoringResolver.from_snapshot(initial_snapshot)
+            # Use the same typed model view as an explicit Goal tool call. The
+            # generic catalog alone loses partial-period and factor semantics.
+            goal_output = project_tool_model_output(
+                {
+                    **goal_source.payload,
+                    "evidence": [
+                        MaterializedToolEvidence(
+                            model_ref=references.reference_for_evidence_id(
+                                handle.evidence_id
+                            ),
+                            handle=handle,
+                            item=goal_evidence[handle.evidence_id],
+                        ).model_dump(mode="json")
+                        for handle in initial_snapshot.handles
+                        if handle.evidence_id in goal_evidence
+                    ],
+                },
+                admitted.tool_registry.get_tool_def(goal_source.tool_name),
+            )
+            initial_catalog += "\n\n## Current Goal portfolio\n" + json.dumps(
+                goal_output, ensure_ascii=False, separators=(",", ":")
+            )
+            visible_evidence_ids |= evidence_ids_referenced_by_provider_input(
+                initial_snapshot, [goal_output]
+            )
         contract_snapshot = contract_snapshot or IntentContractSnapshot.create(
             system_prompt=system_prompt,
             active_user_request=context.request.query,
@@ -2859,8 +2903,8 @@ class AgentTurnExecutor:
         return _PreparedAttribution(
             run=attribution_run,
             initial_snapshot=initial_snapshot,
-            initial_evidence_ids=frozenset(projection.evidence_ids),
-            initial_evidence_catalog=projection.text,
+            initial_evidence_ids=visible_evidence_ids,
+            initial_evidence_catalog=initial_catalog,
             contract_snapshot=contract_snapshot,
             session_id=session_id,
             proof_owner_id=proof_owner_id,
@@ -2877,14 +2921,15 @@ class AgentTurnExecutor:
         source_snapshots: _SourceSnapshotRepository,
     ) -> AttributionRun:
         if admitted.resume.is_resume:
-            return _attribution_run_from_resume(
+            attribution_run = _attribution_run_from_resume(
                 resume_payload=admitted.resume.payload,
             )
-        attribution_run = AttributionRun.open(
-            run_id=context.request.run_id,
-            session_id=session_id,
-        )
-        if not admitted.is_direct:
+        else:
+            attribution_run = AttributionRun.open(
+                run_id=context.request.run_id,
+                session_id=session_id,
+            )
+        if not admitted.is_direct and not admitted.resume.is_resume:
             if admitted.transcript_store is None:
                 raise AttributionContractError(
                     "Agentic turns require the canonical transcript store"
@@ -2916,7 +2961,7 @@ class AgentTurnExecutor:
     ) -> None:
         reporting_context = admitted.reporting_context
         current_sources = current_turn_evidence_sources(
-            query=context.request.query,
+            query="" if admitted.resume.is_resume else context.request.query,
             reporting_currency=(
                 reporting_context.reporting_currency
                 if reporting_context is not None
@@ -3006,10 +3051,16 @@ class AgentTurnExecutor:
     ) -> _LoopInput:
         if admitted.resume.is_resume:
             resumed = _loop_input_from_resume(admitted.resume.payload)
+            items = list(resumed.items)
+            if attribution.initial_evidence_catalog:
+                items.insert(
+                    1,
+                    {"role": "system", "content": attribution.initial_evidence_catalog},
+                )
             return replace(
                 resumed,
                 items=await self._materialize_provider_images(
-                    resumed.items,
+                    items,
                     admitted.turn_context,
                 ),
             )
@@ -3964,13 +4015,11 @@ _OMITTED_VALUE_PLACEHOLDER_RE = re.compile(
 
 
 def _omitted_value_placeholder_issues(
-    draft: str,
+    answer: AttributedAnswer,
 ) -> tuple[AttributionIssue, ...]:
     """Expose omitted exact-value placeholders as claim-local authoring defects."""
 
-    if _OMITTED_VALUE_PLACEHOLDER_RE.search(draft) is None:
-        return ()
-    return (
+    return tuple(
         AttributionIssue(
             code="OMITTED_EXACT_VALUE_PLACEHOLDER",
             severity="error",
@@ -3978,7 +4027,10 @@ def _omitted_value_placeholder_issues(
                 "The answer contains an omitted exact-value "
                 "placeholder; render an available value alias or omit the claim."
             ),
-        ),
+            claim_id=claim.claim_id,
+        )
+        for claim in answer.attribution.claims
+        if _OMITTED_VALUE_PLACEHOLDER_RE.search(claim.claim_text)
     )
 
 
@@ -4006,12 +4058,12 @@ def _compile_answer_for_delivery(
             evidence=snapshot,
             visibility=visibility,
             document_id=document_id,
-            artifact_evidence_ids=tuple(sorted({
-                eid for artifact in artifacts for eid in artifact.evidence_ids
-            })),
-            artifact_source_ids=tuple(sorted({
-                sid for artifact in artifacts for sid in artifact.source_ids
-            })),
+            artifact_evidence_ids=tuple(
+                sorted({eid for artifact in artifacts for eid in artifact.evidence_ids})
+            ),
+            artifact_source_ids=tuple(
+                sorted({sid for artifact in artifacts for sid in artifact.source_ids})
+            ),
         ),
         authoring.issues,
     )
@@ -4141,10 +4193,7 @@ def _compile_and_verify_publication_field(
         internal_call_ids=internal_call_ids,
         document_id=document_id,
     )
-    authoring_issues = _bind_authoring_issues_to_claims(
-        answer,
-        (*authoring_issues, *_omitted_value_placeholder_issues(text)),
-    )
+    authoring_issues = (*authoring_issues, *_omitted_value_placeholder_issues(answer))
     return _verify_compiled_answer(
         guardian_agent=guardian_agent,
         answer=answer,
@@ -4195,10 +4244,9 @@ class AnswerVerifier:
             internal_tool_names=internal_tool_names,
             internal_call_ids=internal_call_ids,
         )
-        placeholder_issues = _omitted_value_placeholder_issues(draft)
-        authoring_issues = _bind_authoring_issues_to_claims(
-            answer,
-            (*authoring_issues, *placeholder_issues),
+        authoring_issues = (
+            *authoring_issues,
+            *_omitted_value_placeholder_issues(answer),
         )
         verified = _verify_compiled_answer(
             guardian_agent=self._guardian_agent,
@@ -4330,55 +4378,13 @@ def _answer_with_validation_issues(
     return AttributedAnswer(document=answer.document, attribution=updated)
 
 
-def _bind_authoring_issues_to_claims(
-    answer: AttributedAnswer,
-    issues: tuple[AttributionIssue, ...],
-) -> tuple[AttributionIssue, ...]:
-    """Attach value-marker warnings to their smallest visible numeric claim."""
-
-    bare_quantity_claim_ids = {
-        issue.claim_id
-        for issue in answer.attribution.issues
-        if issue.code == "BARE_QUANTITY" and issue.claim_id is not None
-    }
-    candidate_claim_ids: list[str] = []
-    for predicate in (
-        lambda claim: (
-            "…" in claim.claim_text or "value unavailable" in claim.claim_text.lower()
-        ),
-        lambda claim: claim.claim_id in bare_quantity_claim_ids,
-        lambda claim: bool(parse_visible_quantities(claim.claim_text)),
-    ):
-        for claim in answer.attribution.claims:
-            if predicate(claim) and claim.claim_id not in candidate_claim_ids:
-                candidate_claim_ids.append(claim.claim_id)
-    unresolved_claim_ids = iter(candidate_claim_ids)
-    bound: list[AttributionIssue] = []
-    for issue in issues:
-        if (
-            issue.claim_id is not None
-            or issue.code in _PRESENTATION_ONLY_ISSUE_CODES
-            or "value" not in issue.message.lower()
-        ):
-            bound.append(issue)
-            continue
-        claim_id = next(unresolved_claim_ids, None)
-        bound.append(
-            issue.model_copy(update={"claim_id": claim_id})
-            if claim_id is not None
-            else issue
-        )
-    return tuple(bound)
-
-
 def build_loop_services(
     *,
-    retrieval_service: RetrievalService,
     tool_registry: ToolExecutionSnapshot,
     system_prompt_builder: Any,
     bookkeeping_schema_provider: Callable[[], Awaitable[list[str]]] | None = None,
-    active_goal_provider: Callable[[], Awaitable[tuple[Any, ...]]] | None = None,
-    memory_service: MemoryService | None = None,
+    memory_service: RuntimeStore | None = None,
+    memories=None,
     chat_turn_control: ChatTurnControl | None = None,
     guardian_agent: Any,
     tool_permission_store: InMemoryToolPermissionStore | None = None,

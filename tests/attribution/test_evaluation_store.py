@@ -17,8 +17,8 @@ from vestry.attribution.observability import (
     aggregate_evaluation_observability,
 )
 from vestry.attribution.run import AttributionRun
-from vestry.infrastructure.rag.attribution_evaluations import (
-    RagAttributionEvaluationStore,
+from vestry.infrastructure.runtime_store.attribution_evaluations import (
+    AttributionEvaluationStore,
 )
 
 
@@ -79,7 +79,7 @@ async def test_rag_evaluation_store_persists_separate_shadow_result() -> None:
     )
     memory = _Memory()
 
-    await RagAttributionEvaluationStore(memory_service=memory).save(result)
+    await AttributionEvaluationStore(memory_service=memory).save(result)
 
     assert memory.saved == [result]
     assert memory.saved[0].graph_hash == answer.attribution.graph_hash
@@ -88,7 +88,7 @@ async def test_rag_evaluation_store_persists_separate_shadow_result() -> None:
         result,
         created_at=datetime(2026, 7, 20, tzinfo=UTC),
     )
-    store = RagAttributionEvaluationStore(memory_service=memory)
+    store = AttributionEvaluationStore(memory_service=memory)
     stored = await store.get_for_run(run_id="run-store", user_id="user-1")
     page = await store.list(user_id="user-1", limit=25, offset=5)
     aggregate = await store.aggregate(user_id="user-1", session_id="session-store")

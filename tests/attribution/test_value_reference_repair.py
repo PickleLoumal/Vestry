@@ -4,10 +4,11 @@ from decimal import Decimal
 
 import pytest
 
-from vestry.attribution.compiler import AnswerAttributor
-from vestry.attribution.run import AttributionRun
+from vestry.agents.guardian import GuardianAgent
 from vestry.attribution.anchors import value_anchor
+from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
+from vestry.attribution.run import AttributionRun
 
 
 def _snapshot_with_amounts(
@@ -53,7 +54,7 @@ def test_unknown_annotation_reference_preserves_visible_text_without_guessing() 
     mistyped_alias = f"{handle.alias[:-1]}{replacement}"
 
     compiled = AnswerAttributor.compile(
-        raw_markdown=f"Balance: {value_anchor(mistyped_alias, handle.display_value)}.",
+        raw_markdown=f"Balance: [{handle.display_value}](value:{mistyped_alias}).",
         evidence=snapshot,
     )
 
@@ -61,7 +62,9 @@ def test_unknown_annotation_reference_preserves_visible_text_without_guessing() 
     assert compiled.attribution.evidence == ()
     assert {issue.code for issue in compiled.attribution.issues} == {
         "UNKNOWN_EVIDENCE_ALIAS",
-        "BARE_QUANTITY",
+    }
+    assert "BARE_QUANTITY" in {
+        i.code for i in GuardianAgent().validate(compiled).issues
     }
 
 
@@ -125,7 +128,7 @@ def test_mismatched_annotation_does_not_switch_to_equal_value_evidence() -> None
     )
 
     compiled = AnswerAttributor.compile(
-        raw_markdown=f"Dining: {value_anchor(dining.alias, social.display_value)}.",
+        raw_markdown=f"Dining: [{social.display_value}](value:{dining.alias}).",
         evidence=snapshot,
     )
 
@@ -133,11 +136,13 @@ def test_mismatched_annotation_does_not_switch_to_equal_value_evidence() -> None
     assert compiled.attribution.evidence == ()
     assert {issue.code for issue in compiled.attribution.issues} == {
         "VALUE_LABEL_MISMATCH",
-        "BARE_QUANTITY",
+    }
+    assert "BARE_QUANTITY" in {
+        i.code for i in GuardianAgent().validate(compiled).issues
     }
 
 
-def test_legacy_suffix_value_marker_cites_without_inserting_amount() -> None:
+def test_selection_does_not_silently_bind_a_separate_bare_amount() -> None:
     snapshot, (handle,) = _snapshot_with_amounts(
         ("Monthly income", "HKD 29,513.65/月", "29513.65", "Income"),
     )
@@ -147,13 +152,8 @@ def test_legacy_suffix_value_marker_cites_without_inserting_amount() -> None:
         evidence=snapshot,
     )
 
-    assert compiled.document.plain_text.count("29,513.65") == 1
+    assert compiled.document.plain_text.count("29,513.65") == 2
     assert "HKD/月" in compiled.document.plain_text
-    assert all(
-        not binding.value_mention_ids
-        for edge in compiled.attribution.edges
-        for binding in edge.bindings
-    )
-    assert "LEGACY_VALUE_MARKER" in {
-        issue.code for issue in compiled.attribution.issues
+    assert "BARE_QUANTITY" in {
+        issue.code for issue in GuardianAgent().validate(compiled).issues
     }

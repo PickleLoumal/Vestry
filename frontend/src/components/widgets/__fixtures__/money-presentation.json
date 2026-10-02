@@ -1,0 +1,492 @@
+{
+  "monthly": {
+    "document": {
+      "schema_version": 2,
+      "document_id": "money-history",
+      "revision": 1,
+      "visibility": "user",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "block_id": "money-history:block:0001",
+          "inlines": [
+            {
+              "type": "text",
+              "node_id": "money-history:leaf:0001",
+              "text": "Expenses: ",
+              "marks": []
+            },
+            {
+              "type": "evidence_value",
+              "node_id": "money-history:leaf:0002",
+              "mention_id": "money-history:mention:0001",
+              "evidence_id": "ev_money-history_6367ef3b115d15afca44",
+              "claim_id": "money-history:claim:0001",
+              "edge_id": "money-history:edge:0001",
+              "marks": []
+            },
+            {
+              "type": "text",
+              "node_id": "money-history:leaf:0003",
+              "text": ".",
+              "marks": []
+            },
+            {
+              "type": "terminal_citation",
+              "node_id": "money-history:leaf:0004",
+              "citation_group_id": "money-history:citation_group:0001"
+            }
+          ]
+        }
+      ],
+      "plain_text": "Expenses: HKD 31,701.46/月.",
+      "digest": "5302f2a4b73618f822b9e9457f673414fa2bf1ca65ce1d3da6156de3d3bb7412"
+    },
+    "attribution": {
+      "schema_version": 3,
+      "graph_id": "money-history:attribution:1",
+      "run_id": "money-history",
+      "session_id": "money-session",
+      "document_id": "money-history",
+      "revision": 1,
+      "sources": [
+        {
+          "source_id": "src_money-history_3295ac0096546fe0c106",
+          "source_kind": "ledger",
+          "title": "ledger",
+          "source_revision": "bank-snapshot-1",
+          "captured_at": null,
+          "uri": null,
+          "content_hash": "85f0dd78cc793176ba522f40812dad4bf5a470a2092dc18e87c55ec799ff4da7",
+          "metadata": {
+            "tool_name": "ledger",
+            "origin_run_id": "money-history",
+            "origin_call_id": "old-producer",
+            "canonicalization_version": null
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "evidence_id": "ev_money-history_6367ef3b115d15afca44",
+          "origin_run_id": "money-history",
+          "origin_call_id": "old-producer",
+          "tool_name": "ledger",
+          "source": "ledger",
+          "kind": "fact",
+          "label": "Monthly expenses",
+          "display_value": "HKD 31,701.46/月",
+          "quantity": {
+            "decimal_value": "31701.46",
+            "dimension": "currency",
+            "canonical_unit": "HKD",
+            "currency": "HKD",
+            "per_unit": "month",
+            "measure": null,
+            "entity_scope": null,
+            "temporal_scope": null,
+            "aggregation": null,
+            "scenario_id": null,
+            "semantic_key": null,
+            "semantic_role": "observation"
+          },
+          "literal": null,
+          "source_revision": "bank-snapshot-1",
+          "locator": "monthly_expense",
+          "captured_at": null,
+          "confidence": null,
+          "source_authority": "current_run_live",
+          "presentations": [],
+          "fingerprint": "d0e08ed9196999cbb7a3be25030876a6120d9d8f1c2d4dccf12d4ce71a070621",
+          "source_span_ids": [
+            "ev_money-history_6367ef3b115d15afca44:source-span:1"
+          ],
+          "metadata": {
+            "statement_balance": "9007199254740993.12"
+          },
+          "presentation": {
+            "value": "31,701.46 HKD/月",
+            "amounts": {
+              "statement_balance": "9,007,199,254,740,993.12 HKD"
+            }
+          }
+        }
+      ],
+      "evidence_spans": [
+        {
+          "kind": "structured",
+          "span_id": "ev_money-history_6367ef3b115d15afca44:source-span:1",
+          "source_id": "src_money-history_3295ac0096546fe0c106",
+          "source_revision": "bank-snapshot-1",
+          "locator": "monthly_expense",
+          "record_key": null,
+          "value_hash": "0bbf9ea20a28590bc9e43778b01065624e751038dd7a6a891ab678b8f2698d59"
+        }
+      ],
+      "claims": [
+        {
+          "claim_id": "money-history:claim:0001",
+          "ordinal": 0,
+          "claim_text": "Expenses: HKD 31,701.46/月.",
+          "answer_span_id": "money-history:claim:0001:span",
+          "claim_type": "numeric",
+          "verifiability": "verifiable",
+          "entity_scope": null,
+          "temporal_scope": null,
+          "polarity": "positive"
+        }
+      ],
+      "answer_spans": [
+        {
+          "span_id": "money-history:claim:0001:span",
+          "claim_id": "money-history:claim:0001",
+          "start": {
+            "block_id": "money-history:block:0001",
+            "container_id": "money-history:block:0001",
+            "leaf_id": "money-history:leaf:0001",
+            "utf8_offset": 0,
+            "affinity": "before"
+          },
+          "end": {
+            "block_id": "money-history:block:0001",
+            "container_id": "money-history:block:0001",
+            "leaf_id": "money-history:leaf:0003",
+            "utf8_offset": 1,
+            "affinity": "after"
+          },
+          "quote": "Expenses: HKD 31,701.46/月.",
+          "quote_hash": "837467ef225751c365a749af49391b8df9ae61fa00e2a2507db3de790d1238db"
+        }
+      ],
+      "sentence_spans": [
+        {
+          "span_id": "money-history:citation_group:0001:span",
+          "citation_group_id": "money-history:citation_group:0001",
+          "start": {
+            "block_id": "money-history:block:0001",
+            "container_id": "money-history:block:0001",
+            "leaf_id": "money-history:leaf:0001",
+            "utf8_offset": 0,
+            "affinity": "before"
+          },
+          "end": {
+            "block_id": "money-history:block:0001",
+            "container_id": "money-history:block:0001",
+            "leaf_id": "money-history:leaf:0003",
+            "utf8_offset": 1,
+            "affinity": "after"
+          },
+          "quote": "Expenses: HKD 31,701.46/月.",
+          "quote_hash": "837467ef225751c365a749af49391b8df9ae61fa00e2a2507db3de790d1238db"
+        }
+      ],
+      "citation_groups": [
+        {
+          "citation_group_id": "money-history:citation_group:0001",
+          "ordinal": 0,
+          "sentence_span_id": "money-history:citation_group:0001:span",
+          "claim_ids": [
+            "money-history:claim:0001"
+          ],
+          "edge_ids": [
+            "money-history:edge:0001"
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "edge_id": "money-history:edge:0001",
+          "claim_id": "money-history:claim:0001",
+          "relation": "supports",
+          "support_mode": "direct",
+          "bindings": [
+            {
+              "evidence_id": "ev_money-history_6367ef3b115d15afca44",
+              "value_mention_ids": [
+                "money-history:mention:0001"
+              ],
+              "evidence_span_ids": [
+                "ev_money-history_6367ef3b115d15afca44:source-span:1"
+              ],
+              "role": "premise",
+              "necessity": "unknown"
+            }
+          ],
+          "formula_id": null,
+          "confidence": 1.0,
+          "evaluator": "deterministic-attributor-v2",
+          "explanation": "Visible evidence values are structurally bound to this atomic claim."
+        }
+      ],
+      "assessments": [
+        {
+          "assessment_id": "money-history:claim:0001:assessment:inline",
+          "claim_id": "money-history:claim:0001",
+          "status": "verified_direct",
+          "edge_ids": [
+            "money-history:edge:0001"
+          ],
+          "confidence": 1.0,
+          "reason_codes": [],
+          "authoritative": true
+        }
+      ],
+      "formulas": [],
+      "issues": [],
+      "metrics": [
+        {
+          "name": "claim_coverage",
+          "numerator": 1,
+          "denominator": 1,
+          "value": "1"
+        }
+      ],
+      "graph_hash": "fb5680366d6e866e66e52b036c7fd8f062a0cbabc8996058340b8862a3f42009"
+    }
+  },
+  "large": {
+    "document": {
+      "schema_version": 2,
+      "document_id": "money-history",
+      "revision": 1,
+      "visibility": "user",
+      "blocks": [
+        {
+          "type": "paragraph",
+          "block_id": "money-history:block:0001",
+          "inlines": [
+            {
+              "type": "text",
+              "node_id": "money-history:leaf:0001",
+              "text": "Expenses: ",
+              "marks": []
+            },
+            {
+              "type": "evidence_value",
+              "node_id": "money-history:leaf:0002",
+              "mention_id": "money-history:mention:0001",
+              "evidence_id": "ev_money-history_6367ef3b115d15afca44",
+              "claim_id": "money-history:claim:0001",
+              "edge_id": "money-history:edge:0001",
+              "marks": []
+            },
+            {
+              "type": "text",
+              "node_id": "money-history:leaf:0003",
+              "text": ".",
+              "marks": []
+            },
+            {
+              "type": "terminal_citation",
+              "node_id": "money-history:leaf:0004",
+              "citation_group_id": "money-history:citation_group:0001"
+            }
+          ]
+        }
+      ],
+      "plain_text": "Expenses: 9007199254740993.12 HKD.",
+      "digest": "0296bff0e554be6d6ac6ce14fed8abfeae01f65da00741acbe3406dc676961a1"
+    },
+    "attribution": {
+      "schema_version": 3,
+      "graph_id": "money-history:attribution:1",
+      "run_id": "money-history",
+      "session_id": "money-session",
+      "document_id": "money-history",
+      "revision": 1,
+      "sources": [
+        {
+          "source_id": "src_money-history_3295ac0096546fe0c106",
+          "source_kind": "ledger",
+          "title": "ledger",
+          "source_revision": "bank-snapshot-1",
+          "captured_at": null,
+          "uri": null,
+          "content_hash": "85f0dd78cc793176ba522f40812dad4bf5a470a2092dc18e87c55ec799ff4da7",
+          "metadata": {
+            "tool_name": "ledger",
+            "origin_run_id": "money-history",
+            "origin_call_id": "old-producer",
+            "canonicalization_version": null
+          }
+        }
+      ],
+      "evidence": [
+        {
+          "evidence_id": "ev_money-history_6367ef3b115d15afca44",
+          "origin_run_id": "money-history",
+          "origin_call_id": "old-producer",
+          "tool_name": "ledger",
+          "source": "ledger",
+          "kind": "fact",
+          "label": "Monthly expenses",
+          "display_value": "9007199254740993.12 HKD",
+          "quantity": {
+            "decimal_value": "9007199254740993.12",
+            "dimension": "currency",
+            "canonical_unit": "HKD",
+            "currency": "HKD",
+            "per_unit": null,
+            "measure": null,
+            "entity_scope": null,
+            "temporal_scope": null,
+            "aggregation": null,
+            "scenario_id": null,
+            "semantic_key": null,
+            "semantic_role": "observation"
+          },
+          "literal": null,
+          "source_revision": "bank-snapshot-1",
+          "locator": "monthly_expense",
+          "captured_at": null,
+          "confidence": null,
+          "source_authority": "current_run_live",
+          "presentations": [],
+          "fingerprint": "5222e097c8273eb5199ca19c632d996d8dac30beac628987666d54a970ab9d5c",
+          "source_span_ids": [
+            "ev_money-history_6367ef3b115d15afca44:source-span:1"
+          ],
+          "metadata": {
+            "statement_balance": "9007199254740993.12"
+          },
+          "presentation": {
+            "value": "9,007,199,254,740,993.12 HKD",
+            "amounts": {
+              "statement_balance": "9,007,199,254,740,993.12 HKD"
+            }
+          }
+        }
+      ],
+      "evidence_spans": [
+        {
+          "kind": "structured",
+          "span_id": "ev_money-history_6367ef3b115d15afca44:source-span:1",
+          "source_id": "src_money-history_3295ac0096546fe0c106",
+          "source_revision": "bank-snapshot-1",
+          "locator": "monthly_expense",
+          "record_key": null,
+          "value_hash": "cc089e3ed6e0e69a84f149a7b4340f60e03cd486be9b94da085e8bd501262361"
+        }
+      ],
+      "claims": [
+        {
+          "claim_id": "money-history:claim:0001",
+          "ordinal": 0,
+          "claim_text": "Expenses: 9007199254740993.12 HKD.",
+          "answer_span_id": "money-history:claim:0001:span",
+          "claim_type": "numeric",
+          "verifiability": "verifiable",
+          "entity_scope": null,
+          "temporal_scope": null,
+          "polarity": "positive"
+        }
+      ],
+      "answer_spans": [
+        {
+          "span_id": "money-history:claim:0001:span",
+          "claim_id": "money-history:claim:0001",
+          "start": {
+            "block_id": "money-history:block:0001",
+            "container_id": "money-history:block:0001",
+            "leaf_id": "money-history:leaf:0001",
+            "utf8_offset": 0,
+            "affinity": "before"
+          },
+          "end": {
+            "block_id": "money-history:block:0001",
+            "container_id": "money-history:block:0001",
+            "leaf_id": "money-history:leaf:0003",
+            "utf8_offset": 1,
+            "affinity": "after"
+          },
+          "quote": "Expenses: 9007199254740993.12 HKD.",
+          "quote_hash": "db5fec8bdc21d01adca38793a9ee35575e991d5f67b56311bebe5929b17bc92a"
+        }
+      ],
+      "sentence_spans": [
+        {
+          "span_id": "money-history:citation_group:0001:span",
+          "citation_group_id": "money-history:citation_group:0001",
+          "start": {
+            "block_id": "money-history:block:0001",
+            "container_id": "money-history:block:0001",
+            "leaf_id": "money-history:leaf:0001",
+            "utf8_offset": 0,
+            "affinity": "before"
+          },
+          "end": {
+            "block_id": "money-history:block:0001",
+            "container_id": "money-history:block:0001",
+            "leaf_id": "money-history:leaf:0003",
+            "utf8_offset": 1,
+            "affinity": "after"
+          },
+          "quote": "Expenses: 9007199254740993.12 HKD.",
+          "quote_hash": "db5fec8bdc21d01adca38793a9ee35575e991d5f67b56311bebe5929b17bc92a"
+        }
+      ],
+      "citation_groups": [
+        {
+          "citation_group_id": "money-history:citation_group:0001",
+          "ordinal": 0,
+          "sentence_span_id": "money-history:citation_group:0001:span",
+          "claim_ids": [
+            "money-history:claim:0001"
+          ],
+          "edge_ids": [
+            "money-history:edge:0001"
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "edge_id": "money-history:edge:0001",
+          "claim_id": "money-history:claim:0001",
+          "relation": "supports",
+          "support_mode": "direct",
+          "bindings": [
+            {
+              "evidence_id": "ev_money-history_6367ef3b115d15afca44",
+              "value_mention_ids": [
+                "money-history:mention:0001"
+              ],
+              "evidence_span_ids": [
+                "ev_money-history_6367ef3b115d15afca44:source-span:1"
+              ],
+              "role": "premise",
+              "necessity": "unknown"
+            }
+          ],
+          "formula_id": null,
+          "confidence": 1.0,
+          "evaluator": "deterministic-attributor-v2",
+          "explanation": "Visible evidence values are structurally bound to this atomic claim."
+        }
+      ],
+      "assessments": [
+        {
+          "assessment_id": "money-history:claim:0001:assessment:inline",
+          "claim_id": "money-history:claim:0001",
+          "status": "verified_direct",
+          "edge_ids": [
+            "money-history:edge:0001"
+          ],
+          "confidence": 1.0,
+          "reason_codes": [],
+          "authoritative": true
+        }
+      ],
+      "formulas": [],
+      "issues": [],
+      "metrics": [
+        {
+          "name": "claim_coverage",
+          "numerator": 1,
+          "denominator": 1,
+          "value": "1"
+        }
+      ],
+      "graph_hash": "09483ba3fdf7b6f50ca4b6fda123561547221f1872284640eae91003ce4c31fc"
+    }
+  }
+}

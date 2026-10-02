@@ -1,14 +1,17 @@
 import type { PostHocVerificationRecord } from '@/shared/api/posthocVerification'
 import type { ArtifactPayload } from '@/shared/api/streaming'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
-import { fireEvent, render, screen, within } from '@testing-library/react'
-import type { AnswerBlock } from '@vestry/runtime-contracts'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { type AnswerBlock, parseAttributedAnswer } from '@vestry/runtime-contracts'
+import moneyFixture from '@/components/widgets/__fixtures__/money-presentation.json'
 import { type ReactNode, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StructuredStrategistRow } from '../StructuredStrategistRow'
 import type { ChatMessage, ProposalGroupView, ToolPermissionState } from '../types'
 
 const customFetchMock = vi.hoisted(() => vi.fn())
+const copyTextMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
+vi.mock('../clipboard', () => ({ copyTextToClipboard: copyTextMock }))
 
 vi.mock('@/shared/api/fetcher', () => ({ customFetch: customFetchMock }))
 
@@ -779,7 +782,10 @@ describe('StructuredStrategistRow', () => {
 
   it('places one combined CSV after the entire reply instead of after each proposal', () => {
     const first = proposalGroup()
-    const second = proposalGroup({ group_id: 'group-2', items: first.items.map((item) => ({ ...item, item_id: 'item-2' })) })
+    const second = proposalGroup({
+      group_id: 'group-2',
+      items: first.items.map((item) => ({ ...item, item_id: 'item-2' })),
+    })
     const answer = answerWithBlocks('Review both proposals.', [
       { type: 'proposal_ref', block_id: 'first', group_id: first.group_id },
       { type: 'proposal_ref', block_id: 'second', group_id: second.group_id },
@@ -791,8 +797,12 @@ describe('StructuredStrategistRow', () => {
     const body = container.querySelector('[data-final-answer-body]')!
     expect(body.contains(attachment)).toBe(false)
     expect(body.compareDocumentPosition(attachment) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(container.querySelector('[data-proposal-ref="group-1"]')).not.toContainElement(attachment as HTMLElement)
-    expect(container.querySelector('[data-proposal-ref="group-2"]')).not.toContainElement(attachment as HTMLElement)
+    expect(container.querySelector('[data-proposal-ref="group-1"]')).not.toContainElement(
+      attachment as HTMLElement
+    )
+    expect(container.querySelector('[data-proposal-ref="group-2"]')).not.toContainElement(
+      attachment as HTMLElement
+    )
   })
 
   it('delegates proposal actions from an attributed proposal block', () => {
@@ -829,11 +839,13 @@ describe('StructuredStrategistRow', () => {
       buildMessage({
         ...answer,
         proposalGroups: [second, unreferenced, first, transaction],
-        runTimeline: [{
-          kind: 'proposal',
-          groupId: second.group_id,
-          proposalGroup: { ...second, version: 2 },
-        }],
+        runTimeline: [
+          {
+            kind: 'proposal',
+            groupId: second.group_id,
+            proposalGroup: { ...second, version: 2 },
+          },
+        ],
       }),
       { onApproveProposalGroup: approve }
     )
@@ -961,4 +973,12 @@ describe('StructuredStrategistRow', () => {
     expect(screen.queryByRole('button', { name: 'More options' })).not.toBeInTheDocument()
     expect(screen.queryByText('No extra actions for this message.')).not.toBeInTheDocument()
   })
+})
+
+it('copies the server money presentation from historical evidence without changing its proof text', async () => {
+  const answer = parseAttributedAnswer(moneyFixture.monthly)
+  renderRow(buildMessage({ ...answer, content: answer.document.plain_text }))
+  fireEvent.click(screen.getByRole('button', { name: 'Copy response' }))
+  await waitFor(() => expect(copyTextMock).toHaveBeenCalledWith('Expenses: 31,701.46 HKD/月.'))
+  expect(answer.document.plain_text).toBe('Expenses: HKD 31,701.46/月.')
 })

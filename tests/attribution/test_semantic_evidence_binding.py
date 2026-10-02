@@ -3,10 +3,10 @@ from __future__ import annotations
 from decimal import Decimal
 
 from vestry.agents.guardian import GuardianAgent
-from vestry.attribution.compiler import AnswerAttributor
-from vestry.attribution.run import AttributionRun
 from vestry.attribution.anchors import value_anchor
+from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
+from vestry.attribution.run import AttributionRun
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
     observation_to_evidence,
@@ -211,7 +211,9 @@ def test_transaction_annotation_preserves_its_daily_source_scope() -> None:
     ]
 
 
-def test_annotation_uses_canonical_display_without_inferring_a_presentation() -> None:
+def test_annotation_uses_producer_declared_presentation_with_canonical_display() -> (
+    None
+):
     run = AttributionRun.open(
         run_id="run-semantic-presentation",
         session_id="session-semantic",
@@ -258,12 +260,10 @@ def test_annotation_uses_canonical_display_without_inferring_a_presentation() ->
         raw_markdown=f"旅行 Q1 支出为 {value_anchor(handle.alias, '18,047 HKD')}。",
         evidence=run.freeze(),
     )
-    assert rounded.document.plain_text == "旅行 Q1 支出为 18,047 HKD。"
-    assert rounded.attribution.evidence == ()
-    assert {issue.code for issue in rounded.attribution.issues} == {
-        "VALUE_LABEL_MISMATCH",
-        "BARE_QUANTITY",
-    }
+    assert rounded.document.plain_text == "旅行 Q1 支出为 18,047.40 HKD。"
+    assert rounded.attribution.evidence == compiled.attribution.evidence
+    assert GuardianAgent().validate(rounded).checked_mention_count == 1
+    assert not rounded.attribution.issues
 
 
 def test_comparison_table_binds_inputs_without_inventing_formulas() -> None:
@@ -354,7 +354,10 @@ def test_historical_profile_requires_an_explicit_handle_for_numeric_authority() 
     )
 
     assert automatic.document.plain_text == "储蓄目标为 HKD 100,000。"
-    assert any(issue.code == "BARE_QUANTITY" for issue in automatic.attribution.issues)
+    assert any(
+        issue.code == "BARE_QUANTITY"
+        for issue in GuardianAgent().validate(automatic).issues
+    )
     assert explicit.document.plain_text == "历史记录中的储蓄目标为 HKD 100,000。"
     assert not [
         issue for issue in explicit.attribution.issues if issue.code == "BARE_QUANTITY"

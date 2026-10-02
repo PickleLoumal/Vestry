@@ -1,71 +1,37 @@
 from __future__ import annotations
 
+import pytest
+
 from vestry.attribution.scope import (
     formula_scope_payload,
     scope_payload_with_fingerprint,
 )
 from vestry.attribution.user_evidence import (
-    query_requires_reporting_currency,
     user_quantity_evidence,
 )
 
 
-def test_user_money_uses_ledger_currency_only_when_context_requires_it() -> None:
-    (inferred,) = user_quantity_evidence(
-        "我预估这个月预算16000，都超在哪些地方了？",  # noqa: RUF001
-        reporting_currency="HKD",
-        reporting_ledger_id="ledger-1",
-    )
-    (explicit,) = user_quantity_evidence(
-        "预算 CHF 16000",
-        reporting_currency="HKD",
-        reporting_ledger_id="ledger-1",
-    )
-    (scalar,) = user_quantity_evidence(
-        "编号16000",
-        reporting_currency="HKD",
-        reporting_ledger_id="ledger-1",
-    )
-
-    assert inferred.display_value == "HKD 16,000.00"
-    assert inferred.quantity is not None
-    assert inferred.quantity.currency == "HKD"
-    assert inferred.metadata["source_quote"] == "16000"
-    assert inferred.metadata["unit_inference_source"] == "ledger_reporting_currency"
-    assert inferred.metadata["reporting_ledger_id"] == "ledger-1"
-    assert inferred.metadata["scope_payload"] == {
-        "entity_scope": "ledger:ledger-1",
-        "input_currency": "HKD",
-        "ledger_id": "ledger-1",
-        "reporting_currency": "HKD",
-        "scope_kind": "user_input",
-    }
-    assert isinstance(inferred.metadata["scope_fingerprint"], str)
-    assert explicit.quantity is not None
-    assert explicit.quantity.currency == "CHF"
-    assert explicit.metadata["ledger_id"] == "ledger-1"
-    assert scalar.quantity is not None
-    assert scalar.quantity.dimension == "scalar"
-
-
-def test_user_money_inference_rejects_counts_ordinals_and_rates() -> None:
-    for query in (
+@pytest.mark.parametrize(
+    "query",
+    [
+        "本月预算16000",
+        "房租只付1500块",
         "本月支出有10笔",
         "预算分成3类",
         "餐饮预算排名第2",
         "收入增长15",
-    ):
-        (draft,) = user_quantity_evidence(
-            query,
-            reporting_currency="HKD",
-            reporting_ledger_id="ledger-1",
-        )
-        assert draft.quantity is not None
-        assert draft.quantity.dimension == "scalar"
-        assert "unit_inference_source" not in draft.metadata
-        assert query_requires_reporting_currency(query) is False
-
-    assert query_requires_reporting_currency("本月预算16000") is True
+    ],
+)
+def test_context_does_not_assign_a_currency_to_untyped_text(query):
+    (draft,) = user_quantity_evidence(
+        query,
+        reporting_currency="HKD",
+        reporting_ledger_id="ledger-1",
+    )
+    assert draft.quantity.dimension == "scalar"
+    assert draft.quantity.currency is None
+    assert "unit_inference_source" not in draft.metadata
+    assert "scope_payload" not in draft.metadata
 
 
 def test_equal_user_amounts_keep_independent_source_spans() -> None:
@@ -121,7 +87,7 @@ def test_explicit_money_uses_selected_ledger_scope_without_currency_inference() 
 
 def test_user_budget_scope_can_compare_with_same_ledger_financial_scope() -> None:
     (budget,) = user_quantity_evidence(
-        "本月预算16000",
+        "本月预算16000 HKD",
         reporting_currency="HKD",
         reporting_ledger_id="ledger-1",
     )
@@ -149,138 +115,70 @@ def test_user_budget_scope_can_compare_with_same_ledger_financial_scope() -> Non
     assert comparison["scope_kind"] == "formula_composition"
 
 
-def test_normative_threshold_is_source_bound_and_scope_neutral() -> None:
-    (target,) = user_quantity_evidence("目标储蓄率为 15%。")
-    (observation,) = user_quantity_evidence("当前储蓄率为 15%。")
-
-    assert target.quantity is not None
-    assert target.quantity.semantic_role == "policy_threshold"
-    assert target.metadata["source_quote"] == "目标储蓄率为 15%"
-    assert target.metadata["semantic_classifier"] == "policy-threshold-v2"
-    assert observation.quantity is not None
-    assert observation.quantity.semantic_role == "observation"
-    assert observation.metadata["source_quote"] == "15%"
-
-
-def test_postfix_metric_label_binds_only_the_redline_quantity() -> None:
-    current, target = user_quantity_evidence("当前储蓄率 4.11% 低于 15% 储蓄率红线。")
-
-    assert current.quantity is not None
-    assert current.quantity.semantic_role == "observation"
-    assert current.metadata["source_quote"] == "4.11%"
-    assert "semantic_classifier" not in current.metadata
-    assert target.quantity is not None
-    assert target.quantity.semantic_role == "policy_threshold"
-    assert target.metadata["source_quote"] == "15% 储蓄率红线"
-    assert target.metadata["semantic_classifier"] == "policy-threshold-v2"
-
-
-def test_postfix_metric_label_does_not_promote_current_or_baseline_observation() -> (
-    None
-):
-    current, baseline = user_quantity_evidence(
-        "当前储蓄率 4.11%，基线储蓄率 6.5%。"  # noqa: RUF001
-    )
-
-    for draft in (current, baseline):
-        assert draft.quantity is not None
-        assert draft.quantity.semantic_role == "observation"
-        assert "semantic_classifier" not in draft.metadata
-
-
-def test_target_direction_binds_only_the_destination_amount_without_comma() -> None:
-    current, target = user_quantity_evidence(
-        "目标是把当前支出 HKD 1000 降到 HKD 800",
-        reporting_currency="HKD",
-        reporting_ledger_id="ledger-1",
-    )
-
-    assert current.quantity is not None
-    assert current.quantity.semantic_role == "observation"
-    assert current.metadata["source_quote"] == "HKD 1000"
-    assert current.metadata["scope_payload"]["ledger_id"] == "ledger-1"
-    assert target.quantity is not None
-    assert target.quantity.semantic_role == "policy_threshold"
-    assert target.metadata["source_quote"] == "降到 HKD 800"
-
-
-def test_target_direction_binds_only_the_destination_amount_across_comma() -> None:
-    current, target = user_quantity_evidence(
-        "当前支出 HKD 1000，目标是降到 HKD 800",  # noqa: RUF001
-        reporting_currency="HKD",
-        reporting_ledger_id="ledger-1",
-    )
-
-    assert current.quantity is not None
-    assert current.quantity.semantic_role == "observation"
-    assert target.quantity is not None
-    assert target.quantity.semantic_role == "policy_threshold"
-    assert target.metadata["source_quote"] == "降到 HKD 800"
-
-
-def test_english_target_direction_binds_only_the_destination_amount() -> None:
-    current, target = user_quantity_evidence(
-        "Our goal is to reduce current spend from HKD 1000 to HKD 800.",
-        reporting_currency="HKD",
-        reporting_ledger_id="ledger-1",
-    )
-
-    assert current.quantity is not None
-    assert current.quantity.semantic_role == "observation"
-    assert target.quantity is not None
-    assert target.quantity.semantic_role == "policy_threshold"
-    assert target.metadata["source_quote"] == (
-        "reduce current spend from HKD 1000 to HKD 800"
-    )
-
-
-def test_local_upper_and_lower_bound_words_bind_their_amounts() -> None:
-    chinese_cap, chinese_floor = user_quantity_evidence(
-        "每月支出上限 HKD 800，收入至少 HKD 1000",  # noqa: RUF001
-        reporting_currency="HKD",
-        reporting_ledger_id="ledger-1",
-    )
-    english_cap, english_floor = user_quantity_evidence(
-        "Expense cap is HKD 800; income must be at least HKD 1000.",
-        reporting_currency="HKD",
-        reporting_ledger_id="ledger-1",
-    )
-
-    for draft in (chinese_cap, chinese_floor, english_cap, english_floor):
-        assert draft.quantity is not None
-        assert draft.quantity.semantic_role == "policy_threshold"
-
-
-def test_observed_direction_remains_scope_bound_observation() -> None:
-    before, after = user_quantity_evidence(
+@pytest.mark.parametrize(
+    "query",
+    [
+        "目标储蓄率15%",
+        "当前储蓄率15%",
+        "计划把储蓄率提高到15%",
+        "Expense cap is HKD 800",
         "实际支出已从 HKD 1000 降到 HKD 800",
-        reporting_currency="HKD",
-        reporting_ledger_id="ledger-1",
-    )
+    ],
+)
+def test_literal_source_proof_does_not_claim_a_semantic_classification(query):
+    from vestry.attribution.source_locator import resolve_source_locator
+    from vestry.attribution.user_evidence import user_query_source_payload
 
-    for draft in (before, after):
-        assert draft.quantity is not None
+    source = user_query_source_payload(query)
+    for draft in user_quantity_evidence(query):
         assert draft.quantity.semantic_role == "observation"
-        assert draft.metadata["scope_payload"]["ledger_id"] == "ledger-1"
         assert "semantic_classifier" not in draft.metadata
+        assert (
+            draft.metadata["source_quote"]
+            == resolve_source_locator(source, draft.locator)[0]
+        )
+        start, end = (
+            draft.metadata["source_start_byte"],
+            draft.metadata["source_end_byte"],
+        )
+        assert query.encode()[start:end].decode() == draft.metadata["source_quote"]
+        assert (
+            resolve_source_locator(source, draft.metadata["source_text_locator"])[0]
+            == query
+        )
 
 
-def test_colloquial_rent_amount_binds_to_reporting_currency() -> None:
-    query = (
-        "我这个月住酒店花了多少钱？其实房东说体谅我，"  # noqa: RUF001
-        "所以下个月房租只需要付1500块。于是，如果我的房租是按照账面计算的话，"  # noqa: RUF001
-        "这个酒店实际上花了多少？"  # noqa: RUF001
+def test_calendar_month_ranges_are_not_financial_quantities():
+    from vestry.attribution.quantity_parser import parse_visible_quantities
+
+    for calendar in (
+        "7-8月",
+        "7月至8月",
+        "7–8 月",  # noqa: RUF001
+        "7月到8月",
+        "11—12月",
+        "2026 年 7 月 1 日到 9 月 30 日",
+        "9月1日至30日",
+        "8月31日到9月30日",
+        "7、8、9月",
+        "8 和 9 月",
+        "7月及8月",
+        "2026年7–9月",  # noqa: RUF001
+        "2026年7月到9月",
+        "2026年7、8、9月",
+        "2026年7月1日至8月31日",
+    ):
+        parsed = parse_visible_quantities(f"{calendar}支出 100 HKD")
+        assert len(parsed) == 1
+        assert parsed[0].surface == "100 HKD"
+    for duration in ("7-8个月", "7至8个月", "7-8 HKD", "7-8天"):
+        assert len(parse_visible_quantities(duration)) == 2
+    for quantity in ("2026 HKD", "7.2%", "2026年7.2%"):
+        assert parse_visible_quantities(quantity)
+    for ordinal in ("第1步", "第 1 至 3 步", "第2、4项"):
+        parsed = parse_visible_quantities(f"{ordinal}减少100 HKD，共3项")  # noqa: RUF001
+        assert [item.surface for item in parsed] == ["100 HKD", "3项"]
+    parsed = parse_visible_quantities(
+        "来源 3590fac5-be12-4827-ba1f-ff2621315f78 的金额 100 HKD"
     )
-
-    (rent_paid,) = user_quantity_evidence(
-        query,
-        reporting_currency="HKD",
-        reporting_ledger_id="ledger-1",
-    )
-
-    assert rent_paid.quantity is not None
-    assert rent_paid.quantity.dimension == "currency"
-    assert rent_paid.quantity.currency == "HKD"
-    assert rent_paid.quantity.semantic_role == "observation"
-    assert rent_paid.metadata["unit_inference_source"] == ("ledger_reporting_currency")
-    assert rent_paid.metadata["scope_payload"]["ledger_id"] == "ledger-1"
+    assert [item.surface for item in parsed] == ["100 HKD"]

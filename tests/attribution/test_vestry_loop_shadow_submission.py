@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import asyncio
 from decimal import Decimal
-from types import SimpleNamespace
 
 import pytest
 
-from vestry.attribution.compiler import AnswerAttributor
-from vestry.attribution.run import AttributionRun
 from vestry.attribution.anchors import value_anchor
+from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
+from vestry.attribution.evaluation import aggregate_shadow_evaluation
+from vestry.attribution.run import AttributionRun
 from vestry.runtime import RunOutput
 from vestry.runtime.loop import VestryLoop
 from vestry.runtime.loop.models import TurnOutcome, TurnRequest, TurnStatus
@@ -37,7 +37,7 @@ class _Runner:
         self.inputs.append(evaluation)
 
         async def _done():
-            return SimpleNamespace(failures=())
+            return aggregate_shadow_evaluation(evaluation)
 
         return asyncio.create_task(_done())
 
@@ -140,13 +140,13 @@ async def test_close_drains_shadow_work_before_provider_registry() -> None:
             trace.append("provider_closed")
 
     class _BlockingRunner:
-        def submit(self, _evaluation: object) -> asyncio.Task[object]:
+        def submit(self, evaluation) -> asyncio.Task[object]:
             async def _run() -> object:
                 trace.append("shadow_started")
                 started.set()
                 await release.wait()
                 trace.append("shadow_finished")
-                return SimpleNamespace(failures=())
+                return aggregate_shadow_evaluation(evaluation)
 
             return asyncio.create_task(_run())
 
