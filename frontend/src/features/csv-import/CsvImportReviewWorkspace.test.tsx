@@ -643,7 +643,7 @@ describe('CsvImportReviewWorkspace', () => {
     fireEvent.click(amountCell)
 
     expect(secondRowButton).toHaveAttribute('aria-current', 'true')
-    expect(screen.getByLabelText('Select row 1: Coffee')).toBeChecked()
+    expect(screen.getByLabelText('Select row 1: Coffee')).not.toBeChecked()
     expect(screen.getByLabelText('Select row 2: Groceries')).not.toBeChecked()
     expect(screen.queryByText('1 selected')).not.toBeInTheDocument()
 
