@@ -16,7 +16,6 @@ function Probe() {
   return (
     <div>
       <span data-testid="status">{status}</span>
-      <span data-testid="curated">{me?.curated_enabled ? 'yes' : 'no'}</span>
       <span data-testid="error">{error ?? ''}</span>
     </div>
   )
@@ -64,7 +63,6 @@ describe('AdminAuthContext', () => {
           authenticated: true,
           via: 'cookie',
           expires_in_seconds: 3600,
-          curated_enabled: true,
         })
       }
       throw new Error(`unexpected fetch ${url}`)
@@ -78,7 +76,6 @@ describe('AdminAuthContext', () => {
     )
 
     await screen.findByText('authed')
-    expect(screen.getByTestId('curated').textContent).toBe('yes')
   })
 
   it('marks status `unauthed` when /me returns 401', async () => {
@@ -97,7 +94,6 @@ describe('AdminAuthContext', () => {
   it('login() refreshes me and resets state to authed', async () => {
     let mePayload = {
       authenticated: false,
-      curated_enabled: false,
     } as Record<string, unknown>
 
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -109,7 +105,6 @@ describe('AdminAuthContext', () => {
           authenticated: true,
           via: 'cookie',
           expires_in_seconds: 1800,
-          curated_enabled: true,
         }
         return new Response(JSON.stringify({ ok: true }), {
           status: 200,
@@ -135,7 +130,6 @@ describe('AdminAuthContext', () => {
       screen.getByText('login').click()
     })
     await screen.findByText('authed')
-    expect(screen.getByTestId('curated').textContent).toBe('yes')
   })
 
   it('login() with bad token sets error and stays unauthed', async () => {
@@ -174,7 +168,6 @@ describe('AdminAuthContext', () => {
           authenticated: true,
           via: 'cookie',
           expires_in_seconds: 1800,
-          curated_enabled: true,
         })
       }
       if (url.endsWith('/admin/auth/logout')) {
@@ -196,7 +189,6 @@ describe('AdminAuthContext', () => {
       screen.getByText('logout').click()
     })
     await screen.findByText('unauthed')
-    expect(screen.getByTestId('curated').textContent).toBe('no')
   })
 
   it('flips to `expired` when a downstream admin call broadcasts unauthorized', async () => {
@@ -205,7 +197,6 @@ describe('AdminAuthContext', () => {
         authenticated: true,
         via: 'cookie',
         expires_in_seconds: 1800,
-        curated_enabled: true,
       })
     )
     globalThis.fetch = fetchMock as unknown as typeof globalThis.fetch
@@ -225,6 +216,5 @@ describe('AdminAuthContext', () => {
       )
     })
     expect(screen.getByTestId('status').textContent).toBe('expired')
-    expect(screen.getByTestId('curated').textContent).toBe('no')
   })
 })

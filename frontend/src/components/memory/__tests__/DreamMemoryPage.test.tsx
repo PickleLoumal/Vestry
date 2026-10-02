@@ -58,7 +58,6 @@ const USER = {
   is_admin: false,
   timezone: 'Asia/Hong_Kong',
   capabilities: {
-    curated_memory: true,
     dream_profile: true,
   },
 }
@@ -130,7 +129,6 @@ describe('DreamMemoryPage', () => {
           jsonResponse(200, {
             ...USER,
             capabilities: {
-              curated_memory: false,
               dream_profile: false,
             },
           }),

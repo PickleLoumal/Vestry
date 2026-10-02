@@ -12,7 +12,7 @@ import {
   useDreamProfileStatus,
   useDreamProfileWrite,
   useMarkDreamProfileSeen,
-} from '@/hooks/useCuratedMemory'
+} from '@/hooks/useDreamProfile'
 import { UserApiError } from '@/lib/userClient'
 import { cn } from '@/lib/utils'
 import { formatDistanceToNow, parseISO } from 'date-fns'
