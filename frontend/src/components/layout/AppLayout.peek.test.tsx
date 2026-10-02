@@ -34,7 +34,7 @@ vi.mock('@/components/transactions/TransactionEditorDialog', () => ({
     open ? <div data-testid="transaction-editor-dialog" /> : null,
 }))
 
-vi.mock('@/hooks/useCuratedMemory', () => ({
+vi.mock('@/hooks/useDreamProfile', () => ({
   useDreamProfileStatus: () => ({ data: null }),
 }))
 
@@ -103,7 +103,6 @@ describe('AppLayout desktop sidebar peek', () => {
     expect(header).toContainElement(screen.getByRole('button', { name: 'Search Vestry' }))
     const addTransaction = screen.getByRole('button', { name: 'Add transaction' })
     expect(header).toContainElement(addTransaction)
-    expect(addTransaction).toHaveClass('border', 'bg-white', 'shadow-[0_1px_2px_rgba(0,0,0,0.04)]')
     fireEvent.click(addTransaction)
     expect(screen.getByTestId('transaction-editor-dialog')).toBeInTheDocument()
     expect(screen.getByText('Overview route')).toBeInTheDocument()

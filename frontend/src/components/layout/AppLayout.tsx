@@ -1,6 +1,7 @@
 import { ChatGPTMigrationAnnouncement } from '@/components/codex/ChatGPTMigrationAnnouncement'
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { PerformanceMonitor } from '@/components/dev/PerformanceMonitor'
+import { SidebarDisclosure } from '@/components/layout/SidebarDisclosure'
 import { TransactionEditorDialog } from '@/components/transactions/TransactionEditorDialog'
 import { Button } from '@/components/ui/Button'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
@@ -16,7 +17,8 @@ import { useUnreadAutomationRunCount } from '@/features/automations/hooks'
 import { useCategories } from '@/features/categories/hooks'
 import { GettingStartedChecklist } from '@/features/guidance/GettingStartedChecklist'
 import { OnboardingDebugResetButton } from '@/features/onboarding/OnboardingDebugResetButton'
-import { useDreamProfileStatus } from '@/hooks/useCuratedMemory'
+import { useDreamProfileStatus } from '@/hooks/useDreamProfile'
+import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { requestBetaFeedback } from '@/lib/betaFeedback'
 import { cn } from '@/lib/utils'
 import {
@@ -51,12 +53,16 @@ import {
   WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { animate, motion, useMotionValue, useReducedMotion, useTransform } from 'framer-motion'
+import { animate, motion, useMotionValue, useTransform } from 'framer-motion'
 import type { CSSProperties, MouseEvent, MutableRefObject } from 'react'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router'
 import '@/components/ui/GlobalNav.css'
 import { AppGlobalSearch } from '@/components/layout/AppGlobalSearch'
+import { SidebarTitle } from '@/components/layout/SidebarTitle'
+import { handleSidebarNavigationKey } from '@/components/layout/sidebarKeyboardNavigation'
+import { useSidebarPreferences } from '@/components/layout/useSidebarPreferences'
+import '@/components/layout/AppSidebar.css'
 import { AppLayoutSpendToolbar } from '@/components/layout/AppLayoutSpendToolbar'
 import { AppSidebarResizeHandle } from '@/components/layout/AppSidebarResizeHandle'
 import { DesktopNavigationControls } from '@/components/layout/DesktopNavigationControls'
@@ -540,7 +546,7 @@ function SidebarAccountMenu({
           className="flex h-7 w-fit min-w-0 max-w-[calc(100%_-_4rem)] items-center gap-1.5 rounded-[10px] bg-transparent px-[5px] py-0 text-zinc-900 outline-none ring-offset-[#FCFCFC] transition-colors hover:bg-zinc-200/40 focus-visible:ring-2 focus-visible:ring-zinc-400 data-[state=open]:bg-zinc-200/50"
         >
           <span className={cn(avatarFrameClass, 'size-5')}>{avatarBody}</span>
-          <span className="min-w-0 flex-1 truncate text-left text-[14px] font-medium leading-[18px] tracking-[-0.1px]">
+          <span className="min-w-0 flex-1 truncate text-left text-[14px] font-medium leading-5 tracking-normal">
             {primary}
           </span>
           <HugeiconsIcon
@@ -715,6 +721,8 @@ function SidebarNavSections({
   sections,
   collapsed = false,
   currentSessionId = '',
+  ledgerCollapsed = false,
+  onLedgerToggle,
   className,
 }: {
   pathname: string
@@ -722,12 +730,14 @@ function SidebarNavSections({
   sections: SidebarSection[]
   collapsed?: boolean
   currentSessionId?: string
+  ledgerCollapsed?: boolean
+  onLedgerToggle?: () => void
   className?: string
 }) {
   return (
     <div
       className={cn(
-        'flex shrink-0 flex-col gap-4 pb-1 pt-3',
+        'flex min-h-0 max-h-[55vh] shrink-0 flex-col gap-3 overflow-y-auto scrollbar-hide pb-1 pt-3',
         collapsed ? 'px-4' : 'px-2',
         className
       )}
@@ -740,81 +750,93 @@ function SidebarNavSections({
           {section.title ? (
             <div
               className={cn(
-                'mb-2.5 flex h-4 items-center px-2',
+                'mb-1 flex h-7 items-center px-2.5',
                 collapsed && 'w-9 justify-center px-0'
               )}
             >
               {collapsed ? (
                 <span className="block h-px w-4 rounded-full bg-zinc-300/80" aria-hidden />
               ) : (
-                <h3 className="globalnav-sidebar-section-title !mb-0 overflow-hidden whitespace-nowrap">
-                  {section.title}
-                </h3>
+                <button
+                  type="button"
+                  className="sidebar-section-title sidebar-section-toggle flex h-full w-full items-center gap-1.5 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-zinc-400"
+                  aria-label={`${ledgerCollapsed ? 'Expand' : 'Collapse'} ${section.title}`}
+                  aria-expanded={!ledgerCollapsed}
+                  aria-controls="app-sidebar-ledger-links"
+                  onClick={onLedgerToggle}
+                >
+                  <h3 className="min-w-0 flex-1 truncate">{section.title}</h3>
+                  <HugeiconsIcon
+                    icon={ArrowDown01Icon}
+                    size={12}
+                    strokeWidth={1.8}
+                    className="sidebar-section-chevron shrink-0"
+                    aria-hidden
+                  />
+                </button>
               )}
             </div>
           ) : null}
-          <ul className="flex flex-col gap-0">
-            {section.items.map((item) => {
-              const isActive = isSidebarItemActive({ item, pathname, currentSessionId })
-              return (
-                <li key={item.href} className="relative h-8">
-                  <Link
-                    to={item.href}
-                    title={collapsed ? item.text : undefined}
-                    aria-label={collapsed ? item.text : undefined}
-                    className={cn(
-                      'flex min-h-8 select-none items-center gap-2 rounded-[10px] py-1 text-[13px] font-medium transition-colors duration-150',
-                      !collapsed && '-ml-0.5 pr-2 pl-2.5',
-                      collapsed && 'absolute -left-0.5 size-8 justify-center gap-0 px-0 py-0',
-                      isActive
-                        ? 'bg-zinc-200/50 text-zinc-900'
-                        : 'text-zinc-600 hover:bg-zinc-200/30 hover:text-zinc-900',
-                      item.comingSoon && 'cursor-not-allowed opacity-40 hover:bg-transparent'
-                    )}
-                    onClick={(e) => {
-                      handleSidebarItemClick({
-                        event: e,
-                        item,
-                        onNavigate,
-                      })
-                    }}
-                  >
-                    <NavIcon
-                      icon={item.icon}
-                      badge={item.iconBadge}
-                      active={isActive}
+          <SidebarDisclosure
+            id={section.title && !collapsed ? 'app-sidebar-ledger-links' : undefined}
+            open={!section.title || collapsed || !ledgerCollapsed}
+          >
+            <ul className="flex flex-col gap-0">
+              {section.items.map((item) => {
+                const isActive = isSidebarItemActive({ item, pathname, currentSessionId })
+                return (
+                  <li key={item.href} className="relative h-[30px]">
+                    <Link
+                      to={item.href}
+                      title={collapsed ? item.text : undefined}
+                      aria-label={collapsed ? item.text : undefined}
+                      aria-current={isActive ? 'page' : undefined}
+                      data-sidebar-destination
+                      aria-disabled={item.comingSoon || undefined}
                       className={cn(
-                        isActive
-                          ? 'text-zinc-900'
-                          : item.iconBadge
-                            ? 'text-zinc-400'
-                            : 'text-zinc-600',
-                        item.comingSoon && 'text-zinc-500'
+                        'sidebar-row flex select-none items-center gap-2 py-1',
+                        !collapsed && 'px-2.5',
+                        collapsed && 'absolute -left-0.5 size-8 justify-center gap-0 px-0 py-0',
+                        item.comingSoon && 'cursor-not-allowed opacity-40 hover:bg-transparent'
                       )}
-                    />
-                    <span
-                      className={cn(
-                        'min-w-0 flex-1 truncate transition-opacity duration-150',
-                        collapsed && 'hidden'
-                      )}
+                      onClick={(e) => {
+                        handleSidebarItemClick({
+                          event: e,
+                          item,
+                          onNavigate,
+                        })
+                      }}
                     >
-                      {item.text}
-                    </span>
-                    {!collapsed && item.badgeCount ? (
-                      <span
+                      <NavIcon
+                        icon={item.icon}
+                        badge={item.iconBadge}
+                        active={isActive}
                         className={cn(
-                          'inline-flex h-5 items-center justify-center rounded-full bg-zinc-200 text-center text-[10px] font-medium leading-none tabular-nums text-zinc-700',
-                          item.badgeCount < 10 ? 'w-5' : 'min-w-5 px-1.5'
+                          isActive
+                            ? 'text-zinc-900'
+                            : item.iconBadge
+                              ? 'text-zinc-400'
+                              : 'text-zinc-600',
+                          item.comingSoon && 'text-zinc-500'
                         )}
-                      >
-                        {item.badgeCount > 99 ? '99+' : item.badgeCount}
-                      </span>
-                    ) : null}
-                  </Link>
-                </li>
-              )
-            })}
-          </ul>
+                      />
+                      {!collapsed ? <SidebarTitle>{item.text}</SidebarTitle> : null}
+                      {!collapsed && item.badgeCount ? (
+                        <span
+                          className={cn(
+                            'inline-flex h-5 items-center justify-center rounded-full bg-zinc-200 text-center text-[10px] font-medium leading-none tabular-nums text-zinc-700',
+                            item.badgeCount < 10 ? 'w-5' : 'min-w-5 px-1.5'
+                          )}
+                        >
+                          {item.badgeCount > 99 ? '99+' : item.badgeCount}
+                        </span>
+                      ) : null}
+                    </Link>
+                  </li>
+                )
+              })}
+            </ul>
+          </SidebarDisclosure>
         </div>
       ))}
     </div>
@@ -827,6 +849,8 @@ type AppSidebarContentProps = {
   chatGroupMode: ChatSessionGroupMode
   chatListCollapsed: boolean
   chatTagFilter: string
+  ledgerCollapsed: boolean
+  onLedgerToggle: () => void
   marketData?: MarketDataResponse | null
   marketLoading: boolean
   onAddTransaction: () => void
@@ -852,6 +876,8 @@ function AppSidebarContent({
   chatGroupMode,
   chatListCollapsed,
   chatTagFilter,
+  ledgerCollapsed,
+  onLedgerToggle,
   marketData,
   marketLoading,
   onAddTransaction,
@@ -885,16 +911,14 @@ function AppSidebarContent({
         aria-expanded={!chatListCollapsed}
         onClick={() => setChatListCollapsed((collapsed) => !collapsed)}
       >
-        <h3 className="globalnav-sidebar-section-title !mb-0 overflow-hidden whitespace-nowrap">
-          Chats
-        </h3>
+        <h3 className="sidebar-section-title overflow-hidden whitespace-nowrap">Recents</h3>
         <HugeiconsIcon
           icon={ArrowDown01Icon}
           size={12}
           strokeWidth={1.8}
           className={cn(
             'shrink-0 text-zinc-400 opacity-0 transition-[transform,opacity] duration-150 group-hover/chat-list:opacity-100 group-focus-within/chat-list:opacity-100',
-            chatListCollapsed && '-rotate-90'
+            chatListCollapsed && '-rotate-90 opacity-100'
           )}
           aria-hidden
         />
@@ -920,7 +944,10 @@ function AppSidebarContent({
   )
 
   return (
-    <div className="relative flex h-full min-h-0 w-full min-w-0 flex-col pb-1">
+    <div
+      className="vestry-sidebar relative flex h-full min-h-0 w-full min-w-0 flex-col pb-1"
+      onKeyDown={handleSidebarNavigationKey}
+    >
       <SidebarHeader
         collapsed={false}
         onNavigate={onNavigate}
@@ -936,6 +963,8 @@ function AppSidebarContent({
         sections={sections}
         collapsed={false}
         currentSessionId={activeSessionId}
+        ledgerCollapsed={ledgerCollapsed}
+        onLedgerToggle={onLedgerToggle}
         className="pt-2"
       />
       <div className="group/chat-list flex min-h-0 flex-1 flex-col px-2">
@@ -948,6 +977,8 @@ function AppSidebarContent({
           refreshTrigger={refreshTrigger}
           ordinaryListCollapsed={chatListCollapsed}
           ordinaryHeader={chatListHeader}
+          preferenceScope={userId}
+          onPopupOpenChange={onPopupOpenChange}
           onSessionSelect={onSessionSelect}
           onNewSession={onNewSession}
           onSessionDeleted={onSessionDeleted}
@@ -999,7 +1030,7 @@ function DesktopSidebarPeek({
   const blockingDialogOpenRef = useRef(false)
   const resizingRef = useRef(false)
   const intentTimerRef = useRef<number | null>(null)
-  const shouldReduceMotion = Boolean(useReducedMotion())
+  const shouldReduceMotion = usePrefersReducedMotion()
 
   const updateOpenState = useCallback(() => {
     const pointerX = pointerXRef.current
@@ -1179,10 +1210,21 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   const [sidebarWidth, setSidebarWidth] = useState(readStoredSidebarWidth)
   const [sidebarResizing, setSidebarResizing] = useState(false)
   const [chatSessionApi, setChatSessionApi] = useState<ChatSessionPanelApi | null>(null)
-  const [chatGroupMode, setChatGroupMode] = useState<ChatSessionGroupMode>('date')
-  const [chatDateFilter, setChatDateFilter] = useState<ChatSessionDateFilter>('all')
-  const [chatTagFilter, setChatTagFilter] = useState('all')
-  const [chatListCollapsed, setChatListCollapsed] = useState(false)
+  const [sidebarPreferences, updateSidebarPreferences] = useSidebarPreferences(userId)
+  const {
+    groupMode: chatGroupMode,
+    dateFilter: chatDateFilter,
+    tagFilter: chatTagFilter,
+    chatsCollapsed: chatListCollapsed,
+    ledgerCollapsed,
+  } = sidebarPreferences
+  const setChatListCollapsed = useCallback(
+    (value: boolean | ((current: boolean) => boolean)) =>
+      updateSidebarPreferences((current) => ({
+        chatsCollapsed: typeof value === 'function' ? value(current.chatsCollapsed) : value,
+      })),
+    [updateSidebarPreferences]
+  )
   const [createTransactionOpen, setCreateTransactionOpen] = useState(false)
   /** Live width during drag — updated without React so Outlet does not re-render. */
   const liveSidebarWidthRef = useRef(sidebarWidth)
@@ -1197,7 +1239,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   const workspaceTabs = useWorkspaceTabs(chatSessionApi?.sessionId)
   const isDesktopShell =
     isLocalAppMode() || (typeof window !== 'undefined' && Boolean(window.vestryDesktop))
-  const shouldReduceMotion = Boolean(useReducedMotion())
+  const shouldReduceMotion = usePrefersReducedMotion()
   const showFirstEntryWelcome = Boolean(
     userId && dismissedWelcomeUserId !== userId && !hasSeenFirstEntryWelcome(userId)
   )
@@ -1445,18 +1487,21 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
     chatGroupMode,
     chatListCollapsed,
     chatTagFilter,
+    ledgerCollapsed,
+    onLedgerToggle: () =>
+      updateSidebarPreferences((current) => ({ ledgerCollapsed: !current.ledgerCollapsed })),
     marketData,
     marketLoading,
     onAddTransaction: handleAddTransaction,
     onAutomationSelect: handleSidebarAutomationSelect,
-    onDateFilterChange: setChatDateFilter,
-    onGroupModeChange: setChatGroupMode,
+    onDateFilterChange: (dateFilter) => updateSidebarPreferences({ dateFilter }),
+    onGroupModeChange: (groupMode) => updateSidebarPreferences({ groupMode }),
     onNavigate: handlePrimaryNavigate,
     onNewSession: handleSidebarNewSession,
     onSessionDeleted: handleSidebarSessionDeleted,
     onSessionSelect: handleSidebarSessionSelect,
     onSessionTitleChange: workspaceTabs.titleChatSession,
-    onTagFilterChange: setChatTagFilter,
+    onTagFilterChange: (tagFilter) => updateSidebarPreferences({ tagFilter }),
     pathname: location.pathname,
     refreshTrigger: chatSessionApi?.sessionRefreshTrigger ?? 0,
     sections: sidebarSections,
@@ -1573,7 +1618,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
           style={isDesktopShell ? { width: dockedSidebarAnimatedWidth } : undefined}
           className={cn(
             // z-50: mobile drawer above scrim; md:z-0: flex sibling must not stack above main (static flex items still use z-index)
-            'fixed inset-y-0 left-0 z-50 flex w-[min(var(--app-sidebar-width),calc(100vw-28px))] flex-col overflow-hidden bg-[#FCFCFC] transition-transform ease-in-out md:static md:z-0 md:translate-x-0 md:relative',
+            'vestry-sidebar fixed inset-y-0 left-0 z-50 flex w-[min(var(--app-sidebar-width),calc(100vw-28px))] flex-col overflow-hidden bg-[#FCFCFC] transition-transform ease-in-out md:static md:z-0 md:translate-x-0 md:relative',
             isDesktopShell ? 'pt-14 md:pt-0' : 'pt-14',
             !isDesktopShell &&
               (sidebarCollapsed ? 'md:w-[65px]' : 'md:w-[var(--app-sidebar-width)]'),
@@ -1720,7 +1765,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
               id="workspace-tab-panel"
               role="tabpanel"
               aria-labelledby={`workspace-tab-${workspaceTabs.activeTabId}`}
-              className="relative flex min-h-0 flex-1 overflow-hidden rounded-[10px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.05),0_5px_14px_-4px_rgba(0,0,0,0.14)]"
+              className="relative flex min-h-0 flex-1 overflow-hidden rounded-[10px] bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.035),0_2px_8px_rgba(0,0,0,0.04)]"
             >
               <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 <StableLayoutOutlet key={workspaceTabs.activeTabId} context={layoutOutletContext} />

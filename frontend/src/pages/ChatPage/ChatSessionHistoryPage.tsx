@@ -2,10 +2,10 @@ import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import {
+  SESSION_STORAGE_KEY,
   getStorageItem,
   scopedChatStorageKey,
   setStorageItem,
-  SESSION_STORAGE_KEY,
 } from '@/pages/ChatPage/chatStreamUtils'
 import { Search01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -72,6 +72,7 @@ export function ChatSessionHistoryPage() {
       <main className="flex min-h-0 flex-1 flex-col gap-4 p-4" aria-label="Chat history">
         <div className="min-h-0 flex-1 overflow-hidden">
           <ChatSessionSidebar
+            preferenceScope={me?.id}
             currentSessionId={currentSessionId}
             refreshTrigger={refreshTrigger}
             searchQuery={searchQuery}
