@@ -429,8 +429,8 @@ const QUEUE_AI_STATUS_COPY: Record<
     tooltip: 'AI fixes applied to this row.',
   },
   stale: {
-    label: 'AI resolution outdated',
-    tooltip: 'Row changed after resolve. Run again if needed.',
+    label: 'AI unprocessed',
+    tooltip: 'Ready for Intelligence Resolve.',
   },
   failed: {
     label: 'AI failed',
@@ -440,7 +440,7 @@ const QUEUE_AI_STATUS_COPY: Record<
 
 const QueueAiStatus = memo(function QueueAiStatus({ row }: { row: CsvImportRow }) {
   const status = row.ai_resolution_status
-  if (!status || status === 'unprocessed') {
+  if (!status || status === 'unprocessed' || status === 'stale') {
     const copy = status ? QUEUE_AI_STATUS_COPY[status] : null
     return (
       <QueueAiStatusTooltip
@@ -491,17 +491,7 @@ const QueueAiStatus = memo(function QueueAiStatus({ row }: { row: CsvImportRow }
       </QueueAiStatusTooltip>
     )
   }
-  if (status === 'stale') {
-    return (
-      <QueueAiStatusTooltip
-        label={copy.label}
-        tooltip={copy.tooltip}
-        className="text-[11px] text-zinc-500"
-      >
-        Changed
-      </QueueAiStatusTooltip>
-    )
-  }
+
   return (
     <QueueAiStatusTooltip
       label={copy.label}

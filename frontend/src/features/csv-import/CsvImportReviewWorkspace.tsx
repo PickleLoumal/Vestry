@@ -1,4 +1,3 @@
-import { PaginationPill } from '@/components/ui/PaginationPill'
 import { AccountAssignmentPicker } from '@/components/accounts/AccountAssignmentPicker'
 import { AccountCardPill } from '@/components/accounts/AccountCardPill'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
@@ -28,6 +27,7 @@ import {
 } from '@/components/transactions/review-detail'
 import { Button } from '@/components/ui/Button'
 import { MetricCard } from '@/components/ui/MetricCard'
+import { PaginationPill } from '@/components/ui/PaginationPill'
 import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -210,7 +210,7 @@ function csvReviewBatchAcceptanceAttempt(
 function applyCsvReviewBatchReceipt(
   receipt: CsvReviewResolutionBatchReceipt,
   applyResult: (result: CsvReviewResolutionResultEvent) => void
-): { affectedRowIds: string[]; appliedCount: number; incompleteCount: number } {
+): { affectedRowIds: string[]; appliedCount: number } {
   const appliedUnits = receipt.units.filter(
     (unit) => unit.status === 'accepted' || unit.status === 'already_accepted'
   )
@@ -228,7 +228,6 @@ function applyCsvReviewBatchReceipt(
   return {
     affectedRowIds: [...affectedRowIds],
     appliedCount: appliedUnits.length,
-    incompleteCount: receipt.units.length - appliedUnits.length,
   }
 }
 
@@ -239,11 +238,6 @@ function csvReviewBatchMutationBlocked(
   refreshing: boolean
 ): boolean {
   return suggestionCount === 0 || bulkPending || Boolean(pendingRowId) || refreshing
-}
-
-function csvReviewBatchNotice(appliedCount: number, incompleteCount: number): string | null {
-  if (incompleteCount === 0) return null
-  return `${appliedCount.toLocaleString()} ${appliedCount === 1 ? 'fix' : 'fixes'} applied; ${incompleteCount.toLocaleString()} ${incompleteCount === 1 ? 'fix needs' : 'fixes need'} another review.`
 }
 
 async function hydrateCsvReviewBatchRows(
@@ -4330,13 +4324,6 @@ export function CsvImportReviewWorkspace({
   const applyResolutionResult = useCallback(
     (event: CsvReviewResolutionResultEvent): CsvReviewResolutionRun | null => {
       if (event.session_id !== session.id) return null
-      setCheckedRowIds((current) => {
-        const next = new Set(current)
-        for (const [rowId, status] of Object.entries(event.row_statuses)) {
-          if (status === 'accepted') next.delete(rowId)
-        }
-        return next.size === current.size ? current : next
-      })
       const current = resolutionRunRef.current
       if (!current || current.id !== event.run_id) {
         const patch = (row: CsvImportRow) => rowWithResolutionResult(row, event)
@@ -4586,6 +4573,8 @@ export function CsvImportReviewWorkspace({
     if (csvImportConflictVersion(error) === null) return false
     try {
       const latest = await getCsvImport(session.id)
+      resolutionRunRef.current = null
+      setResolutionRun(null)
       setCurrentVersion(latest.version)
       setApprovalSubmitted(latest.status !== 'ready')
       requestRowsRefresh()
@@ -5027,13 +5016,19 @@ export function CsvImportReviewWorkspace({
       setCurrentVersion(response.session.version)
       onSessionChange(response.session)
       batchAcceptanceRef.current = null
-      const { affectedRowIds, appliedCount, incompleteCount } = applyCsvReviewBatchReceipt(
+      const { affectedRowIds, appliedCount } = applyCsvReviewBatchReceipt(
         response.receipt,
         applyResolutionResult
       )
-      await hydrateCsvReviewBatchRows(affectedRowIds, hydrateResolutionRows)
+      // The receipt settles this run snapshot, including rejected/stale units.
+      // Do not overlay it again on the authoritative rows returned by refresh.
+      resolutionRunRef.current = null
+      setResolutionRun(null)
+      await hydrateCsvReviewBatchRows(
+        [...new Set([...affectedRowIds, ...checkedRowIds])],
+        hydrateResolutionRows
+      )
       requestRowsRefresh({ silent: true })
-      setRequestNotice(csvReviewBatchNotice(appliedCount, incompleteCount))
       setActionAnnouncement(
         `${appliedCount.toLocaleString()} AI ${appliedCount === 1 ? 'fix' : 'fixes'} applied.`
       )
@@ -5912,7 +5907,13 @@ export function CsvImportReviewWorkspace({
                   selectedCount={checkedRowIds.size}
                   busy={bulkPending || Boolean(pendingRowId) || refreshing || resolverWorking}
                   resolverStatus={bulkResolverStatus}
-                  actionableSuggestionCount={selectedActionableSuggestions.length}
+                  actionableRowCount={
+                    new Set(
+                      selectedActionableSuggestions.flatMap((item) =>
+                        item.scope.row_ids.filter((id) => checkedRowIds.has(id))
+                      )
+                    ).size
+                  }
                   onResolveWithAi={() => void handleResolveWithAi()}
                   onApplyAiFixes={() => void handleApplySelectedSuggestions()}
                   onClear={() => {
