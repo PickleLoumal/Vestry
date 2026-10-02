@@ -571,12 +571,11 @@ describe('TransactionList — date range and business tag filters', () => {
 
 describe('TransactionCard — reporting currency display', () => {
   it.each([
-    ['installment_charge', 'Installment:'],
-    ['installment_adjustment', 'Installment:'],
-    ['adjustment', 'Installment fee:'],
+    ['installment_charge', 'charge'],
+    ['adjustment', 'fee'],
   ])(
     'renders %s progress as a ring and fraction without parentheses',
-    async (entryKind, prefix) => {
+    async (entryKind, installmentKind) => {
       const { TransactionCard } = await import('./TransactionCard')
 
       const { container } = renderWithClient(
@@ -588,7 +587,10 @@ describe('TransactionCard — reporting currency display', () => {
             currency: 'HKD',
             amount_base: 1200,
             reporting_currency: 'HKD',
-            description: `${prefix} Kyoto/2026 (5/6)`,
+            description: 'Kyoto/2026',
+            installment_kind: installmentKind as 'charge' | 'fee',
+            installment_payment_number: 5,
+            installment_payments_total: 6,
             date: '2026-07-16',
             source_account: 'Visa Gold',
             source_account_id: 'acc-1',
@@ -600,7 +602,7 @@ describe('TransactionCard — reporting currency display', () => {
         />
       )
 
-      expect(screen.getByText(`${prefix} Kyoto/2026`)).toBeInTheDocument()
+      expect(screen.getByText('Kyoto/2026')).toBeInTheDocument()
       expect(screen.getByText('5/6')).toBeInTheDocument()
       expect(screen.queryByText('(5/6)')).not.toBeInTheDocument()
       expect(screen.getByLabelText('Installment progress: 5 of 6')).toBeInTheDocument()
@@ -610,7 +612,7 @@ describe('TransactionCard — reporting currency display', () => {
     }
   )
 
-  it('keeps an installment description unchanged when progress cannot be parsed', async () => {
+  it('does not infer installment progress from a description without source metadata', async () => {
     const { TransactionCard } = await import('./TransactionCard')
 
     renderWithClient(
@@ -622,7 +624,7 @@ describe('TransactionCard — reporting currency display', () => {
           currency: 'HKD',
           amount_base: 1200,
           reporting_currency: 'HKD',
-          description: 'Installment: Kyoto/2026',
+          description: 'Installment: Kyoto/2026 (5/6)',
           date: '2026-07-16',
           source_account: 'Visa Gold',
           source_account_id: 'acc-1',
@@ -634,7 +636,7 @@ describe('TransactionCard — reporting currency display', () => {
       />
     )
 
-    expect(screen.getByText('Installment: Kyoto/2026')).toBeInTheDocument()
+    expect(screen.getByText('Installment: Kyoto/2026 (5/6)')).toBeInTheDocument()
     expect(screen.queryByLabelText(/Installment progress:/)).not.toBeInTheDocument()
   })
 

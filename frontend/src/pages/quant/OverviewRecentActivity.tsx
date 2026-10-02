@@ -89,6 +89,11 @@ function RecentActivityBody({
   compact?: boolean
 }) {
   const [editingTransaction, setEditingTransaction] = useState<TransactionResponse | null>(null)
+  const { data: categoriesData } = useCategories()
+  const categoriesById = useMemo(
+    () => new Map((categoriesData?.items ?? []).map((category) => [category.id, category])),
+    [categoriesData?.items]
+  )
   const { data, isLoading, isError } = useTransactionsList({
     page: 1,
     limit: OVERVIEW_RECENT_ACTIVITY_LIMIT,
@@ -167,6 +172,7 @@ function RecentActivityBody({
                     )}
                     key={transaction.id}
                     transaction={transaction}
+                    categoryColor={transaction.category_id ? categoriesById.get(transaction.category_id)?.color : undefined}
                     onEdit={setEditingTransaction}
                   />
                 ))}

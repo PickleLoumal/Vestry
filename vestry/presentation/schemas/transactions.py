@@ -236,6 +236,11 @@ class TransactionResponse(BaseModel):
         description="Ledger reporting currency used for amount_base.",
     )
     entry_kind: str
+    installment_kind: Literal["charge", "fee", "adjustment"] | None = Field(
+        default=None, description="Installment business role from journal provenance."
+    )
+    installment_payment_number: int | None = None
+    installment_payments_total: int | None = None
     subscription_id: str | None = Field(
         default=None,
         description=(

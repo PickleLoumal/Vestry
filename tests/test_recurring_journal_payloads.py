@@ -66,7 +66,6 @@ def test_installment_payload_keeps_payment_number_and_fee() -> None:
         installment_id="inst-1",
         name="MacBook",
         payment_number=3,
-        installments_total=12,
         installment_amount=Decimal("500"),
         contract_currency="USD",
         settlement_account_id="account-hkd",
@@ -85,7 +84,7 @@ def test_installment_payload_keeps_payment_number_and_fee() -> None:
     assert payload["source_type"] == "installment"
     assert payload["source_id"] == "inst-1"
     assert payload["entry_kind"] == "installment_charge"
-    assert payload["description"] == "Installment: MacBook (3/12)"
+    assert payload["description"] == "MacBook"
     assert payload["external_ref"] == "installment:inst-1:3"
     assert payload["source_occurrence_id"] == "installment:inst-1:3"
     assert payload["fx_fee_amount"] == Decimal("15")
@@ -115,9 +114,7 @@ def test_installment_adjustment_payload_restores_card_balance_and_is_excluded() 
     assert payload["currency"] == "HKD"
     assert payload["exclude_from_budget"] is True
     assert payload["exclude_from_ei"] is True
-    assert (
-        payload["description"] == "Installment adjustment: March statement conversion"
-    )
+    assert payload["description"] == "March statement conversion"
 
 
 def test_installment_fee_payload_is_a_distinct_recognized_expense() -> None:
@@ -125,7 +122,6 @@ def test_installment_fee_payload_is_a_distinct_recognized_expense() -> None:
         installment_id="inst-1",
         name="MacBook",
         payment_number=3,
-        installments_total=12,
         fee_amount=Decimal("8.30"),
         contract_currency="HKD",
         settlement_account_id="account-card",
@@ -133,6 +129,7 @@ def test_installment_fee_payload_is_a_distinct_recognized_expense() -> None:
         posted_date=date(2026, 3, 17),
     )
 
+    assert payload["description"] == "MacBook"
     assert payload["entry_kind"] == "adjustment"
     assert payload["source_type"] == "installment_fee"
     assert payload["external_ref"] == "installment_fee:inst-1:3"

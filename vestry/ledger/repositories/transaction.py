@@ -4,6 +4,7 @@ Transaction repository backed by self-hosted ledger tables.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -22,8 +23,10 @@ from vestry.ledger.models import (
     CategoryModel,
     CurrentTransactionModel,
     FxExecutionContextModel,
+    InstallmentModel,
     SubscriptionModel,
 )
+from vestry.ledger.reporting_context import load_reporting_currency
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.base import LedgerRepositoryBase
@@ -287,6 +290,28 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 return None
             return await self._map_one(session, row)
 
+    def _query_source_transaction(self, row: Any) -> Transaction:
+        """Use identical raw journal fields for frontier and page validation."""
+        return Transaction(
+            id=str(row.id),
+            amount=self._to_decimal(row.amount),
+            currency=str(row.currency),
+            transaction_type={
+                "income": TransactionType.INCOME,
+                "expense": TransactionType.EXPENSE,
+                "transfer": TransactionType.TRANSFER,
+                "investment": TransactionType.INVESTMENT,
+            }.get(str(row.type), TransactionType.EXPENSE),
+            date=row.date,
+            description=str(row.description or ""),
+            journal_entry_id=str(row.journal_entry_id),
+            entry_kind=str(row.entry_kind),
+            source_account_id=self._uuid_str(row.account_id),
+            destination_account_id=self._uuid_str(row.counter_account_id),
+            category_id=self._uuid_str(row.category_id),
+            tags=list(row.tags or []),
+        )
+
     async def query_transactions(
         self,
         request: LedgerTransactionQueryRequest,
@@ -357,28 +382,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                     ).where(and_(*conditions))
                 )
             ).all()
-            candidates = [
-                Transaction(
-                    id=str(row.id),
-                    amount=self._to_decimal(row.amount),
-                    currency=str(row.currency),
-                    transaction_type={
-                        "income": TransactionType.INCOME,
-                        "expense": TransactionType.EXPENSE,
-                        "transfer": TransactionType.TRANSFER,
-                        "investment": TransactionType.INVESTMENT,
-                    }.get(str(row.type), TransactionType.EXPENSE),
-                    date=row.date,
-                    description=str(row.description or ""),
-                    journal_entry_id=str(row.journal_entry_id),
-                    entry_kind=str(row.entry_kind),
-                    source_account_id=self._uuid_str(row.account_id),
-                    destination_account_id=self._uuid_str(row.counter_account_id),
-                    category_id=self._uuid_str(row.category_id),
-                    tags=list(row.tags or []),
-                )
-                for row in frontier_rows
-            ]
+            candidates = [self._query_source_transaction(row) for row in frontier_rows]
             selection = select_transaction_query_page(candidates, request)
             selected_ids = [
                 self._coerce_uuid(record_key)
@@ -404,21 +408,33 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                     for record_key in selection.selected_record_keys
                     if record_key in model_by_id
                 ]
-                if len(ordered_models) != len(selection.selected_record_keys):
-                    raise ValueError(
-                        "transaction query source snapshot changed; restart pagination"
-                    )
-                mapped_rows = await self._map_many(session, ordered_models)
+                # Validate source against source, before display enrichment
+                # normalizes legacy installment labels or resolves names.
                 validate_selected_transaction_snapshot(
                     candidates=candidates,
-                    selected_rows=mapped_rows,
+                    selected_rows=[
+                        self._query_source_transaction(row) for row in ordered_models
+                    ],
                     selected_record_keys=selection.selected_record_keys,
                 )
+                mapped_rows = await self._map_many(session, ordered_models)
             else:
                 mapped_rows = []
+            analytics = LedgerAnalyticsRepository(
+                ledger_id=str(ledger_id),
+                market_data_provider=self._market_data_provider,
+            )
+            reporting_currency = await load_reporting_currency(session, ledger_id)
+            reporting_amounts = await analytics.convert_projection_amounts_to_base(
+                [(tx.amount, tx.currency, tx.date) for tx in mapped_rows],
+                session=session,
+                ledger_id=ledger_id,
+            )
             return LedgerTransactionQueryPage(
                 ledger_id=str(ledger_id),
                 rows=tuple(mapped_rows),
+                reporting_currency=reporting_currency,
+                reporting_amounts=tuple(reporting_amounts),
                 record_keys=selection.record_keys,
                 record_dates=selection.record_dates,
                 source_revision=selection.source_revision,
@@ -726,13 +742,62 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             )
         )
 
+        description = row.description
+        installment_kind: Literal["charge", "fee", "adjustment"] | None = None
+        payment_number = None
+        payments_total = None
+        if row.source_type in {"installment", "installment_fee"} and row.source_id:
+            occurrence = row.external_ref or ""
+            prefix = f"{row.source_type}:{row.source_id}:"
+            if occurrence.startswith(f"installment_adjustment:{row.source_id}:"):
+                installment_kind = "adjustment"
+            elif occurrence.startswith(prefix) and occurrence[len(prefix) :].isdigit():
+                payment_number = int(occurrence[len(prefix) :])
+                if payment_number > 0:
+                    installment_kind = (
+                        "fee" if row.source_type == "installment_fee" else "charge"
+                    )
+                else:
+                    payment_number = None
+
+            if installment_kind is not None:
+                plan = await session.get(
+                    InstallmentModel, self._coerce_uuid(row.source_id)
+                )
+                if plan is not None and plan.ledger_id == row.ledger_id:
+                    payments_total = plan.installments_total if payment_number else None
+
+                # Normalize legacy labels only for a proven source occurrence.
+                # Keep the posted journal and user-authored descriptions intact.
+                if installment_kind == "adjustment":
+                    if (
+                        plan is not None
+                        and plan.ledger_id == row.ledger_id
+                        and description == f"Installment adjustment: {plan.name}"
+                    ):
+                        description = plan.name
+                else:
+                    label_prefix = (
+                        "Installment fee"
+                        if installment_kind == "fee"
+                        else "Installment"
+                    )
+                    legacy = re.fullmatch(
+                        rf"{label_prefix}: (.+) \({payment_number}/([1-9]\d*)\)",
+                        description,
+                        flags=re.DOTALL,
+                    )
+                    if legacy:
+                        description = legacy[1]
+                        payments_total = int(legacy[2])
+
         return Transaction(
             id=self._uuid_str(row.id) or "",
             amount=self._to_decimal(row.amount),
             currency=row.currency,
             transaction_type=tx_type,
             date=row.date,
-            description=row.description,
+            description=description,
             ledger_id=self._uuid_str(row.ledger_id),
             category=category_path or category_name,
             category_id=self._uuid_str(row.category_id),
@@ -749,6 +814,9 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             else None,
             tags=row.tags or [],
             external_id=row.external_ref,
+            installment_kind=installment_kind,
+            installment_payment_number=payment_number,
+            installment_payments_total=payments_total,
             journal_entry_id=str(row.journal_entry_id),
             entry_kind=row.entry_kind,
             subscription_id=self._uuid_str(subscription_row.id)

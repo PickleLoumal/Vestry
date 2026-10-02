@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
+from typing import Literal
 
 
 class TransactionType(Enum):
@@ -52,6 +53,9 @@ class Transaction:
     destination_account_type: str | None = None
     tags: list[str] = field(default_factory=list)
     external_id: str | None = None
+    installment_kind: Literal["charge", "fee", "adjustment"] | None = None
+    installment_payment_number: int | None = None
+    installment_payments_total: int | None = None
     subscription_id: str | None = None
     subscription_name: str | None = None
     subscription_source_url: str | None = None

@@ -384,7 +384,7 @@ async def test_installment_create_posts_balance_transfer_adjustment_excluded_fro
             "amount": Decimal("2914.00"),
             "currency": "HKD",
             "entry_kind": "transfer",
-            "description": "Installment adjustment: Pluse HKD",
+            "description": "Pluse HKD",
             "date": "2026-06-18",
             "transaction_date": "2026-06-18",
             "source_account_id": str(contra_account_id),

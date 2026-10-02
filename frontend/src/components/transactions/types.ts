@@ -69,6 +69,9 @@ export interface TransactionResponse {
   exclude_from_ei?: boolean
   /** Journal entry kind; `"reconciliation"` corrections can be deleted but not edited. */
   entry_kind?: string | null
+  installment_kind?: 'charge' | 'fee' | 'adjustment' | null
+  installment_payment_number?: number | null
+  installment_payments_total?: number | null
   /** Source subscription display fields for posted subscription charges. */
   subscription_id?: string | null
   subscription_name?: string | null

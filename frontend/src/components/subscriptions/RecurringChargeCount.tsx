@@ -17,7 +17,7 @@ export function RecurringChargeCount({
         'inline-flex shrink-0 items-center gap-1 font-normal',
         variant === 'badge'
           ? 'vestry-type-small rounded-md bg-emerald-50 px-2 py-0.5 text-emerald-700'
-          : 'text-[11px] tabular-nums text-zinc-500'
+          : 'text-[11px] tabular-nums text-emerald-600'
       )}
       aria-label={label}
     >

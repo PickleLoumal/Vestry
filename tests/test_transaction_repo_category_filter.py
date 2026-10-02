@@ -3,6 +3,8 @@
 from contextlib import asynccontextmanager
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -10,11 +12,89 @@ import pytest
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.ledger.models import (
     CurrentTransactionModel,
+    InstallmentModel,
     LedgerModel,
     SubscriptionModel,
 )
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.ledger.transaction_query import LedgerTransactionQueryRequest
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["charge", "fee", "adjustment"])
+@pytest.mark.parametrize("legacy", [False, True])
+async def test_installment_identity_survives_description_prefix_ablation(kind, legacy):
+    repo = LedgerTransactionRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    ledger_id, plan_id = uuid4(), uuid4()
+    source_type = "installment_fee" if kind == "fee" else "installment"
+    occurrence = (
+        f"installment_adjustment:{plan_id}:2026-09-28"
+        if kind == "adjustment"
+        else f"{source_type}:{plan_id}:3"
+    )
+    prefix = {
+        "charge": "Installment",
+        "fee": "Installment fee",
+        "adjustment": "Installment adjustment",
+    }[kind]
+    description = "Kyoto/2026"
+    if legacy:
+        description = f"{prefix}: {description}"
+        if kind != "adjustment":
+            description += " (3/12)"
+    row = CurrentTransactionModel(
+        id=uuid4(),
+        ledger_id=ledger_id,
+        account_id=uuid4(),
+        journal_entry_id=uuid4(),
+        amount=Decimal("500"),
+        currency="HKD",
+        type="transfer" if kind == "adjustment" else "expense",
+        date=date(2026, 9, 28),
+        description=description,
+        tags=["Fixed Expenses"],
+        external_ref=occurrence,
+        entry_kind={
+            "charge": "installment_charge",
+            "fee": "adjustment",
+            "adjustment": "transfer",
+        }[kind],
+        source_type=source_type,
+        source_id=str(plan_id),
+        exclude_from_budget=False,
+        exclude_from_ei=False,
+    )
+    plan = InstallmentModel(
+        id=plan_id, ledger_id=ledger_id, name="Kyoto/2026", installments_total=12
+    )
+    session = _SourceSession({(InstallmentModel, plan_id): plan})
+
+    mapped = await repo._map_one(session, row)
+
+    assert mapped.description == "Kyoto/2026"
+    assert mapped.installment_kind == kind
+    assert mapped.installment_payment_number == (None if kind == "adjustment" else 3)
+    assert mapped.installment_payments_total == (None if kind == "adjustment" else 12)
+    assert mapped.amount == Decimal("500")
+    assert mapped.tags == ["Fixed Expenses"]
+    assert mapped.external_id == occurrence
+    assert mapped.entry_kind == row.entry_kind
+    assert row.description == description  # immutable journal source is untouched
+
+    # Ablating source identity removes the business inference, even with matching text.
+    row.source_type = "manual"
+    without_source = await repo._map_one(session, row)
+    assert without_source.installment_kind is None
+    assert without_source.installment_payment_number is None
+    assert without_source.description == description
+    row.source_type = source_type
+    row.external_ref = None
+    without_occurrence = await repo._map_one(session, row)
+    assert without_occurrence.installment_kind is None
+    assert without_occurrence.installment_payment_number is None
+    assert without_occurrence.description == description
 
 
 class _Result:
@@ -251,3 +331,106 @@ async def test_map_one_exposes_subscription_source_icon_metadata():
     assert mapped.subscription_source_url == subscription.source_url
     assert mapped.subscription_icon_key == "claude"
     assert mapped.subscription_icon_url == "https://cdn.example.test/claude.png"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("changed", [False, True])
+@pytest.mark.parametrize("remove_guard", [False, True])
+async def test_query_snapshot_guard_compares_source_not_display(
+    monkeypatch, changed, remove_guard
+):
+    from vestry.ledger.repositories import transaction as module
+
+    ledger_id, plan_id = uuid4(), uuid4()
+    row = CurrentTransactionModel(
+        id=uuid4(),
+        ledger_id=ledger_id,
+        account_id=uuid4(),
+        journal_entry_id=uuid4(),
+        entry_kind="installment_charge",
+        amount=Decimal("42.00"),
+        currency="HKD",
+        type="expense",
+        date=date(2026, 9, 1),
+        description="Installment: Kyoto (3/12)",
+        tags=[],
+        source_type="installment",
+        source_id=str(plan_id),
+        external_ref=f"installment:{plan_id}:3",
+        exclude_from_budget=False,
+        exclude_from_ei=False,
+    )
+    frontier = SimpleNamespace(
+        **{
+            key: getattr(row, key)
+            for key in (
+                "id",
+                "amount",
+                "currency",
+                "type",
+                "date",
+                "description",
+                "journal_entry_id",
+                "entry_kind",
+                "account_id",
+                "counter_account_id",
+                "category_id",
+                "tags",
+            )
+        }
+    )
+    if changed:
+        row.amount = Decimal("99.00")
+
+    class Session(_SourceSession):
+        def __init__(self):
+            super().__init__({})
+            self.calls = 0
+
+        async def execute(self, _stmt):
+            self.calls += 1
+            return _Result([frontier] if self.calls == 1 else [row])
+
+    @asynccontextmanager
+    async def scope():
+        yield Session()
+
+    monkeypatch.setattr(module, "session_scope", scope)
+    if remove_guard:
+        monkeypatch.setattr(
+            module, "validate_selected_transaction_snapshot", lambda **_: None
+        )
+    repo = LedgerTransactionRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    repo._resolve_ledger_id = AsyncMock(return_value=ledger_id)
+    request = LedgerTransactionQueryRequest(
+        start_date=None,
+        end_date=date(2026, 9, 29),
+        transaction_types=("expense",),
+        text_query=None,
+        text_match="contains",
+        account_ids_any=(),
+        category_ids_any=(),
+        tags_any=(),
+        currencies_any=(),
+        amount_min=None,
+        amount_max=None,
+        sort_by="transaction_date",
+        sort_direction="desc",
+        after_transaction_id=None,
+        expected_source_revision=None,
+        limit=50,
+    )
+    if changed and not remove_guard:
+        with pytest.raises(ValueError, match="source snapshot changed"):
+            await repo.query_transactions(request)
+    else:
+        page = await repo.query_transactions(request)
+        assert page.rows[0].description == "Kyoto"
+        assert page.rows[0].amount == (
+            Decimal("99.00") if changed else Decimal("42.00")
+        )
+        # Guard ablation admits a real change; correct placement only admits
+        # harmless display normalization, with journal identity unchanged.
+        assert page.rows[0].journal_entry_id == str(frontier.journal_entry_id)
