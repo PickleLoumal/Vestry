@@ -48,6 +48,12 @@ def provider_image_data_url(
                 raise AnalysisImageError(
                     "image input bytes do not match the declared media type"
                 )
+            # Pillow only warns at this limit; reject before allocating pixels.
+            if (
+                Image.MAX_IMAGE_PIXELS is not None
+                and opened.width * opened.height > Image.MAX_IMAGE_PIXELS
+            ):
+                raise AnalysisImageError("image input exceeds the safe pixel limit")
             opened.load()
             if detail == "original" or max(opened.size) <= MAX_PROVIDER_IMAGE_DIMENSION:
                 encoded = source
@@ -63,6 +69,8 @@ def provider_image_data_url(
                 save_options = {"lossless": True} if actual_format == "WEBP" else {}
                 resized.save(output, format=actual_format, **save_options)
                 encoded = output.getvalue()
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
+        raise AnalysisImageError("image input exceeds the safe pixel limit") from exc
     except (UnidentifiedImageError, OSError) as exc:
         raise AnalysisImageError("image input could not be decoded") from exc
 

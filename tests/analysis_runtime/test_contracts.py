@@ -20,7 +20,54 @@ from vestry.analysis_runtime import (
     analysis_runtime_fingerprint,
     analysis_workspace_manifest_sha256,
 )
-from vestry.analysis_runtime.contracts import analysis_request_hash, sha256_hex
+from vestry.analysis_runtime.contracts import (
+    analysis_request_hash,
+    materialize_analysis_values,
+    sha256_hex,
+)
+
+
+def test_derived_measure_is_owned_by_the_source_expression() -> None:
+    data = AnalysisDataFile.from_json(
+        source_id="subscription",
+        relative_path="subscription.json",
+        data={"amount": "90"},
+        metadata={
+            "selection": "value",
+            "selected_locator": "amount",
+            "quantity_evidence": [
+                {
+                    "evidence_id": "subscription-charge",
+                    "locator": "amount",
+                    "quantity": {
+                        "decimal_value": "90",
+                        "dimension": "currency",
+                        "canonical_unit": "HKD",
+                        "currency": "HKD",
+                        "per_unit": "month",
+                        "measure": "cash_flow_amount",
+                    },
+                }
+            ],
+        },
+    )
+    values, _ = materialize_analysis_values(
+        [
+            {
+                "key": "total",
+                "label": "Subscription costs",
+                "measure": "subscription_monthly_amount",
+                "derivation": {"expression": "charge * 2"},
+            }
+        ],
+        data_files=(AnalysisDataBinding.from_data_file(data),),
+        input_paths={"charge": "subscription.json"},
+    )
+    assert values[0]["value"] == "180"
+    assert values[0]["label"] == "Subscription costs"
+    assert values[0]["measure"] == "cash_flow_amount"
+    assert values[0]["currency"] == "HKD"
+    assert values[0]["per_unit"] == "month"
 
 
 def _scope() -> AnalysisWorkspaceScope:
@@ -157,16 +204,24 @@ def test_financial_value_uses_iso_currency_or_non_money_unit() -> None:
 @pytest.mark.parametrize(
     ("measure", "unit"),
     [
-        ("percentage", "percent"), ("percent", "%"), ("ratio", "scalar"),
-        ("count", "count"), ("record_count", "count"),
+        ("percentage", "percent"),
+        ("percent", "%"),
+        ("ratio", "scalar"),
+        ("count", "count"),
+        ("record_count", "count"),
     ],
 )
 def test_non_monetary_measure_rejects_currency_without_rewriting_value(
-    measure: str, unit: str,
+    measure: str,
+    unit: str,
 ) -> None:
     payload = {
-        "key": "share", "value": "92.0", "currency": "CNY", "precision": 1,
-        "measure": measure, "calculation_method": "declared program output",
+        "key": "share",
+        "value": "92.0",
+        "currency": "CNY",
+        "precision": 1,
+        "measure": measure,
+        "calculation_method": "declared program output",
     }
     with pytest.raises(ValidationError, match="is non-monetary"):
         AnalysisValue(**payload)

@@ -65,6 +65,9 @@ _BASE_POLICY = r"""
   (literal "/dev/null") (literal "/dev/zero")
   (literal "/dev/random") (literal "/dev/urandom"))
 (allow file-write-data (literal "/dev/null"))
+; Match Codex's inherited-PTY ioctl permission. This does not grant permission
+; to open or read other terminals.
+(allow file-ioctl (regex #"^/dev/ttys[0-9]+"))
 
 (allow file-read* file-test-existence file-map-executable
   (subpath (param "PYTHON_PREFIX"))
@@ -141,14 +144,20 @@ def build_seatbelt_launch(
         "HOME_DIR": layout.home_dir.resolve(strict=True),
         "TMP_DIR": layout.tmp_dir.resolve(strict=True),
     }
-    args = [str(sandbox_executable), "-p", _BASE_POLICY]
+    policy = _BASE_POLICY
+    for index, root in enumerate(layout.read_only_roots):
+        name = f"READ_ROOT_{index}"
+        parameters[name] = root.resolve(strict=True)
+        policy += f'\n(allow file-read* file-test-existence (subpath (param "{name}")))'
+        policy += f'\n(allow file-read-metadata file-test-existence (path-ancestors (param "{name}")))'
+    args = [str(sandbox_executable), "-p", policy]
     args.extend(f"-D{name}={path}" for name, path in parameters.items())
     shell_flag = "-lc" if command.login else "-c"
     args.extend(("--", str(command.shell), shell_flag, command.command))
     return SandboxLaunch(
         argv=tuple(args),
         env=sterile_environment(layout=layout),
-        sandbox_policy_sha256=SEATBELT_POLICY_SHA256,
+        sandbox_policy_sha256=hashlib.sha256(policy.encode()).hexdigest(),
     )
 
 

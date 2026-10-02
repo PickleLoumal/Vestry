@@ -13,6 +13,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import BinaryIO
 
@@ -29,6 +30,7 @@ from vestry.analysis_runtime.contracts import (
     AnalysisWorkspaceFile,
     AnalysisWorkspaceScope,
     analysis_data_manifest_sha256,
+    materialize_analysis_values,
     sha256_hex,
 )
 from vestry.canonical_json import canonical_json_bytes
@@ -933,15 +935,64 @@ class AnalysisWorkspaceStore:
             raise
 
     def read_structured_output(
-        self, layout: WorkspaceLayout
+        self,
+        layout: WorkspaceLayout,
+        *,
+        data_files: tuple[AnalysisDataBinding, ...] = (),
+        input_paths: dict[str, str] | None = None,
+        require_source_derivations: bool = False,
     ) -> AnalysisStructuredOutput:
         try:
             handle = self.open_generated_file(layout.outputs_dir, "results.json")
         except FileNotFoundError:
             return AnalysisStructuredOutput()
         with handle:
+            # JSON numeric parameters must not pass through binary floats.
+            # Normalize only new result values; receipts keep decimal strings.
+            payload = json.loads(handle.read(), parse_float=Decimal)
+            # This former model-authored enum never validated comparability.
+            # Discard it only at program ingestion, preserving historical receipt
+            # deserialization and all remaining strict output validation.
+            if isinstance(payload, dict) and isinstance(payload.get("values"), list):
+                for value in payload["values"]:
+                    if isinstance(value, dict):
+                        # Commands and direct results use one flat recipe.
+                        # Lower it once to the receipt's source-bound derivation;
+                        # stored receipts are decoded separately and unchanged.
+                        if "derivation" in value:
+                            raise ValueError(
+                                "Put expression and inputs directly on the result value"
+                            )
+                        if "expression" in value:
+                            value["derivation"] = {
+                                key: value.pop(key)
+                                for key in (
+                                    "expression", "inputs", "precision", "rounding_mode"
+                                )
+                                if key in value
+                            }
+                        value.pop("scope_relation", None)
+                        number = value.get("value")
+                        if type(number) in (int, Decimal):
+                            number = Decimal(number)
+                            if number.is_finite() and (
+                                abs(number.as_tuple().exponent)
+                                + len(number.as_tuple().digits)
+                                + 2
+                                > self.policy.max_file_bytes
+                            ):
+                                raise AnalysisWorkspaceResourceLimitError(
+                                    "numeric output exceeds the file size limit"
+                                )
+                            value["value"] = format(number, "f")
+                payload["values"], _ = materialize_analysis_values(
+                    payload["values"],
+                    data_files=data_files,
+                    input_paths=input_paths or {},
+                    require_source_derivations=require_source_derivations,
+                )
             return AnalysisStructuredOutput.model_validate_json(
-                handle.read(), strict=True
+                json.dumps(payload, ensure_ascii=False, allow_nan=False), strict=True
             )
 
     def materialize_artifacts(

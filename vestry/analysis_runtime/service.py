@@ -4,17 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import errno
 import importlib.metadata
 import os
+import secrets
 import shutil
 import signal
-import subprocess
 import sys
 import time
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -22,7 +21,6 @@ from typing import BinaryIO, Protocol
 
 from pydantic import JsonValue, ValidationError
 
-from vestry.analysis_runtime.buffers import IncrementalOutputBuffer
 from vestry.analysis_runtime.contracts import (
     AnalysisArtifact,
     AnalysisDataBinding,
@@ -45,7 +43,6 @@ from vestry.analysis_runtime.contracts import (
     sha256_hex,
 )
 from vestry.analysis_runtime.media import provider_image_data_url
-from vestry.analysis_runtime.process_group import AnalysisProcessGroup
 from vestry.analysis_runtime.sandbox import (
     ResolvedNativeSandbox,
     SandboxCommand,
@@ -58,27 +55,20 @@ from vestry.analysis_runtime.workspace_store import (
     WorkspaceLayout,
 )
 from vestry.canonical_json import canonical_json_bytes
+from vestry.runtime.command_process import ProcessError, ProcessSession, StdinWriteError
 
-_RUNNER_VERSION = "analysis-unified-exec-v3"
+_RUNNER_VERSION = "analysis-unified-exec-v4"
 
 
-class AnalysisProcessError(RuntimeError):
+class AnalysisUnknownExecutionError(ProcessError):
     pass
 
 
-class AnalysisStdinWriteError(AnalysisProcessError):
-    """Stdin delivery failed after it began; some input may have been consumed."""
-
-
-class AnalysisUnknownExecutionError(AnalysisProcessError):
+class AnalysisServiceClosedError(ProcessError):
     pass
 
 
-class AnalysisServiceClosedError(AnalysisProcessError):
-    pass
-
-
-class AnalysisRuntimePreparationError(AnalysisProcessError):
+class AnalysisRuntimePreparationError(ProcessError):
     pass
 
 
@@ -145,61 +135,14 @@ def _dependency_fingerprint() -> str:
     return sha256_hex(canonical_json_bytes(distributions))
 
 
-async def _wait_io(descriptor: int, *, writing: bool = False) -> None:
-    loop = asyncio.get_running_loop()
-    ready = asyncio.Event()
-    register = loop.add_writer if writing else loop.add_reader
-    unregister = loop.remove_writer if writing else loop.remove_reader
-    register(descriptor, ready.set)
-    try:
-        await ready.wait()
-    finally:
-        unregister(descriptor)
-
-
-async def _read_output(
-    descriptor: int,
-    buffer: IncrementalOutputBuffer,
-    notify: Callable[[], None],
-) -> None:
-    while True:
-        try:
-            chunk = os.read(descriptor, 64 * 1024)
-        except BlockingIOError:
-            await _wait_io(descriptor)
-            continue
-        except OSError as exc:
-            if exc.errno == errno.EIO:  # PTY slave closed.
-                return
-            raise
-        if not chunk:
-            return
-        buffer.append(chunk)
-        notify()
-        await asyncio.sleep(0)
-
-
-@dataclass(slots=True)
-class _ManagedExecution:
+@dataclass(slots=True, kw_only=True)
+class _ManagedExecution(ProcessSession):
     request: AnalysisExecRequest
     execution_id: str
-    session_id: int
-    process: subprocess.Popen[bytes]
     layout: WorkspaceLayout
     data_files: tuple[AnalysisDataBinding, ...]
     workspace_input_files: tuple[AnalysisWorkspaceFile, ...]
     sandbox_policy_sha256: str
-    started_at: datetime
-    stdout: IncrementalOutputBuffer
-    stderr: IncrementalOutputBuffer
-    stdin: BinaryIO | None
-    pty_master: int | None
-    readers: tuple[asyncio.Task[None], ...]
-    process_group: AnalysisProcessGroup
-    interaction_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    termination_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    output_ready: asyncio.Event = field(default_factory=asyncio.Event)
-    done: asyncio.Event = field(default_factory=asyncio.Event)
     result: AnalysisExecutionResult | None = None
     forced_error: AnalysisExecutionErrorCode | None = None
     monitor_task: asyncio.Task[None] | None = None
@@ -213,8 +156,10 @@ class AnalysisWorkspaceService:
         root: Path,
         *,
         execution_policy: AnalysisExecutionPolicy,
+        read_roots: Callable[[], tuple[Path, ...]] | None = None,
     ) -> None:
         self.root = root
+        self._read_roots = read_roots
         self.execution_policy = execution_policy
         self.sandbox: ResolvedNativeSandbox | None = None
         self._lifecycle_lock = asyncio.Lock()
@@ -260,7 +205,7 @@ class AnalysisWorkspaceService:
                         active_execution is not None
                         and not active_execution.done.is_set()
                     ):
-                        raise AnalysisProcessError(
+                        raise ProcessError(
                             "analysis workspace already has a running process; "
                             "continue it with analysis_write"
                         )
@@ -283,6 +228,7 @@ class AnalysisWorkspaceService:
                     home_dir=layout.home_dir,
                     tmp_dir=layout.tmp_dir,
                     results_path=layout.results_path,
+                    read_only_roots=self._read_roots() if self._read_roots else (),
                 )
                 launch = sandbox.builder(
                     sandbox_layout,
@@ -301,7 +247,7 @@ class AnalysisWorkspaceService:
                 if self.closed:
                     raise AnalysisServiceClosedError("analysis service is closed")
                 if active >= self.execution_policy.max_processes:
-                    raise AnalysisProcessError("analysis process capacity is exhausted")
+                    raise ProcessError("analysis process capacity is exhausted")
                 execution = self._spawn(
                     request=request,
                     execution_id=execution_id,
@@ -310,7 +256,15 @@ class AnalysisWorkspaceService:
                     workspace_input_files=workspace_input_files,
                     sandbox_policy_sha256=launch.sandbox_policy_sha256,
                     launcher_argv=launch.argv,
-                    environment=dict(launch.env),
+                    environment={
+                        **launch.env,
+                        "VESTRY_INPUTS_JSON": canonical_json_bytes(
+                            {
+                                name: str(layout.data_dir / path)
+                                for name, path in request.input_paths.items()
+                            }
+                        ).decode("utf-8"),
+                    },
                     cwd=workdir,
                 )
                 self.executions[execution.session_id] = execution
@@ -332,8 +286,7 @@ class AnalysisWorkspaceService:
                 return_on_output=False,
             )
         except asyncio.CancelledError:
-            execution.forced_error = "analysis_interrupted"
-            await self._terminate(execution)
+            await self._stop(execution, "analysis_interrupted")
             await execution.done.wait()
             raise
 
@@ -355,12 +308,16 @@ class AnalysisWorkspaceService:
         # Termination must wake a blocked writer before waiting for its
         # interaction lock; cancellation cannot queue behind pipe backpressure.
         if request.terminate and not execution.done.is_set():
-            execution.forced_error = "analysis_cancelled"
-            await self._terminate(execution)
+            await self._stop(execution, "analysis_cancelled")
         async with execution.interaction_lock:
             try:
                 if request.chars and not request.terminate:
-                    await self._write_stdin(execution, request.chars.encode("utf-8"))
+                    if not execution.request.tty and request.chars == "\x03":
+                        await asyncio.to_thread(
+                            execution.process_group.signal, signal.SIGINT
+                        )
+                    else:
+                        await execution.write_stdin(request.chars.encode("utf-8"))
                 return await self._wait_snapshot(
                     execution,
                     yield_time_ms=request.yield_time_ms,
@@ -368,8 +325,7 @@ class AnalysisWorkspaceService:
                     return_on_output=True,
                 )
             except asyncio.CancelledError:
-                execution.forced_error = "analysis_interrupted"
-                await self._terminate(execution)
+                await self._stop(execution, "analysis_interrupted")
                 await execution.done.wait()
                 raise
 
@@ -531,8 +487,7 @@ class AnalysisWorkspaceService:
             and not execution.done.is_set()
         ]
         for execution in matching:
-            execution.forced_error = "analysis_cancelled"
-            await self._terminate(execution)
+            await self._stop(execution, "analysis_cancelled")
         if matching:
             await asyncio.gather(*(execution.done.wait() for execution in matching))
 
@@ -589,8 +544,7 @@ class AnalysisWorkspaceService:
                 if not execution.done.is_set()
             ]
             for execution in running:
-                execution.forced_error = "analysis_cancelled"
-                await self._terminate(execution)
+                await self._stop(execution, "analysis_cancelled")
             if running:
                 await asyncio.gather(*(execution.done.wait() for execution in running))
 
@@ -622,76 +576,22 @@ class AnalysisWorkspaceService:
             "--",
             *launcher_argv,
         )
-        stdout_buffer = IncrementalOutputBuffer(self.execution_policy.max_output_bytes)
-        stderr_buffer = IncrementalOutputBuffer(self.execution_policy.max_output_bytes)
-        pty_master: int | None = None
-        stdin: BinaryIO | None = None
-        output_ready = asyncio.Event()
-        if request.tty:
-            pty_master, pty_slave = os.openpty()
-            try:
-                process = subprocess.Popen(
-                    argv,
-                    cwd=cwd,
-                    env=environment,
-                    stdin=pty_slave,
-                    stdout=pty_slave,
-                    stderr=pty_slave,
-                    start_new_session=True,
-                    close_fds=True,
-                )
-            except BaseException:
-                os.close(pty_master)
-                raise
-            finally:
-                os.close(pty_slave)
-            outputs = ((pty_master, stdout_buffer),)
-        else:
-            process = subprocess.Popen(
-                argv,
-                cwd=cwd,
-                env=environment,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                start_new_session=True,
-                close_fds=True,
-                bufsize=0,
-            )
-            stdin = process.stdin
-            assert stdin is not None
-            assert process.stdout is not None and process.stderr is not None
-            os.set_blocking(stdin.fileno(), False)
-            outputs = (
-                (process.stdout.fileno(), stdout_buffer),
-                (process.stderr.fileno(), stderr_buffer),
-            )
-        for descriptor, _buffer in outputs:
-            os.set_blocking(descriptor, False)
-        readers = tuple(
-            asyncio.create_task(
-                _read_output(descriptor, buffer, output_ready.set),
-                name=f"analysis-output-{process.pid}-{descriptor}",
-            )
-            for descriptor, buffer in outputs
-        )
-        return _ManagedExecution(
+        session_id = secrets.randbelow(99_000) + 1_000
+        while session_id in self.executions:
+            session_id = secrets.randbelow(99_000) + 1_000
+        return _ManagedExecution.spawn(
+            argv=argv,
+            cwd=cwd,
+            environment=environment,
+            tty=request.tty,
+            session_id=session_id,
+            max_output_bytes=self.execution_policy.max_output_bytes,
             request=request,
             execution_id=execution_id,
-            session_id=process.pid,
-            process=process,
             layout=layout,
             data_files=data_files,
             workspace_input_files=workspace_input_files,
             sandbox_policy_sha256=sandbox_policy_sha256,
-            started_at=_utc_now(),
-            stdout=stdout_buffer,
-            stderr=stderr_buffer,
-            stdin=stdin,
-            pty_master=pty_master,
-            readers=readers,
-            process_group=AnalysisProcessGroup(process.pid),
-            output_ready=output_ready,
         )
 
     async def _monitor(self, execution: _ManagedExecution) -> None:
@@ -700,7 +600,9 @@ class AnalysisWorkspaceService:
             while execution.process.poll() is None:
                 if time.monotonic() - started > self.execution_policy.wall_time_seconds:
                     execution.forced_error = "analysis_timeout"
-                    await self._terminate(execution)
+                    await execution.terminate(
+                        self.execution_policy.terminate_grace_seconds
+                    )
                     break
                 usage = await asyncio.to_thread(execution.process_group.usage)
                 if (
@@ -713,25 +615,62 @@ class AnalysisWorkspaceService:
                     )
                 ):
                     execution.forced_error = "analysis_resource_limit"
-                    await self._terminate(execution)
+                    await execution.terminate(
+                        self.execution_policy.terminate_grace_seconds
+                    )
                     break
                 await asyncio.sleep(0.1)
             # A completed command owns no background jobs. Retain the cached
             # group identity after leader exit and stop descendants before
             # accepting any generated files.
-            await self._terminate(execution)
-            await self._finish_output(execution)
-            execution.result = await self._final_result(execution)
-        except Exception:
-            await self._terminate(execution)
-            await self._finish_output(execution)
+            await execution.terminate(self.execution_policy.terminate_grace_seconds)
+            await execution.finish_output(self.execution_policy.terminate_grace_seconds)
+            result = (
+                await self._final_result(execution)
+                if execution.forced_error is None
+                else None
+            )
+            # Match Codex CellState::commit_completion: cancellation can win
+            # through all async finalization work, up to this no-await commit.
+            if execution.forced_error is not None:
+                result = self._base_result(
+                    execution,
+                    status=(
+                        "cancelled"
+                        if execution.forced_error == "analysis_cancelled"
+                        else "failed"
+                    ),
+                    finished_at=_utc_now(),
+                    exit_code=_normalized_exit_code(execution.process.returncode or 0),
+                    error_code=execution.forced_error,
+                )
+            assert result is not None
+            execution.result = result
+            await asyncio.to_thread(self.store.persist_terminal, result)
+        except Exception as exc:
+            errors = [f"{type(exc).__name__}: {exc}"]
+            # Cleanup is fallible too. Preserve the original failure and commit
+            # a terminal result before waking callers, even if cleanup fails.
+            for cleanup in (execution.terminate, execution.finish_output):
+                try:
+                    await cleanup(self.execution_policy.terminate_grace_seconds)
+                except Exception as cleanup_error:
+                    errors.append(
+                        f"{cleanup.__name__}: {type(cleanup_error).__name__}: "
+                        f"{cleanup_error}"
+                    )
             finished_at = _utc_now()
             execution.result = self._base_result(
                 execution,
                 status="failed",
                 finished_at=finished_at,
-                exit_code=_normalized_exit_code(execution.process.returncode or 1),
+                exit_code=_normalized_exit_code(
+                    execution.process.returncode
+                    if execution.process.returncode is not None
+                    else 1
+                ),
                 error_code="analysis_runtime_finalize_failed",
+                error_message="; ".join(errors)[:32_768],
             )
             with contextlib.suppress(OSError, ValueError):
                 await asyncio.to_thread(
@@ -744,7 +683,6 @@ class AnalysisWorkspaceService:
             # descriptor is closed. Output tasks have already relinquished it.
             await asyncio.sleep(0)
             for stream in (
-                execution.stdin,
                 execution.process.stdout,
                 execution.process.stderr,
             ):
@@ -774,21 +712,6 @@ class AnalysisWorkspaceService:
     ) -> AnalysisExecutionResult:
         finished_at = _utc_now()
         return_code = _normalized_exit_code(execution.process.returncode or 0)
-        if execution.forced_error is not None:
-            status: AnalysisStatus = (
-                "cancelled"
-                if execution.forced_error == "analysis_cancelled"
-                else "failed"
-            )
-            result = self._base_result(
-                execution,
-                status=status,
-                finished_at=finished_at,
-                exit_code=return_code,
-                error_code=execution.forced_error,
-            )
-            await asyncio.to_thread(self.store.persist_terminal, result)
-            return result
         if return_code != 0:
             result = self._base_result(
                 execution,
@@ -797,13 +720,15 @@ class AnalysisWorkspaceService:
                 exit_code=return_code,
                 error_code="command_execution_failed",
             )
-            await asyncio.to_thread(self.store.persist_terminal, result)
             return result
 
         try:
             structured = await asyncio.to_thread(
                 self.store.read_structured_output,
                 execution.layout,
+                data_files=execution.data_files,
+                input_paths=execution.request.input_paths,
+                require_source_derivations=execution.request.require_source_derivations,
             )
             artifacts = await asyncio.to_thread(
                 self.store.materialize_artifacts,
@@ -827,7 +752,6 @@ class AnalysisWorkspaceService:
                 error_code="analysis_resource_limit",
                 error_message=str(exc),
             )
-            await asyncio.to_thread(self.store.persist_terminal, result)
             return result
         except (OSError, ValueError, ValidationError, AnalysisWorkspaceError) as exc:
             result = self._base_result(
@@ -838,7 +762,6 @@ class AnalysisWorkspaceService:
                 error_code="analysis_result_invalid",
                 error_message=str(exc),
             )
-            await asyncio.to_thread(self.store.persist_terminal, result)
             return result
 
         published_output_hash = analysis_published_output_sha256(
@@ -858,6 +781,7 @@ class AnalysisWorkspaceService:
             tty=execution.request.tty,
             login=execution.request.login,
             data_files=execution.data_files,
+            input_paths=execution.request.input_paths,
             data_manifest_sha256=analysis_data_manifest_sha256(execution.data_files),
             workspace_input_files=execution.workspace_input_files,
             workspace_input_manifest_sha256=analysis_workspace_manifest_sha256(
@@ -889,7 +813,6 @@ class AnalysisWorkspaceService:
             artifacts=artifacts,
             receipt=receipt,
         )
-        await asyncio.to_thread(self.store.persist_terminal, result)
         return result
 
     def _base_result(
@@ -924,6 +847,8 @@ class AnalysisWorkspaceService:
             values=values,
             artifacts=artifacts,
             receipt=receipt,
+            stdout=execution.stdout.transcript(),
+            stderr=execution.stderr.transcript(),
             started_at=execution.started_at,
             finished_at=finished_at,
             duration_ms=(
@@ -956,87 +881,44 @@ class AnalysisWorkspaceService:
                 waiters = [asyncio.create_task(execution.done.wait())]
                 if return_on_output:
                     waiters.append(asyncio.create_task(execution.output_ready.wait()))
-                _finished, pending = await asyncio.wait(
-                    waiters,
-                    timeout=yield_time_ms / 1000,
-                    return_when=asyncio.FIRST_COMPLETED,
-                )
-                for waiter in pending:
-                    waiter.cancel()
-                if pending:
-                    await asyncio.gather(*pending, return_exceptions=True)
-        base = execution.result or self._base_result(execution, status="running")
+                try:
+                    await asyncio.wait(
+                        waiters,
+                        timeout=yield_time_ms / 1000,
+                        return_when=asyncio.FIRST_COMPLETED,
+                    )
+                finally:
+                    for waiter in waiters:
+                        if not waiter.done():
+                            waiter.cancel()
+                    await asyncio.gather(*waiters, return_exceptions=True)
+        base = (
+            execution.result
+            if execution.done.is_set()
+            else self._base_result(execution, status="running")
+        )
+        assert base is not None
         output_tokens = min(max_output_tokens, self.execution_policy.max_output_tokens)
+        # One call has one model-output budget, shared across both streams.
+        output_bytes = output_tokens * 4
+        stdout_bytes = min(
+            execution.stdout.pending_bytes,
+            max(output_bytes // 2, output_bytes - execution.stderr.pending_bytes),
+        )
         return base.model_copy(
             update={
-                "stdout": execution.stdout.drain(output_tokens),
-                "stderr": execution.stderr.drain(output_tokens),
+                "stdout": execution.stdout.drain_bytes(stdout_bytes),
+                "stderr": execution.stderr.drain_bytes(output_bytes - stdout_bytes),
             }
         )
 
-    async def _terminate(self, execution: _ManagedExecution) -> None:
-        async with execution.termination_lock:
-            await asyncio.to_thread(execution.process_group.signal, signal.SIGTERM)
-            deadline = time.monotonic() + self.execution_policy.terminate_grace_seconds
-            while time.monotonic() < deadline:
-                execution.process.poll()
-                if not await asyncio.to_thread(execution.process_group.members):
-                    break
-                await asyncio.sleep(0.02)
-            await asyncio.to_thread(execution.process_group.signal, signal.SIGKILL)
-            await asyncio.to_thread(execution.process.wait)
-
-    async def _finish_output(self, execution: _ManagedExecution) -> None:
-        # EOF can outlive the leader, including through a detached pipe owner.
-        # Match Codex's abortable output readers: drain, then release on expiry.
-        _done, pending = await asyncio.wait(
-            execution.readers,
-            timeout=self.execution_policy.terminate_grace_seconds,
-        )
-        for task in pending:
-            task.cancel()
-        await asyncio.gather(*execution.readers, return_exceptions=True)
-
-    @staticmethod
-    async def _write_stdin(execution: _ManagedExecution, value: bytes) -> None:
-        if execution.done.is_set() or execution.process.poll() is not None:
-            raise AnalysisProcessError("analysis process has already exited")
-        descriptor = execution.pty_master
-        if descriptor is None:
-            if execution.stdin is None:
-                raise AnalysisProcessError("analysis process stdin is unavailable")
-            descriptor = execution.stdin.fileno()
-        remaining = memoryview(value)
-
-        def delivery_error() -> AnalysisStdinWriteError:
-            return AnalysisStdinWriteError(
-                "analysis process stdin closed after accepting "
-                f"{len(value) - len(remaining)} "
-                "bytes; inspect process output and workspace state before sending more "
-                "input. Do not resend the original payload blindly."
-            )
-
-        while remaining:
-            if execution.done.is_set():
-                raise delivery_error()
-            try:
-                written = os.write(descriptor, remaining)
-            except BlockingIOError:
-                writable = asyncio.create_task(_wait_io(descriptor, writing=True))
-                closed = asyncio.create_task(execution.done.wait())
-                try:
-                    await asyncio.wait(
-                        (writable, closed), return_when=asyncio.FIRST_COMPLETED
-                    )
-                finally:
-                    writable.cancel()
-                    closed.cancel()
-                    await asyncio.gather(writable, closed, return_exceptions=True)
-                continue
-            except (BrokenPipeError, OSError) as exc:
-                raise delivery_error() from exc
-            remaining = remaining[written:]
-            await asyncio.sleep(0)
+    async def _stop(
+        self, execution: _ManagedExecution, reason: AnalysisExecutionErrorCode
+    ) -> None:
+        if execution.result is not None:
+            return  # Completion already committed; persistence may still be running.
+        execution.forced_error = execution.forced_error or reason
+        await execution.terminate(self.execution_policy.terminate_grace_seconds)
 
     @staticmethod
     def _workdir(layout: WorkspaceLayout, relative_path: str) -> Path:
@@ -1049,11 +931,11 @@ class AnalysisWorkspaceService:
 
 
 __all__ = [
-    "AnalysisProcessError",
     "AnalysisRuntimePreparationError",
     "AnalysisServiceClosedError",
-    "AnalysisStdinWriteError",
     "AnalysisUnknownExecutionError",
     "AnalysisWorkspaceExecutor",
     "AnalysisWorkspaceService",
+    "ProcessError",
+    "StdinWriteError",
 ]

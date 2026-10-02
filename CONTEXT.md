@@ -71,6 +71,37 @@ An Attributed tool run owns tool calls, evidence aliases, formula derivations,
 and result projections for one actor-scoped analysis. Chat and the local tool
 playground are adapters over the same run semantics.
 
+## Analysis command
+
+Analysis commands select immutable evidence with `{name, selection, evidence_ref}`.
+The host exposes a per-command `VESTRY_INPUTS_JSON` map from each name to its
+projected file path; the file's `data` owns the selected scalar, row, or full
+result. Names never select data by display-label matching. Files persist across
+commands; the name map is rebuilt from each invocation's inputs and participates
+in the request hash. The default working directory is already the writable
+workspace; scratch files use the private `TMPDIR`.
+
+Execution semantics follow pinned Codex source, audited in
+`artifacts/analysis-command-ablation-20260928/REPORT.md`. Non-interactive commands
+receive EOF on stdin; interactive input requires `tty=true` with a controlling
+PTY. Public process handles are independent of OS PIDs. Polls drain pending
+output under one shared stream budget; completion retains a separate bounded
+transcript. Cancellation wins until the single completion commit, including
+during output validation. Persisted completion is not rewritten by late stops.
+The model sees a process handle only while running. Input files contain selected
+data and semantic anchors, not duplicate full evidence/receipts. Full provenance
+stays in host snapshots and bindings; the model can discover other persisted
+files through the workspace manifest rather than receiving it after every call.
+
+Program outputs declare numeric values with dimensions and calculation methods.
+The host binds their input manifests and execution receipts. A model-authored
+scope-relation enum does not establish comparability and is ignored at output
+ingestion. Its historical serialized field remains solely for receipt hash
+compatibility until old receipts are migrated. Command exit status and result
+validation are distinct: an exit code of zero does not publish invalid results.
+If process monitoring fails and cleanup also raises, the monitor still commits
+one failed result before signaling completion, retaining both diagnostic causes.
+
 ## Generation-time proof
 
 A Generation-time proof is the private, immutable `ToolResultSnapshot` bound to
