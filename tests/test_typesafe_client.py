@@ -69,6 +69,22 @@ async def test_native_request_usage_and_actor_isolation(usage):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("chosen,other", [(0.49999999999999994, 0.5), (0.49, 0.5)])
+async def test_native_tie_survives_reported_probability_roundoff(usage, chosen, other):
+    response = copy.deepcopy(RESPONSE)
+    response["answers"]["category"]["probabilities"] = {
+        "coffee": chosen,
+        "none": other,
+    }
+    client = typesafe.TypeSafeClient(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=response))
+    )
+    with provider_credentials_scope({"typesafe": "test-key"}):
+        assert (await call(client)).answers["category"].choice == "coffee"
+    usage.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_bound_actor_never_uses_deployment_secret(monkeypatch, usage):
     monkeypatch.setattr(
         typesafe,

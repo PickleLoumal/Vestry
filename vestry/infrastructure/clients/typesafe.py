@@ -152,8 +152,13 @@ class TypeSafeClient:
                 # totals of 0.99. Permit small roundoff, not arbitrary raw scores.
                 if abs(sum(answer.probabilities.values()) - 1) > 0.020001:
                     raise ValueError("Invalid probability distribution")
-                if answer.probabilities[answer.choice] < max(
-                    answer.probabilities.values()
+                # Jev 1.13 quantizes its reported distribution. Live multi-option
+                # replies can select 0.11 while another option reports 0.12.
+                # Allow one reported precision step, not arbitrary disagreement.
+                if (
+                    max(answer.probabilities.values())
+                    - answer.probabilities[answer.choice]
+                    > 0.010001
                 ):
                     raise ValueError("Choice is not the highest probability")
             return result

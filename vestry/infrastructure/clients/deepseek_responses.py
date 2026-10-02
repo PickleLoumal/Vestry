@@ -386,18 +386,10 @@ def _validate_function_call_item(
             f"DeepSeek function call {call_id!r} omitted string arguments",
             usage_recorded=usage_recorded,
         )
-    try:
-        parsed_arguments = json.loads(arguments)
-    except json.JSONDecodeError as exc:
-        raise _DeepSeekStreamProtocolError(
-            f"DeepSeek function call {call_id!r} contained invalid arguments",
-            usage_recorded=usage_recorded,
-        ) from exc
-    if not isinstance(parsed_arguments, dict):
-        raise _DeepSeekStreamProtocolError(
-            f"DeepSeek function call {call_id!r} arguments must be a JSON object",
-            usage_recorded=usage_recorded,
-        )
+    # A sealed call with a string argument payload belongs to the shared
+    # tool-input resolver, which reports correctable syntax/schema errors
+    # without dispatching the business handler. Identity and stream completion
+    # remain transport invariants here.
     return call_id, name, arguments
 
 

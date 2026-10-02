@@ -122,7 +122,8 @@ def resolve(
     slot_id = ModelSlot(slot) if not isinstance(slot, ModelSlot) else slot
     definition = get_slot_definition(slot_id)
     effective_prefs = prefs if prefs is not None else get_bound_preferences()
-    settings_defaults = defaults_from_settings()
+    override = effective_prefs.override_for(slot_id) if effective_prefs else None
+    settings_defaults = defaults_from_settings(slot=slot_id)
     settings_default = settings_defaults.get(slot_id)
     if settings_default is None:
         provider = definition.default_provider
@@ -142,7 +143,6 @@ def resolve(
         else _default_mode_for_binding(provider, model)
     )
 
-    override = effective_prefs.override_for(slot_id) if effective_prefs else None
     if override is not None:
         provider = override.provider
         model = override.model
@@ -153,13 +153,10 @@ def resolve(
 
     option = get_option(provider, model)
     if option is None or option.key not in definition.allowed_keys:
-        provider = definition.default_provider
-        model = definition.default_model
-        option = get_option(provider, model)
-        source = "catalog"
-        mode = definition.default_mode
-        if definition.has_enable_flag and override is None:
-            enabled = definition.default_enabled
+        origin = "configured" if source == "settings" else source
+        raise ValueError(
+            f"invalid {origin} model binding for {slot_id.value}: {provider}:{model}"
+        )
 
     # The shared visual-input default applies to every consumer. A text-only
     # slot preference must not silently select a non-visual model for an image.

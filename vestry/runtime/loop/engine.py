@@ -245,13 +245,18 @@ class VestryLoop:
                 node="admission",
                 item_id=activity_id,
                 activity_key="matching_capabilities",
-                status="completed",
+                status="failed" if plan.classifier_error else "completed",
                 duration_ms=plan.classifier_latency_ms,
                 metadata={
-                    "match_count": len(plan.recommended_skill_ids),
+                    "match_count": (
+                        None
+                        if plan.classifier_error
+                        else len(plan.recommended_skill_ids)
+                    ),
                     "route": plan.route.value,
                     "execution_kind": plan.execution_kind.value,
                     "classifier_used": plan.classifier_used,
+                    "classifier_error": plan.classifier_error,
                 },
             )
 

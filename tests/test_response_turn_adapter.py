@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from vestry.infrastructure.clients.response_turn_adapter import (
     extract_response_delta_text,
     responses_input_to_gemini,
@@ -122,3 +124,72 @@ def test_gemini_adapter_preserves_function_name_and_call_id() -> None:
         },
         {"role": "model", "parts": [{"text": "Matched."}]},
     ]
+
+
+def test_structured_user_text_survives_both_wire_encodings() -> None:
+    items = [
+        {"role": "user", "content": [{"type": "input_text", "text": "八月与七月比较"}]}
+    ]
+    assert responses_input_to_openai_chat(items) == [
+        {"role": "user", "content": [{"type": "text", "text": "八月与七月比较"}]}
+    ]
+    assert responses_input_to_gemini(items) == (
+        None,
+        [{"role": "user", "parts": [{"text": "八月与七月比较"}]}],
+    )
+
+
+def test_images_and_question_keep_order_around_tool_continuation() -> None:
+    image_url = "data:image/png;base64,aW1hZ2U="
+    history = [
+        {"role": "system", "content": "SYS"},
+        {
+            "role": "user",
+            "content": [
+                {"type": "input_text", "text": "对照这张收据"},
+                {"type": "input_image", "image_url": image_url, "detail": "original"},
+                {"type": "input_text", "text": "与当前账本"},
+            ],
+        },
+        *TYPED_HISTORY[3:],
+    ]
+    chat = responses_input_to_openai_chat(history)
+    assert chat[1] == {
+        "role": "user",
+        "content": [
+            {"type": "text", "text": "对照这张收据"},
+            {"type": "image_url", "image_url": {"url": image_url, "detail": "high"}},
+            {"type": "text", "text": "与当前账本"},
+        ],
+    }
+    assert chat[2:] == responses_input_to_openai_chat(TYPED_HISTORY)[3:]
+    system, contents = responses_input_to_gemini(history)
+    assert system == {"parts": [{"text": "SYS"}]}
+    assert contents[0] == {
+        "role": "user",
+        "parts": [
+            {"text": "对照这张收据"},
+            {"inlineData": {"mimeType": "image/png", "data": "aW1hZ2U="}},
+            {"text": "与当前账本"},
+        ],
+    }
+    assert contents[1]["parts"][0]["functionCall"]["id"] == "call-1"
+    assert contents[2]["parts"][0]["functionResponse"]["id"] == "call-1"
+
+
+@pytest.mark.parametrize(
+    "encode", [responses_input_to_openai_chat, responses_input_to_gemini]
+)
+def test_unmaterialized_image_does_not_silently_discard_user_message(encode) -> None:
+    with pytest.raises(ValueError, match="materialized image"):
+        encode(
+            [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "input_text", "text": "比较"},
+                        {"type": "input_image_ref", "sourceId": "attachment"},
+                    ],
+                }
+            ]
+        )

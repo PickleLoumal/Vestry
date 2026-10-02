@@ -609,7 +609,7 @@ def _admission_route_from_events(
         if not (
             isinstance(event, WorkActivityEvent)
             and event.activity_key == "matching_capabilities"
-            and event.status == "completed"
+            and event.status in {"completed", "failed"}
         ):
             continue
         route = thaw_json_object(event.metadata).get("route")

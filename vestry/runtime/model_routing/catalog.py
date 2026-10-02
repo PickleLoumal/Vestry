@@ -286,7 +286,10 @@ def get_slot_definition(slot: ModelSlot | str) -> SlotDefinition:
         raise KeyError(f"Unknown model slot: {slot}") from exc
 
 
-def defaults_from_settings() -> dict[ModelSlot, SlotSettingsDefault]:
+def defaults_from_settings(
+    *,
+    slot: ModelSlot | None = None,
+) -> dict[ModelSlot, SlotSettingsDefault]:
     """Resolve explicit env/settings values over product catalog defaults.
 
     A field's class default is not an environment override. This distinction
@@ -357,18 +360,18 @@ def defaults_from_settings() -> dict[ModelSlot, SlotSettingsDefault]:
         ):
             candidate_model = _provider_default(candidate_provider)
 
-        if (
-            candidate_provider is not None
-            and candidate_model
-            and get_option(candidate_provider, candidate_model) is not None
-            and option_key(candidate_provider, candidate_model)
-            in definition.allowed_keys
-        ):
-            return candidate_provider, candidate_model, "settings"
-        return definition.default_provider, definition.default_model, "catalog"
+        # Preserve the configured choice. The resolver validates the effective
+        # binding after actor overrides, rather than silently replacing it here.
+        return (
+            candidate_provider or provider or definition.default_provider,
+            candidate_model,
+            "settings",
+        )
 
     out: dict[ModelSlot, SlotSettingsDefault] = {}
     for definition in SLOT_DEFINITIONS:
+        if slot is not None and definition.slot is not slot:
+            continue
         if definition.slot is ModelSlot.TURN_OPENING:
             provider_explicit = _is_explicit("turn_opening_provider")
             model_explicit = _is_explicit("turn_opening_model")
@@ -474,14 +477,6 @@ def defaults_from_settings() -> dict[ModelSlot, SlotSettingsDefault]:
             enabled = definition.default_enabled
             source = "catalog"
 
-        # Defensive clamp for future slot branches.
-        if (
-            option_key(provider, model) not in definition.allowed_keys
-            or get_option(provider, model) is None
-        ):
-            provider = definition.default_provider
-            model = definition.default_model
-            source = "catalog"
         out[definition.slot] = SlotSettingsDefault(
             provider=provider,
             model=model,
