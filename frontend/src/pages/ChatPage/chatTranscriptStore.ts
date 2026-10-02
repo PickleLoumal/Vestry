@@ -1761,7 +1761,8 @@ export class ChatTranscriptStore {
             itemId,
             answerRevealOrigin,
             answer.document,
-            answer.attribution
+            answer.attribution,
+            event.final_response_identity.memory_citation
           )
         )
         return

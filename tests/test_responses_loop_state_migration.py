@@ -4,10 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from vestry.infrastructure.rag.migration_contract import (
+from vestry.infrastructure.runtime_store.migration_contract import (
     MIGRATION_EXECUTION_TIMEOUT_SECONDS,
 )
-from vestry.infrastructure.rag.responses_loop_state_migration import (
+from vestry.infrastructure.runtime_store.responses_loop_state_migration import (
     migrate_responses_loop_state_v10,
     migrate_responses_loop_state_v11,
     responses_loop_state_hardcut_sql,
@@ -48,12 +48,12 @@ def _chat_failure_closure_procedure_sql() -> str:
 def test_hardcut_uses_shared_closure_and_covers_every_live_frontier() -> None:
     migration = MIGRATION.read_text(encoding="utf-8")
     core = responses_loop_state_hardcut_sql()
-    memory = (ROOT / "vestry/infrastructure/rag/memory.py").read_text(encoding="utf-8")
+    memory = (ROOT / "vestry/infrastructure/runtime_store/store.py").read_text(encoding="utf-8")
     bootstrap = (ROOT / "supabase/bootstrap/002_memory_schema.sql").read_text(
         encoding="utf-8"
     )
     wrapper = (
-        ROOT / "vestry/infrastructure/rag/responses_loop_state_migration.py"
+        ROOT / "vestry/infrastructure/runtime_store/responses_loop_state_migration.py"
     ).read_text(encoding="utf-8")
 
     assert core in migration
@@ -95,7 +95,7 @@ def test_hardcut_uses_shared_closure_and_covers_every_live_frontier() -> None:
 def test_v11_hardcut_retires_v10_and_fences_current_runtime_schema() -> None:
     migration = V11_MIGRATION.read_text(encoding="utf-8")
     core = responses_loop_state_v11_hardcut_sql()
-    memory = (ROOT / "vestry/infrastructure/rag/memory.py").read_text(encoding="utf-8")
+    memory = (ROOT / "vestry/infrastructure/runtime_store/store.py").read_text(encoding="utf-8")
     bootstrap = (ROOT / "supabase/bootstrap/002_memory_schema.sql").read_text(
         encoding="utf-8"
     )

@@ -51,10 +51,10 @@ class AIRequestRuntime:
 async def get_ai_request_runtime(
     user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> AIRequestRuntime:
-    from vestry.presentation.dependencies.providers import get_memory_service
+    from vestry.presentation.dependencies.providers import get_runtime_store
 
     preferences = await load_user_model_preferences(
-        get_memory_service(), actor=user.actor
+        get_runtime_store(), actor=user.actor
     )
     credentials = await load_actor_provider_credentials(user.actor)
     return AIRequestRuntime(user.actor, preferences, credentials)

@@ -21,12 +21,9 @@ from vestry.attribution.tool_evidence import (
     tool_result_payload_hash,
 )
 from vestry.attribution.user_evidence import (
-    text_quantity_evidence,
-    text_quantity_source_payload,
     user_quantity_evidence,
     user_query_source_payload,
 )
-from vestry.runtime.retrieval.types import RetrievalState
 
 CurrentTurnSourceSnapshotSink = Callable[
     [ToolResultSnapshot],
@@ -50,10 +47,10 @@ def current_turn_evidence_sources(
     query: str,
     reporting_currency: str | None,
     ledger_id: str | None,
-    retrieval_state: RetrievalState | None,
     automation_trigger_evidence: tuple[EvidenceObservation, ...],
+    goal_source: CurrentTurnEvidenceSource | None = None,
 ) -> tuple[CurrentTurnEvidenceSource, ...]:
-    """Build user, Dream-profile, and Automation sources through one contract."""
+    """Bind user, retrieved, prefetched, and Automation sources to their payloads."""
 
     sources: list[CurrentTurnEvidenceSource] = []
     user_drafts = user_quantity_evidence(
@@ -101,40 +98,6 @@ def current_turn_evidence_sources(
                 drafts=tuple(scoped_user_drafts),
             )
         )
-
-    if retrieval_state is not None:
-        for item in retrieval_state.selected_context.items:
-            if item.source != "memory" or item.item_kind != "dream_financial_profile":
-                continue
-            content = item.content or item.snippet or ""
-            if not content.strip():
-                continue
-            locator_prefix = f"/retrieval/{item.provenance_id}/bytes"
-            drafts = text_quantity_evidence(
-                content,
-                input_kind="dream_financial_profile",
-                source_title=item.title,
-                locator_prefix=locator_prefix,
-            )
-            if not drafts:
-                continue
-            sources.append(
-                CurrentTurnEvidenceSource(
-                    call_id=item.provenance_id,
-                    tool_name="dream_profile_context",
-                    arguments={
-                        "provenance_id": item.provenance_id,
-                        "source_revision": drafts[0].source_revision,
-                    },
-                    payload=text_quantity_source_payload(
-                        content,
-                        kind="dream_financial_profile",
-                        container_path=("retrieval", item.provenance_id),
-                        container_metadata={"title": item.title},
-                    ),
-                    drafts=drafts,
-                )
-            )
 
     if automation_trigger_evidence:
         payload = {
@@ -185,6 +148,8 @@ def current_turn_evidence_sources(
                 ),
             )
         )
+    if goal_source is not None:
+        sources.append(goal_source)
     return tuple(_bind_source_payload(source) for source in sources)
 
 

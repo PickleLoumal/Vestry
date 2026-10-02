@@ -21,7 +21,7 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from scripts import reset_onboarding as reset
-from vestry.infrastructure.rag.memory import MemoryService
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.onboarding import postgres
 from vestry.onboarding.service import OnboardingService
 from vestry.presentation.dependencies.auth import CurrentUser, get_current_user
@@ -43,7 +43,7 @@ async def test_full_reset_with_goal_returns_to_first_onboarding_step(
     parsed = urlsplit(source_dsn)
     ledger_db, rag_db = (f"vestry_reset_{kind}_{uuid4().hex}" for kind in ("l", "r"))
     ledger_dsn = urlunsplit(parsed._replace(path=f"/{ledger_db}"))
-    rag_dsn = urlunsplit(parsed._replace(path=f"/{rag_db}"))
+    runtime_dsn = urlunsplit(parsed._replace(path=f"/{rag_db}"))
     pg_env = dict(
         os.environ,
         PGHOST=parsed.hostname or "localhost",
@@ -52,11 +52,8 @@ async def test_full_reset_with_goal_returns_to_first_onboarding_step(
         PGPASSWORD=unquote(parsed.password or ""),
     )
     admin = await asyncpg.connect(source_dsn)
-    memory = MemoryService(
-        dsn=rag_dsn,
-        use_voyage_embeddings=False,
-        use_tiered_memory=True,
-        use_curated_memory=True,
+    memory = RuntimeStore(
+        dsn=runtime_dsn,
     )
     engine = create_async_engine(reset._sqlalchemy_dsn(ledger_dsn))
     owner = str(reset.TARGET_AUTH_USER_ID)
@@ -178,7 +175,7 @@ async def test_full_reset_with_goal_returns_to_first_onboarding_step(
             lambda: SimpleNamespace(
                 is_local_app_runtime=True,
                 ledger_db_dsn=ledger_dsn,
-                rag_dsn=rag_dsn,
+                runtime_dsn=runtime_dsn,
             ),
         )
         monkeypatch.setattr(
@@ -209,7 +206,7 @@ async def test_full_reset_with_goal_returns_to_first_onboarding_step(
             assert state["status"] == "not_started"
             assert state["current_step"] == "profile-setup"
             assert state["draft"] == {}
-            assert (await reset.inspect_rag(rag_dsn, owner)).owned_counts == {}
+            assert (await reset.inspect_rag(runtime_dsn, owner)).owned_counts == {}
             # The same requests OnboardingGate makes after a full-page reload.
             started = (await client.post("/onboarding/start")).json()
             assert started["status"] == "in_progress"

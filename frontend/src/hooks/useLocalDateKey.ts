@@ -61,18 +61,16 @@ export function formatLongLocalDateKey(dateKey: string): string {
 }
 
 export function msUntilNextLocalDate(date: Date, timeZone: string): number {
-  const zone = timeZone
-  const { year, month, day } = partsInTimeZone(date, zone)
-  // Approximate next midnight in zone via probing UTC hours around the boundary.
-  const probe = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day), 12))
-  for (let hour = 0; hour < 48; hour += 1) {
-    const candidate = new Date(probe.getTime() + hour * 3_600_000)
-    const key = getLocalDateKey(candidate, zone)
-    if (key > `${year}-${month}-${day}`) {
-      return Math.max(1_000, candidate.getTime() - date.getTime())
-    }
+  const currentKey = getLocalDateKey(date, timeZone)
+  // Locate the calendar boundary, including DST and half/quarter-hour zones.
+  let before = date.getTime()
+  let after = before + 48 * 3_600_000
+  while (after - before > 1) {
+    const middle = Math.floor((before + after) / 2)
+    if (getLocalDateKey(new Date(middle), timeZone) === currentKey) before = middle
+    else after = middle
   }
-  return 60_000
+  return Math.max(1_000, after - date.getTime())
 }
 
 export function useLocalDateKey(timeZone: string): string {

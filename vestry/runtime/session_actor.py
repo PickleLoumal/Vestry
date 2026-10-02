@@ -1696,6 +1696,7 @@ class SessionActor:
                 content=text,
                 run_id=run_id,
                 response_id=identity.response_id,
+                memory_citation=identity.memory_citation,
                 phase="final_answer",
                 item_id=identity.item_id,
                 output_index=identity.output_index,

@@ -119,7 +119,7 @@ async def test_desktop_startup_never_announces_ready_without_ledger_and_chat_run
     async def ledger_unavailable() -> bool:
         return False
 
-    async def rag_ready() -> None:
+    async def runtime_ready() -> None:
         return None
 
     async def provider_prewarm() -> None:
@@ -128,7 +128,7 @@ async def test_desktop_startup_never_announces_ready_without_ledger_and_chat_run
     monkeypatch.setattr(app_module, "initialize_ledger_engine", initialize_ledger)
     monkeypatch.setattr(app_module, "health_check_ledger_db", ledger_unavailable)
     monkeypatch.setattr(app_module, "_prewarm_provider_transports", provider_prewarm)
-    monkeypatch.setattr(providers, "initialize_required_rag_services", rag_ready)
+    monkeypatch.setattr(providers, "initialize_runtime_store", runtime_ready)
     monkeypatch.setattr(
         "vestry.analysis_runtime.sandbox.resolve_native_analysis_sandbox",
         lambda: native_sandbox,
@@ -180,7 +180,7 @@ async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
         "_start_feedback_notification_worker",
         lambda _app: ready(),
     )
-    monkeypatch.setattr(providers, "initialize_required_rag_services", ready)
+    monkeypatch.setattr(providers, "initialize_runtime_store", ready)
     monkeypatch.setattr(
         "vestry.analysis_runtime.sandbox.resolve_native_analysis_sandbox",
         lambda: native_sandbox,

@@ -182,61 +182,9 @@ class VestryApp(App[None]):
                 return
             await self._run_book_flow(args)
             return
-        if command in {"/memory", "/forget"}:
-            await self._run_memory_command(command, args)
-            return
 
         self._write_line(f"[#ef4444]Unknown command: {command}[/]")
 
-    async def _run_memory_command(self, command: str, args: str) -> None:
-        """Dispatch ``/memory`` / ``/forget`` to the
-        process-wide curated-memory services. Lazy-imports the
-        provider helpers so the TUI doesn't pay the import cost on
-        startup when curated memory is disabled."""
-        from vestry.cli.slash_memory import (
-            SlashCommandResult,
-            cmd_forget,
-            cmd_memory,
-        )
-        from vestry.config import settings as _settings
-        from vestry.presentation.dependencies.providers import (
-            get_curated_memory_service,
-            get_memory_service,
-        )
-
-        if not _settings.use_curated_memory:
-            self._write_line(
-                "[#ef4444]Curated memory is disabled (use_curated_memory=False).[/]"
-            )
-            return
-
-        curated = get_curated_memory_service()
-        if curated is None:
-            self._write_line("[#ef4444]Curated memory service is unavailable.[/]")
-            return
-
-        memory_service = get_memory_service()
-        # Resolve "active user" — single-tenant deployments use the
-        # memory service's default. Multi-tenant deployments set
-        # ``--user`` on the underlying typer; the TUI scope here is
-        # always the default for now.
-        user_id = getattr(memory_service, "_default_user_id", "default")
-
-        result: SlashCommandResult
-        if command == "/memory":
-            result = await cmd_memory(user_id=user_id, curated=curated, args=args)
-        elif command == "/forget":
-            result = await cmd_forget(user_id=user_id, curated=curated, args=args)
-        else:
-            raise AssertionError(f"unsupported memory command: {command}")
-
-        colour = {
-            "ok": "#22c55e",
-            "noop": "#a1a1aa",
-            "warn": "#facc15",
-            "error": "#ef4444",
-        }.get(result.status, "#a1a1aa")
-        self._write_line(f"[{colour}]{result.message}[/]")
 
     async def _run_query_flow(self, scope: str) -> None:
         self._write_line("[#a1a1aa]Processing query...[/]")
@@ -549,12 +497,6 @@ class VestryApp(App[None]):
         table.add_column("Description")
         table.add_row("/book <desc> [amount]", "Parse and preview a transaction")
         table.add_row("/query [today|week|month]", "Query transactions")
-        table.add_row(
-            "/memory [type]", "List curated memories (optionally filter by type)"
-        )
-        table.add_row(
-            "/forget <id> [--force]", "Delete a curated memory by id or prefix"
-        )
         table.add_row(": <typer command>", "Run existing Typer subcommands")
         table.add_row("/help", "Show command help")
         table.add_row("/exit", "Exit the TUI")

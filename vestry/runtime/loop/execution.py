@@ -184,7 +184,6 @@ from vestry.runtime.loop.model_loop import (
 )
 from vestry.runtime.loop.models import (
     AgentOutcome,
-    RetrievalService,
     ToolCallRecord,
     ToolResultRecord,
     TurnExecutionContext,
@@ -196,12 +195,12 @@ from vestry.runtime.loop.models import (
     thaw_json_object,
 )
 from vestry.runtime.loop.source_evidence import (
+    CurrentTurnEvidenceSource,
     current_turn_evidence_sources,
     persist_and_ingest_current_turn_evidence,
 )
 from vestry.runtime.providers.contracts import ProviderName
 from vestry.runtime.providers.model_info import resolve_provider_model_info
-from vestry.runtime.retrieval.types import RetrievalRequest, RetrievalState
 from vestry.runtime.run_latency import run_latency_registry
 from vestry.runtime.skills.catalog_formatter import (
     format_skill_catalog_markdown,
@@ -1156,6 +1155,7 @@ class _RuntimeEventCollector:
             status=event.status,
             text=commentary_text,
             output_index=output_index,
+            memory_citation=event.memory_citation,
         )
 
     def _reasoning_started(self, event: RuntimeReasoningWindowStarted) -> None:
@@ -1522,46 +1522,6 @@ def _execution_group(group: Any) -> ToolExecutionGroup | None:
         index=group.index,
         size=group.size,
     )
-
-
-@dataclass(frozen=True, slots=True)
-class _RetrievedPromptContext:
-    memory: str | None
-    knowledge: str | None
-    success_cases: str | None
-
-    @classmethod
-    def from_state(cls, state: RetrievalState | None) -> _RetrievedPromptContext:
-        sections: dict[str, list[str]] = {
-            "memory": [],
-            "knowledge": [],
-            "success_cases": [],
-        }
-        for item in state.selected_context.items if state is not None else ():
-            content = _retrieved_prompt_item_content(item)
-            destination = sections.get(item.source)
-            if content and destination is not None:
-                destination.append(content)
-        return cls(
-            memory=_joined_prompt_section(sections["memory"]),
-            knowledge=_joined_prompt_section(sections["knowledge"]),
-            success_cases=_joined_prompt_section(sections["success_cases"]),
-        )
-
-
-def _retrieved_prompt_item_content(item: Any) -> str | None:
-    if not item.content:
-        return None
-    if item.source != "memory":
-        return item.content
-    if getattr(item, "item_kind", None) == "session_interaction":
-        return None
-    if getattr(item, "item_kind", None) != "curated_memory":
-        return item.content
-    metadata = getattr(item, "metadata", None) or {}
-    canonical = metadata.get("canonical") if isinstance(metadata, dict) else None
-    memory_type = canonical.get("memory_type") if isinstance(canonical, dict) else None
-    return None if memory_type in {"user_profile", "playbook"} else item.content
 
 
 def _joined_prompt_section(chunks: Iterable[str]) -> str | None:
@@ -2494,42 +2454,6 @@ def _turn_runtime_metadata(
     return provider_metadata, runtime_metadata
 
 
-class AvailableSourceRetrievalQueryRewriter:
-    def __init__(
-        self,
-        *,
-        memory_enabled: bool,
-        knowledge_enabled: bool,
-        success_cases_enabled: bool,
-        domain_knowledge_enabled: bool,
-    ) -> None:
-        self._memory_enabled = memory_enabled
-        self._knowledge_enabled = knowledge_enabled
-        self._success_cases_enabled = success_cases_enabled
-        self._domain_knowledge_enabled = domain_knowledge_enabled
-
-    async def rewrite(
-        self,
-        request: RetrievalRequest,
-    ) -> RetrievalRequest:
-        enabled_sources = request.enabled_sources.model_copy(
-            update={
-                "memory": request.enabled_sources.memory and self._memory_enabled,
-                "knowledge": request.enabled_sources.knowledge
-                and self._knowledge_enabled,
-                "success_cases": (
-                    request.enabled_sources.success_cases
-                    and self._success_cases_enabled
-                ),
-                "domain_knowledge": (
-                    request.enabled_sources.domain_knowledge
-                    and self._domain_knowledge_enabled
-                ),
-            }
-        )
-        return request.model_copy(update={"enabled_sources": enabled_sources})
-
-
 async def _restore_proposal_tool_results(
     *,
     loop_state: Mapping[str, Any],
@@ -2641,22 +2565,22 @@ class AgentTurnExecutor:
         tool_registry: ToolExecutionSnapshot,
         system_prompt_builder: Any,
         bookkeeping_schema_provider: Callable[[], Awaitable[list[str]]] | None = None,
-        active_goal_provider: Callable[[], Awaitable[tuple[Any, ...]]] | None = None,
-        memory_service: MemoryService | None = None,
+        memory_service: RuntimeStore | None = None,
+        memories=None,
         chat_turn_control: ChatTurnControl | None = None,
         tool_permission_store: InMemoryToolPermissionStore | None = None,
         tool_result_store: FileToolResultStore | None = None,
         reporting_currency_provider: ReportingCurrencyProvider | None = None,
         provider_image_projector: ProviderImageProjector | None = None,
         temperature: float = 0.2,
-        max_output_tokens: int = 4096,
+        max_output_tokens: int | None = None,
         parallel_tool_calls: bool | None = None,
     ) -> None:
         self._tool_registry = tool_registry
         self._system_prompt_builder = system_prompt_builder
         self._bookkeeping_schema_provider = bookkeeping_schema_provider
-        self._active_goal_provider = active_goal_provider
         self._memory_service = memory_service
+        self._memories = memories
         self._chat_turn_control = chat_turn_control
         self._tool_permission_store = tool_permission_store
         self._tool_result_store = tool_result_store
@@ -2671,8 +2595,7 @@ class AgentTurnExecutor:
     @dataclass(frozen=True, slots=True)
     class _PreparedDependencies:
         bookkeeping_schema: list[str] | None
-        active_goals: tuple[Any, ...]
-        user_instructions: tuple[Any, ...]
+        goal_source: CurrentTurnEvidenceSource | None
         transcript_store: CompactionTranscriptStore | None
         reporting_context: LedgerReportingContext | None
 
@@ -2689,17 +2612,30 @@ class AgentTurnExecutor:
                 return None
             return await self._bookkeeping_schema_provider()
 
-        async def _active_goals() -> tuple[Any, ...]:
-            if self._active_goal_provider is None:
-                return ()
-            return tuple(await self._active_goal_provider())
-
-        async def _user_instructions() -> tuple[Any, ...]:
-            uid = turn_context.user_id
-            return (
-                tuple(await self._memory_service.fetch_user_instructions(user_id=uid))
-                if self._memory_service is not None and uid
-                else ()
+        async def _goals() -> CurrentTurnEvidenceSource | None:
+            tool_name = "goal_portfolio_read"
+            definition = self._tool_registry.get_tool_def(tool_name)
+            handler = self._tool_registry.get_handler(tool_name)
+            if (
+                definition is None
+                or handler is None
+                or not is_tool_admitted(definition, self._tool_registry.request)
+            ):
+                return None
+            arguments = {"lifecycle_states": ["active", "paused"]}
+            payload = attach_tool_evidence(
+                tool_name, await handler(arguments), definition.evidence
+            )
+            revision = tool_result_payload_hash(tool_name=tool_name, payload=payload)
+            return CurrentTurnEvidenceSource(
+                call_id=f"prefetch:goals:{revision}",
+                tool_name=tool_name,
+                arguments=arguments,
+                payload=payload,
+                drafts=tuple(
+                    EvidenceDraft.model_validate_json(json.dumps(row))
+                    for row in payload["evidence"]
+                ),
             )
 
         async def _transcript() -> CompactionTranscriptStore | None:
@@ -2724,20 +2660,17 @@ class AgentTurnExecutor:
         (
             schema,
             goals,
-            instructions,
             transcript,
             reporting_context,
         ) = await asyncio.gather(
             _bookkeeping_schema(),
-            _active_goals(),
-            _user_instructions(),
+            _goals(),
             _transcript(),
             _reporting_context(),
         )
         return self._PreparedDependencies(
             bookkeeping_schema=schema,
-            active_goals=goals,
-            user_instructions=instructions,
+            goal_source=goals,
             transcript_store=transcript,
             reporting_context=reporting_context,
         )
@@ -2750,19 +2683,33 @@ class AgentTurnExecutor:
     ) -> _AdmittedTurn:
         resume = _ResumeDirective.from_turn_context(turn_context)
         is_direct = context.route is TurnRoute.DIRECT and not resume.is_resume
+        developer_context = (
+            tuple(self._memories.context(turn_context.user_id))
+            if self._memories is not None and turn_context.user_id
+            else ()
+        )
         if is_direct:
             return _AdmittedTurn(
                 turn_context=turn_context,
                 resume=resume,
                 is_direct=True,
                 tool_registry=compile_tool_execution_snapshot(
-                    ToolRegistry(tool_defs=())
+                    ToolRegistry(
+                        tool_defs=tuple(
+                            tool
+                            for tool in self._tool_registry.tool_defs
+                            if tool.catalog.namespace == "memories"
+                            or tool.name in {"analysis_exec", "analysis_write"}
+                        )
+                    )
                 ),
                 system_prompt=_DIRECT_SYSTEM_PROMPT,
                 recommended_skill_ids=(),
                 transcript_store=None,
                 reporting_context=None,
                 admitted_tool_names=(),
+                goal_source=None,
+                developer_context=developer_context,
             )
 
         dependencies = await self._prepare_dependencies(
@@ -2808,7 +2755,6 @@ class AgentTurnExecutor:
         )
         admitted_tool_names = _admitted_tool_names(
             turn_context=turn_context,
-            request=request_tool_pool,
             available_names=_rendered_tool_names(tool_registry.provider_tools()),
             resume=resume,
         )
@@ -2826,8 +2772,9 @@ class AgentTurnExecutor:
             context,
             account_schema=dependencies.bookkeeping_schema,
             recommended_skill_ids=list(recommended_skill_ids),
-            active_goals=dependencies.active_goals,
-            user_instructions=dependencies.user_instructions,
+            goal_portfolio=(
+                dependencies.goal_source.payload if dependencies.goal_source else None
+            ),
             tool_registry=tool_registry,
         )
         return _AdmittedTurn(
@@ -2840,6 +2787,8 @@ class AgentTurnExecutor:
             transcript_store=dependencies.transcript_store,
             reporting_context=dependencies.reporting_context,
             admitted_tool_names=admitted_tool_names,
+            goal_source=dependencies.goal_source,
+            developer_context=developer_context,
         )
 
     async def _prepare_attribution(
@@ -2979,12 +2928,12 @@ class AgentTurnExecutor:
                 if reporting_context is not None
                 else admitted.turn_context.active_ledger_id
             ),
-            retrieval_state=(None if admitted.is_direct else context.retrieval),
             automation_trigger_evidence=(
                 ()
-                if admitted.is_direct
+                if admitted.is_direct or admitted.resume.is_resume
                 else admitted.turn_context.automation_trigger_evidence()
             ),
+            goal_source=admitted.goal_source,
         )
         if not current_sources:
             return
@@ -3074,6 +3023,7 @@ class AgentTurnExecutor:
                 items=await self._materialize_provider_images(
                     [
                         {"role": "system", "content": admitted.system_prompt},
+                        *admitted.developer_context,
                         *(
                             [
                                 {
@@ -3096,6 +3046,7 @@ class AgentTurnExecutor:
                 transcript_store=transcript_store,
                 session_id=admitted.turn_context.session_id,
                 system_prompt=attribution.contract_snapshot.system_prompt,
+                developer_context=admitted.developer_context,
                 evidence_catalog=attribution.initial_evidence_catalog,
                 attribution_snapshot=attribution.initial_snapshot,
                 evidence_ids=attribution.initial_evidence_ids,
@@ -3104,8 +3055,10 @@ class AgentTurnExecutor:
             )
         context_snapshot = ContextAssembler(
             system_prompt=attribution.contract_snapshot.system_prompt,
+            developer_context=admitted.developer_context,
             query=context.request.query,
             transcript_store=transcript_store,
+            attribution_snapshot=attribution.initial_snapshot,
             current_user_message=_current_user_provider_message(
                 admitted.turn_context,
                 fallback_query=context.request.query,
@@ -3264,6 +3217,22 @@ class AgentTurnExecutor:
             tool_runtime_state.bind_financial_mission(mission_planning_gate.binding)
         loop = ModelToolLoop(
             client=context.provider.client,
+            memory_usage_recorder=(
+                lambda citation: self._memories.record_usage(
+                    turn_context.user_id, citation
+                )
+            )
+            if self._memories is not None and turn_context.user_id
+            else None,
+            memory_external_context_recorder=(
+                lambda: self._memories.mark_external_context(
+                    turn_context.user_id, turn_context.session_id
+                )
+            )
+            if self._memories is not None
+            and turn_context.user_id
+            and turn_context.session_id
+            else None,
             tool_registry=tool_registry.with_runtime_handlers(runtime_handlers),
             tool_permission_store=self._tool_permission_store,
             tool_result_store=self._tool_result_store,
@@ -3911,19 +3880,12 @@ class AgentTurnExecutor:
         *,
         account_schema: list[str] | None = None,
         recommended_skill_ids: list[str] | None = None,
-        active_goals: tuple[Any, ...] = (),
-        user_instructions: tuple[Any, ...] = (),
+        goal_portfolio: Mapping[str, Any] | None = None,
         tool_registry: ToolExecutionSnapshot | None = None,
     ) -> str:
         turn_context = TurnContextSnapshot.from_turn_request(context.request)
         execution_snapshot = tool_registry or self._tool_registry
-        retrieved = _RetrievedPromptContext.from_state(
-            _retrieval_state_from_context(context)
-        )
         base_prompt = self._system_prompt_builder(
-            memory_context=retrieved.memory,
-            cfo_knowledge=retrieved.knowledge,
-            success_case_section=retrieved.success_cases,
             account_schema=account_schema,
             skill_runtime_section=_skill_prompt_section(
                 turn_context=turn_context,
@@ -4411,13 +4373,12 @@ def build_loop_services(
     parallel_tool_calls: bool | None = None,
 ) -> VestryLoopServices:
     return VestryLoopServices(
-        retrieval=retrieval_service,
         agent=AgentTurnExecutor(
             tool_registry=tool_registry,
             system_prompt_builder=system_prompt_builder,
             bookkeeping_schema_provider=bookkeeping_schema_provider,
-            active_goal_provider=active_goal_provider,
             memory_service=memory_service,
+            memories=memories,
             chat_turn_control=chat_turn_control,
             tool_permission_store=tool_permission_store,
             tool_result_store=tool_result_store,
@@ -4435,7 +4396,6 @@ def build_loop_services(
 __all__ = [
     "AgentTurnExecutor",
     "AnswerVerifier",
-    "AvailableSourceRetrievalQueryRewriter",
     "build_loop_services",
     "compile_tool_snapshot_for_turn",
 ]

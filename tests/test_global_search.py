@@ -8,11 +8,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from vestry.application.services.global_search import GlobalSearchService
-from vestry.infrastructure.rag.global_search import RagGlobalSearchRepository
+from vestry.infrastructure.runtime_store.global_search import RagGlobalSearchRepository
 from vestry.presentation.dependencies import (
     CurrentUser,
     get_current_user,
-    get_memory_service,
+    get_runtime_store,
 )
 from vestry.presentation.routers import search
 
@@ -30,7 +30,7 @@ def _current_user() -> CurrentUser:
 def _search_app() -> FastAPI:
     app = FastAPI()
     app.dependency_overrides[get_current_user] = _current_user
-    app.dependency_overrides[get_memory_service] = lambda: None
+    app.dependency_overrides[get_runtime_store] = lambda: None
     app.include_router(search.router, prefix="/search")
     return app
 

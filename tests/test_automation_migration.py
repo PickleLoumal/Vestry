@@ -62,7 +62,7 @@ def test_attempt_session_migration_drops_definition_and_run_sessions() -> None:
 
 
 def test_memory_service_bootstraps_automation_schema_for_local_desktop() -> None:
-    memory_source = (ROOT / "vestry/infrastructure/rag/memory.py").read_text()
+    memory_source = (ROOT / "vestry/infrastructure/runtime_store/store.py").read_text()
     schema_source = (ROOT / "vestry/automation/schema.py").read_text().lower()
 
     assert "ensure_automation_schema" in memory_source
@@ -162,7 +162,7 @@ def test_desktop_dream_v2_bootstrap_uses_local_memory_table_schema() -> None:
         "rag_tool_continuations",
     )
 
-    # The local SQL binds RAG references to MemoryService's active schema.
+    # The local SQL binds RAG references to RuntimeStore's active schema.
     # Supabase owns the separate, statically migrated `memory` schema.
     for table in memory_owned_tables:
         assert f'"public".{table}' in public_bootstrap

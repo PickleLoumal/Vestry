@@ -15,7 +15,7 @@ def test_user_auth_schema_is_owned_by_alembic_migration() -> None:
 
 
 def test_user_auth_schema_is_not_created_at_runtime() -> None:
-    memory_text = (ROOT / "vestry/infrastructure/rag/memory.py").read_text()
+    memory_text = (ROOT / "vestry/infrastructure/runtime_store/store.py").read_text()
     ledger_base_text = (ROOT / "vestry/ledger/repositories/base.py").read_text()
 
     assert "CREATE TABLE IF NOT EXISTS app_users" not in memory_text

@@ -117,8 +117,6 @@ class _InlineSuggest(AutoSuggest):
 _COMMANDS: list[tuple[str, str, str]] = [
     ("/book", "/book <desc> [amount]", "Quick-add transaction"),
     ("/query", "/query [today|week|month]", "Query transactions"),
-    ("/memory", "/memory [type]", "List curated memories"),
-    ("/forget", "/forget <id> [--force]", "Delete a curated memory"),
     ("/help", "/help", "Show help"),
     ("/exit", "/exit", "Quit"),
 ]
@@ -594,7 +592,6 @@ async def _dispatch(
             history,
             market_data_provider=market_data_provider,
         )
-    if cmd in ("/memory", "/forget"):
         return await _cmd_memory_dispatch(cmd, rest)
     if not raw.startswith("/"):
         return await _cmd_book(
@@ -606,47 +603,6 @@ async def _dispatch(
     return f"\n  [red]Unknown command: {cmd}[/]\n"
 
 
-async def _cmd_memory_dispatch(cmd: str, args: str) -> str:
-    """Dispatch ``/memory`` / ``/forget`` from the REPL.
-
-    Lazy-imports the curated-memory wiring so single-tenant operators
-    who never enable the feature don't pay the extra cold-start cost.
-    Returns a Rich-formatted line ready for ``console.print``.
-    """
-    from vestry.cli.slash_memory import (
-        cmd_forget,
-        cmd_memory,
-    )
-    from vestry.config import settings as _settings
-    from vestry.presentation.dependencies.providers import (
-        get_curated_memory_service,
-        get_memory_service,
-    )
-
-    if not _settings.use_curated_memory:
-        return "\n  [red]Curated memory is disabled (use_curated_memory=False)[/]\n"
-
-    curated = get_curated_memory_service()
-    if curated is None:
-        return "\n  [red]Curated memory service is unavailable[/]\n"
-
-    memory_service = get_memory_service()
-    user_id = getattr(memory_service, "_default_user_id", "default")
-
-    if cmd == "/memory":
-        result = await cmd_memory(user_id=user_id, curated=curated, args=args)
-    elif cmd == "/forget":
-        result = await cmd_forget(user_id=user_id, curated=curated, args=args)
-    else:
-        raise AssertionError(f"unsupported memory command: {cmd}")
-
-    colour = {
-        "ok": "green",
-        "noop": "dim",
-        "warn": "yellow",
-        "error": "red",
-    }.get(result.status, "dim")
-    return f"\n  [{colour}]{result.message}[/]\n"
 
 
 # ── One-shot input app (input + slash panel, no gap) ────────────────────

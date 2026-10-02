@@ -61,7 +61,7 @@ async def reset_onboarding_test_account(current_user: CurrentUserDep) -> Respons
             await reset_onboarding.initialize_ledger_engine(settings.ledger_db_dsn)
             target, _, _ = await reset_onboarding.inspect_ledger()
             inventory = await reset_onboarding.inspect_rag(
-                settings.rag_dsn, target.owner_user_id
+                settings.runtime_dsn, target.owner_user_id
             )
             manager = get_session_manager()
             if manager is None:
@@ -73,7 +73,7 @@ async def reset_onboarding_test_account(current_user: CurrentUserDep) -> Respons
             await reset_onboarding.reset_onboarding_account(
                 home=Path(home),
                 ledger_dsn=settings.ledger_db_dsn,
-                rag_dsn=settings.rag_dsn,
+                runtime_dsn=settings.runtime_dsn,
                 dry_run=False,
             )
         except ChatTurnControlError as exc:

@@ -73,15 +73,15 @@ from vestry.presentation.routers import (
 )
 
 
-def _try_rag_dsn_configured(settings_obj) -> bool:
-    """Resolve rag_dsn defensively for the startup banner.
+def _try_runtime_dsn_configured(settings_obj) -> bool:
+    """Resolve runtime_dsn defensively for the startup banner.
 
-    ``settings.rag_dsn`` raises when ``rag_db_mode=cloud`` but no cloud DSN is
+    ``settings.runtime_dsn`` raises when ``runtime_db_mode=cloud`` but no cloud DSN is
     configured; reporting the misconfiguration in the startup log is more useful
     than crashing the application factory.
     """
     try:
-        return bool(settings_obj.rag_dsn)
+        return bool(settings_obj.runtime_dsn)
     except Exception:
         return False
 
@@ -370,7 +370,7 @@ def create_app() -> FastAPI:
         redoc_url="/redoc",
     )
     app.state.startup_complete = False
-    app.state.rag_schema_ok = False
+    app.state.runtime_schema_ok = False
 
     # Configure CORS from environment
     _configure_cors(app)
@@ -397,7 +397,7 @@ def create_app() -> FastAPI:
             await _start_feedback_notification_worker(app)
             health.api_route_hash(app)
             app.state.startup_complete = True
-            app.state.rag_schema_ok = True
+            app.state.runtime_schema_ok = True
 
         @app.on_event("shutdown")
         async def public_site_shutdown_event() -> None:
@@ -495,7 +495,7 @@ def create_app() -> FastAPI:
         analysis_workspace_service = get_analysis_workspace_service()
         await analysis_workspace_service.initialize(native_sandbox)
         app.state.startup_complete = False
-        app.state.rag_schema_ok = False
+        app.state.runtime_schema_ok = False
         logger.info("startup_prewarm_begin")
         app.state.provider_transport_prewarm_task = asyncio.create_task(
             _prewarm_provider_transports(),
@@ -507,11 +507,11 @@ def create_app() -> FastAPI:
             if not db_ok:
                 raise RuntimeError("Ledger database is unavailable")
             from vestry.presentation.dependencies.providers import (
-                initialize_required_rag_services,
+                initialize_runtime_store,
             )
 
-            await initialize_required_rag_services()
-            app.state.rag_schema_ok = True
+            await initialize_runtime_store()
+            app.state.runtime_schema_ok = True
             from vestry.presentation.dependencies.providers import (
                 get_automation_update_bus,
             )
@@ -649,7 +649,7 @@ def create_app() -> FastAPI:
     async def shutdown_event():
         """Clean up resources on shutdown."""
         app.state.startup_complete = False
-        app.state.rag_schema_ok = False
+        app.state.runtime_schema_ok = False
         logger.info("shutdown_cleanup_begin")
         try:
             task = getattr(app.state, "recurring_auto_post_task", None)
@@ -765,9 +765,9 @@ def create_app() -> FastAPI:
             "is_search_configured": settings.is_search_configured,
             "ledger_db_mode": settings.ledger_db_mode,
             "ledger_db_dsn_configured": bool(settings.ledger_db_dsn),
-            "rag_db_mode": settings.rag_db_mode,
-            "rag_db_dsn_configured": _try_rag_dsn_configured(settings),
-            "memory_schema_bootstrap_enabled": settings.memory_schema_bootstrap_enabled,
+            "runtime_db_mode": settings.runtime_db_mode,
+            "runtime_db_dsn_configured": _try_runtime_dsn_configured(settings),
+            "runtime_schema_bootstrap_enabled": settings.runtime_schema_bootstrap_enabled,
             "otel_configured": settings.is_otel_configured,
             "debug": settings.debug,
             "log_level": settings.log_level,

@@ -27,8 +27,8 @@ export interface UserMe {
 }
 
 export interface UserRuntimeCapabilities {
-  curatedMemory: boolean
   dreamProfile: boolean
+  financialMissions: boolean
 }
 
 export interface UserProfileUpdate {
@@ -48,8 +48,8 @@ interface UserMeResponse {
   timezone: string
   expires_in_seconds?: number | null
   capabilities?: {
-    curated_memory?: boolean
     dream_profile?: boolean
+    financial_missions?: boolean
   }
 }
 
@@ -66,8 +66,8 @@ function toUserMe(response: UserMeResponse): UserMe {
     timezone,
     expiresInSeconds: response.expires_in_seconds,
     capabilities: {
-      curatedMemory: response.capabilities?.curated_memory === true,
       dreamProfile: response.capabilities?.dream_profile === true,
+      financialMissions: response.capabilities?.financial_missions === true,
     },
   }
 }

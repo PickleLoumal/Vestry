@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass, field
-from typing import Protocol
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Protocol
 
-from vestry.infrastructure.rag.models import CuratedMemory
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,33 +24,14 @@ class SessionEnvironment:
 
 
 @dataclass(frozen=True, slots=True)
-class ActiveGoalSummary:
-    title: str
-    priority: str
-    lifecycle_state: str
-    factor_monitoring: bool = True
-    health_status: str | None = None
-    availability: str | None = None
-    funding_status: str | None = None
-    weakest_factor_key: str | None = None
-    scope: str = "ledger"
-    enabled_factor_keys: tuple[str, ...] = ()
-    as_of: str = ""
-
-
-@dataclass(frozen=True, slots=True)
 class SystemPromptInputs:
     # 既有 section(行为中性):
-    memory_context: str | None = None
-    cfo_knowledge: str | None = None
-    success_case_section: str | None = None
     account_schema: tuple[str, ...] | None = None
     skill_runtime_section: str | None = None
     # 新增 Vestry 原生 fragment 数据(默认 None → fragment 输出空 → 跳过):
     permissions: PermissionSummary | None = None
     environment: SessionEnvironment | None = None
-    user_instructions: tuple[CuratedMemory, ...] = field(default_factory=tuple)
-    active_goals: tuple[ActiveGoalSummary, ...] = field(default_factory=tuple)
+    goal_portfolio: Mapping[str, Any] | None = None
 
 
 class Fragment(Protocol):
@@ -80,17 +60,12 @@ def _build_registry() -> tuple[Fragment, ...]:
     )
     from vestry.orchestrator.prompts.fragments.sections import (
         account_schema_fragment,
-        cfo_fragment,
         date_fragment,
         genui_fragment,
         identity_fragment,
-        memory_fragment,
         skill_fragment,
-        success_fragment,
     )
-    from vestry.orchestrator.prompts.fragments.user_instructions import (
-        render_user_instructions_fragment,
-    )
+
 
     # Order contract (identity -> date -> [Task3 permissions] -> [Task4 environment]
     #   -> GenUI -> user instructions -> goals -> skill -> cfo -> memory
@@ -106,12 +81,8 @@ def _build_registry() -> tuple[Fragment, ...]:
         render_permissions_fragment,
         render_session_environment_fragment,
         genui_fragment,
-        render_user_instructions_fragment,
         render_active_goals_fragment,
         skill_fragment,
-        cfo_fragment,
-        memory_fragment,
-        success_fragment,
         account_schema_fragment,
     )
 

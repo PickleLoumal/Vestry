@@ -1,7 +1,7 @@
 """Bounded provider checks before a user-supplied credential replaces a saved key.
 
 Model-list checks establish authentication, not balance or inference access.
-GLM and Voyage use tiny inference probes; see docs/architecture/api-key-verification.md.
+GLM uses a tiny inference probe; see docs/architecture/api-key-verification.md.
 Never expose upstream bodies, exception strings, or the submitted secret.
 """
 
@@ -17,7 +17,6 @@ from typing import Any
 import httpx
 
 from vestry.config import settings
-from vestry.infrastructure.ai_pricing import estimate_voyage_embedding_cost_usd_ticks
 from vestry.infrastructure.ai_usage import record_ai_usage
 from vestry.infrastructure.credit_costs import (
     ProviderUsageAttempt,
@@ -53,11 +52,6 @@ def _probe(provider: str) -> Probe:
                 "thinking": {"type": "disabled"},
                 "stream": False,
             },
-        )
-    if provider == "voyage":
-        return Probe(
-            "https://api.voyageai.com/v1/embeddings",
-            {"model": settings.voyage_model, "input": ["Hi"], "input_type": "query"},
         )
     if provider == "gemini":
         base = (
@@ -131,7 +125,7 @@ def _error(provider: str, status: int, payload: Any) -> CredentialVerificationEr
 def _valid_response(provider: str, payload: Any) -> bool:
     if not isinstance(payload, dict) or "error" in payload:
         return False
-    if provider not in {"glm", "voyage"}:
+    if provider != "glm":
         rows = payload.get("models" if provider in {"gemini", "typesafe"} else "data")
         key = "name" if provider in {"gemini", "typesafe"} else "id"
         return (
@@ -156,13 +150,6 @@ def _valid_response(provider: str, payload: Any) -> bool:
                 for choice in choices
             )
         )
-    rows = payload.get("data")
-    return (
-        isinstance(rows, list)
-        and len(rows) == 1
-        and isinstance(rows[0], dict)
-        and (isinstance(rows[0].get("embedding"), list) and bool(rows[0]["embedding"]))
-    )
 
 
 async def _start_probe_usage(
@@ -172,14 +159,10 @@ async def _start_probe_usage(
         return None
     return await start_provider_usage_attempt(
         provider=provider,
-        provider_account_id=(
-            settings.voyage_provider_account_id
-            if provider == "voyage"
-            else settings.glm_provider_account_id
-        ),
+        provider_account_id=settings.glm_provider_account_id,
         model=probe.body["model"],
-        usage_kind="embedding" if provider == "voyage" else "inference",
-        input_type="query" if provider == "voyage" else None,
+        usage_kind="inference",
+        input_type=None,
         user_id=owner_user_id,
         scenario="other",
         run_id=None,
@@ -193,18 +176,7 @@ async def _record_probe_usage(
     usage = payload.get("usage")
     if not isinstance(usage, dict):
         raise CredentialVerificationError("verification_unavailable", retryable=True)
-    cost = None
-    if attempt.provider == "voyage":
-        tokens = usage.get("total_tokens")
-        if not isinstance(tokens, int) or tokens < 0:
-            raise CredentialVerificationError(
-                "verification_unavailable", retryable=True
-            )
-        usage = {"input_tokens": tokens, "total_tokens": tokens}
-        cost = estimate_voyage_embedding_cost_usd_ticks(
-            model=attempt.model, total_tokens=tokens
-        )
-    elif not all(
+    if not all(
         isinstance(usage.get(name), int) and usage[name] >= 0
         for name in ("prompt_tokens", "completion_tokens")
     ):
@@ -216,7 +188,6 @@ async def _record_probe_usage(
         usage=usage,
         metadata={"user_id": attempt.user_id, "usage_scenario": "other"},
         duration_ms=duration_ms,
-        cost_usd_ticks=cost,
         provider_request_id=(
             request_id
             if isinstance(request_id, str) and request_id

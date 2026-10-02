@@ -6,7 +6,7 @@ embedded PostgreSQL.
 Copies, in order:
 
 1. ``vestry_ledger``  from Docker container ``vestry-ledger-db``  (port 5434)
-2. ``vestry_rag``     from Docker container ``vestry-pgvector``   (port 5433)
+2. ``vestry_rag``     from Docker container ``vestry-runtime-db``   (port 5433)
 3. ``data/user_uploads/`` (avatars) -> ``<home>/uploads/``
 
 The destination databases are DROPPED and recreated, so anything already in
@@ -45,7 +45,7 @@ from vestry.desktop.embedded_pg import (  # noqa: E402
 SOURCES = (
     # (docker container, database name)
     ("vestry-ledger-db", "vestry_ledger"),
-    ("vestry-pgvector", "vestry_rag"),
+    ("vestry-runtime-db", "vestry_rag"),
 )
 
 VERIFY_TABLES = {

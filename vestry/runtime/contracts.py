@@ -39,6 +39,7 @@ from vestry.attribution.contracts import (
 from vestry.attribution.tool_evidence import MaterializedToolEvidence
 from vestry.automation.publication import AutomationPublication
 from vestry.canonical_json import canonical_json_bytes
+from vestry.memories.citations import MemoryCitation
 from vestry.runtime.json_types import (
     freeze_json_value,
     normalize_json_input,
@@ -1056,6 +1057,7 @@ class AssistantMessageEvent(RuntimeEventBase):
     status: Literal["completed", "retracted"] = "completed"
     text: PreservedText = Field(min_length=1)
     output_index: int = Field(default=0, ge=0)
+    memory_citation: MemoryCitation | None = None
 
     @model_validator(mode="after")
     def validate_meaningful_text(self) -> AssistantMessageEvent:
@@ -1070,6 +1072,7 @@ class AssistantMessageEvent(RuntimeEventBase):
 class FinalResponseIdentity(RuntimeModel):
     """Stable identity of the one assistant item published as the final answer."""
 
+    memory_citation: MemoryCitation | None = None
     response_id: str | None = Field(min_length=1)
     item_id: str = Field(min_length=1)
     output_index: int = Field(ge=0)
@@ -1086,6 +1089,7 @@ class FinalResponseIdentity(RuntimeModel):
             "output_index": self.output_index,
             "provider_turn": self.provider_turn,
             "phase": self.phase,
+            **({"memory_citation": self.memory_citation.model_dump(mode="json")} if self.memory_citation else {}),
         }
 
 

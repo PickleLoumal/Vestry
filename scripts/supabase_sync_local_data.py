@@ -51,20 +51,11 @@ LEDGER_TABLES: tuple[str, ...] = (
     "landing_access_requests",
 )
 
-MEMORY_TABLES: tuple[str, ...] = (
-    "rag_documents",
-    "rag_knowledge",
+RUNTIME_TABLES: tuple[str, ...] = (
     "rag_session_meta",
     "rag_conversations",
     "chat_run_events",
     "rag_interaction_feedback",
-    "rag_memory_short",
-    "rag_memory_long",
-    "rag_memory_entity",
-    "rag_memory_curated",
-    "rag_memory_consolidation_log",
-    "rag_memory_dream_runs",
-    "rag_memory_dream_run_events",
     "rag_profile_signals",
     "rag_user_skill_preferences",
     "rag_user_dream_preferences",
@@ -74,11 +65,7 @@ MEMORY_TABLES: tuple[str, ...] = (
 
 SEQUENCE_RESETS: tuple[tuple[str, str, str], ...] = (
     ("memory", "chat_run_events_global_seq_seq", "chat_run_events.global_seq"),
-    (
-        "memory",
-        "rag_memory_dream_run_events_id_seq",
-        "rag_memory_dream_run_events.id",
-    ),
+
 )
 
 
@@ -163,8 +150,6 @@ def _order_self_referencing_rows(
     parent_columns = {
         "accounts": "linked_account_id",
         "categories": "parent_id",
-        "rag_memory_curated": "superseded_by",
-        "rag_memory_dream_runs": "retry_of_run_id",
     }
     parent_column = parent_columns.get(table)
     if (
@@ -370,7 +355,7 @@ async def sync_data(args: argparse.Namespace) -> dict[str, dict[str, int]]:
             source_dsn=args.local_memory_dsn,
             target_dsn=args.target_memory_dsn,
             target_schema="memory",
-            tables=MEMORY_TABLES,
+            tables=RUNTIME_TABLES,
             dry_run=args.dry_run,
         )
         target = await _connect(args.target_memory_dsn)

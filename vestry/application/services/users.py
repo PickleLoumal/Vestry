@@ -13,7 +13,7 @@ from uuid import UUID
 
 from asyncpg.exceptions import UniqueViolationError
 
-from vestry.infrastructure.rag.memory import MemoryService
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.ledger.business_date import normalize_timezone_name
 
 _PBKDF2_ALGORITHM = "pbkdf2_sha256"
@@ -77,7 +77,7 @@ def verify_password(password: str, encoded: str) -> bool:
 
 
 class UserService:
-    def __init__(self, memory: MemoryService) -> None:
+    def __init__(self, memory: RuntimeStore) -> None:
         self._memory = memory
 
     async def create_user(

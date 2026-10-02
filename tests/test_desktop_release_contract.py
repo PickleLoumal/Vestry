@@ -284,7 +284,7 @@ def test_packaged_backend_carries_every_runtime_migration_resource() -> None:
         encoding="utf-8"
     )
     runtime_migration_sources = list(
-        (ROOT / "vestry/infrastructure/rag").glob("*migration.py")
+        (ROOT / "vestry/infrastructure/runtime_store").glob("*migration.py")
     )
     runtime_migrations = {
         migration_name
@@ -377,7 +377,7 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     assert not any(
         dependency.startswith("tenacity") for dependency in project_dependencies
     )
-    assert any(
+    assert not any(
         dependency.startswith("chromadb") for dependency in benchmark_dependencies
     )
     assert any(
@@ -493,7 +493,7 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     ):
         assert tool in runtime_verifier
     assert "postgres.ensure_running()" in runtime_verifier
-    assert '"vector"' in runtime_verifier
+    assert '"vector"' not in runtime_verifier
     assert '"pg_trgm"' in runtime_verifier
     assert '"pgcrypto"' in runtime_verifier
     assert "similarity('vestry', 'vestry')" in runtime_verifier
@@ -506,7 +506,7 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
         "Build and sign macOS application"
     )
     serve = (ROOT / "vestry/desktop/serve.py").read_text(encoding="utf-8")
-    memory = (ROOT / "vestry/infrastructure/rag/memory.py").read_text(encoding="utf-8")
+    memory = (ROOT / "vestry/infrastructure/runtime_store/store.py").read_text(encoding="utf-8")
     assert "error=required extension pgcrypto is unavailable in vestry_rag" in serve
     assert "CREATE EXTENSION IF NOT EXISTS pgcrypto" in memory
     assert "pg_available_extensions" not in memory
@@ -622,7 +622,7 @@ def test_desktop_ready_is_announced_only_after_required_startup() -> None:
     main = launcher.split("def main(", 1)[1]
     assert '_announce("VESTRY_DESKTOP_READY"' not in main
     assert 'os.environ["VESTRY_DESKTOP_API_PORT"]' in main
-    required = app.index("await initialize_required_rag_services()")
+    required = app.index("await initialize_runtime_store()")
     announced = app.index('print(f"VESTRY_DESKTOP_READY port={api_port}"')
     assert required < announced
 
@@ -791,10 +791,10 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert 'SUPABASE_URL="$SMOKE_SUPABASE_URL"' in smoke_script
     assert '-X POST "http://127.0.0.1:${smoke_port}/auth/session"' in smoke_script
     assert '"http://127.0.0.1:${smoke_port}/auth/me"' in smoke_script
-    assert ".capabilities.curated_memory == true" in smoke_script
+    assert "curated_memory" not in smoke_script
     assert ".capabilities.dream_profile == true" in smoke_script
     assert '"http://127.0.0.1:${smoke_port}/memory/dream/profile"' in smoke_script
-    assert '"http://127.0.0.1:${smoke_port}/memory/curated"' in smoke_script
+    assert '"http://127.0.0.1:${smoke_port}/memory/status"' in smoke_script
     assert '"http://127.0.0.1:${smoke_port}/ledgers"' in smoke_script
     assert 'name: "Vestry packaged smoke cash"' in smoke_script
     account_write = smoke_script.split(
@@ -1124,7 +1124,7 @@ def test_desktop_privacy_copy_matches_provider_bound_data_flow() -> None:
     inventory = (ROOT / "desktop/DATA_PROCESSING.md").read_text(encoding="utf-8")
 
     assert "Financial data remains on this device" not in page
-    assert "Cloud-dependent features only" in page
+    assert "to your selected" in consent
     assert "prompt and context needed for that request" in consent
     assert "useState(getTelemetryPreferences)" in consent
     assert "productAnalytics: true" not in consent

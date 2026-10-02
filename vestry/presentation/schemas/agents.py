@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from vestry.attribution.contracts import EvidenceSource
 from vestry.attribution.tool_evidence import MaterializedToolEvidence
 
 
@@ -56,17 +57,7 @@ class ToolResultMetadata(BaseModel):
     reference_kind: Literal["json_ref", "text_ref"]
     fetch_tool_name: str | None = None
     emits_evidence: bool
-    evidence_source_override: (
-        Literal[
-            "quant",
-            "calc",
-            "market",
-            "ledger",
-            "web",
-            "user",
-        ]
-        | None
-    ) = None
+    evidence_source_override: EvidenceSource | None = None
     default_summary: str
 
 

@@ -201,9 +201,9 @@ docker-restart service:
 db-cli:
     docker exec -it vestry-ledger-db psql -U vestry -d vestry_ledger
 
-# Connect to RAG / pgvector DB CLI
+# Connect to the runtime PostgreSQL database
 db-cli-rag:
-    docker exec -it vestry-pgvector psql -U vestry -d vestry_rag
+    docker exec -it vestry-runtime-db psql -U vestry -d vestry_rag
 
 # Snapshot both DBs (ledger + rag) to data-snapshots/<UTC ts>/ + update 'latest' symlink
 db-snapshot:

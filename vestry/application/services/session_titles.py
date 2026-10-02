@@ -12,6 +12,7 @@ from vestry.infrastructure.clients.response_turn_adapter import (
     extract_response_delta_text,
     extract_response_text,
 )
+from vestry.infrastructure.clients.responses_types import ResponseCompleted
 from vestry.logging import get_logger
 
 logger = get_logger(__name__)
@@ -48,9 +49,13 @@ _ENGLISH_STOP_WORDS = {
     "with",
 }
 _TITLE_SYSTEM_PROMPT = (
-    "Generate one short chat session title. Match the language of the first "
-    "user message. Return only the title phrase: no quotes, no markdown, no "
-    "punctuation. Chinese: 3-12 characters. English: 2-6 words."
+    "Generate one short, specific chat session title. Match the language of "
+    "the first user message. Lead with its distinguishing topic or entity, "
+    "then the intent. Preserve a relevant account, period, or other detail "
+    "that distinguishes this chat. Avoid request boilerplate such as 'help me', "
+    "'analyze', '我想', '帮我', or copying the beginning of the message. "
+    "Return only the title phrase: no quotes, no markdown, no punctuation. "
+    "Chinese: 3-12 characters. English: 2-6 words."
 )
 
 
@@ -174,7 +179,6 @@ class ProviderSessionTitleGenerator:
                 },
             ],
             "temperature": 0.2,
-            "max_output_tokens": 32,
         }
         if binding.mode is not None:
             from vestry.orchestrator.chat_model_modes import (
@@ -194,16 +198,35 @@ class ProviderSessionTitleGenerator:
                 stream=True,
             )
             chunks: list[str] = []
+            completion = None
             async for event in response_stream:
+                if isinstance(event, ResponseCompleted):
+                    completion = event
                 text = extract_response_delta_text(event)
                 if text is not None:
                     chunks.append(text)
+            if completion is None or completion.terminal_status != "completed":
+                raise RuntimeError(
+                    "Session title response did not complete: "
+                    + (
+                        completion.finish_reason or completion.terminal_status
+                        if completion
+                        else "missing completion"
+                    )
+                )
             return "".join(chunks)
 
         response = await client.create(
             **request,
             stream=False,
         )
+        status = (
+            response.get("status")
+            if isinstance(response, dict)
+            else getattr(response, "status", None)
+        )
+        if status in {"incomplete", "failed", "cancelled"}:
+            raise RuntimeError(f"Session title response did not complete: {status}")
         text = extract_response_text(response)
         if text:
             return text

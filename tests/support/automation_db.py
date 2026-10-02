@@ -8,14 +8,14 @@ import pytest
 
 from vestry.automation.postgres import PostgresAutomationStore
 from vestry.config import get_settings
-from vestry.infrastructure.rag.memory import MemoryService
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 
 
 @pytest.fixture
 async def automation_db() -> AsyncIterator[
-    tuple[MemoryService, PostgresAutomationStore, str]
+    tuple[RuntimeStore, PostgresAutomationStore, str]
 ]:
-    dsn = get_settings().rag_dsn
+    dsn = get_settings().runtime_dsn
     try:
         conn = await asyncpg.connect(dsn, timeout=3.0)
         has_schema = await conn.fetchval("select to_regclass('memory.automations')")
@@ -25,10 +25,8 @@ async def automation_db() -> AsyncIterator[
     if has_schema is None:
         pytest.skip("Automation migration is not applied")
 
-    memory = MemoryService(
+    memory = RuntimeStore(
         dsn=dsn,
-        use_voyage_embeddings=False,
-        use_tiered_memory=False,
     )
     store = PostgresAutomationStore(memory=memory)
     user_id = f"automation-test-{uuid4().hex[:12]}"

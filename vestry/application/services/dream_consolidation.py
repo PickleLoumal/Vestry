@@ -25,7 +25,7 @@ from vestry.application.services.dream_profile_document import (
 from vestry.attribution.scope import scope_payload_with_fingerprint
 from vestry.canonical_json import canonical_json_hash
 from vestry.domain.financial_metrics import SavingsRate
-from vestry.infrastructure.rag.dream_profile import (
+from vestry.infrastructure.runtime_store.dream_profile import (
     DreamProfileBlock,
     DreamProfileConflictError,
     DreamProfileService,

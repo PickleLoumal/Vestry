@@ -12,7 +12,7 @@ from vestry.logging import get_logger
 from vestry.runtime.contracts import ArtifactPayload, RunOutput
 
 if TYPE_CHECKING:
-    from vestry.infrastructure.rag import Interaction, MemoryService
+    from vestry.infrastructure.runtime_store import Interaction, RuntimeStore
 
 logger = get_logger(__name__)
 
@@ -180,9 +180,10 @@ def _interaction_to_history_row(
     return row
 
 
-class MemorySessionHistoryBackend:
-    def __init__(self, memory_service: MemoryService | None) -> None:
-        self._memory = memory_service
+class RuntimeSessionHistoryBackend:
+    def __init__(self, runtime_store: RuntimeStore, memories=None) -> None:
+        self._memory = runtime_store
+        self._memories = memories
 
     async def get_sessions(
         self,
@@ -306,7 +307,10 @@ class MemorySessionHistoryBackend:
             raise SessionHistoryUnavailable("memory service unavailable")
 
         try:
-            return await self._memory.delete_session(session_id, user_id=user_id)
+            deleted = await self._memory.delete_session(session_id, user_id=user_id)
+            if self._memories is not None and user_id:
+                await self._memories.delete_thread(user_id, session_id)
+            return deleted
         except Exception as exc:
             logger.warning(
                 "session_delete_failed",

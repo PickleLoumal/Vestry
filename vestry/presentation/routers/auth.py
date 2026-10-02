@@ -26,9 +26,9 @@ from vestry.application.services.product_auth import (
 )
 from vestry.automation.service import AutomationService
 from vestry.config import settings
-from vestry.infrastructure.rag.memory import MemoryService
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.infrastructure.storage.avatars import build_avatar_storage
-from vestry.presentation.dependencies import get_memory_service
+from vestry.presentation.dependencies import get_runtime_store
 from vestry.presentation.dependencies.auth import (
     USER_SESSION_COOKIE_NAME,
     USER_SESSION_TTL_SECONDS,
@@ -59,7 +59,7 @@ def _supabase_product_auth_enabled() -> bool:
     return bool(settings.supabase_url)
 
 
-def _product_auth_facade(memory: MemoryService | None) -> ProductAuthFacade:
+def _product_auth_facade(memory: RuntimeStore | None) -> ProductAuthFacade:
     return ProductAuthFacade(
         memory=memory,
         avatar_storage=build_avatar_storage(),
@@ -68,10 +68,9 @@ def _product_auth_facade(memory: MemoryService | None) -> ProductAuthFacade:
 
 
 def _runtime_capabilities() -> UserRuntimeCapabilities:
-    curated_enabled = bool(settings.use_curated_memory)
     return UserRuntimeCapabilities(
-        curated_memory=curated_enabled,
-        dream_profile=curated_enabled,
+        dream_profile=True,
+        financial_missions=settings.financial_missions_enabled,
     )
 
 
@@ -80,7 +79,7 @@ async def user_login(
     body: UserLoginRequest,
     request: Request,
     response: Response,
-    memory: MemoryService | None = Depends(get_memory_service),
+    memory: RuntimeStore | None = Depends(get_runtime_store),
 ) -> UserMeResponse:
     facade = _product_auth_facade(memory)
     if not _supabase_product_auth_enabled():
@@ -185,7 +184,7 @@ async def user_me(
 async def upload_user_avatar(
     user_write_header: str | None = Header(default=None, alias=USER_WRITE_HEADER_NAME),
     user: CurrentUser = Depends(get_current_user),
-    memory: MemoryService | None = Depends(get_memory_service),
+    memory: RuntimeStore | None = Depends(get_runtime_store),
     file: UploadFile = File(...),
 ) -> UserMeResponse:
     if user_write_header != USER_WRITE_HEADER_VALUE:
@@ -214,7 +213,7 @@ async def update_user_me(
     body: UserProfileUpdateRequest,
     user_write_header: str | None = Header(default=None, alias=USER_WRITE_HEADER_NAME),
     user: CurrentUser = Depends(get_current_user),
-    memory: MemoryService | None = Depends(get_memory_service),
+    memory: RuntimeStore | None = Depends(get_runtime_store),
     automation_service: AutomationService | None = Depends(get_automation_service),
 ) -> UserMeResponse:
     if user_write_header != USER_WRITE_HEADER_VALUE:

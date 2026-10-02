@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from vestry.infrastructure.rag.dream_profile import (
+from vestry.infrastructure.runtime_store.dream_profile import (
     DREAM_PROFILE_TITLE,
     DreamProfileConflictError,
     DreamProfileService,

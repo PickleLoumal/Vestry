@@ -296,7 +296,7 @@ from vestry.presentation.ai_app import app
 assert '/ai/responses' in {r.path for r in app.routes}
 assert '/transactions/parse' in {r.path for r in app.routes}
 for name in ('vestry.presentation.app', 'vestry.presentation.routers.agents',
-             'vestry.infrastructure.rag.memory',
+             'vestry.infrastructure.runtime_store.store',
              'vestry.presentation.dependencies.providers'):
     assert name not in sys.modules, name
 """,

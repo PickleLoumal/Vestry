@@ -53,7 +53,6 @@ from vestry.orchestrator.tools.spec import (
     _ledger_read_tool_def,
     _proposal_lookup_tool_def,
     _proposal_tool_def,
-    _remember_tool_def,
     _tool_result_fetch_def,
     _tool_result_fetch_unavailable,
     _tool_search_def,
@@ -62,10 +61,7 @@ from vestry.orchestrator.tools.spec import (
 from vestry.orchestrator.tools_automation import make_automation_tool_defs
 from vestry.orchestrator.tools_dream_profile import make_dream_profile_tool_defs
 from vestry.orchestrator.tools_mission import make_financial_mission_tool_defs
-from vestry.orchestrator.tools_remember import (
-    REMEMBER_TOOL_NAME,
-    make_remember_handler,
-)
+
 from vestry.orchestrator.tools_web import make_web_search_tool_def
 from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 
@@ -76,7 +72,6 @@ if TYPE_CHECKING:
         DreamConsolidationService,
     )
     from vestry.automation.service import AutomationService
-    from vestry.infrastructure.rag.curated import CuratedMemoryService
     from vestry.market.tools import MarketDataProvider
     from vestry.mission.service import FinancialMissionService
     from vestry.orchestrator.tools_web import WebSearchClient
@@ -91,7 +86,7 @@ def create_tool_registry(
     quant_agent: QuantAgent,
     proposal_service: ProposalService,
     *,
-    curated: CuratedMemoryService | None = None,
+    memory_tools=None,
     dream_consolidation_service: DreamConsolidationService | None = None,
     automation_service: AutomationService | None = None,
     financial_mission_service: FinancialMissionService | None = None,
@@ -201,10 +196,11 @@ def create_tool_registry(
         )
     )
 
-    if curated is not None:
-        remember_handler = make_remember_handler(curated)
-        custom_tool_handlers[REMEMBER_TOOL_NAME] = remember_handler
-        tool_defs.append(_remember_tool_def(handler=remember_handler))
+    if memory_tools is not None:
+        from vestry.memories.tools import memory_tools as native_memory_tools
+        for definition in native_memory_tools(memory_tools):
+            tool_defs.append(definition)
+            custom_tool_handlers[definition.name] = definition.custom_handler
     if dream_consolidation_service is not None:
         profile_tools = make_dream_profile_tool_defs(
             dream_consolidation_service,

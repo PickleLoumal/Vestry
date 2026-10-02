@@ -34,8 +34,11 @@ class ModelSlot(StrEnum):
     TRANSACTION_DEFAULTS = "transaction_defaults"
     GENUI = "genui"
     SESSION_TITLE = "session_title"
+    CHAT_SUGGESTIONS = "chat_suggestions"
+    SUGGESTION_FACTS = "suggestion_facts"
     ATTRIBUTION_EVALUATOR = "attribution_evaluator"
-    MEMORY_EXTRACTOR = "memory_extractor"
+    MEMORY_EXTRACTION = "memory_extraction"
+    MEMORY_CONSOLIDATION = "memory_consolidation"
     CSV_IMPORT = "csv_import"
     CSV_REVIEW_RESOLUTION = "csv_review_resolution"
 
@@ -194,16 +197,17 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             user_configurable=False,
         ),
         SlotDefinition(
-            slot=ModelSlot.MEMORY_EXTRACTOR,
-            group="Chat",
-            title="Memory extraction",
-            description="Proposes lasting memories after a chat turn finishes.",
-            default_provider="glm",
-            default_model="glm-5.2",
-            allowed_keys=_SETTINGS_MODEL_KEYS,
-            has_enable_flag=True,
-            default_enabled=False,
+            slot=ModelSlot.MEMORY_EXTRACTION, group="Chat", title="Memory extraction",
+            description="Codex Memory V2 extraction.",
+            default_provider="deepseek", default_model=_DEEPSEEK_FLASH_MODEL,
+            allowed_keys=_SETTINGS_MODEL_KEYS, user_configurable=False,
+        ),
+        SlotDefinition(
+            slot=ModelSlot.MEMORY_CONSOLIDATION, group="Chat", title="Memory consolidation",
+            description="Codex Memory V2 consolidation.",
+            default_provider="glm", default_model="glm-5.2",
             default_mode="glm-5.2-effort-high",
+            allowed_keys=_SETTINGS_MODEL_KEYS, user_configurable=False,
         ),
         SlotDefinition(
             slot=ModelSlot.TRANSACTION_PARSE,
@@ -393,6 +397,18 @@ def defaults_from_settings() -> dict[ModelSlot, SlotSettingsDefault]:
                 model_explicit=model_explicit,
             )
             enabled = bool(getattr(settings, "skill_discovery_enabled", False))
+        elif definition.slot in {ModelSlot.MEMORY_EXTRACTION, ModelSlot.MEMORY_CONSOLIDATION}:
+            selected_model = (
+                settings.memories.extract_model
+                if definition.slot is ModelSlot.MEMORY_EXTRACTION
+                else settings.memories.consolidation_model
+            )
+            provider, model, source = _pick(
+                None, selected_model, definition=definition,
+                configured=selected_model is not None,
+                model_explicit=selected_model is not None,
+            )
+            enabled = True
         elif definition.slot is ModelSlot.SESSION_TITLE:
             provider_explicit = _is_explicit("session_title_provider")
             model_explicit = _is_explicit("session_title_model")
@@ -429,24 +445,6 @@ def defaults_from_settings() -> dict[ModelSlot, SlotSettingsDefault]:
             )
             enabled = bool(settings.attribution_evaluator_enabled)
             if not model_explicit and _is_explicit("attribution_evaluator_enabled"):
-                source = "settings"
-        elif definition.slot is ModelSlot.MEMORY_EXTRACTOR:
-            model_explicit = _is_explicit("extract_memories_model")
-            provider, model, source = _pick(
-                None,
-                settings.extract_memories_model,
-                definition=definition,
-                configured=model_explicit,
-                model_explicit=model_explicit,
-            )
-            enabled = bool(
-                getattr(settings, "extract_memories_enabled", False)
-                and getattr(settings, "use_curated_memory", False)
-            )
-            if not model_explicit and _is_explicit(
-                "extract_memories_enabled",
-                "use_curated_memory",
-            ):
                 source = "settings"
         elif definition.slot is ModelSlot.CSV_IMPORT:
             provider_explicit = _is_explicit("csv_import_provider")

@@ -82,10 +82,6 @@ test ! -e "$RESOURCES/pg/lib/postgresql/pg_duckdb.dylib" || {
   echo "unused pg_duckdb extension was left in packaged PostgreSQL" >&2
   exit 1
 }
-test -f "$RESOURCES/pg/lib/postgresql/vector.dylib" || {
-  echo "required pgvector extension is missing" >&2
-  exit 1
-}
 test -f "$RESOURCES/pg/lib/postgresql/pg_trgm.dylib" || {
   echo "required pg_trgm extension library is missing" >&2
   exit 1
@@ -189,8 +185,6 @@ postgres = EmbeddedPostgres(Path(os.environ["VESTRY_PG_SMOKE_HOME"]))
 try:
     runtime = postgres.ensure_running()
     postgres.ensure_database(runtime, "vestry_resource_smoke")
-    if not postgres.ensure_extension(runtime, "vestry_resource_smoke", "vector"):
-        raise RuntimeError("the packaged PostgreSQL runtime cannot load vector")
     if not postgres.ensure_extension(runtime, "vestry_resource_smoke", "pg_trgm"):
         raise RuntimeError("the packaged PostgreSQL runtime cannot load pg_trgm")
     if not postgres.ensure_extension(runtime, "vestry_resource_smoke", "pgcrypto"):

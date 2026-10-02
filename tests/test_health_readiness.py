@@ -18,7 +18,7 @@ def test_readiness_requires_ledger_rag_schema_and_runtime_resources(
     app = FastAPI()
     app.include_router(health.router)
     app.state.startup_complete = True
-    app.state.rag_schema_ok = True
+    app.state.runtime_schema_ok = True
 
     with TestClient(app) as client:
         ready = client.get("/ready")
@@ -30,7 +30,7 @@ def test_readiness_requires_ledger_rag_schema_and_runtime_resources(
             "startup_complete": True,
         }
 
-        app.state.rag_schema_ok = False
+        app.state.runtime_schema_ok = False
         unavailable = client.get("/ready")
         assert unavailable.status_code == 503
         assert unavailable.json()["status"] == "unavailable"

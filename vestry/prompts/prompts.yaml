@@ -27,34 +27,6 @@ prompts:
     source: shared/rules/safety-rails-v1.md
     runtime_entrypoint: vestry.prompts.shared.rules.SAFETY_RAILS_V1
     status: active
-  - id: shared/memory/taxonomy-v1
-    purpose: Curated-memory type taxonomy and examples.
-    owner: memory
-    agent: shared
-    source: shared/memory/taxonomy-v1.md
-    runtime_entrypoint: vestry.orchestrator.prompts.memory_taxonomy.MEMORY_TAXONOMY_SECTION
-    status: active
-  - id: shared/memory/what-not-to-save-v1
-    purpose: Curated-memory exclusion rules for long-term memory writes.
-    owner: memory
-    agent: shared
-    source: shared/memory/what-not-to-save-v1.md
-    runtime_entrypoint: vestry.orchestrator.prompts.memory_taxonomy.WHAT_NOT_TO_SAVE_SECTION
-    status: active
-  - id: shared/memory/trusting-recall-v1
-    purpose: Rules for treating recalled memory as context rather than live fact.
-    owner: memory
-    agent: shared
-    source: shared/memory/trusting-recall-v1.md
-    runtime_entrypoint: vestry.orchestrator.prompts.memory_taxonomy.TRUSTING_RECALL_SECTION
-    status: active
-  - id: shared/memory/remember-tool-usage-v1
-    purpose: Runtime guidance for when to call the remember tool.
-    owner: memory
-    agent: shared
-    source: shared/memory/remember-tool-usage-v1.md
-    runtime_entrypoint: vestry.orchestrator.prompts.memory_taxonomy.REMEMBER_TOOL_USAGE_NUDGE
-    status: active
   - id: strategist/system-v10
     purpose: Legacy role-only Strategist identity prompt.
     owner: strategist
@@ -89,11 +61,4 @@ prompts:
     agent: attribution_semantic_checker
     source: attribution/semantic-checker-v1.md
     runtime_entrypoint: vestry.attribution.semantic_checker.SEMANTIC_CHECKER_SYSTEM_PROMPT
-    status: active
-  - id: nodes/memory-extractor/system-v1
-    purpose: Post-turn curated-memory extractor system prompt.
-    owner: memory
-    agent: memory_extractor
-    source: nodes/memory-extractor/system-v1.md
-    runtime_entrypoint: vestry.orchestrator.prompts.memory_extract.EXTRACTOR_SYSTEM_PROMPT
     status: active

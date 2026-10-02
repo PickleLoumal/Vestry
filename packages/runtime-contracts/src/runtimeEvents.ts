@@ -671,7 +671,21 @@ export const AssistantMessageDeltaEventSchema = RuntimeEventBaseSchema.extend({
   delta: PreservedStringSchema,
 })
 
-/** A completed Codex-compatible assistant-message item. */
+/** Native memory source references, carried through live and replayed answers. */
+export const MemoryCitationSchema = runtimeObject({
+  entries: z.array(
+    runtimeObject({
+      path: PreservedStringSchema,
+      line_start: z.number().int(),
+      line_end: z.number().int(),
+      note: PreservedStringSchema,
+    })
+  ),
+  rollout_ids: z.array(PreservedStringSchema),
+})
+
+export type MemoryCitation = z.infer<typeof MemoryCitationSchema>
+
 export const AssistantMessageEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('assistant_message'),
   item_id: NonBlankStringSchema,
@@ -679,9 +693,11 @@ export const AssistantMessageEventSchema = RuntimeEventBaseSchema.extend({
   status: z.enum(['completed', 'retracted']).default('completed'),
   output_index: z.number().int().min(0).default(0),
   text: PreservedNonBlankStringSchema,
+  memory_citation: MemoryCitationSchema.nullable().optional(),
 })
 
 export const FinalResponseIdentitySchema = runtimeObject({
+  memory_citation: MemoryCitationSchema.nullable().optional(),
   response_id: NonBlankStringSchema.nullable(),
   item_id: NonBlankStringSchema,
   output_index: z.number().int().min(0),

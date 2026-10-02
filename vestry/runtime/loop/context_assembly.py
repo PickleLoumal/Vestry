@@ -157,7 +157,7 @@ def _default_component(item: Mapping[str, Any]) -> str:
         return "tool_outputs"
     if item_type == "web_search_call":
         return "native_web_search"
-    if item.get("role") == "system":
+    if item.get("role") in {"system", "developer"}:
         return "system"
     return "messages"
 
@@ -398,7 +398,9 @@ class ContextAssembler:
         include_web_search_calls: bool = False,
         current_user_message: dict[str, Any] | None = None,
         attribution_snapshot: AttributionRunSnapshot | None = None,
+        developer_context: tuple[dict[str, Any], ...] = (),
     ) -> None:
+        self._developer_context = developer_context
         self._system_prompt = system_prompt
         self._query = query
         self._store = transcript_store
@@ -410,7 +412,8 @@ class ContextAssembler:
         provider_input: list[dict[str, Any]] = [
             {"role": "system", "content": self._system_prompt}
         ]
-        component_labels = ["system"]
+        provider_input.extend(dict(item) for item in self._developer_context)
+        component_labels = ["system", *["memory"] * len(self._developer_context)]
         history, history_labels = _safe_provider_history(
             self._history_messages(),
             include_web_search_calls=self._include_web_search_calls,

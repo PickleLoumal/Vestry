@@ -47,7 +47,9 @@ from vestry.runtime.contracts import (
 )
 from vestry.runtime.json_types import thaw_json_value
 
-ModelMessageRole = Literal["system", "user", "assistant"]
+from vestry.memories.citations import MemoryCitation
+
+ModelMessageRole = Literal["system", "developer", "user", "assistant"]
 ModelMessagePhase = Literal["commentary", "final_answer"]
 _CODEX_INTERNAL_CONTEXT_START = "<codex_internal_context"
 _CODEX_INTERNAL_CONTEXT_SOURCE_START = ' source="'
@@ -60,6 +62,7 @@ class ModelResponseItem(RuntimeModel):
 
     type: Literal["message"] = "message"
     role: ModelMessageRole
+    memory_citation: MemoryCitation | None = None
     content: PreservedText | FrozenJsonValue
     run_id: str | None = Field(default=None, min_length=1)
     client_user_message_id: str | None = Field(default=None, min_length=1)
@@ -76,11 +79,11 @@ class ModelResponseItem(RuntimeModel):
                 raise ValueError("message content must not be empty")
             return self
         if (
-            self.role != "user"
+            self.role not in {"user", "developer", "system"}
             or not isinstance(self.content, tuple)
             or not self.content
         ):
-            raise ValueError("structured message content is only valid for user input")
+            raise ValueError("structured message content is only valid for input messages")
         for part in self.content:
             if not isinstance(part, Mapping):
                 raise ValueError("structured user content must contain objects")
@@ -88,7 +91,8 @@ class ModelResponseItem(RuntimeModel):
             if part_type == "input_text" and isinstance(part.get("text"), str):
                 continue
             if (
-                part_type == "input_image_ref"
+                self.role == "user"
+                and part_type == "input_image_ref"
                 and all(
                     isinstance(part.get(key), str)
                     for key in ("sourceId", "mediaType", "sha256")
@@ -217,6 +221,7 @@ class AttributionFrontierItem(RuntimeModel):
 def response_item_from_message(
     *,
     role: ModelMessageRole,
+    memory_citation: MemoryCitation | None = None,
     content: object,
     run_id: str | None = None,
     client_user_message_id: str | None = None,
@@ -230,6 +235,7 @@ def response_item_from_message(
 
     return ModelResponseItem(
         role=role,
+        memory_citation=memory_citation,
         content=content,
         run_id=run_id,
         client_user_message_id=client_user_message_id,

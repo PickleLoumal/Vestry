@@ -3,7 +3,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "supabase/migrations/20260821050000_dream_issued_snapshots_v3.sql"
 BOOTSTRAP = ROOT / "supabase/bootstrap/002_memory_schema.sql"
-LOCAL_SCHEMA = ROOT / "vestry/infrastructure/rag/memory.py"
+LOCAL_SCHEMA = ROOT / "vestry/infrastructure/runtime_store/store.py"
 
 
 def _normalized(path: Path) -> str:

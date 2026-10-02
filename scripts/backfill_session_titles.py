@@ -41,7 +41,7 @@ from vestry.application.services.session_titles import (
     ProviderSessionTitleGenerator,
     SessionTitleService,
 )
-from vestry.infrastructure.rag.memory import MemoryService
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.orchestrator.chat_model_modes import resolve_chat_model_mode
 from vestry.runtime.providers.base import ProviderRegistry
 
@@ -125,7 +125,7 @@ async def _main() -> int:
 
     provider_registry = ProviderRegistry()
     fast_mode = resolve_chat_model_mode("fast")
-    memory = MemoryService()
+    memory = RuntimeStore()
     title_service = SessionTitleService(
         generator=ProviderSessionTitleGenerator(
             provider_resolver=provider_registry.resolve,

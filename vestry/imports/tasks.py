@@ -15,7 +15,7 @@ from vestry.imports.workflow import (
     run_csv_import_commit,
     run_csv_review_resolution,
 )
-from vestry.infrastructure.rag.memory import MemoryService
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.market.engine import MarketDataEngine
 
 ANALYZE_TASK_NAME = "vestry.imports.tasks.analyze_import_session"
@@ -28,10 +28,10 @@ _worker_loop_pid: int | None = None
 
 
 @lru_cache(maxsize=1)
-def get_csv_import_model_preferences_repository() -> MemoryService:
+def get_csv_import_model_preferences_repository() -> RuntimeStore:
     """Return the worker-process model-preference repository."""
 
-    return MemoryService(default_user_id=settings.default_user_id)
+    return RuntimeStore(default_user_id=settings.default_user_id)
 
 
 def _run_async(coro):

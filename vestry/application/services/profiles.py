@@ -47,6 +47,17 @@ class UserProfile:
 class ProfileService:
     """Read and update product profiles keyed by Supabase Auth user id."""
 
+    async def list_active_owner_ids(self) -> list[str]:
+        """Include new users who have not created a Ledger yet."""
+        async with session_scope() as session:
+            rows = await session.execute(
+                text(
+                    "SELECT auth_user_id FROM user_profiles "
+                    "WHERE is_active IS TRUE ORDER BY auth_user_id"
+                )
+            )
+            return [str(value) for value in rows.scalars().all()]
+
     async def list_active_ledger_owner_ids(self) -> list[str]:
         """Return active profile owners that already have a canonical ledger."""
         async with session_scope() as session:

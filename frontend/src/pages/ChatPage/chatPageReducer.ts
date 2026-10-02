@@ -78,6 +78,7 @@ export type ChatPageAction =
       revealOrigin: AnswerRevealOrigin
       document: AnswerDocument
       attribution: AttributionGraphSnapshot
+      memoryCitation?: ChatMessage['memoryCitation']
     }
   | { type: 'commit_assistant_error'; messageId: number; errorMessage: string }
   | { type: 'settle_run_timeline_tools'; messageId: number; summary: string }
@@ -292,7 +293,8 @@ export const chatPageActions = {
     itemId: string,
     revealOrigin: AnswerRevealOrigin,
     document: AnswerDocument,
-    attribution: AttributionGraphSnapshot
+    attribution: AttributionGraphSnapshot,
+    memoryCitation?: ChatMessage['memoryCitation']
   ): ChatPageAction => ({
     type: 'set_attributed_answer',
     messageId,
@@ -300,6 +302,7 @@ export const chatPageActions = {
     revealOrigin,
     document,
     attribution,
+    memoryCitation,
   }),
   commitAssistantError: (messageId: number, errorMessage: string): ChatPageAction => ({
     type: 'commit_assistant_error',
@@ -486,6 +489,7 @@ export const chatPageReducer = (
           ),
           content: answer.document.plain_text,
           document: answer.document,
+          memoryCitation: action.memoryCitation ?? null,
           attribution: answer.attribution,
         }
       })

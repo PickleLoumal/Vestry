@@ -32,7 +32,6 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_user_auth_response_advertises_optional_runtime_capabilities(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(auth_router.settings, "use_curated_memory", True)
     user = SimpleNamespace(
         id=uuid4(),
         username="user@example.test",
@@ -44,7 +43,7 @@ def test_user_auth_response_advertises_optional_runtime_capabilities(
 
     response = auth_router._auth_user_response(user)
 
-    assert response.capabilities.curated_memory is True
+    assert "curated_memory" not in response.capabilities.model_dump()
     assert response.capabilities.dream_profile is True
 
 
@@ -57,7 +56,7 @@ def test_user_profile_schema_is_owned_by_alembic_migration() -> None:
 
 
 def test_profile_columns_are_not_added_by_memory_runtime_ddl() -> None:
-    memory_text = (ROOT / "vestry/infrastructure/rag/memory.py").read_text()
+    memory_text = (ROOT / "vestry/infrastructure/runtime_store/store.py").read_text()
 
     assert "ADD COLUMN IF NOT EXISTS display_name" not in memory_text
     assert "ADD COLUMN IF NOT EXISTS avatar_url" not in memory_text

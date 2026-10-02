@@ -35,6 +35,7 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseWebSearchActivity,
     ResponseWebSearchSource,
 )
+from vestry.memories.citations import MemoryCitation, split_citation, visible_stream_text
 from vestry.logging import get_logger
 from vestry.orchestrator.ask_user_question import (
     ASK_USER_QUESTION_TOOL_NAME,
@@ -445,6 +446,7 @@ class RuntimeAssistantMessage:
     text: str
     output_index: int = 0
     status: Literal["completed", "retracted"] = "completed"
+    memory_citation: MemoryCitation | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -478,8 +480,12 @@ class _AssistantItemState:
     control_prefix_buffer: str = ""
 
     @property
-    def text(self) -> str:
+    def raw_text(self) -> str:
         return "".join(self.chunks)
+
+    @property
+    def text(self) -> str:
+        return visible_stream_text(self.raw_text, completed=self.completed)
 
 
 def _assistant_preview_retractions(
@@ -970,8 +976,12 @@ class ModelToolLoop:
         initial_visible_evidence_ids: Collection[str] = (),
         provider_retry_policy: ProviderRetryPolicy | None = None,
         progress_policy: LoopProgressPolicy | None = None,
+        memory_usage_recorder: Callable[[MemoryCitation], Awaitable[None]] | None = None,
+        memory_external_context_recorder: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self._client = client
+        self._memory_usage_recorder = memory_usage_recorder
+        self._memory_external_context_recorder = memory_external_context_recorder
         self._execution_snapshot = tool_registry or compile_tool_execution_snapshot(
             ToolRegistry(tool_defs=())
         )
@@ -2185,7 +2195,9 @@ class ModelToolLoop:
                     raise RuntimeError(
                         "Provider emitted assistant text after completing the item"
                     )
+                prior_visible = state.text
                 state.chunks.append(text)
+                text = state.text[len(prior_visible):]
                 if not state.published or state.retracted or not text:
                     return None
                 if state.phase is None:
@@ -2243,7 +2255,7 @@ class ModelToolLoop:
                 state: _AssistantItemState,
                 authoritative_text: str,
             ) -> RuntimeAssistantMessageDelta | None:
-                streamed_text = state.text
+                streamed_text = state.raw_text
                 if authoritative_text == streamed_text:
                     return None
                 if not authoritative_text.startswith(streamed_text):
@@ -2270,6 +2282,7 @@ class ModelToolLoop:
                     phase="commentary",
                     text=state.text,
                     output_index=state.output_index,
+                    memory_citation=split_citation(state.raw_text)[1],
                 )
 
             def _register_final_candidate(
@@ -2700,6 +2713,8 @@ class ModelToolLoop:
                         and item.item_id not in terminal_web_searches
                     )
                     if first_search_observation:
+                        if self._memory_external_context_recorder is not None:
+                            await self._memory_external_context_recorder()
                         for state in assistant_items.values():
                             if state.phase is not None or not state.text.strip():
                                 continue
@@ -2807,7 +2822,7 @@ class ModelToolLoop:
                     publish_phase = item.phase or (
                         "final_answer" if unphased_stream_is_final else None
                     )
-                    authoritative_text = item.text or state.text
+                    authoritative_text = item.text or state.raw_text
                     reconciled: RuntimeAssistantMessageDelta | None = None
                     if state.phase != "commentary":
                         if state.control_prefix_status == "pending":
@@ -2883,6 +2898,7 @@ class ModelToolLoop:
                             phase="commentary",
                             text=state.text,
                             output_index=state.output_index,
+                            memory_citation=split_citation(state.raw_text)[1],
                         )
                     continue
 
@@ -2926,6 +2942,8 @@ class ModelToolLoop:
                         for event in _attempt_failure_cleanup(error=error):
                             yield event
                         raise RuntimeError(error)
+                    if item.tool_name == "tool_search" and self._memory_external_context_recorder is not None:
+                        await self._memory_external_context_recorder()
                     for state in assistant_items.values():
                         if state.phase is None and state.text.strip():
                             for event in _publish_assistant_item(
@@ -3135,13 +3153,20 @@ class ModelToolLoop:
                                 raise RuntimeError(error)
                             selected_final_item = state
 
+            for state in assistant_items.values():
+                _, citation = split_citation(state.raw_text)
+                if citation is not None and self._memory_usage_recorder is not None:
+                    await self._memory_usage_recorder(citation)
+
             if selected_final_item is not None:
+                _, citation = split_citation(selected_final_item.raw_text)
                 final_response_identity = {
                     "response_id": last_completed.response_id,
                     "item_id": selected_final_item.item_id,
                     "output_index": selected_final_item.output_index,
                     "provider_turn": turn_index,
                     "phase": "final_answer",
+                    **({"memory_citation": citation.model_dump(mode="json")} if citation else {}),
                 }
 
             provider_output_items: list[
@@ -3165,6 +3190,7 @@ class ModelToolLoop:
                         response_item_from_message(
                             role="assistant",
                             content=state.text,
+                            memory_citation=split_citation(state.raw_text)[1],
                             run_id=rollout_scope,
                             response_id=last_completed.response_id,
                             phase="commentary",

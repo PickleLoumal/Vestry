@@ -55,8 +55,6 @@ def build_palette_commands() -> list[PaletteCommand]:
     slash = [
         PaletteCommand("/book", "Quick-add transaction", "/book "),
         PaletteCommand("/query", "Query transactions", "/query week"),
-        PaletteCommand("/memory", "List curated memories", "/memory"),
-        PaletteCommand("/forget", "Delete a curated memory", "/forget "),
         PaletteCommand("/help", "Show available slash commands", "/help"),
         PaletteCommand("/exit", "Quit interactive TUI", "/exit"),
     ]

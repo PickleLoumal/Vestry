@@ -41,6 +41,7 @@ AiUsageRange = Literal["7d", "30d", "90d", "all"]
 AI_USAGE_SCENARIOS = frozenset(
     {
         "chat",
+        "chat_suggestions",
         "turn_opening_policy",
         "turn_prefetch",
         "skill_discovery",
@@ -49,8 +50,7 @@ AI_USAGE_SCENARIOS = frozenset(
         "session_title",
         "context_compaction",
         "attribution_evaluator",
-        "memory_extractor",
-        "voyage_embedding",
+        "memory_generation",
         "csv_import",
         "onboarding",
         "automations",

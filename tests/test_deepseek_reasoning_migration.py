@@ -9,14 +9,14 @@ import asyncpg
 import pytest
 
 from vestry.config import get_settings
-from vestry.infrastructure.rag.deepseek_reasoning_migration import (
+from vestry.infrastructure.runtime_store.deepseek_reasoning_migration import (
     deepseek_reasoning_cutover_sql,
     migrate_deepseek_reasoning_effort,
 )
-from vestry.infrastructure.rag.migration_contract import (
+from vestry.infrastructure.runtime_store.migration_contract import (
     MIGRATION_EXECUTION_TIMEOUT_SECONDS,
 )
-from vestry.infrastructure.rag.responses_loop_state_migration import (
+from vestry.infrastructure.runtime_store.responses_loop_state_migration import (
     responses_loop_state_hardcut_sql,
     responses_loop_state_v11_hardcut_sql,
 )
@@ -34,7 +34,7 @@ MIGRATION = (
 def test_deepseek_reasoning_cutover_covers_every_durable_mode_surface() -> None:
     migration = MIGRATION.read_text(encoding="utf-8")
     core = deepseek_reasoning_cutover_sql()
-    memory = (ROOT / "vestry/infrastructure/rag/memory.py").read_text(encoding="utf-8")
+    memory = (ROOT / "vestry/infrastructure/runtime_store/store.py").read_text(encoding="utf-8")
 
     assert core in migration
     assert "CREATE TABLE IF NOT EXISTS rag_user_model_preferences" in migration
@@ -143,7 +143,7 @@ async def test_local_cutover_is_marker_guarded_and_idempotent() -> None:
 
 
 async def _postgres_connection_or_skip() -> asyncpg.Connection:
-    dsn = os.environ.get("VESTRY_TEST_RAG_POSTGRES_DSN", get_settings().rag_dsn)
+    dsn = os.environ.get("VESTRY_TEST_RAG_POSTGRES_DSN", get_settings().runtime_dsn)
     try:
         return await asyncpg.connect(dsn, timeout=3.0)
     except Exception:

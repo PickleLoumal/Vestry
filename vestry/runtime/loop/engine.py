@@ -53,7 +53,6 @@ from vestry.runtime.loop.models import (
     TurnExecutionContext,
     TurnOutcome,
     TurnRequest,
-    TurnRoute,
     TurnStatus,
     VerificationOutcome,
     VestryLoopServices,
@@ -267,51 +266,9 @@ class VestryLoop:
                 pending_input_source=pending_input_source,
             )
 
-            if plan.route is TurnRoute.AGENTIC:
-                stage = "retrieval"
-                retrieval_id = turn_snapshot.work_activity_item_id("reviewing_context")
-                retrieval_started = time.perf_counter()
-                emitter.emit(
-                    WorkActivityEvent,
-                    node="retrieval",
-                    item_id=retrieval_id,
-                    activity_key="reviewing_context",
-                    status="started",
-                )
-                retrieval = await self._services.retrieval(context)
-                for record in retrieval.records:
-                    emitter.emit(
-                        RetrievalEvent,
-                        node="retrieval",
-                        source=record.source,
-                        query=record.query,
-                        items=record.items,
-                        duration_ms=record.duration_ms,
-                    )
-                source_counts = {
-                    record.source: len(record.items)
-                    for record in retrieval.records
-                    if record.items
-                }
-                emitter.emit(
-                    WorkActivityEvent,
-                    node="retrieval",
-                    item_id=retrieval_id,
-                    activity_key="reviewing_context",
-                    status="completed",
-                    duration_ms=max(
-                        0,
-                        int((time.perf_counter() - retrieval_started) * 1000),
-                    ),
-                    metadata={
-                        "selected_item_count": retrieval.state.selected_item_count,
-                        "source_counts": source_counts,
-                    },
-                )
-                context = replace(context, retrieval=retrieval.state)
-
             stage = "agent"
-            agent = await self._services.agent(context)
+            with sentry_sdk.start_span(op="runtime.model_loop", name="model_loop"):
+                agent = await self._services.agent(context)
             context = replace(
                 context,
                 tool_runtime_state=agent.tool_runtime_state,

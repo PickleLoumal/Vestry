@@ -53,7 +53,7 @@ Rules of thumb:
 - Do not invent fake API keys.
 - If an external service is unavailable, disable the dependent toggle or switch to tests/mocks.
 - Jaeger is optional.
-- The pgvector/RAG Postgres on port `5433` is optional; chat can still boot, but memory/RAG surfaces degrade.
+- The runtime PostgreSQL on port `5433` is required for users, sessions and approvals. Start it with `docker compose up -d runtime_db`; file memories do not use a vector database.
 
 ## Common bootstrap
 
@@ -193,7 +193,7 @@ Use this when changing agent orchestration, stream chunks, provider selection, o
 
 ### Notes
 
-- Missing RAG DB on `5433` degrades memory/history features but should not block basic startup.
+- A missing runtime database on `5433` blocks startup; restore its connectivity rather than introducing a memory fallback.
 - Missing Jaeger only affects telemetry export noise.
 
 ## Area: CLI (`packages/cli`)

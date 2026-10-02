@@ -7,7 +7,7 @@ from uuid import uuid4
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from vestry.application.services import memory_dream as memory_dream_service
+from vestry.application.services import dream_profile as memory_dream_service
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.dependencies import memory as memory_dependencies
 from vestry.presentation.routers import memory as memory_router
@@ -63,19 +63,10 @@ def test_get_dream_profile_is_scoped_to_current_user(monkeypatch) -> None:
         lambda **_kwargs: service,
         raising=False,
     )
-    monkeypatch.setattr(
-        memory_dependencies.settings, "use_curated_memory", True, raising=False
-    )
     from vestry.presentation.dependencies import providers
 
     monkeypatch.setattr(
-        providers, "get_memory_service", lambda: SimpleNamespace(), raising=False
-    )
-    monkeypatch.setattr(
-        providers,
-        "get_curated_memory_service",
-        lambda: SimpleNamespace(),
-        raising=False,
+        providers, "get_runtime_store", lambda: SimpleNamespace(), raising=False
     )
 
     response = TestClient(_app(user_id)).get("/memory/dream/profile")
@@ -119,19 +110,10 @@ def test_patch_dream_profile_replaces_the_revisioned_markdown_document(
         lambda **_kwargs: service,
         raising=False,
     )
-    monkeypatch.setattr(
-        memory_dependencies.settings, "use_curated_memory", True, raising=False
-    )
     from vestry.presentation.dependencies import providers
 
     monkeypatch.setattr(
-        providers, "get_memory_service", lambda: SimpleNamespace(), raising=False
-    )
-    monkeypatch.setattr(
-        providers,
-        "get_curated_memory_service",
-        lambda: SimpleNamespace(),
-        raising=False,
+        providers, "get_runtime_store", lambda: SimpleNamespace(), raising=False
     )
 
     response = TestClient(_app(user_id)).patch(
@@ -184,19 +166,10 @@ def test_put_dream_profile_read_state_accepts_the_browser_json_contract(
         lambda **_kwargs: service,
         raising=False,
     )
-    monkeypatch.setattr(
-        memory_dependencies.settings, "use_curated_memory", True, raising=False
-    )
     from vestry.presentation.dependencies import providers
 
     monkeypatch.setattr(
-        providers, "get_memory_service", lambda: SimpleNamespace(), raising=False
-    )
-    monkeypatch.setattr(
-        providers,
-        "get_curated_memory_service",
-        lambda: SimpleNamespace(),
-        raising=False,
+        providers, "get_runtime_store", lambda: SimpleNamespace(), raising=False
     )
 
     response = TestClient(_app(user_id)).put(

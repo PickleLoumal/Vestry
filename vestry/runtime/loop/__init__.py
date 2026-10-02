@@ -9,8 +9,6 @@ from .event_stream import (
 from .execution import AgentTurnExecutor, AnswerVerifier, build_loop_services
 from .models import (
     AgentOutcome,
-    RetrievalOutcome,
-    RetrievalRecord,
     ToolCallRecord,
     ToolResultRecord,
     TurnExecutionContext,
@@ -28,8 +26,6 @@ __all__ = [
     "AgentOutcome",
     "AgentTurnExecutor",
     "AnswerVerifier",
-    "RetrievalOutcome",
-    "RetrievalRecord",
     "RunEventEmitter",
     "RunEventEmitterClosedError",
     "RunEventEmitterInvariantError",

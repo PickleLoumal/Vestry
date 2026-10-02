@@ -15,7 +15,6 @@ Architecture Note:
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated
@@ -38,32 +37,21 @@ from vestry.orchestrator.tool_pool import (
 
 if TYPE_CHECKING:
     from vestry.infrastructure.clients.typesafe import TypeSafeClient
-    from vestry.infrastructure.rag import MemoryService, RagStore
-    from vestry.infrastructure.rag.attribution_evaluations import (
-        RagAttributionEvaluationStore,
+    from vestry.infrastructure.runtime_store import RuntimeStore
+    from vestry.infrastructure.runtime_store.attribution_evaluations import (
+        AttributionEvaluationStore,
     )
-    from vestry.infrastructure.rag.curated import CuratedMemoryService
-    from vestry.infrastructure.rag.digest import SessionDigestService
-    from vestry.infrastructure.rag.entity_extractor import EntityExtractor
-    from vestry.infrastructure.rag.knowledge_store import KnowledgeStore
     from vestry.market.engine import MarketDataEngine
-    from vestry.onboarding.service import OnboardingService
     from vestry.orchestrator.tool_pool import ToolExecutionSnapshot
     from vestry.orchestrator.tools_web import WebSearchClient
     from vestry.runtime.loop.engine import VestryLoop
     from vestry.runtime.model_routing import ModelPreferencesRepository
-    from vestry.runtime.post_turn.memory_extractor import PostTurnMemoryExtractor
     from vestry.runtime.providers import ProviderRegistry
-    from vestry.runtime.retrieval import ContextRetrievalService
     from vestry.runtime.turn_coordinator import TurnCoordinator
 
 logger = get_logger(__name__)
 
 
-@dataclass(frozen=True, slots=True)
-class _MemoryServices:
-    memory: MemoryService | None
-    curated: CuratedMemoryService | None
 
 
 # =====================================================
@@ -132,16 +120,6 @@ def get_proposal_service() -> ProposalService:
 
 
 @lru_cache(maxsize=1)
-def get_goal_prompt_service():
-    """
-    Get the active-goal prompt context service singleton.
-    """
-    from vestry.application.services.goal_prompt import GoalPromptService
-
-    return GoalPromptService(market_data_provider=get_market_data_engine())
-
-
-@lru_cache(maxsize=1)
 def get_guardian_agent() -> IGuardianAgent:
     """
     Get the Guardian Agent singleton.
@@ -153,90 +131,72 @@ def get_guardian_agent() -> IGuardianAgent:
     return GuardianAgent()
 
 
+
+
+
+
 @lru_cache(maxsize=1)
-def _get_memory_services() -> _MemoryServices:
-    """Build the process-owned memory and curated-memory services together."""
-
-    try:
-        from vestry.config import get_settings
-        from vestry.infrastructure.rag import MemoryService
-
-        settings = get_settings()
-        curated_enabled = settings.use_curated_memory and settings.use_tiered_memory
-        memory = MemoryService(
-            default_user_id=settings.default_user_id,
-            use_curated_memory=curated_enabled,
-        )
-        curated = None
-        if curated_enabled:
-            curated = _build_curated_for(memory)
-            if curated is not None:
-                memory.attach_curated_memory_service(curated)
-                logger.info("curated_memory_service_attached")
-        logger.info("memory_service_created")
-        return _MemoryServices(memory=memory, curated=curated)
-    except Exception as e:
-        logger.warning("memory_service_init_failed", error=str(e))
-        return _MemoryServices(memory=None, curated=None)
+def get_runtime_store() -> RuntimeStore:
+    from vestry.config import get_settings
+    from vestry.infrastructure.runtime_store import RuntimeStore
+    return RuntimeStore(default_user_id=get_settings().default_user_id)
 
 
-def get_memory_service() -> MemoryService | None:
-    """Return the process-owned conversation memory service."""
+async def initialize_runtime_store() -> None:
+    await get_runtime_store().initialize()
 
-    return _get_memory_services().memory
+
+@lru_cache(maxsize=1)
+def get_memories():
+    from vestry.config import get_settings
+    from vestry.memories.service import Memories
+    from vestry.runtime.chat_run_events import ChatRunEventStore
+    from vestry.runtime.chat_turn_control import PostgresChatTurnControl
+    runtime = get_runtime_store()
+    return Memories(
+        root=Path(get_settings().memory_root).expanduser(), runtime=runtime,
+        control=PostgresChatTurnControl(memory=runtime, event_store=ChatRunEventStore(memory=runtime)),
+        providers=get_provider_registry(), config=get_settings().memories,
+    )
 
 
 def get_model_preferences_repository() -> ModelPreferencesRepository:
     """Return the process-owned model-preference repository."""
 
-    memory = get_memory_service()
-    if memory is None:
-        raise RuntimeError("model preferences repository is unavailable")
+    memory = get_runtime_store()
     return memory
 
 
-def get_attribution_evaluation_store() -> RagAttributionEvaluationStore | None:
-    """Return the user-scoped attribution evaluation repository when RAG is on."""
+@lru_cache(maxsize=1)
+def get_chat_suggestion_service():
+    from vestry.application.services.chat_suggestions import ChatSuggestionService
 
-    from vestry.infrastructure.rag.attribution_evaluations import (
-        RagAttributionEvaluationStore,
+    memory = get_runtime_store()
+    return ChatSuggestionService(memory, get_memories())
+
+
+def get_attribution_evaluation_store() -> AttributionEvaluationStore:
+    """Return the user-scoped attribution evaluation repository."""
+
+    from vestry.infrastructure.runtime_store.attribution_evaluations import (
+        AttributionEvaluationStore,
     )
 
-    memory = get_memory_service()
-    if memory is None:
-        return None
-    return RagAttributionEvaluationStore(memory_service=memory)
+    memory = get_runtime_store()
+    return AttributionEvaluationStore(memory_service=memory)
 
 
-def _build_curated_for(memory: MemoryService) -> CuratedMemoryService | None:
-    """Construct a ``CuratedMemoryService`` bound to ``memory``.
-
-    Isolated so failures here do not knock out the whole memory service —
-    a missing curated layer just means ``MemoryContext.curated_memories``
-    stays empty.
-    """
-    try:
-        from vestry.infrastructure.rag.curated import CuratedMemoryService
-
-        return CuratedMemoryService(memory_service=memory)
-    except Exception as exc:
-        logger.warning("curated_memory_service_init_failed", error=str(exc))
-        return None
 
 
-def get_curated_memory_service() -> CuratedMemoryService | None:
-    """Return the curated service owned by the memory composition."""
-
-    return _get_memory_services().curated
 
 
 @lru_cache(maxsize=1)
 def get_dream_profile_service():
     """Return ordinary profile storage used by public profile tools."""
-    from vestry.infrastructure.rag.dream_profile import DreamProfileService
+    from vestry.infrastructure.runtime_store.dream_profile import DreamProfileService
 
-    memory = get_memory_service()
-    return DreamProfileService(memory_service=memory) if memory is not None else None
+    memory = get_runtime_store()
+    return DreamProfileService(memory_service=memory)
 
 
 @lru_cache(maxsize=1)
@@ -246,10 +206,8 @@ def get_dream_consolidation_service():
         DreamConsolidationService,
     )
 
-    memory = get_memory_service()
+    memory = get_runtime_store()
     profiles = get_dream_profile_service()
-    if memory is None or profiles is None:
-        return None
     return DreamConsolidationService(
         market_data_provider=get_market_data_engine(),
         memory_service=memory,
@@ -257,166 +215,18 @@ def get_dream_consolidation_service():
     )
 
 
-@lru_cache(maxsize=1)
-def get_memory_extractor() -> PostTurnMemoryExtractor | None:
-    """Provider for the post-turn ``PostTurnMemoryExtractor``.
-
-    Returns ``None`` when curated memory is off, when the extractor
-    feature flag is off, or when the curated service or xAI client
-    couldn't initialize. The turn coordinator tolerates a ``None`` and
-    silently skips post-turn extraction in that case.
-    """
-    from vestry.config import get_settings
-
-    settings = get_settings()
-    if not settings.use_curated_memory or not settings.extract_memories_enabled:
-        return None
-
-    curated = get_curated_memory_service()
-    if curated is None:
-        return None
-
-    try:
-        from vestry.runtime.post_turn.memory_extractor import (
-            PostTurnMemoryExtractor,
-        )
-
-        provider_registry = get_provider_registry()
-        extractor = PostTurnMemoryExtractor(
-            curated=curated,
-            provider_registry=provider_registry,
-            settings=settings,
-        )
-        logger.info("memory_extractor_created")
-        return extractor
-    except Exception as exc:
-        logger.warning("memory_extractor_init_failed", error=str(exc))
-        return None
 
 
-@lru_cache(maxsize=1)
-def get_entity_extractor() -> EntityExtractor | None:
-    """
-    Get the EntityExtractor singleton.
-
-    Returns None if tiered memory is not enabled.
-    """
-    from vestry.config import get_settings
-
-    settings = get_settings()
-    if not settings.use_tiered_memory:
-        return None
-    try:
-        from vestry.infrastructure.rag.entity_extractor import EntityExtractor
-
-        extractor = EntityExtractor()
-        logger.info("entity_extractor_created")
-        return extractor
-    except Exception as e:
-        logger.warning("entity_extractor_init_failed", error=str(e))
-        return None
 
 
-@lru_cache(maxsize=1)
-def get_digest_service() -> SessionDigestService | None:
-    """
-    Get the SessionDigestService singleton.
-
-    Returns None if tiered memory is not enabled or memory service unavailable.
-    """
-    from vestry.config import get_settings
-
-    settings = get_settings()
-    if not settings.use_tiered_memory:
-        return None
-
-    memory = get_memory_service()
-    if memory is None:
-        return None
-    try:
-        from vestry.infrastructure.rag.digest import SessionDigestService
-
-        service = SessionDigestService(memory_service=memory)
-        logger.info("digest_service_created")
-        return service
-    except Exception as e:
-        logger.warning("digest_service_init_failed", error=str(e))
-        return None
 
 
-@lru_cache(maxsize=1)
-def get_rag_store() -> RagStore | None:
-    """
-    Get the RagStore singleton for success case learning.
-
-    Returns None if RagStore cannot be initialized (e.g., missing API key).
-    The store initializes its connection pool lazily on first use.
-    """
-    try:
-        from vestry.infrastructure.rag import RagStore
-
-        store = RagStore()
-        logger.info("rag_store_created")
-        return store
-    except Exception as e:
-        logger.warning("rag_store_init_failed", error=str(e))
-        return None
 
 
-async def initialize_required_rag_services() -> None:
-    """Eagerly establish every schema required by chat and session history."""
-    memory = get_memory_service()
-    rag_store = get_rag_store()
-    if memory is None or rag_store is None:
-        raise RuntimeError("required RAG services are unavailable")
-    await memory.initialize()
-    await rag_store.initialize()
 
 
-@lru_cache(maxsize=1)
-def get_knowledge_store() -> KnowledgeStore | None:
-    """
-    Get the KnowledgeStore singleton for Vestry Loop context retrieval.
-
-    Returns None when semantic knowledge retrieval is unavailable.
-    """
-    try:
-        from vestry.infrastructure.rag.knowledge_store import KnowledgeStore
-
-        store = KnowledgeStore()
-        if getattr(store, "_embedder", None) is None:
-            logger.warning("knowledge_store_disabled", reason="embedder_unavailable")
-            return None
-        logger.info("knowledge_store_created")
-        return store
-    except Exception as e:
-        logger.warning("knowledge_store_init_failed", error=str(e))
-        return None
 
 
-@lru_cache(maxsize=1)
-def get_context_retrieval_service() -> ContextRetrievalService:
-    """Get context retrieval with runtime-aware source availability."""
-    from vestry.runtime.loop.execution import (
-        AvailableSourceRetrievalQueryRewriter,
-    )
-    from vestry.runtime.retrieval import ContextRetrievalService
-
-    memory_service = get_memory_service()
-    knowledge_store = get_knowledge_store()
-    rag_store = get_rag_store()
-
-    return ContextRetrievalService(
-        memory_service=memory_service,
-        knowledge_store=knowledge_store,
-        rag_store=rag_store,
-        query_rewriter=AvailableSourceRetrievalQueryRewriter(
-            memory_enabled=memory_service is not None,
-            knowledge_enabled=knowledge_store is not None,
-            success_cases_enabled=rag_store is not None,
-            domain_knowledge_enabled=rag_store is not None,
-        ),
-    )
 
 
 @lru_cache(maxsize=1)
@@ -425,9 +235,19 @@ def get_analysis_workspace_service() -> AnalysisWorkspaceService:
 
     from vestry.config import get_settings
 
+    from vestry.orchestrator.runtime_context import get_runtime_user_id
+
+    def read_roots():
+        user_id = get_runtime_user_id()
+        if not user_id:
+            return ()
+        home = get_memories().home(user_id)
+        return (home,) if home.exists() else ()
+
     settings = get_settings()
     return AnalysisWorkspaceService(
         Path(settings.analysis_workspace_root).expanduser(),
+        read_roots=read_roots,
         execution_policy=AnalysisExecutionPolicy(
             terminate_grace_seconds=settings.analysis_terminate_grace_seconds,
         ),
@@ -442,7 +262,6 @@ def _get_tool_definition_registry():
     quant = get_quant_agent()
     market_data_provider = get_market_data_engine()
     proposal = get_proposal_service()
-    curated = get_curated_memory_service()
     dream_consolidation_service = get_dream_consolidation_service()
     automation_service = get_automation_service()
     financial_mission_service = get_financial_mission_service()
@@ -454,7 +273,7 @@ def _get_tool_definition_registry():
         quant_agent=quant,
         market_data_provider=market_data_provider,
         proposal_service=proposal,
-        curated=curated,
+        memory_tools=get_memories(),
         dream_consolidation_service=dream_consolidation_service,
         automation_service=automation_service,
         financial_mission_service=financial_mission_service,
@@ -540,8 +359,8 @@ def get_vestry_loop() -> VestryLoop:
     """Build the framework-free Vestry Loop from production services."""
     from vestry.attribution.evaluation import ShadowEvaluationRunner
     from vestry.attribution.semantic_checker import LLMSemanticChecker
-    from vestry.infrastructure.rag.attribution_evaluations import (
-        RagAttributionEvaluationStore,
+    from vestry.infrastructure.runtime_store.attribution_evaluations import (
+        AttributionEvaluationStore,
     )
     from vestry.orchestrator.prompts.system import build_unified_system_prompt
     from vestry.runtime.chat_run_events import ChatRunEventStore
@@ -549,14 +368,13 @@ def get_vestry_loop() -> VestryLoop:
     from vestry.runtime.loop.engine import VestryLoop
     from vestry.runtime.loop.execution import build_loop_services
 
-    retrieval_service = get_context_retrieval_service()
     tool_registry = _compile_tool_snapshot(
         request_ctx=build_vestry_loop_tool_pool_request(),
     )
     guardian_agent = get_guardian_agent()
     from vestry.config import settings
 
-    memory_service = get_memory_service()
+    memory_service = get_runtime_store()
     chat_turn_control = (
         PostgresChatTurnControl(
             memory=memory_service,
@@ -569,7 +387,7 @@ def get_vestry_loop() -> VestryLoop:
     shadow_runner = ShadowEvaluationRunner(
         checker=LLMSemanticChecker(provider_registry=provider_registry),
         store=(
-            RagAttributionEvaluationStore(memory_service=memory_service)
+            AttributionEvaluationStore(memory_service=memory_service)
             if memory_service is not None
             else None
         ),
@@ -578,12 +396,11 @@ def get_vestry_loop() -> VestryLoop:
 
     return VestryLoop(
         services=build_loop_services(
-            retrieval_service=retrieval_service,
             tool_registry=tool_registry,
             system_prompt_builder=build_unified_system_prompt,
             bookkeeping_schema_provider=get_bookkeeping_schema_provider(),
-            active_goal_provider=get_goal_prompt_service().active_goal_summaries,
             memory_service=memory_service,
+            memories=get_memories(),
             chat_turn_control=chat_turn_control,
             guardian_agent=guardian_agent,
             tool_permission_store=get_tool_permission_store(),
@@ -600,6 +417,7 @@ async def close_vestry_runtime() -> None:
     """Close the process-owned Vestry Loop and every resource it owns."""
 
     try:
+        await get_memories().close()
         await get_vestry_loop().close()
     finally:
         try:
@@ -627,13 +445,13 @@ def get_turn_coordinator() -> TurnCoordinator:
 
     return TurnCoordinator(
         loop=get_vestry_loop(),
-        memory_service=get_memory_service(),
+        memory_service=get_runtime_store(),
         tool_permission_store=get_tool_permission_store(),
         tool_result_store=get_tool_result_store(),
         tool_registry_factory=lambda request_ctx: _compile_tool_snapshot(
             request_ctx=request_ctx
         ),
-        memory_extractor=get_memory_extractor(),
+        memories=get_memories(),
         model_preferences_repository=get_model_preferences_repository(),
         # No provider/provider_model here: the session_title model slot
         # (settings page) owns the binding per actor.
@@ -647,17 +465,10 @@ def get_turn_coordinator() -> TurnCoordinator:
 
 @lru_cache(maxsize=1)
 def get_chat_run_event_store():
-    """Provider for the unified ``chat_run_events`` store (VES-168).
-
-    Returns ``None`` when the memory service is unavailable, in which case
-    the WS session-actor path is disabled (the endpoint rejects connections).
-    """
+    """Provider for the unified ``chat_run_events`` store (VES-168)."""
     from vestry.runtime.chat_run_events import ChatRunEventStore
 
-    memory = get_memory_service()
-    if memory is None:
-        logger.warning("chat_run_event_store_unavailable", reason="memory_service_none")
-        return None
+    memory = get_runtime_store()
     return ChatRunEventStore(memory=memory)
 
 
@@ -666,17 +477,13 @@ def get_automation_update_bus():
     """Return the shared PostgreSQL Automation notification bus."""
     from vestry.automation.updates import AutomationUpdateBus
 
-    memory = get_memory_service()
-    return (
-        AutomationUpdateBus(connection_factory=memory.notification_connection)
-        if memory is not None
-        else None
-    )
+    memory = get_runtime_store()
+    return AutomationUpdateBus(connection_factory=memory.notification_connection)
 
 
 @lru_cache(maxsize=1)
 def get_automation_service():
-    """Return the durable Automation service backed by the memory database."""
+    """Return the durable Automation service backed by runtime persistence."""
     from vestry.automation.memory_store import AutomationMemoryStore
     from vestry.automation.postgres import PostgresAutomationStore
     from vestry.automation.service import AutomationService
@@ -691,9 +498,7 @@ def get_automation_service():
             get_tool_definition_registry().tool_defs
         )
 
-    memory = get_memory_service()
-    if memory is None:
-        return None
+    memory = get_runtime_store()
     return AutomationService(
         store=PostgresAutomationStore(memory=memory),
         session_read_store=get_session_read_state_store(),
@@ -767,21 +572,19 @@ def get_session_history_service() -> SessionHistoryBackend:
     """
     Get the narrow session/history backend used by AnalysisService.
     """
-    from vestry.application.services.session_history import MemorySessionHistoryBackend
+    from vestry.application.services.session_history import RuntimeSessionHistoryBackend
 
-    return MemorySessionHistoryBackend(memory_service=get_memory_service())
+    return RuntimeSessionHistoryBackend(runtime_store=get_runtime_store(), memories=get_memories())
 
 
 @lru_cache(maxsize=1)
-def get_session_read_state_store() -> SessionReadStateStore | None:
+def get_session_read_state_store() -> SessionReadStateStore:
     """Get the PostgreSQL read-cursor store for event-sourced chat sessions."""
-    from vestry.infrastructure.rag.session_read_state import (
+    from vestry.infrastructure.runtime_store.session_read_state import (
         PostgresSessionReadStateStore,
     )
 
-    memory = get_memory_service()
-    if memory is None:
-        return None
+    memory = get_runtime_store()
     return PostgresSessionReadStateStore(memory=memory)
 
 

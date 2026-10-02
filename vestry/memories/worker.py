@@ -1,0 +1,215 @@
+"""Ephemeral consolidation on the existing model loop and process executor.
+
+No session persistence, memory recursion, MCP, apps, plugins or ledger tools.
+Approval is Never, as in Codex phase2::agent_config; managed commands can write
+only the memory workspace. Disabled/external parent policies are inherited.
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+import secrets
+import time
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
+
+from vestry.analysis_runtime.sandbox import (
+    SandboxCommand, SandboxLayout, resolve_native_analysis_sandbox,
+)
+from vestry.orchestrator.tool_contract import (
+    ExecutionMode, ResourceClaim, ToolCatalogSpec, ToolDef, ToolDisplaySpec, ToolRuntimeSpec, ToolSemanticsSpec,
+)
+from vestry.orchestrator.tool_policy import ToolPolicyEngine
+from vestry.orchestrator.tool_pool import ToolRegistry, compile_tool_execution_snapshot
+from vestry.runtime.command_process import ProcessSession
+from vestry.runtime.durable_intent import IntentFrontierCompaction
+from vestry.runtime.loop.compaction import (
+    AutoCompactTokenLimitScope, ContextCompactor, SUMMARIZATION_PROMPT,
+    estimate_provider_input_budget, normalize_codex_provider_history, policy_from_model_info,
+)
+from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeCompleted, RuntimeStreamError, RuntimeTextDelta
+from vestry.runtime.transcript_items import provider_input_from_response_items, validate_response_item
+
+
+class ExecArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    cmd: str
+    workdir: str | None = None
+    shell: str | None = None
+    login: bool = True
+    tty: bool = False
+    yield_time_ms: int = 10000
+    max_output_tokens: int = 10000
+
+
+class StdinArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    session_id: int
+    chars: str = ""
+    yield_time_ms: int = 1000
+    max_output_tokens: int = 10000
+
+
+class ConsolidationCommands:
+    def __init__(self, root: Path, *, parent_policy: Literal["managed", "disabled", "external"]) -> None:
+        self.root = root.resolve()
+        self.parent_policy = parent_policy
+        self.sandbox = resolve_native_analysis_sandbox() if parent_policy == "managed" else None
+        self.sessions: dict[int, ProcessSession] = {}
+        self.monitors: set[asyncio.Task] = set()
+
+    async def exec(self, arguments: dict, *, call_id: str | None = None) -> dict:
+        args = ExecArguments.model_validate(arguments)
+        command = SandboxCommand(
+            shell=Path(args.shell or os.environ.get("SHELL", "/bin/sh")),
+            command=args.cmd, login=args.login,
+            workdir=Path(args.workdir).resolve() if args.workdir else self.root,
+        )
+        if self.sandbox:
+            # No additional writable home/tmp roots. All writes stay in memory_root.
+            layout = SandboxLayout(self.root, self.root, self.root, self.root, self.root, self.root / "results.json")
+            launch = self.sandbox.builder(layout, command)
+            argv, environment = launch.argv, dict(launch.env)
+        else:
+            argv = (str(command.shell), "-lc" if command.login else "-c", command.command)
+            environment = dict(os.environ)
+        session_id = secrets.randbelow(2**31 - 1) + 1
+        while session_id in self.sessions:
+            session_id = secrets.randbelow(2**31 - 1) + 1
+        session = ProcessSession.spawn(
+            argv=argv, cwd=command.workdir, environment=environment,
+            tty=args.tty, session_id=session_id, max_output_bytes=1024 * 1024,
+        )
+        self.sessions[session_id] = session
+        monitor = asyncio.create_task(self._monitor(session), name=f"memory-command-{session_id}")
+        self.monitors.add(monitor)
+        monitor.add_done_callback(self.monitors.discard)
+        return await self._collect(session, args.yield_time_ms, args.max_output_tokens)
+
+    async def stdin(self, arguments: dict, *, call_id: str | None = None) -> dict:
+        args = StdinArguments.model_validate(arguments)
+        session = self.sessions[args.session_id]
+        async with session.interaction_lock:
+            if args.chars:
+                await session.write_stdin(args.chars.encode())
+            return await self._collect(session, args.yield_time_ms, args.max_output_tokens)
+
+    async def _monitor(self, session: ProcessSession) -> None:
+        try:
+            await asyncio.to_thread(session.process.wait)
+            await session.finish_output(2.0)
+        finally:
+            session.close_streams()
+            session.done.set()
+
+    async def _collect(self, session: ProcessSession, wait_ms: int, tokens: int) -> dict:
+        started = time.monotonic()
+        try:
+            await asyncio.wait_for(session.done.wait(), max(0, min(wait_ms, 30000)) / 1000)
+        except TimeoutError:
+            pass
+        stdout = session.stdout.drain(max(0, tokens))
+        stderr = session.stderr.drain(max(0, tokens - len(stdout.text.encode()) // 4))
+        result = {"output": stdout.text + stderr.text, "wall_time_seconds": time.monotonic() - started}
+        if session.done.is_set():
+            result["exit_code"] = session.process.returncode
+            self.sessions.pop(session.session_id, None)
+        else:
+            result["session_id"] = session.session_id
+        return result
+
+    def tools(self) -> tuple[ToolDef, ...]:
+        return tuple(ToolDef(
+            name=name, input_schema=schema.model_json_schema(), handler=handler,
+            description_builder=description,
+            display=ToolDisplaySpec(user_facing_name=name, capability_kind="command"),
+            runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.WORKSPACE_WRITE),
+            semantics=ToolSemanticsSpec(interrupt_behavior="cancel"),
+            catalog=ToolCatalogSpec(namespace="functions", permission_class="read",
+                resource_claims=(ResourceClaim("memory", str(self.root), "write"),)),
+        ) for name, schema, handler, description in (
+            ("exec_command", ExecArguments, self.exec,
+             "Run a shell command in the memory workspace. Returns output or a session_id for continued interaction. Use commands to read, search, create and edit memory files."),
+            ("write_stdin", StdinArguments, self.stdin,
+             "Write characters to an existing command session, or poll its output with empty chars."),
+        ))
+
+    async def close(self) -> None:
+        await asyncio.gather(*(session.terminate(2.0) for session in self.sessions.values()
+                               if not session.done.is_set()))
+        await asyncio.gather(*self.monitors, return_exceptions=True)
+        self.sessions.clear()
+
+
+async def consolidate(*, root: Path, client, model: str, prompt: str,
+                      parent_policy: Literal["managed", "disabled", "external"], model_info) -> None:
+    commands = ConsolidationCommands(root, parent_policy=parent_policy)
+    loop = ModelToolLoop(
+        client=client,
+        tool_registry=compile_tool_execution_snapshot(ToolRegistry(tool_defs=commands.tools())),
+        tool_policy_engine=ToolPolicyEngine(),
+    )
+    completed = False
+    async def summarize(messages):
+        summary = ""
+        async for event in ModelToolLoop(client=client).run(
+            model=model,
+            input=[*messages, {"role": "user", "content": SUMMARIZATION_PROMPT}],
+            reasoning={"effort": "medium"}, max_output_tokens=None,
+            metadata={"purpose": "memory_consolidation_compaction"},
+        ):
+            if isinstance(event, RuntimeStreamError):
+                raise RuntimeError(str(event))
+            if isinstance(event, RuntimeTextDelta):
+                summary = event.text
+        return summary
+
+    compactor = ContextCompactor(
+        policy=policy_from_model_info(model_info, enabled=True), summarizer=summarize,
+    )
+
+    async def compact(state):
+        history = provider_input_from_response_items(
+            validate_response_item(item) for item in state.loop_state.response_items
+        )
+        committed = {item.get("call_id") for item in history if item.get("type") == "function_call_output"}
+        pending = [item for item in state.next_input
+                   if not (item.get("type") == "function_call_output" and item.get("call_id") in committed)]
+        provider_input = normalize_codex_provider_history([
+            *state.loop_state.compaction_initial_input, *history, *pending,
+        ])
+        prefill = state.loop_state.compaction_prefill
+        result = await compactor.compact_if_needed(
+            provider_input, provider_input=provider_input,
+            reported_active_context_tokens=state.active_context_tokens,
+            prefill_input_tokens=prefill.input_tokens if prefill else None,
+            token_limit_scope=AutoCompactTokenLimitScope.BODY_AFTER_PREFIX,
+            run_id="memory_consolidation",
+        )
+        if result.checkpoint is None:
+            return None
+        items = tuple(item.model_dump(mode="json", exclude_none=True)
+                      for item in result.checkpoint.replacement_history)
+        next_input = provider_input_from_response_items(validate_response_item(item) for item in items)
+        return IntentFrontierCompaction(
+            next_input=next_input, response_items=items, checkpoint=result.checkpoint,
+            prefill_input_tokens=estimate_provider_input_budget(next_input).estimated_tokens,
+        )
+
+    try:
+        async for event in loop.run(
+            model=model, input=[{"type": "message", "role": "user", "content": prompt}],
+            reasoning={"effort": "medium"}, max_output_tokens=None,
+            metadata={"purpose": "memory_consolidation"},
+            frontier_compactor=compact,
+        ):
+            if isinstance(event, RuntimeStreamError):
+                raise RuntimeError(str(event))
+            if isinstance(event, RuntimeCompleted):
+                completed = True
+        if not completed:
+            raise RuntimeError("memory consolidation ended without completion")
+    finally:
+        await commands.close()

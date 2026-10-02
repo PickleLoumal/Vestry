@@ -5,7 +5,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_replay_order_migration_is_versioned_and_preserves_read_cursors() -> None:
     source = (
-        ROOT / "vestry/infrastructure/rag/chat_hardcut_migration.py"
+        ROOT / "vestry/infrastructure/runtime_store/chat_hardcut_migration.py"
     ).read_text(encoding="utf-8")
 
     assert "20260810-canonical-replay-terminal-order-v1" in source

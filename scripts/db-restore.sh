@@ -10,7 +10,6 @@
 #   - Waits up to 60s for both containers to become healthy / accepting connections.
 #   - If either DB already contains user data, prompts for confirmation before
 #     pg_restore --clean --if-exists (which DROPs all tables in the target DB).
-#   - pgvector extension is preserved automatically (-Fc dump includes CREATE EXTENSION).
 
 set -euo pipefail
 
@@ -21,7 +20,7 @@ LEDGER_CONTAINER="${LEDGER_CONTAINER:-vestry-ledger-db}"
 LEDGER_DB="${LEDGER_DB:-vestry_ledger}"
 LEDGER_USER="${LEDGER_USER:-vestry}"
 
-RAG_CONTAINER="${RAG_CONTAINER:-vestry-pgvector}"
+RAG_CONTAINER="${RAG_CONTAINER:-vestry-runtime-db}"
 RAG_DB="${RAG_DB:-vestry_rag}"
 RAG_USER="${RAG_USER:-vestry}"
 
