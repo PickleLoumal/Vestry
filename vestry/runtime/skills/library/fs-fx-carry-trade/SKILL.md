@@ -1,7 +1,7 @@
 ---
 name: fs-fx-carry-trade
 display_name: FX carry trade
-version: "2"
+version: "4"
 priority: 52
 description: "Evaluate FX carry from evidenced spot, forward, rate, volatility, and historical observations with traceable Python calculations."
 when_to_use: "Use for FX carry, forward points, interest-rate differentials, carry-to-vol comparisons, tenor selection, or currency-pair scenario analysis."
@@ -50,16 +50,8 @@ incomplete quote set.
 
 ## Analysis contract
 
-Resolve searchable reads by exact name with `tool_search` and invoke them with
-`use_tool`. Pass only needed current-turn
-`{name, selection, evidence_ref}` inputs to `analysis_exec`, choosing `value`
-for one canonical quantity or literal, `record` for its complete evidence row,
-or `result` for the full immutable tool result. In Python, call
-`$VESTRY_DATA_DIR`, read its `['data']`, and inspect its `['anchor']` for
-canonical semantics.
-Publish every answerable derived value with `$VESTRY_RESULTS_PATH`, including unit,
-currency when applicable, precision, rounding, and `scope_relation="comparison"`
-for genuine cross-observation comparisons. The runtime binds the complete
-complete inherited data manifest and execution receipt explicitly. Continue running work with `analysis_write`. Never
-install packages, query private storage, or call an
-external provider from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

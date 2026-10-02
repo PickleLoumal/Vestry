@@ -1,7 +1,7 @@
 ---
 name: pf-financial-analyst
 display_name: Financial analyst
-version: "2"
+version: "4"
 priority: 72
 description: "Analyze household, business, or public-company financial data with source-aware ratios, variance analysis, forecasts, valuation, and decision scenarios."
 when_to_use: "Use for financial-statement analysis, ratios, budgets and variances, cash-flow forecasting, financial models, investment analysis, or due diligence."
@@ -51,32 +51,17 @@ semantics, signs, fiscal periods, instant versus duration facts, currency,
 one-time items, and partial inputs. Never convert missing facts to zero or
 reuse a generic threshold as company-specific evidence.
 
-Return the scope and data quality, executive findings, source statements or
-ledger baseline, ratio and trend analysis, variance drivers, forecast or
-valuation where requested, scenarios, risks, decision implications, monitoring
-items, and evidence appendix. For a requested financial model, report, chart,
-CSV, or spreadsheet, create one sourced artifact in the owned analysis
-workspace and validate its key checks in the same execution.
+Return the analysis needed to resolve the question, with its scope, source
+baseline, calculations and implications. Ratios, forecasts, valuation, scenarios
+and monitoring belong only where requested or necessary to that decision. For a
+requested financial model, report, chart, CSV, or spreadsheet, create one sourced
+artifact in the owned analysis workspace and validate its key checks in the same
+execution.
 
 ## Analysis contract
 
-Use only Vestry tools for facts. Resolve searchable reads by exact name with
-`tool_search` and invoke them through `use_tool`. Every `analysis_exec` input
-must be `{name, selection, evidence_ref}`: choose `value` for one canonical
-quantity or literal, `record` for its complete evidence row, or `result` for
-the full immutable tool result. User datasets and assumptions require
-current-turn evidence references.
-
-Each projected JSON file listed in `$VESTRY_DATA_DIR/_manifest.json` contains `{schema_version, selection, data, anchor}`. Read the files listed in `$VESTRY_DATA_DIR/_manifest.json` and inspect `anchor` for source, ledger/entity,
-currency, unit, period, and scope semantics. Publish derived values with
-`$VESTRY_RESULTS_PATH`, including unit, currency when applicable, precision, rounding,
-and comparison scope. The runtime binds the complete inherited data manifest
-and execution receipt automatically. Use any installed language or CLI that
-preserves the required numerical semantics; Python `decimal` is a suitable
-default for exact arithmetic.
-
-Continue a `running` execution with `analysis_write`; use `analysis_write` with `terminate: true` only
-when its result is no longer needed. Create files with `$VESTRY_OUTPUTS_DIR` and
-expose requested files with `$VESTRY_RESULTS_PATH`. Never install packages, invoke
-a shell or external application, access private storage, or call providers
-from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

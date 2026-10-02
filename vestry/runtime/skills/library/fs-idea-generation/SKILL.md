@@ -1,7 +1,7 @@
 ---
 name: fs-idea-generation
 display_name: Investment idea generation
-version: "2"
+version: "4"
 priority: 52
 description: "Source and rank long, short, thematic, or event-driven public-market research candidates from a cited universe and reproducible screens."
 when_to_use: "Use for idea sourcing, candidate screens, thematic sweeps, watchlist prioritization, or a documented research funnel."
@@ -43,17 +43,8 @@ lead, not an investment recommendation.
 
 ## Analysis contract
 
-Resolve searchable tools by exact name using tool_search and use_tool.
-Pass only required current-turn {name, selection, evidence_ref} inputs to
-analysis_exec: value for one canonical quantity or literal, record for
-its complete evidence row, or result for the full immutable tool result. Read
-$VESTRY_DATA_DIR and inspect anchor before calculating. Publish
-derived factors, ranks, returns, and comparisons through publish a value in `$VESTRY_RESULTS_PATH` with unit,
-currency when applicable, precision, rounding, and
-scope_relation="comparison" for genuine cross-observation comparisons. The
-runtime binds the complete inherited data manifest and execution receipt explicitly.
-
-Continue with analysis_write. Set terminate: true on analysis_write only to abandon an execution
-that is still running. Create requested artifacts only through $VESTRY_OUTPUTS_DIR and expose them with
-`$VESTRY_RESULTS_PATH`. Do not depend on runtime package installation or access a private
-screener or storage system, or call providers from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

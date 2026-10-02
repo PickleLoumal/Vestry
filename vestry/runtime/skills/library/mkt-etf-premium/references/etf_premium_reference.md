@@ -26,14 +26,7 @@ A positive result is a premium and a negative result is a discount. Validate
 that NAV is positive and that both values use the same currency, scale, share
 class, and comparable timestamp.
 
-Run the formula in `analysis_exec` with current-turn
-`{name, selection, evidence_ref}` inputs. Choose `value` for one canonical
-quantity or literal, `record` for its complete evidence row, or `result` for
-the full immutable tool result. Read values through
-`$VESTRY_DATA_DIR` and publish price, NAV, absolute gap, and
-premium/discount through `$VESTRY_RESULTS_PATH` with currency, percentage unit,
-precision, rounding, timestamp, and comparison scope. The runtime binds the
-the complete inherited data manifest and execution receipt.
+Run the formula in `analysis_exec` under its tool contract. Publish price, NAV, absolute gap, and premium/discount with their currency, percentage units, timestamp, and comparison scope.
 
 ## Mechanism and interpretation
 

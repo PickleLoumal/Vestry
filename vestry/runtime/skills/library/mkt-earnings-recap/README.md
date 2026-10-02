@@ -13,13 +13,7 @@ attributed expectations, and a common market-reaction window.
 - Use structured `analysis_exec` for growth, margins, surprises, guidance
   comparisons, and event-window returns.
 
-Resolve searchable reads through exact `tool_search` and `use_tool`. Pass only
-current-turn `{name, selection, evidence_ref}` inputs. Choose `value` for one
-canonical quantity or literal, `record` for its complete evidence row, or
-`result` for the full immutable tool result. Read them with
-`$VESTRY_DATA_DIR`, and publish derived values with `$VESTRY_RESULTS_PATH`. Include unit,
-currency where applicable, precision, rounding, and comparison scope; the
-runtime binds the complete inherited data manifest and execution receipt.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring contract for inputs, calculations, results, and citations.
 
 See `references/api_reference.md` for field alignment and calculation rules.
 Price movement is an observation; causal explanations require dated supporting

@@ -49,10 +49,7 @@ If the source provides a contributor-level series, dispersion may be computed
 from those observations. A published high/low range is not enough to claim a
 standard deviation.
 
-Load each typed value with `$VESTRY_DATA_DIR`. Publish derived outputs
-with `$VESTRY_RESULTS_PATH`, including unit, currency when relevant, precision, rounding,
-capture dates, and comparison relation. Declare only the immutable inputs newly
-needed by the cell; the runtime binds every result to the complete inherited data manifest and execution receipt.
+Use `analysis_exec` under its tool contract, preserving capture dates and comparison scope.
 
 ## Interpretation
 

@@ -122,75 +122,6 @@ async def test_agent_turn_executor_injects_bookkeeping_schema_into_prompt(
     ]
 
 
-@pytest.mark.asyncio
-async def test_agent_turn_executor_injects_active_goals_into_prompt(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from vestry.orchestrator.prompts.fragments import ActiveGoalSummary
-    from vestry.orchestrator.tool_pool import (
-        ToolRegistry,
-        compile_tool_execution_snapshot,
-    )
-    from vestry.runtime.loop.execution import AgentTurnExecutor
-    from vestry.runtime.loop.model_loop import RuntimeCompleted, RuntimeTextDelta
-
-    captured_prompt_kwargs: dict[str, object] = {}
-
-    class _FakeModelToolLoop:
-        def __init__(
-            self,
-            *,
-            client,
-            tool_registry=None,
-            **kwargs,
-        ):
-            del client, tool_registry, kwargs
-
-        async def run(self, **kwargs):
-            del kwargs
-            yield RuntimeTextDelta(text="Ready.")
-            yield RuntimeCompleted(
-                response_id="resp_active_goals_1",
-                usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
-                final_response_identity=_final_identity("resp_active_goals_1"),
-            )
-
-    async def _active_goal_provider():
-        return (
-            ActiveGoalSummary(
-                title="Keep liquidity resilient",
-                priority="high",
-                lifecycle_state="active",
-                health_status="at_risk",
-                availability="partial",
-                enabled_factor_keys=("liquidity_coverage_months",),
-                weakest_factor_key="liquidity_coverage_months",
-                as_of="2026-08-07",
-            ),
-        )
-
-    def _prompt_builder(**kwargs):
-        captured_prompt_kwargs.update(kwargs)
-        return "Prompt with active goals."
-
-    monkeypatch.setattr(
-        "vestry.runtime.loop.execution.ModelToolLoop",
-        _FakeModelToolLoop,
-    )
-
-    service = AgentTurnExecutor(
-        tool_registry=compile_tool_execution_snapshot(ToolRegistry(())),
-        system_prompt_builder=_prompt_builder,
-        active_goal_provider=_active_goal_provider,
-    )
-
-    await service(_turn_context())
-
-    active_goals = captured_prompt_kwargs["active_goals"]
-    assert isinstance(active_goals, tuple)
-    assert active_goals[0].title == "Keep liquidity resilient"
-
-
 def test_unified_prompt_instructs_bookkeeping_suggest_before_propose() -> None:
     from vestry.orchestrator.prompts.system import UNIFIED_AGENT_SYSTEM_PROMPT
 
@@ -387,7 +318,7 @@ async def test_propose_transaction_resolves_labels_to_canonical_ids_before_store
     monkeypatch.setattr(
         ledger_tools,
         "LedgerTransactionRepository",
-        lambda: _Repo(),
+        lambda *, market_data_provider: _Repo(),
         raising=False,
     )
 

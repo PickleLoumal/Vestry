@@ -1,7 +1,7 @@
 ---
 name: tm-us-stock-analysis
 display_name: US stock analysis
-version: "2"
+version: "3"
 priority: 46
 description: "Analyze a US-listed public company using cited filings, canonical prices, transparent fundamentals, valuation, technical context, peers, and risks."
 when_to_use: "Use for a US stock overview, fundamental or technical analysis, public-company comparison, valuation, or investment research report."
@@ -50,14 +50,8 @@ Read companion references only for methodology or output structure.
 
 ## Analysis contract
 
-Use only Vestry tools for facts. Resolve searchable reads with exact
-`tool_search` + `use_tool`. Pass required current-turn
-`{name, selection, evidence_ref}` inputs to `analysis_exec`, choosing `value`
-for one canonical quantity or literal, `record` for its complete evidence row,
-or `result` for the full immutable tool result. Read selected JSON with
-`$VESTRY_DATA_DIR` and inspect `anchor`. Publish derived results through
-`$VESTRY_RESULTS_PATH` with unit, currency when applicable, precision, rounding, and
-comparison scope. The runtime binds the complete inherited data manifest and execution receipt explicitly.
-Continue running work with `analysis_write`; create files through `$VESTRY_OUTPUTS_DIR`
-and expose them with `$VESTRY_RESULTS_PATH`. Never install packages, use external network access,
-access private storage, or call providers from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

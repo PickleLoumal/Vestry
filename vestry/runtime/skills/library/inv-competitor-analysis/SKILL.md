@@ -1,7 +1,7 @@
 ---
 name: inv-competitor-analysis
 display_name: Competitor analysis
-version: "2"
+version: "4"
 priority: 58
 description: "Assess competitive position, moat durability, industry structure, pricing power, and peer economics from cited public evidence."
 when_to_use: "Use for competitor mapping, moat analysis, peer benchmarking, market-share dynamics, Porter's Five Forces, or competitive investment risks."
@@ -76,15 +76,8 @@ the analysis workspace, validate it against emitted values, and expose it with
 
 ## Analysis contract
 
-Use only Vestry tools and current-turn evidence. Resolve searchable reads by
-exact `tool_search` and `use_tool`. Pass only required inputs shaped as
-`{name, selection, evidence_ref}` to `analysis_exec`, choosing `value` for one
-canonical quantity or literal, `record` for its complete evidence row, or
-`result` for the full immutable tool result. Read selected JSON with
-`$VESTRY_DATA_DIR` and inspect `anchor` for issuer, period, unit, currency,
-and scope semantics. Publish every derived result with `$VESTRY_RESULTS_PATH`, including
-unit, currency when applicable, precision, rounding, peer/scenario scope, and
-`scope_relation="comparison"` for cross-company work. The runtime binds the
-complete inherited data manifest and execution receipt explicitly. Continue running work with
-`analysis_write`. Do not depend on runtime package installation or read private
-storage, or call an external provider from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

@@ -14,13 +14,7 @@ signal.
   relative returns, volatility contraction, pivot and risk levels, and
   position-size illustrations.
 
-Resolve searchable reads by exact `tool_search` and `use_tool`. Pass only
-current-turn `{name, selection, evidence_ref}` inputs. Choose `value` for one
-canonical quantity or literal, `record` for its complete evidence row, or
-`result` for the full immutable tool result. Read values with
-`$VESTRY_DATA_DIR`, and publish answerable results with `$VESTRY_RESULTS_PATH`. Include unit,
-currency where applicable, precision, rounding, observation window, criterion,
-and scenario scope; the runtime binds the complete inherited data manifest and execution receipt.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring contract for inputs, calculations, results, and citations.
 
 ## Method references
 

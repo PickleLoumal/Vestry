@@ -39,13 +39,15 @@ class TestPromptRegistry:
         assert {
             "shared/persona/vestry-core-v1",
             "shared/rules/json-output-strict",
-            "shared/memory/taxonomy-v1",
             "strategist/system-v10",
             "strategist/unified-system-v1",
             "orchestrator/system-v1",
             "attribution/semantic-checker-v1",
-            "nodes/memory-extractor/system-v1",
         }.issubset(prompt_ids)
+        assert not any(
+            prompt_id.startswith(("shared/memory/", "nodes/memory-extractor/"))
+            for prompt_id in prompt_ids
+        )
 
     def test_all_manifest_sources_exist_and_render(self) -> None:
         for manifest in list_registered_prompts():
@@ -91,14 +93,14 @@ class TestPromptRegistry:
         )
         assert "Never present an uncertain financial conclusion as verified" in prompt
 
-    def test_strategist_prompt_requires_financial_analysis_shape(self) -> None:
+    def test_strategist_prompt_scopes_analysis_to_requested_outcome(self) -> None:
         prompt = get_prompt("strategist/unified-system-v1")
 
-        assert "Financial analysis shape" in prompt
-        assert "what looks risky or off" in prompt
-        assert "two or three concrete next steps" in prompt
+        assert "Decision objective and constraints" in prompt
+        assert "Match the answer to the task" in prompt
+        assert "what looks risky or off" not in prompt
+        assert "even when the user did not explicitly ask for a plan" not in prompt
         assert "label it as an assumption" in prompt
-        assert "If the question asks for an action plan" not in prompt
 
     def test_strategist_prompt_requires_natural_human_writing(self) -> None:
         prompt = get_prompt("strategist/unified-system-v1")
@@ -106,12 +108,13 @@ class TestPromptRegistry:
         assert "### Natural writing and voice" in prompt
         assert "Match the user's language, register, and level of formality" in prompt
         assert "preserve the original meaning, facts, coverage" in prompt
-        assert "Write the content instead of announcing it" in prompt
-        assert "Prefer concrete facts, named actors, and specific sources" in prompt
+        assert "Use concrete words and active verbs" in prompt
+        assert "Use one consistent term for one concept" in prompt
+        assert "Put the condition beside the conclusion it qualifies" in prompt
         assert "Do not force ideas into groups of three" in prompt
         assert "Financial, technical, legal, and reference answers" in prompt
-        assert "Do not use em dashes or en dashes" in prompt
-        assert "silently edit for directness, specificity, natural rhythm" in prompt
+        assert "do not use em dashes or en dashes" in prompt
+        assert "every paragraph advances the explanation" in prompt
 
     def test_strategist_prompt_groups_tool_rules_by_domain(self) -> None:
         prompt = get_prompt("strategist/unified-system-v1")
@@ -141,10 +144,12 @@ class TestPromptRegistry:
         assert "[value:e_a1b2c3d4e5f60718293a]" not in prompt
         assert "[cite:e_c1d2e3f40516273849ab,e_d1e2f30415263748a9bc]" not in prompt
         assert "[value:e_…]" not in prompt
-        assert "canonical display value" in prompt
         assert "always-loaded Evidence authoring contract" in prompt
-        assert "inside the same natural-language clause" in " ".join(prompt.split())
-        assert "Do not expose catalog syntax such as `field=...`" in prompt
+        assert (
+            "Every occurrence of a financial quantity uses its returned value marker"
+            in prompt
+        )
+        assert "including summaries and scenario tables" in prompt
         assert "[ref:" not in prompt
 
     def test_strategist_prompt_requires_analysis_exec_for_derived_arithmetic(
@@ -153,14 +158,16 @@ class TestPromptRegistry:
         prompt = get_prompt("strategist/unified-system-v1")
 
         assert "analysis_exec" in prompt
-        assert "$VESTRY_DATA_DIR/_manifest.json" in prompt
-        assert "$VESTRY_RESULTS_PATH" in prompt
-        assert "persist for later commands" in prompt
-        assert "never write evidence ids" in prompt.lower()
-        assert "installed language or CLI" in prompt
-        assert "Standard output is the normal result channel" in prompt
-        assert "analysis_write" in prompt
-        assert "never replace a failed computation with mental arithmetic" in prompt
+        assert (
+            "following its data/output contract and the Evidence authoring contract"
+            in prompt
+        )
+        assert "never substitute mental arithmetic" in prompt
+        assert "compute them together from bound sources" in prompt
+        assert "requires a derivation" in prompt
+        # Workspace syntax lives in the tool/skill contract, not a second
+        # conflicting copy that used to declare stdout a published result.
+        assert "Standard output is the normal result channel" not in prompt
 
     def test_legacy_get_fallback_returns_none_for_unknown(self) -> None:
         assert get_fallback("nonexistent/prompt") is None
@@ -174,7 +181,7 @@ class TestPromptRegistry:
         categories = get_prompts_by_category()
         assert "shared/persona" in categories
         assert "shared/rules" in categories
-        assert "shared/memory" in categories
+        assert "shared/memory" not in categories
         assert "strategist" in categories
         assert "orchestrator" in categories
         assert "attribution" in categories

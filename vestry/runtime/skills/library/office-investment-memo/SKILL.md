@@ -1,7 +1,7 @@
 ---
 name: office-investment-memo
 display_name: Investment memo
-version: "2"
+version: "4"
 priority: 56
 description: "Draft a professional, evidence-backed VC, PE, public-equity, or credit investment memo with traceable analysis and a balanced decision record."
 when_to_use: "Use for a full investment memo, deal summary, quick take, follow-on update, or committee decision document across private and public investments."
@@ -57,17 +57,8 @@ control an external application or overwrite an existing file.
 
 ## Analysis contract
 
-Resolve searchable reads by exact name with tool_search and use_tool. Pass only
-required current-turn {name, selection, evidence_ref} inputs to analysis_exec:
-value for one canonical quantity or literal, record for its complete evidence
-row, or result for the full immutable tool result. In Python read
-$VESTRY_DATA_DIR and inspect anchor before using its scope or semantics.
-Publish each answerable derived quantity through publish a value in `$VESTRY_RESULTS_PATH` with unit, currency
-when applicable, precision, rounding, and scope_relation="comparison" for
-genuine cross-observation comparisons. The runtime binds the complete inherited data manifest and execution receipt
-automatically so the memo's calculations retain full lineage.
-
-Continue with analysis_write. Set terminate: true on analysis_write only to abandon an execution
-that is still running. Create files only through $VESTRY_OUTPUTS_DIR and expose them
-with `$VESTRY_RESULTS_PATH`. Never install packages, use external
-application, access private storage, or call providers from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

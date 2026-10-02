@@ -5,7 +5,7 @@ Run this checklist before `propose_budget_plan`:
 - The target month was fetched with `budget_get_plan` at an explicit `as_of`; either an available plan or an explicit `no_effective_plan` result was observed.
 - The proposal carries the same `scope_fingerprint` and, when present, `source_revision` returned by that plan read.
 - `budget_history_read` used complete months and returned category monthly amounts.
-- Every derived statistic or tier value came from `analysis_exec`, used only the needed immutable inputs, and carries the complete inherited data manifest and execution receipt explicitly bound by the runtime.
+- Every derived statistic or tier value came from `analysis_exec`, follows the tool contract for source dependencies and result publication.
 - Distribution metrics were calculated only when the history supported them: P75 for suggested targets, P90 for reserve planning, P95 for tail-risk context.
 - SD/CV volatility was considered before permanently raising a flexible category target.
 - Any uncovered `buffer_need = max(0, P90 - target)` is explained or covered by buffer.

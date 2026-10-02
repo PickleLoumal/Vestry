@@ -1,7 +1,7 @@
 ---
 name: fs-comps-analysis
 display_name: Comparable companies analysis
-version: "2"
+version: "3"
 priority: 80
 description: "Build a sourced comparable-company valuation using reconciled operating metrics, canonical prices, and transparent peer selection."
 when_to_use: "Use for trading comps, peer multiples, valuation benchmarking, implied valuation, or comparable-company analysis."
@@ -47,15 +47,8 @@ then `$VESTRY_RESULTS_PATH`.
 
 ## Analysis contract
 
-Use only Vestry tools for facts. Resolve searchable reads by exact name with
-`tool_search` and invoke them through `use_tool`. Pass only required
-current-turn `{name, selection, evidence_ref}` inputs to `analysis_exec`:
-choose `value` for one canonical quantity or literal, `record` for its complete
-evidence row, or `result` for the full immutable tool result. Read selected JSON
-with `$VESTRY_DATA_DIR` and inspect `anchor` for canonical semantics.
-Publish derived values with `$VESTRY_RESULTS_PATH`, including unit, currency when
-applicable, precision, rounding, and comparison scope. The runtime binds the
-complete inherited data manifest and execution receipt explicitly. Continue running work with
-`analysis_write`. Create files only through `$VESTRY_OUTPUTS_DIR` and expose them
-with `$VESTRY_RESULTS_PATH`. Never install packages, use Office
-runtime, access private storage, or call external providers from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

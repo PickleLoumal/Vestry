@@ -1,7 +1,7 @@
 ---
 name: fs-tax-loss-harvesting
 display_name: Tax-loss harvesting
-version: "2"
+version: "4"
 priority: 80
 description: "Identify evidence-backed tax-loss harvesting candidates, model tax and exposure trade-offs, and document wash-sale review windows without executing trades."
 when_to_use: "Use for unrealized-loss review, gain/loss budgeting, wash-sale screening, replacement-exposure analysis, or year-round tax-aware portfolio planning."
@@ -48,17 +48,8 @@ a new CSV or workbook artifact for review.
 
 ## Analysis contract
 
-Resolve searchable reads with exact tool_search and use_tool addressing. Pass
-only required current-turn {name, selection, evidence_ref} inputs to
-analysis_exec, choosing value for one canonical quantity or literal, record for
-its complete evidence row, or result for the full immutable tool result. Read
-$VESTRY_DATA_DIR and inspect anchor. Publish derived loss amounts,
-rates, window counts, estimated benefits, costs, and comparisons through
-publish a value in `$VESTRY_RESULTS_PATH` with unit, currency where applicable, precision, rounding, and
-scope_relation="comparison" for genuine cross-observation comparisons. The
-runtime binds the complete inherited data manifest and execution receipt explicitly.
-
-Continue with analysis_write. Set terminate: true on analysis_write only to abandon an execution
-that is still running. Create files only through $VESTRY_OUTPUTS_DIR and expose them with `$VESTRY_RESULTS_PATH`. Never
-install packages, access a brokerage or private storage, or
-call external providers from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

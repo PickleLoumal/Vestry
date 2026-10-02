@@ -28,13 +28,7 @@ proprietary relative-strength rank is used, obtain it from a dated identifiable
 source through `web_search`; otherwise compute a transparent benchmark-relative
 return.
 
-Use `analysis_exec` with current-turn
-`{name, selection, evidence_ref}` inputs. Choose `value` for one canonical
-quantity or literal, `record` for its complete evidence row, or `result` for
-the full immutable tool result. Read series from
-`$VESTRY_DATA_DIR` and emit each moving average, slope, range position,
-and relative-return value through `$VESTRY_RESULTS_PATH` with observation window,
-precision, rounding, and comparison scope.
+Use `analysis_exec` under its tool contract to publish each moving average, slope, range position, and relative-return value with its observation window and comparison scope.
 
 Return every criterion as pass, fail, or unavailable. Missing history or
 benchmark data is not a failed criterion and must not be inferred.

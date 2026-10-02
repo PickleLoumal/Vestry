@@ -9,12 +9,7 @@
 
 ## Calculation integrity
 
-- [ ] Current-turn inputs declare `name`, `selection`, and `evidence_ref`.
-- [ ] Code reads selected JSON from `$VESTRY_DATA_DIR`.
-- [ ] Growth, differences, margins, bridges, and sensitivities run in
-      `analysis_exec`.
-- [ ] Emitted values retain unit, currency, precision, rounding, period, and
-      comparison scope.
+- [ ] Growth, differences, margins, bridges, and sensitivities run in `analysis_exec` under its source and result contract.
 - [ ] Price comparisons use aligned canonical dates and adjustment basis.
 
 ## Analysis integrity

@@ -1,7 +1,7 @@
 ---
 name: fs-earnings-preview
 display_name: Earnings preview
-version: "2"
+version: "4"
 priority: 52
 description: "Prepare a cited pre-earnings framework with dated expectations, operating drivers, scenarios, valuation effects, and market-implied context."
 when_to_use: "Use before a public company reports results to identify what matters, compare expectations, and frame bull, base, and bear outcomes."
@@ -40,19 +40,8 @@ model-derived values distinct. A scenario is analysis, not a forecast fact.
 
 ## Analysis contract
 
-Resolve searchable reads by exact name with `tool_search` and invoke them with
-`use_tool`. Pass only needed current-turn
-`{name, selection, evidence_ref}` inputs to `analysis_exec`, choosing `value`
-for one canonical quantity or literal, `record` for its complete evidence row,
-or `result` for the full immutable tool result. Read selected JSON with
-`$VESTRY_DATA_DIR` and inspect `anchor`. Publish derived values through
-`$VESTRY_RESULTS_PATH` with unit, currency when applicable, precision, rounding, and
-`scope_relation="comparison"` for genuine cross-observation comparisons. The
-runtime binds the complete inherited data manifest and execution receipt explicitly.
-
-Continue with `analysis_write`. Use `analysis_write` with `terminate: true` only to abandon an
-execution that is still running. Create requested supported artifacts only
-through `$VESTRY_OUTPUTS_DIR` and expose
-them with `$VESTRY_RESULTS_PATH`. Do not depend on runtime package installation or query a
-private market-data service, access private storage, or call providers from
-Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

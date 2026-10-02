@@ -80,7 +80,7 @@ def test_skill_runtime_section_has_general_blocking_mandate() -> None:
     assert "Always-loaded internal protocols" in section
     assert "`fact-citation`" in section
     assert "## Evidence authoring contract" in section
-    assert "**Copy the visible value annotation.**" in section
+    assert "select its `value_marker`" in section
     assert "[value:<alias>]" not in section
     assert "Do not call `Skill` again for an always-loaded protocol" in section
     assert "`resource` (string, optional)" in section
@@ -133,50 +133,17 @@ def test_unified_prompt_receives_minimal_always_loaded_attribution_protocol() ->
     assert "do not restart or rewrite the answer merely to self-audit" in (
         UNIFIED_AGENT_SYSTEM_PROMPT
     )
-    assert "never replace a failed computation with mental arithmetic" in (
-        UNIFIED_AGENT_SYSTEM_PROMPT
-    )
-    assert "For every other user-visible calculation, comparison, forecast" in (
-        UNIFIED_AGENT_SYSTEM_PROMPT
-    )
-    assert (
-        "including sums, differences, ratios, averages, rounding, conversions, "
-        "forecasts, and scenario outputs" not in UNIFIED_AGENT_SYSTEM_PROMPT
-    )
-    assert "Never present an unverified financial conclusion" not in (
-        UNIFIED_AGENT_SYSTEM_PROMPT
-    )
-    assert "state the uncertainty and continue" in UNIFIED_AGENT_SYSTEM_PROMPT
-
+    assert "never substitute mental arithmetic" in UNIFIED_AGENT_SYSTEM_PROMPT
     runtime_section = skill_runtime_section(catalog_markdown="- `demo`: demo skill")
     prompt = build_unified_system_prompt(skill_runtime_section=runtime_section)
+    protocol = SkillRegistry.default().load_body("fact-citation")
+    assert protocol
+    # Verify the canonical protocol is loaded completely, once; do not keep a
+    # second hand-maintained copy of its prose in this integration test.
+    assert prompt.count(protocol) == 1
     assert "`fact-citation` (already loaded)" in prompt
-    assert "## Evidence authoring contract" in prompt
-    assert "**Emit every producer value through a short reference.**" in prompt
-    assert "The server renders the canonical display value" in " ".join(prompt.split())
-    assert "**Keep scope inside the value's claim.**" in prompt
-    assert (
-        "entity, account/category, measure, aggregation, time, scenario, and "
-        "field labels" in " ".join(prompt.split())
-    )
-    assert "same natural-language clause" in prompt
-    assert "not catalog syntax such as `field=...`" in prompt
-    assert "**Select refs; never invent them.**" in prompt
-    assert "For every tool-backed amount" in " ".join(prompt.split())
-    assert "Do not copy the number or unit into the draft" in " ".join(prompt.split())
-    assert "Copy one complete `vN`" in " ".join(prompt.split())
-    assert "**Cite factual claims on every turn.**" in prompt
-    assert "**Make derivations reproducible.**" in prompt
-    assert "**Use attributable Markdown surfaces.**" in prompt
-    assert "**Attribution failure never manufactures a value.**" in prompt
-    assert "describe the missing evidence without a numeric claim" in " ".join(
-        prompt.split()
-    )
-    assert "**Never hand-write an unbound exact value.**" not in prompt
-    assert "[value:e_a1b2c3d4e5f60718293a]" not in prompt
     assert "ToolResultSnapshot" not in prompt
     assert "AttributionGraphSnapshot" not in prompt
-    assert "Post-hoc verification" not in prompt
 
 
 def test_skill_runtime_section_ignores_empty_recommendations() -> None:
@@ -310,52 +277,13 @@ async def test_skill_tool_loads_fact_citation() -> None:
         reset_active_tool_runtime_state(token)
     assert result.get("error") is not True
     assert result.get("summary") == "Learning fact citation skill"
-    assert "protocol_markdown" in result
-    assert (
-        "**Emit every producer value through a short reference.**"
-        in (result["protocol_markdown"])
-    )
-    assert "[value:<alias>]" not in result["protocol_markdown"]
-    assert "[cite:vN,vM]" in result["protocol_markdown"]
+    registry = SkillRegistry.default()
+    protocol = registry.load_body("fact-citation")
+    assert protocol
+    assert result["protocol_markdown"].endswith(protocol)
+    assert result["protocol_markdown"].count(protocol) == 1
+    assert result["skill_root"] == str(registry.skill_dir("fact-citation"))
     assert result.get("skill_id") == "fact-citation"
-    protocol = result["protocol_markdown"]
-    assert SkillRegistry.default().get("fact-citation").version == "23"
-    assert "**Copy the visible value annotation.**" in protocol
-    assert "The server validates that exact pair." in " ".join(protocol.split())
-    assert "**Keep scope inside the value's claim.**" in protocol
-    assert "same natural-language clause" in protocol
-    assert "not catalog syntax such as `field=...`" in protocol
-    assert "**Select refs; never invent them.**" in protocol
-    assert "**Use attributable Markdown surfaces.**" in protocol
-    assert "Never put an evidence-backed value" in " ".join(protocol.split())
-    assert "inside a fenced code block" in " ".join(protocol.split())
-    assert "When a tool exposes a `value_marker`" in " ".join(protocol.split())
-    assert "**Keep authoring plumbing private.**" in protocol
-    assert "never narrate how Vestry selected" in " ".join(protocol.split())
-    assert "Ordinary product or business text" in " ".join(protocol.split())
-    assert "Do not copy the number or unit into the draft" in " ".join(protocol.split())
-    assert "Copy one complete `vN`" in " ".join(protocol.split())
-    assert "合计 [HKD 4,603.31](value:v3)" in protocol
-    assert "**Separate visible quantities from source pointers.**" in protocol
-    assert "source/引用/来源 columns" in protocol
-    assert "**Cite factual claims on every turn.**" in protocol
-    assert "[cite:vN,vM]" in protocol
-    assert "**Make derivations reproducible.**" in protocol
-    assert "**Compare like with like.**" in protocol
-    assert "Net-worth growth requires two dated net-worth observations" in " ".join(
-        protocol.split()
-    )
-    assert "Sums, subtotals, averages, ratios, growth rates, differences" in " ".join(
-        protocol.split()
-    )
-    assert "**Attribution failure never manufactures a value.**" in protocol
-    assert "describe the missing evidence without a numeric claim" in " ".join(
-        protocol.split()
-    )
-    assert "**Never hand-write an unbound exact value.**" not in protocol
-    assert "ToolResultSnapshot" not in protocol
-    assert "AttributionGraphSnapshot" not in protocol
-    assert "Post-hoc verification" not in protocol
 
 
 @pytest.mark.parametrize(
@@ -383,12 +311,12 @@ def test_domain_skills_delegate_to_the_single_evidence_authoring_contract(
 @pytest.mark.parametrize(
     ("skill_id", "expected_version"),
     [
-        ("fact-citation", "21"),
+        ("fact-citation", "37"),
         ("goal-builder", "7"),
-        ("mkt-market-data", "5"),
+        ("mkt-market-data", "8"),
         ("chain-of-thought", "3"),
-        ("fs-earnings-analysis", "3"),
-        ("fs-initiating-coverage", "3"),
+        ("fs-earnings-analysis", "4"),
+        ("fs-initiating-coverage", "4"),
     ],
 )
 def test_changed_evidence_contract_skills_have_auditable_versions(

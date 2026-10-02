@@ -1,7 +1,7 @@
 ---
 name: fs-portfolio-rebalance
 display_name: Portfolio rebalance
-version: "2"
+version: "4"
 priority: 80
 description: "Analyze evidenced portfolio drift and produce a tax- and constraint-aware illustrative rebalance without executing trades."
 when_to_use: "Use for allocation drift, rebalance sizing, cash-flow-aware trade illustrations, asset-location review, or before-and-after exposure analysis."
@@ -48,16 +48,8 @@ requested, create a new CSV or workbook artifact for review.
 
 ## Analysis contract
 
-Resolve searchable reads by exact name with tool_search and use_tool. Pass only
-needed current-turn {name, selection, evidence_ref} inputs to analysis_exec:
-value for one canonical quantity or literal, record for its complete evidence
-row, or result for the full immutable tool result. In Python read
-$VESTRY_DATA_DIR and inspect anchor. Publish derived values through
-publish a value in `$VESTRY_RESULTS_PATH` with unit, currency where applicable, precision, rounding, and
-scope_relation="comparison" for genuine cross-observation comparisons. The
-runtime binds the complete inherited data manifest and execution receipt explicitly.
-
-Continue with analysis_write. Set terminate: true on analysis_write only to abandon an execution
-that is still running. Create files only through $VESTRY_OUTPUTS_DIR and expose them with `$VESTRY_RESULTS_PATH`.
-Do not depend on runtime package installation or access a brokerage or private storage,
-or call an external provider from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

@@ -51,10 +51,7 @@ historical_surprise = (reported - pre_event_estimate) / abs(pre_event_estimate)
 event_return = event_window_end / event_window_start - 1
 ```
 
-Read inputs with `$VESTRY_DATA_DIR`. Use explicit handling when a
-denominator is zero or changes sign. Publish each derived result through
-`$VESTRY_RESULTS_PATH` with period, comparison relation, unit, precision, and rounding.
-The runtime records the complete inherited data manifest and execution receipt.
+Use `analysis_exec` under its tool contract. Handle zero or sign-changing denominators explicitly and preserve the comparison periods.
 
 ## Output structure
 

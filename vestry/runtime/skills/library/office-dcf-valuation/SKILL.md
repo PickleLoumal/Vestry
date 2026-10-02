@@ -1,7 +1,7 @@
 ---
 name: office-dcf-valuation
 display_name: DCF valuation
-version: "2"
+version: "3"
 priority: 56
 description: "Build an evidence-backed discounted-cash-flow valuation with reproducible projections, enterprise-to-equity bridge, sensitivities, and optional spreadsheet artifact."
 when_to_use: "Use for DCF valuation, WACC, terminal value, implied per-share value, scenario analysis, or a sourced valuation workbook."
@@ -56,22 +56,8 @@ installation, or separate validator.
 
 ## Analysis contract
 
-Use only Vestry tools for facts. Resolve searchable reads by exact name with
-`tool_search` and invoke them through `use_tool`. Every `analysis_exec` input
-object must be `{name, selection, evidence_ref}`: choose `value` for one
-canonical quantity or literal, `record` for its complete evidence row, or
-`result` for the full immutable tool result. Current user assumptions must use
-their current-turn evidence references.
-
-Each projected JSON file listed in `$VESTRY_DATA_DIR/_manifest.json` contains
-`{schema_version, selection, data, anchor}`. Read the files listed in `$VESTRY_DATA_DIR/_manifest.json` and inspect `anchor` for source,
-currency, unit, fiscal-period, and scope semantics. Publish derived values with
-`$VESTRY_RESULTS_PATH`, including unit, currency when applicable, precision, rounding,
-and comparison scope. The runtime binds the complete
-complete inherited data manifest and execution receipt explicitly.
-
-If execution returns `running`, continue it with `analysis_write`. Use
-`analysis_write` with `terminate: true` only when the result is no longer needed. Create files only
-with `$VESTRY_OUTPUTS_DIR` and expose requested files with `$VESTRY_RESULTS_PATH`. Never
-install packages, use external application, access private
-storage, or call providers from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

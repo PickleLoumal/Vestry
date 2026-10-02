@@ -1,7 +1,7 @@
 ---
 name: fs-variance-commentary
 display_name: Variance commentary
-version: "2"
+version: "3"
 priority: 52
 description: "Explain actual-versus-plan or period-over-period financial variances from evidence-backed inputs without inventing operational drivers."
 when_to_use: "Use for budget-versus-actual, forecast-versus-actual, management variance commentary, bridge analysis, or controller review notes."
@@ -35,14 +35,8 @@ each sentence to its source observations.
 
 ## Analysis contract
 
-Use only Vestry tools and current-turn evidence. Resolve searchable reads with
-exact `tool_search` + `use_tool`. Pass required
-`{name, selection, evidence_ref}` inputs to `analysis_exec`, choosing `value`
-for one canonical quantity or literal, `record` for its complete evidence row,
-or `result` for the full immutable tool result. Read selected JSON with
-`$VESTRY_DATA_DIR` and inspect `anchor` for canonical semantics. Publish
-derived results with `$VESTRY_RESULTS_PATH`, including unit, currency when applicable,
-precision, rounding, and comparison scope. The runtime binds the complete
-complete inherited data manifest and execution receipt explicitly. Continue running work with `analysis_write`. Files use
-`$VESTRY_OUTPUTS_DIR` and `$VESTRY_RESULTS_PATH`. Never install packages, use external network access,
-access private storage, or call external providers from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

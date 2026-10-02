@@ -48,15 +48,7 @@ perpetual rate.
 
 ## Structured execution
 
-Resolve searchable reads with exact `tool_search` and `use_tool`. Pass only
-needed current-turn `{name, selection, evidence_ref}` inputs. Choose `value`
-for one canonical quantity or literal, `record` for its complete evidence row,
-or `result` for the full immutable tool result. Run them through
-`analysis_exec` and read them
-with `$VESTRY_DATA_DIR`, and publish rate components and WACC through `$VESTRY_RESULTS_PATH`
-with percentage unit, precision, rounding, observation period, and scenario
-scope. Project only immutable inputs not already present in the workspace; the runtime binds
-every result to the complete inherited data manifest and execution receipt explicitly.
+Use `analysis_exec` under its tool contract. Publish rate components and WACC with percentage units, observation period, and scenario scope.
 
 At minimum, show the sourced date and currency for the risk-free rate, ERP
 source date, beta window or source, debt-cost basis, tax-rate basis, capital

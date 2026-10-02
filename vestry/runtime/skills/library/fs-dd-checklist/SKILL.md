@@ -1,7 +1,7 @@
 ---
 name: fs-dd-checklist
 display_name: Due diligence checklist
-version: "2"
+version: "4"
 priority: 52
 description: "Build an evidence-backed due diligence request list, status tracker, red-flag register, and completion analysis tailored to a deal."
 when_to_use: "Use for diligence scoping, data-room gap analysis, request-list tracking, workstream status, or red-flag escalation."
@@ -44,17 +44,8 @@ log.
 
 ## Analysis contract
 
-Use only Vestry tools for facts. Pass required current-turn
-`{name, selection, evidence_ref}` inputs to `analysis_exec`: `value` selects one
-canonical quantity or literal, `record` its complete evidence row, and `result`
-the full immutable tool result. Read selected JSON with
-`$VESTRY_DATA_DIR` and inspect `anchor` before using it. Publish derived
-counts, rates, aging, or scores with `$VESTRY_RESULTS_PATH`, including unit, precision,
-rounding, and `scope_relation="comparison"` for genuine cross-observation
-comparisons. The runtime binds the complete inherited data manifest and execution receipt
-automatically so every derived output retains full lineage.
-
-Continue with `analysis_write`. Use `analysis_write` with `terminate: true` only to abandon an
-execution that is still running. Create files only through `$VESTRY_OUTPUTS_DIR` and expose them with
-`$VESTRY_RESULTS_PATH`. Do not depend on runtime package installation or access a private
-provider or data room, or call the network from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

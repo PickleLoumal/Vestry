@@ -1,7 +1,7 @@
 ---
 name: mkt-earnings-recap
 display_name: Earnings recap
-version: "2"
+version: "3"
 priority: 50
 description: "Explain a completed earnings event from the issuer release, filed results, cited expectations, and verified price reaction."
 when_to_use: "Use after earnings to compare reported results with guidance or attributed expectations and review the market reaction."
@@ -31,14 +31,8 @@ accounting-scope changes and missing consensus fields.
 
 ## Execution boundary
 
-Use only Vestry tools for facts. Never install packages, use external network access,
-read private storage, or call external providers from Python. Resolve searchable
-market reads with exact `tool_search` + `use_tool`. Pass only needed current-turn
-`{name, selection, evidence_ref}` inputs to `analysis_exec`; choose `value` for
-one canonical quantity or literal, `record` for one complete evidence row, or
-`result` for the full immutable tool result. In Python, read the selected JSON
-from `$VESTRY_DATA_DIR` and inspect `$VESTRY_DATA_DIR` for its
-canonical semantics. Publish every answerable result with `$VESTRY_RESULTS_PATH`, including
-unit, currency when applicable, precision, rounding, and comparison scope. The runtime binds the
-the complete inherited data manifest and execution receipt.
-Continue running work with `analysis_write`; make missing data explicit.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

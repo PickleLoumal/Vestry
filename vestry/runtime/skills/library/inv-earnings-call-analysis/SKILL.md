@@ -1,7 +1,7 @@
 ---
 name: inv-earnings-call-analysis
 display_name: Earnings call analysis
-version: "2"
+version: "4"
 priority: 58
 description: "Analyze an earnings call from cited transcripts, filings, prepared remarks, and Q&A, with reproducible comparisons and investment implications."
 when_to_use: "Use for earnings-call transcripts, management tone, guidance changes, Q&A analysis, messaging shifts, or post-call thesis updates."
@@ -54,22 +54,8 @@ artifact in the owned analysis workspace.
 
 ## Analysis contract
 
-Use only Vestry tools for facts. Resolve searchable reads by exact name with
-`tool_search` and invoke them through `use_tool`. Every `analysis_exec` input
-object must be `{name, selection, evidence_ref}`: choose `value` for one
-canonical quantity or literal, `record` for its complete evidence row, or
-`result` for the full immutable tool result. Current user text, amounts, and
-assumptions must use their current-turn evidence references.
-
-Each projected JSON file listed in `$VESTRY_DATA_DIR/_manifest.json` contains
-`{schema_version, selection, data, anchor}`. Read only the files listed in `$VESTRY_DATA_DIR/_manifest.json` and inspect `anchor` for source,
-unit, scope, and period semantics. Publish every answerable derived quantity
-with `$VESTRY_RESULTS_PATH`, including unit, currency when applicable, precision,
-rounding, and `scope_relation="comparison"` for cross-scope comparisons. Do not
-declare input IDs; the runtime binds the complete inherited data manifest and execution receipt automatically.
-
-If execution returns `running`, continue it with `analysis_write`. Use
-`analysis_write` with `terminate: true` only when the result is no longer needed. Create files only
-with `$VESTRY_OUTPUTS_DIR` and expose requested files with `$VESTRY_RESULTS_PATH`. Never
-install packages, use external application, access private
-storage, or call providers from Python.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
+contract for inputs, results, and citations. Analysis does not authorize ledger
+changes, private-storage access, package installation, or calls to external
+providers from analysis code. Missing observations remain unavailable; keep
+assumptions explicit rather than substituting them for source facts.

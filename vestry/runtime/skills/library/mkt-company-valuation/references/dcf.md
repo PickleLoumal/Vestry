@@ -44,15 +44,7 @@ explicit scenario assumption.
 
 ## Structured execution
 
-Pass only current-turn `{name, selection, evidence_ref}` inputs. Choose
-`value` for one canonical quantity or literal, `record` for its complete
-evidence row, or `result` for the full immutable tool result. Run them through
-`analysis_exec`.
-Inside the program, read each typed value with `$VESTRY_DATA_DIR`.
-Validate compatible currency, units, period grain, and fiscal calendar before
-calculation. Publish each answerable result with `$VESTRY_RESULTS_PATH`, including unit,
-currency, precision, rounding, and scenario or comparison scope. The runtime
-binds the complete inherited data manifest and execution receipt.
+Use `analysis_exec` under its tool contract. Validate compatible currency, units, period grain, and fiscal calendar; preserve the scenario or comparison scope.
 
 A complete run normally emits forecast cash flows, forecast-period present
 value, terminal value, enterprise value, equity value, per-share value, and a

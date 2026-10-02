@@ -16,6 +16,36 @@ from vestry.runtime.skills.skill_tool import skill_tool_handler
 from vestry.runtime.skills.visibility import visible_skill_manifests
 
 
+@pytest.mark.asyncio
+async def test_restored_turn_can_read_loaded_companion_without_reloading_entry():
+    state = ToolRuntimeState()
+    token = set_active_tool_runtime_state(state)
+    try:
+        with skill_invocation_scope(actor="actor-1"):
+            loaded = await skill_tool_handler({"skill": "pf-finance-manager"})
+            assert not loaded.get("error")
+    finally:
+        reset_active_tool_runtime_state(token)
+
+    restored = ToolRuntimeState.from_dict(state.to_dict())
+    token = set_active_tool_runtime_state(restored)
+    try:
+        with skill_invocation_scope(actor="actor-1"):
+            companion = await skill_tool_handler(
+                {"skill": "pf-finance-manager", "resource": "domain-method.md"}
+            )
+            assert not companion.get("error")
+            assert (
+                "Household finance management domain method"
+                in companion["protocol_markdown"]
+            )
+            again = await skill_tool_handler({"skill": "pf-finance-manager"})
+            assert again["already_active"]
+    finally:
+        reset_active_tool_runtime_state(token)
+    assert ToolRuntimeState.from_dict(restored.to_session_dict()).active_skills == []
+
+
 @pytest.mark.parametrize(
     "route", [None, "/chat", "/quant", "/budgets/123", "/onboarding"]
 )

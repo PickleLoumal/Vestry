@@ -1,10 +1,10 @@
 ---
 name: subscription-editor
 display_name: Subscription editor
-version: "3"
+version: "4"
 priority: 94
 description: "Contract for creating, updating, pausing, resuming, and deleting recurring subscription plans: subscription_search matching before edits, unique-candidate proposal preparation, ask_user_question for ambiguity and missing fields, explicit no-defaulting create fields, and propose_subscription_change as the only write path."
-when_to_use: "Use when the user wants to add, edit, change, cancel, pause, resume, or delete a subscription or recurring plan — wording like subscription, 订阅, 会员, 自动扣款, monthly plan, cancel Netflix, change billing date, or pause a recurring charge."
+when_to_use: "Use to create, edit, pause, resume or delete a recurring plan. Read-only spending analysis and subscription cost reviews use Finance manager."
 allowed_tools:
   - Skill
   - ask_user_question

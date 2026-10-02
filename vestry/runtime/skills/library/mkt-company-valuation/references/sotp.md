@@ -55,20 +55,7 @@ cost allocation is an explicit scenario assumption, not a hidden haircut.
 
 ## Structured execution
 
-Resolve source reads through exact `tool_search` and `use_tool`. Pass only
-needed current-turn `{name, selection, evidence_ref}` inputs. Choose `value`
-for one canonical quantity or literal, `record` for its complete evidence row,
-or `result` for the full immutable tool result. Run them through
-`analysis_exec` and read
-them with `$VESTRY_DATA_DIR`, and validate period, unit, currency, ownership, and
-enterprise/equity identity. Use `market_fx_rates` only for a current
-point-in-time currency conversion; historical normalization requires a
-source-preserved observation for that date. Publish each segment value,
-reconciliation component, parent
-equity value, per-share value, and market comparison through `$VESTRY_RESULTS_PATH` with
-currency, precision, rounding, segment, fact period, and scenario scope. The
-call declares only immutable inputs not already present in the workspace, while the runtime
-binds every result to the complete inherited data manifest and execution receipt.
+Use `analysis_exec` under its tool contract. Validate period, unit, currency, ownership, and enterprise/equity identity. Use `market_fx_rates` only for a current point-in-time currency conversion; historical normalization requires a source-preserved observation for that date. Publish segment values, reconciliation components, parent equity value, per-share value, and market comparisons with their fact period and scenario scope.
 
 ## Review gates
 

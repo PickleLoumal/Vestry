@@ -16,14 +16,7 @@ aligned observation window.
   Spearman correlation, rolling windows, lead-lag exploration, clustering, and
   optional registered artifacts.
 
-Resolve searchable reads by exact `tool_search` and `use_tool`. Pass only
-current-turn `{name, selection, evidence_ref}` inputs. Choose `value` for one
-canonical quantity or literal, `record` for its complete evidence row, or
-`result` for the full immutable tool result. Read values with
-`$VESTRY_DATA_DIR`, and publish coefficients and diagnostics with `$VESTRY_RESULTS_PATH`.
-Include unit, precision, rounding, observation count, window, return definition,
-missing-data policy, and comparison scope; the runtime binds the complete
-complete inherited data manifest and execution receipt explicitly.
+Use the `analysis_exec` tool contract and the always-loaded Evidence authoring contract for inputs, calculations, results, and citations.
 
 See `references/sector_universes.md` for peer-selection rules. Historical
 correlation is not causation and is not a guarantee of future diversification.
