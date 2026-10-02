@@ -106,7 +106,7 @@ def test_tool_runtime_state_marks_passthrough_replacements_as_resume_state() -> 
     assert state.has_persisted_state is True
 
 
-def test_tool_runtime_state_does_not_persist_active_skills() -> None:
+def test_active_skills_resume_with_the_turn_but_not_a_later_turn() -> None:
     from vestry.orchestrator.tool_runtime_state import (
         ToolRuntimeState,
         merge_tool_runtime_state_payloads,
@@ -114,8 +114,11 @@ def test_tool_runtime_state_does_not_persist_active_skills() -> None:
 
     state = ToolRuntimeState(active_skills=["budget-reallocation"])
 
-    assert state.has_persisted_state is False
-    assert "active_skills" not in state.to_dict()
+    assert state.has_persisted_state is True
+    assert ToolRuntimeState.from_dict(state.to_dict()).active_skills == [
+        "budget-reallocation"
+    ]
+    assert state.to_session_dict() is None
 
     restored = merge_tool_runtime_state_payloads(
         [
@@ -189,12 +192,12 @@ def test_runtime_state_has_distinct_durable_and_session_projections() -> None:
 
 
 @pytest.mark.asyncio
-async def test_turn_coordinator_restores_tool_runtime_state_from_latest_digest() -> (
+async def test_turn_coordinator_merges_tool_state_from_committed_interactions() -> (
     None
 ):
     older_finalization = {
         "title": "Older completed report",
-        "summary": "This terminal receipt belongs to the digested turn.",
+        "summary": "This terminal receipt belongs to the older interaction.",
         "body_markdown": "Older report body.",
     }
     newer_finalization = {
@@ -202,7 +205,7 @@ async def test_turn_coordinator_restores_tool_runtime_state_from_latest_digest()
         "summary": "This terminal receipt belongs to the latest interaction.",
         "body_markdown": "Newer report body.",
     }
-    digest_state = {
+    older_state = {
         "discovered_capabilities": [
             {
                 "tool_ref": "synthetic_read@1",
@@ -250,10 +253,10 @@ async def test_turn_coordinator_restores_tool_runtime_state_from_latest_digest()
                 SimpleNamespace(
                     interaction_metadata={"tool_runtime_state": recent_state}
                 ),
+                SimpleNamespace(
+                    interaction_metadata={"tool_runtime_state": older_state}
+                ),
             ]
-        ),
-        retrieve_latest_digest_for_session=AsyncMock(
-            return_value=SimpleNamespace(tool_runtime_state=digest_state)
         ),
     )
     coordinator = TurnCoordinator(

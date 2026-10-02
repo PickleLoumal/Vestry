@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/lib/supabaseClient', () => ({ getSupabaseAccessToken: vi.fn(async () => 'tok') }))
+const captureError = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/telemetry', () => ({ captureTelemetryError: captureError }))
+
+vi.mock('@/lib/supabaseClient', () => ({
+  getSupabaseAccessToken: vi.fn(async () => 'tok'),
+}))
 vi.mock('../runtime', () => ({
   getApiBaseUrl: () => 'http://localhost:8000',
   isLocalAppMode: () => false,
@@ -18,7 +23,7 @@ class MockSocket {
   onopen: (() => void) | null = null
   onmessage: ((event: { data: string }) => void) | null = null
   onerror: (() => void) | null = null
-  onclose: (() => void) | null = null
+  onclose: ((event?: Partial<CloseEvent>) => void) | null = null
   sent: unknown[] = []
 
   constructor(
@@ -53,10 +58,147 @@ const drive = async (client: ChatWsClient): Promise<MockSocket> => {
 
 describe('ChatWsClient canonical notifications', () => {
   beforeEach(() => {
+    captureError.mockClear()
     MockSocket.instances = []
     vi.stubGlobal('WebSocket', MockSocket as unknown as typeof WebSocket)
   })
   afterEach(() => vi.unstubAllGlobals())
+
+  it('reports every malformed frame without logging its payload or advancing the cursor', async () => {
+    const client = new ChatWsClient()
+    const socket = await drive(client)
+    socket.onmessage?.({ data: '{PRIVATE_CHAT_PAYLOAD' })
+    socket.emit(null)
+    socket.emit(['invalid'])
+    socket.emit({ method: 'turn/started', params: {} })
+    expect(captureError).toHaveBeenCalledTimes(4)
+    expect(JSON.stringify(captureError.mock.calls)).not.toContain('PRIVATE_CHAT_PAYLOAD')
+    expect(client.getLastSeq()).toBe(0)
+    client.close()
+  })
+
+  it('reports repeated contract errors without the former development-only dedup gate', async () => {
+    const client = new ChatWsClient()
+    const socket = await drive(client)
+    for (let seq = 1; seq <= 52; seq += 1) {
+      socket.emit({
+        method: 'vestry/tool/result',
+        seq,
+        params: { run_id: 'run-1' },
+      })
+    }
+    expect(captureError).toHaveBeenCalledTimes(52)
+    expect(captureError).toHaveBeenLastCalledWith(
+      expect.any(Error),
+      'chat_ws_protocol_invalid',
+      expect.objectContaining({
+        session_id: 'thread-1',
+        run_id: 'run-1',
+        seq: 52,
+      })
+    )
+    client.close()
+  })
+
+  it('reports a caught RPC rejection and an uncorrelated subscription error', async () => {
+    const client = new ChatWsClient()
+    const socket = await drive(client)
+    const result = client.request({
+      id: 'req-1',
+      method: 'turn/interrupt',
+      params: { threadId: 'thread-1', turnId: 'turn-1' },
+    })
+    const assertion = expect(result).rejects.toMatchObject({ code: 'FAILED' })
+    socket.emit({
+      id: 'req-1',
+      error: { message: 'Failed to interrupt', data: { code: 'FAILED' } },
+    })
+    await assertion
+    expect(captureError).toHaveBeenLastCalledWith(
+      expect.any(Error),
+      'chat_ws_request_failed',
+      expect.objectContaining({
+        request_id: 'req-1',
+        method: 'turn/interrupt',
+        error_code: 'FAILED',
+      })
+    )
+    socket.emit({
+      id: 'subscribe-1',
+      error: { message: 'Session unavailable', code: 404 },
+    })
+    expect(captureError).toHaveBeenCalledTimes(2)
+    client.close()
+  })
+
+  it('reports unexpected closure once while deliberate closure stays quiet', async () => {
+    const client = new ChatWsClient()
+    const socket = await drive(client)
+    socket.onclose?.({
+      code: 1006,
+      reason: 'backend stopped',
+      wasClean: false,
+    })
+    expect(captureError).toHaveBeenCalledOnce()
+    expect(captureError).toHaveBeenLastCalledWith(
+      expect.any(Error),
+      'chat_ws_disconnected',
+      expect.objectContaining({
+        close_code: 1006,
+        close_reason: 'backend stopped',
+      })
+    )
+    client.close()
+    const other = new ChatWsClient()
+    const intentional = await drive(other)
+    other.close()
+    intentional.onclose?.({ code: 1000, wasClean: true })
+    expect(captureError).toHaveBeenCalledOnce()
+  })
+
+  it.each(['request', 'send'] as const)(
+    'reports a socket write failure once through %s',
+    async (path) => {
+      const client = new ChatWsClient()
+      const socket = await drive(client)
+      const error = new Error('Socket buffer unavailable')
+      vi.spyOn(socket, 'send').mockImplementation(() => {
+        throw error
+      })
+      const request = {
+        id: 'send-failed',
+        method: 'turn/interrupt' as const,
+        params: { threadId: 'thread-1', turnId: 'turn-1' },
+      }
+      if (path === 'request')
+        await expect(client.request(request)).rejects.toMatchObject({
+          code: 'TRANSPORT_SEND_FAILED',
+        })
+      else expect(() => client.send(request)).toThrow(error)
+      expect(captureError).toHaveBeenCalledExactlyOnceWith(error, 'chat_ws_send_failed', {
+        session_id: 'thread-1',
+        request_id: 'send-failed',
+        method: 'turn/interrupt',
+      })
+      client.close()
+    }
+  )
+
+  it('reports duplicate request IDs without replacing the first waiter', async () => {
+    const client = new ChatWsClient()
+    const socket = await drive(client)
+    const request = {
+      id: 'duplicate',
+      method: 'turn/interrupt' as const,
+      params: { threadId: 'thread-1', turnId: 'turn-1' },
+    }
+    const first = client.request(request)
+    await expect(client.request(request)).rejects.toMatchObject({ code: 'DUPLICATE_REQUEST_ID' })
+    socket.emit({ id: 'duplicate', result: { ok: true } })
+    await expect(first).resolves.toEqual({ ok: true })
+    expect(captureError).toHaveBeenCalledOnce()
+    client.close()
+  })
 
   it('dispatches a notification-only error without treating it as a request response', async () => {
     const onCanonicalNotification = vi.fn()
@@ -307,8 +449,7 @@ describe('ChatWsClient canonical notifications', () => {
           byte_length: 128,
           content: {
             kind: 'stored',
-            href:
-              '/agents/sessions/session-1/analysis-artifacts/workspace-1/cell-1/artifact-1',
+            href: '/agents/sessions/session-1/analysis-artifacts/workspace-1/cell-1/artifact-1',
           },
           source_ids: [],
           evidence_ids: [],

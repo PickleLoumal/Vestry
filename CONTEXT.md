@@ -106,6 +106,28 @@ compaction capsule keeps its selected evidence even if its prose omits markers.
 A provisional summary from an interrupted run without a committed frontier
 cannot replace valid source history.
 
+Failed and interrupted turns retain committed inputs and complete tool pairs
+from the validated durable frontier, without publishing unfinished answer drafts.
+Retiring an execution lease preserves this frontier until canonical history can
+consume it. An active thread fork copies the same committed boundary into its
+child while the source continues. Provider context assembly imports the frontier
+and rebinds its references before replay; a raw message view is not sufficient.
+
+Successful income/expense aggregate queries and populated calendar cash-flow
+series remain available when recorded activity is zero. Transaction counts and
+query bounds describe what was observed; zero records do not trigger onboarding
+or prove that the ledger covers every real-world transaction. Unavailable sources
+and missing accounts still do not produce numeric facts. Empty historical flow
+results retain their explicit observed totals when reprojected.
+
+Currency evidence is formatted by the backend as grouped amount + ISO code
+(`31,701.46 HKD/月` for monthly amounts), using exact Decimal and currency
+minor-unit precision. `EvidenceItem.presentation` is a validated, derived UI
+projection: body, evidence details, streaming and copy use its strings without
+frontend monetary arithmetic. Original `display_value`, source spans and proof
+hashes remain immutable; history reads derive the current presentation without
+rewriting stored evidence. Derived presentation is excluded from graph hashes.
+
 ## Quantity formula
 
 A Quantity formula combines exact evidence values while preserving each input's

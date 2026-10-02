@@ -15,11 +15,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from tests.support.model_preferences import EMPTY_MODEL_PREFERENCES_REPOSITORY
-from vestry.infrastructure.rag.memory import MemoryService
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.presentation.dependencies import (
     CurrentUser,
     get_current_user,
-    get_memory_service,
+    get_runtime_store,
 )
 from vestry.presentation.routers import agents
 from vestry.runtime.accounting_barrier import (
@@ -154,7 +154,7 @@ def _api_app(*, user_id: uuid.UUID, memory: object | None) -> FastAPI:
         )
 
     app.dependency_overrides[get_current_user] = current_user
-    app.dependency_overrides[get_memory_service] = lambda: memory
+    app.dependency_overrides[get_runtime_store] = lambda: memory
     return app
 
 
@@ -257,13 +257,11 @@ async def test_postgres_accounting_barrier_enforces_monotonic_quiescence() -> No
 
     database = f"vestry_accounting_{uuid.uuid4().hex}"
     admin = await asyncpg.connect(admin_dsn, timeout=5.0)
-    service: MemoryService | None = None
+    service: RuntimeStore | None = None
     try:
         await admin.execute(f'CREATE DATABASE "{database}" TEMPLATE template0')
-        service = MemoryService(
+        service = RuntimeStore(
             dsn=_database_dsn(admin_dsn, database),
-            use_voyage_embeddings=False,
-            use_tiered_memory=False,
         )
         await service.initialize()
         async with service._connection() as conn:

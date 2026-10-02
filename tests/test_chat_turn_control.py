@@ -18,10 +18,13 @@ from vestry.runtime.contracts import (
     RunFailedEvent,
     RunOutput,
 )
-from vestry.runtime.durable_intent import IntentFrontierCheckpoint
+from vestry.runtime.durable_intent import (
+    IntentFrontierCheckpoint,
+    NullDurableIntentCheckpointStore,
+)
 
 
-class _IntentFence:
+class _IntentFence(NullDurableIntentCheckpointStore):
     async def admit(self, _checkpoint: Any, *, lease_id: str) -> bool:
         assert lease_id
         return True
@@ -344,22 +347,31 @@ async def test_fork_without_boundary_freezes_snapshot_without_mutating_source() 
         )
         == child_records
     )
-    assert [(record.turn_id, record.sequence) for record in child_records] == [
+    assert [(record.turn_id, record.sequence) for record in child_records[:4]] == [
         (completed.id, 1),
         (active.id, 2),
         (active.id, 3),
         (active.id, 4),
-        (active.id, 5),
     ]
-    marker = child_records[-1]
-    assert marker.record_kind == "context_marker"
-    assert marker.context_only
-    assert marker.payload == {
-        "type": "turn_aborted",
-        "turnId": active.id,
-        "text": TURN_ABORTED_CONTEXT_MARKER,
-    }
-    sidecar = child_records[-2]
+    markers = child_records[4:]
+    assert all(
+        record.context_only and record.record_kind == "context_marker"
+        for record in markers
+    )
+    assert markers[-1].payload["item"]["event"] == "run_interrupted"
+    assert markers[-2].payload["item"]["content"] == TURN_ABORTED_CONTEXT_MARKER
+    from vestry.runtime.loop.context_assembly import CanonicalChatTranscriptStore
+
+    history = (
+        await CanonicalChatTranscriptStore.from_turn_control(
+            control,
+            "thread-fork",
+            user_id="user-1",
+        )
+    ).history_messages()
+    assert history[0]["role"] == "user"
+    assert history[-1]["content"] == TURN_ABORTED_CONTEXT_MARKER
+    sidecar = child_records[3]
     assert sidecar.record_kind == "sidecar"
     assert not sidecar.context_only
     assert sidecar.payload["namespace"] == "vestry"
@@ -388,13 +400,13 @@ async def test_fork_without_boundary_freezes_snapshot_without_mutating_source() 
         turn_id=child_turn.id,
         records=(child_write,),
     )
-    assert appended[0].sequence == marker.sequence + 1
+    assert appended[0].sequence == markers[-1].sequence + 1
     assert retried[0].sequence == appended[0].sequence
     assert (
         await control.protocol_records(
             user_id="user-1",
             thread_id="thread-fork",
-            after_sequence=marker.sequence,
+            after_sequence=markers[-1].sequence,
         )
         == appended
     )

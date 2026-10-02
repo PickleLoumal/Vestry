@@ -12,7 +12,6 @@ from vestry.runtime.contracts import RunError, RunOutput, WorkActivityEvent
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.models import (
     AgentOutcome,
-    RetrievalRecord,
     ToolCallRecord,
     ToolResultRecord,
     TurnExecutionContext,
@@ -198,7 +197,6 @@ def test_native_result_records_coerce_sequences_and_reject_non_json_output() -> 
         severity="warning",
         message="Rounded output",
     )
-    retrieval = RetrievalRecord(source="ledger", query="runway", items=[])
     verification = VerificationRecord(
         status="passed",
         summary="Verified",
@@ -213,7 +211,6 @@ def test_native_result_records_coerce_sequences_and_reject_non_json_output() -> 
         output={"summary": {"months": [8.4]}},
     )
 
-    assert retrieval.items == ()
     assert verification.issues == (issue,)
     assert tool_result.artifacts == ()
     assert isinstance(tool_result.output, Mapping)

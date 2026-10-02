@@ -8,13 +8,12 @@ import pytest
 
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.run import AttributionRun
+from vestry.orchestrator.tool_outcome import ToolOutcome
 from vestry.runtime.contracts import (
     AnswerDocumentEvent,
     ArtifactEvent,
     ArtifactPayload,
     ProvenanceRecord,
-    RetrievalEvent,
-    RetrievalItem,
     RunCompletedEvent,
     RunFailedEvent,
     RunStartedEvent,
@@ -26,8 +25,6 @@ from vestry.runtime.loop.engine import VestryLoop
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.models import (
     AgentOutcome,
-    RetrievalOutcome,
-    RetrievalRecord,
     ToolCallRecord,
     ToolResultRecord,
     TurnExecutionContext,
@@ -42,11 +39,6 @@ from vestry.runtime.providers.contracts import (
     ProviderCapabilities,
     ProviderName,
     ResolvedProvider,
-)
-from vestry.runtime.retrieval.types import (
-    RetrievalRequest,
-    RetrievalState,
-    SelectedContext,
 )
 
 
@@ -133,52 +125,8 @@ def _artifact() -> ArtifactPayload:
     )
 
 
-def _retrieval_outcome(context: TurnExecutionContext) -> RetrievalOutcome:
-    provenance = _provenance()
-    request = RetrievalRequest(
-        query={
-            "text": context.request.query,
-            "session_id": context.request.session_id,
-        },
-        enabled_sources={
-            "memory": False,
-            "knowledge": False,
-            "success_cases": False,
-            "domain_knowledge": False,
-        },
-    )
-    state = RetrievalState(
-        selected_context=SelectedContext(
-            query=context.request.query,
-            sources=("memory",),
-        ),
-        retrieved_item_count=1,
-        selected_item_count=1,
-    )
-    return RetrievalOutcome(
-        request=request,
-        state=state,
-        records=(
-            RetrievalRecord(
-                source="ledger",
-                query="runway context",
-                items=(RetrievalItem(provenance=provenance, score=0.99),),
-                duration_ms=6,
-            ),
-        ),
-        duration_ms=6,
-    )
 
 
-class _Retrieval:
-    def __init__(self, trace: list[str] | None = None) -> None:
-        self.trace = trace if trace is not None else []
-        self.contexts: list[TurnExecutionContext] = []
-
-    async def __call__(self, context: TurnExecutionContext) -> RetrievalOutcome:
-        self.trace.append("retrieval")
-        self.contexts.append(context)
-        return _retrieval_outcome(context)
 
 
 class _Agent:
@@ -221,6 +169,9 @@ class _Agent:
                 call_id="call-runway",
                 tool_name="quant_deep_scan",
                 status="success",
+                outcome=ToolOutcome.succeeded_result(
+                    tool_name="quant_deep_scan", output={"runway_months": 8.4}
+                ).audit_record(),
                 summary="Computed runway from ledger aggregates.",
                 output={"runway_months": 8.4},
                 artifacts=self.artifacts,
@@ -289,7 +240,6 @@ class _Verifier:
 
 def _loop(
     *,
-    retrieval: Callable[[TurnExecutionContext], Awaitable[RetrievalOutcome]],
     agent: Callable[[TurnExecutionContext], Awaitable[AgentOutcome]],
     verification: Callable[
         [TurnExecutionContext, AgentOutcome],
@@ -300,7 +250,7 @@ def _loop(
 ) -> VestryLoop:
     return VestryLoop(
         services=VestryLoopServices(
-            retrieval=retrieval,
+
             agent=agent,
             verification=verification,
         ),
@@ -327,7 +277,6 @@ def _agentic_request(run_id: str, **overrides: object) -> TurnRequest:
 async def test_loop_builds_typed_output_with_verification_before_finalization() -> None:
     trace: list[str] = []
     artifact = _artifact()
-    retrieval = _Retrieval(trace)
     tool_result = ToolResultRecord(
         call_id="call-runway",
         tool_name="quant_deep_scan",
@@ -344,7 +293,7 @@ async def test_loop_builds_typed_output_with_verification_before_finalization() 
     verifier = _Verifier(trace)
     registry = _ProviderRegistry()
     loop = _loop(
-        retrieval=retrieval,
+
         agent=agent,
         verification=verifier,
         provider_registry=registry,
@@ -354,15 +303,16 @@ async def test_loop_builds_typed_output_with_verification_before_finalization() 
     outcome = await loop.invoke(request)
 
     assert outcome.status is TurnStatus.COMPLETED
-    assert outcome.request is request
+    assert outcome.request.run_id == request.run_id
+    assert outcome.request.query == request.query
+    assert outcome.request.metadata["turn_execution_kind"] == "chat"
     assert outcome.provider is not None
     assert outcome.provider.model == "glm-test"
     assert outcome.output is not None
     assert outcome.output.document.plain_text == "Runway looks stable."
     assert outcome.output.artifacts == (artifact,)
     assert outcome.tool_runtime_state == {"frontier": 1}
-    assert trace == ["retrieval", "agent", "verification"]
-    assert agent.contexts[0].retrieval is not None
+    assert trace == ["agent", "verification"]
     assert verifier.contexts[0].tool_runtime_state == {"frontier": 1}
     assert registry.resolve_calls == [
         {"provider": ProviderName.GLM, "provider_model": "glm-test"}
@@ -376,7 +326,6 @@ async def test_loop_builds_typed_output_with_verification_before_finalization() 
     assert isinstance(events[-1], RunCompletedEvent)
     assert sum(isinstance(event, RunStartedEvent) for event in events) == 1
     assert sum(isinstance(event, RunCompletedEvent) for event in events) == 1
-    assert any(isinstance(event, RetrievalEvent) for event in events)
     assert any(isinstance(event, ToolCallEvent) for event in events)
     assert any(isinstance(event, ToolResultEvent) for event in events)
 
@@ -415,7 +364,7 @@ async def test_loop_rejects_conflicting_artifacts_across_tool_results() -> None:
     artifact = _artifact()
     conflicting = artifact.model_copy(update={"name": "different-name.json"})
     loop = _loop(
-        retrieval=_Retrieval(),
+
         agent=_Agent(artifacts=(artifact, conflicting)),
         verification=_Verifier(),
     )
@@ -438,7 +387,7 @@ async def test_shadow_submission_failure_cannot_reverse_a_completed_turn() -> No
             raise RuntimeError("shadow scheduler unavailable")
 
     loop = _loop(
-        retrieval=_Retrieval(),
+
         agent=_Agent(markdown="Runway looks stable."),
         verification=_Verifier(),
         shadow_evaluation_runner=_RejectingShadowRunner(),
@@ -455,10 +404,9 @@ async def test_shadow_submission_failure_cannot_reverse_a_completed_turn() -> No
 
 @pytest.mark.asyncio
 async def test_loop_stream_yields_each_event_then_one_terminal_outcome() -> None:
-    retrieval = _Retrieval()
     agent = _Agent(markdown="你好, 我在。")
     verifier = _Verifier()
-    loop = _loop(retrieval=retrieval, agent=agent, verification=verifier)
+    loop = _loop(agent=agent, verification=verifier)
     request = TurnRequest(
         run_id="run-stream",
         query="你好!",
@@ -480,7 +428,6 @@ async def test_loop_stream_yields_each_event_then_one_terminal_outcome() -> None
         range(4, 4 + len(streamed_events))
     )
     assert isinstance(streamed_events[-1], RunCompletedEvent)
-    assert retrieval.contexts == []
     assert agent.contexts[0].route is TurnRoute.DIRECT
 
 
@@ -488,7 +435,7 @@ async def test_loop_stream_yields_each_event_then_one_terminal_outcome() -> None
 async def test_provider_resolution_failure_returns_one_canonical_terminal() -> None:
     registry = _ProviderRegistry(error=RuntimeError("provider registry exploded"))
     loop = _loop(
-        retrieval=_Retrieval(),
+
         agent=_Agent(),
         verification=_Verifier(),
         provider_registry=registry,
@@ -514,7 +461,6 @@ async def test_provider_resolution_failure_returns_one_canonical_terminal() -> N
 @pytest.mark.parametrize(
     ("stage", "expected_code"),
     (
-        ("retrieval", "RETRIEVAL_FAILED"),
         ("agent", "AGENT_FAILED"),
         ("verification", "VERIFICATION_FAILED"),
     ),
@@ -526,11 +472,10 @@ async def test_service_failure_preserves_event_prefix_and_closes_once(
     async def explode(*_args: object) -> Any:
         raise RuntimeError(f"{stage} exploded")
 
-    retrieval: Any = explode if stage == "retrieval" else _Retrieval()
     agent: Any = explode if stage == "agent" else _Agent()
     verification: Any = explode if stage == "verification" else _Verifier()
     loop = _loop(
-        retrieval=retrieval,
+
         agent=agent,
         verification=verification,
     )
@@ -560,7 +505,7 @@ async def test_cancelling_a_live_turn_returns_retryable_terminal_failure() -> No
     release = asyncio.Event()
     agent = _Agent(markdown="This should not complete.", wait_until=release)
     loop = _loop(
-        retrieval=_Retrieval(),
+
         agent=agent,
         verification=_Verifier(),
     )
@@ -592,6 +537,39 @@ async def test_cancelling_a_live_turn_returns_retryable_terminal_failure() -> No
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("use_timeout", [False, True])
+async def test_caller_cancellation_survives_the_turn_terminal_record(
+    use_timeout: bool,
+) -> None:
+    agent = _Agent(wait_until=asyncio.Event())
+    loop = _loop(agent=agent, verification=_Verifier())
+    request = TurnRequest(
+        run_id="caller-cancelled", query="你好", provider=ProviderName.GLM
+    )
+    deadlines = []
+    continued = []
+
+    async def caller():
+        async with asyncio.timeout(None) as deadline:
+            deadlines.append(deadline)
+            await loop.invoke(request)
+            continued.append(True)
+
+    task = asyncio.create_task(caller())
+    await asyncio.wait_for(agent.entered.wait(), timeout=1)
+    if use_timeout:
+        deadlines[0].reschedule(asyncio.get_running_loop().time())
+    else:
+        task.cancel()
+    with pytest.raises(TimeoutError if use_timeout else asyncio.CancelledError):
+        await task
+    assert not continued
+    terminal = agent.contexts[0].emitter.events[-1]
+    assert isinstance(terminal, RunFailedEvent)
+    assert terminal.error.code == "TURN_CANCELLED"
+
+
+@pytest.mark.asyncio
 async def test_matching_proposal_result_and_answer_anchor_complete() -> None:
     proposal_result = ToolResultRecord(
         call_id="call-proposal",
@@ -604,7 +582,7 @@ async def test_matching_proposal_result_and_answer_anchor_complete() -> None:
         },
     )
     loop = _loop(
-        retrieval=_Retrieval(),
+
         agent=_Agent(
             markdown="Proposal ready.\n\n[proposal:group-1]",
             tool_results=(proposal_result,),
@@ -636,7 +614,7 @@ async def test_missing_proposal_anchor_is_reconciled_and_completes() -> None:
         },
     )
     loop = _loop(
-        retrieval=_Retrieval(),
+
         agent=_Agent(
             markdown="Proposal ready for review.",
             tool_results=(proposal_result,),
@@ -693,7 +671,7 @@ async def test_proposal_anchor_mismatch_is_reconciled_without_hiding_answer(
     tool_results: tuple[ToolResultRecord, ...],
 ) -> None:
     loop = _loop(
-        retrieval=_Retrieval(),
+
         agent=_Agent(markdown=markdown, tool_results=tool_results),
         verification=_Verifier(),
     )
@@ -728,7 +706,7 @@ async def test_data_named_proposal_does_not_create_an_answer_interaction() -> No
         output={"proposal": {"group_id": "data-group"}},
     )
     loop = _loop(
-        retrieval=_Retrieval(),
+
         agent=_Agent(markdown="Analysis complete.", tool_results=(result,)),
         verification=_Verifier(),
     )
@@ -753,10 +731,10 @@ async def test_output_duration_measures_the_whole_turn(
 ) -> None:
     from vestry.runtime.loop import engine
 
-    timestamps = iter((100.0, 100.1, 100.2, 101.25))
+    timestamps = iter((100.0, 101.25))
     monkeypatch.setattr(engine.time, "perf_counter", lambda: next(timestamps))
     loop = _loop(
-        retrieval=_Retrieval(),
+
         agent=_Agent(),
         verification=_Verifier(),
     )
@@ -770,7 +748,7 @@ async def test_output_duration_measures_the_whole_turn(
 
 def test_loop_rejects_an_emitter_owned_by_another_run() -> None:
     loop = _loop(
-        retrieval=_Retrieval(),
+
         agent=_Agent(),
         verification=_Verifier(),
     )

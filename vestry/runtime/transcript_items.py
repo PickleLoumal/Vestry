@@ -255,6 +255,19 @@ def provider_message_content_from_chat_input(
     """Convert admitted Chat input into Responses message content."""
 
     items = list(input_items)
+    if not fallback_text:
+        fallback_text = "\n".join(
+            str(
+                item.get("text")
+                or (
+                    f"@{item['name']}"
+                    if item.get("type") == "mention" and item.get("name")
+                    else ""
+                )
+            )
+            for item in items
+            if item.get("type") in {"text", "mention"}
+        )
     attachments: list[str] = []
     for item in items:
         if item.get("type") not in {"file", "image"}:

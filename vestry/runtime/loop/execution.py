@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from vestry.orchestrator.tool_invocation import validated_discovery_grant
-
 import asyncio
 import json
 import re
@@ -60,6 +58,7 @@ from vestry.orchestrator.tool_display import (
     build_tool_permission_resolved_display,
     build_tool_result_display,
 )
+from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
 from vestry.orchestrator.tool_invocation import reconcile_discovery_grants
 from vestry.orchestrator.tool_outcome import ToolOutcome
 from vestry.orchestrator.tool_policy import (
@@ -73,6 +72,7 @@ from vestry.orchestrator.tool_pool import (
     ToolPoolRequest,
     ToolRegistry,
     compile_tool_execution_snapshot,
+    is_tool_admitted,
     tool_pool_request_from_payload,
     tool_pool_request_payload,
 )
@@ -102,7 +102,6 @@ from vestry.runtime import (
     AssistantMessageEvent,
     AssistantMessageStartedEvent,
     ChatRunEventStore,
-    ContextCompactionEvent,
     ContextWindowUsageEvent,
     EvidenceFrontierUpdatedEvent,
     FinancialMissionUpdatedEvent,
@@ -1852,6 +1851,8 @@ class _AdmittedTurn:
     transcript_store: CompactionTranscriptStore | None
     reporting_context: LedgerReportingContext | None
     admitted_tool_names: tuple[str, ...]
+    goal_source: CurrentTurnEvidenceSource | None
+    developer_context: tuple[dict[str, Any], ...] = ()
 
 
 def _request_tool_pool_for_turn(
@@ -1923,7 +1924,7 @@ class _SourceSnapshotRepository:
     def __init__(
         self,
         *,
-        memory: MemoryService | None,
+        memory: RuntimeStore | None,
         session_id: str | None,
         user_id: str | None,
     ) -> None:
@@ -2648,10 +2649,7 @@ class AgentTurnExecutor:
             )
 
         async def _reporting_context() -> LedgerReportingContext | None:
-            if (
-                context.execution_kind is not TurnExecutionKind.FINANCIAL_MISSION
-                and not query_requires_reporting_currency(context.request.query)
-            ):
+            if context.execution_kind is not TurnExecutionKind.FINANCIAL_MISSION:
                 return None
             return await self._reporting_currency_provider(
                 turn_context.active_ledger_id,
@@ -4419,6 +4417,7 @@ __all__ = [
 
 
 _ADMITTED_TOOL_NAMES_METADATA_KEY = "admitted_tool_names"
+
 
 def _coerce_persisted_admitted_tool_names(
     raw: object,

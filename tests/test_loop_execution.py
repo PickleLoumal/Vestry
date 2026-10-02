@@ -24,7 +24,11 @@ from vestry.orchestrator.tool_pool import (
 )
 from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.loop.event_stream import RunEventEmitter
-from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeCompleted, RuntimeTextDelta
+from vestry.runtime.loop.model_loop import (
+    ModelToolLoop,
+    RuntimeCompleted,
+    RuntimeTextDelta,
+)
 from vestry.runtime.loop.models import (
     AgentOutcome,
     TurnExecutionContext,
@@ -125,7 +129,6 @@ def _execution_context(
     provider_model: str = "glm-test",
     provider_options: dict[str, Any] | None = None,
     extra_metadata: dict[str, Any] | None = None,
-    requires_tool_free_finalization_for_unphased_text: bool = False,
     generation_policy: ProviderGenerationPolicy | None = None,
 ) -> TurnExecutionContext:
     metadata: dict[str, Any] = {
@@ -175,7 +178,7 @@ async def test_automation_prompt_requires_final_publication_after_all_tools(
     monkeypatch.setattr(
         execution,
         "get_settings",
-        lambda: SimpleNamespace(automation_root=tmp_path),
+        lambda: SimpleNamespace(automation_root=tmp_path, financial_missions_enabled=False),
     )
     executor = execution.AgentTurnExecutor(
         tool_registry=_empty_tool_snapshot(automation_id=str(automation_id)),
@@ -215,7 +218,7 @@ async def test_automation_prompt_fails_when_durable_memory_is_unavailable(
     monkeypatch.setattr(
         execution,
         "get_settings",
-        lambda: SimpleNamespace(automation_root=tmp_path),
+        lambda: SimpleNamespace(automation_root=tmp_path, financial_missions_enabled=False),
     )
     monkeypatch.setattr(
         "vestry.automation.memory_store.AutomationMemoryStore.read",
@@ -249,7 +252,7 @@ async def test_terminal_tool_replaces_model_authored_publication_protocol(
     monkeypatch.setattr(
         execution,
         "get_settings",
-        lambda: SimpleNamespace(automation_root=tmp_path),
+        lambda: SimpleNamespace(automation_root=tmp_path, financial_missions_enabled=False),
     )
     executor = execution.AgentTurnExecutor(
         tool_registry=_terminal_tool_snapshot(automation_id=automation_id),
@@ -345,7 +348,7 @@ async def test_direct_route_skips_dynamic_context_and_full_tool_schema(
             ToolRegistry(
                 tool_defs=(
                     ToolDef(
-                        name="expensive_tool",
+                        name="goal_portfolio_read",
                         input_schema={
                             "type": "object",
                             "properties": {},
@@ -359,7 +362,6 @@ async def test_direct_route_skips_dynamic_context_and_full_tool_schema(
         ),
         system_prompt_builder=_unexpected_prompt,
         bookkeeping_schema_provider=_unexpected_dependency,
-        active_goal_provider=_unexpected_dependency,
         memory_service=object(),  # type: ignore[arg-type]
     )
     context = _execution_context(
@@ -384,7 +386,7 @@ async def test_direct_route_skips_dynamic_context_and_full_tool_schema(
 
 
 @pytest.mark.asyncio
-async def test_reporting_currency_dependency_is_conditional_and_injected() -> None:
+async def test_reporting_currency_is_not_inferred_from_user_text() -> None:
     from vestry.runtime.loop import execution
 
     calls: list[tuple[str | None, str | None]] = []
@@ -416,12 +418,9 @@ async def test_reporting_currency_dependency_is_conditional_and_injected() -> No
         turn_context=TurnContextSnapshot.from_turn_request(count_context.request),
     )
 
-    assert money_dependencies.reporting_context == LedgerReportingContext(
-        ledger_id="ledger-1",
-        reporting_currency="HKD",
-    )
+    assert money_dependencies.reporting_context is None
     assert count_dependencies.reporting_context is None
-    assert calls == [(None, "user-1")]
+    assert calls == []
 
 
 @pytest.mark.asyncio
@@ -485,8 +484,6 @@ def test_fresh_chain_fallback_comes_from_resolved_provider_policy() -> None:
         context,
         TurnContextSnapshot.from_turn_request(context.request),
     ) == ("glm-5.1",)
-
-
 
 
 @pytest.mark.asyncio
@@ -733,6 +730,7 @@ async def test_answer_verifier_preserves_explicit_number_when_value_marker_fails
 @pytest.mark.parametrize("route", [TurnRoute.DIRECT, TurnRoute.AGENTIC])
 async def test_executor_runs_real_model_loop_with_provider_stream(route):
     from dataclasses import replace
+
     from tests.support.responses import assistant_message_events
     from vestry.infrastructure.clients.responses_types import ResponseCompleted
     from vestry.runtime.loop.execution import AgentTurnExecutor

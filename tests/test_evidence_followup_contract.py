@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 from tests.test_evidence_projection_contract import _result
-from vestry.attribution.run import AttributionRun
 from vestry.attribution.anchors import value_anchor
 from vestry.attribution.references import (
     ModelEvidenceReferenceIndex,
     model_references_in,
 )
+from vestry.attribution.run import AttributionRun
 from vestry.runtime.chat_run_events import ChatRunEventRecord
 from vestry.runtime.loop.context_assembly import (
     CanonicalChatTranscriptStore,
@@ -151,6 +152,43 @@ def test_followup_restores_answer_citations_and_remaps_tool_refs_by_identity():
         item.evidence_id for item in origin.evidence
     } == evidence_ids_referenced_by_provider_input(target, history)
     assert store.history_messages() == before  # persisted canonical text is untouched
+
+
+def test_followup_rebinds_failed_recipe_without_turning_unknown_ref_into_a_source():
+    store, origin = _store()
+    arguments = {"results": {"values": [{"key": "amount", "derivation": {
+        "expression": "v1 + v999"
+    }}]}, "inputs": ["v1", "v999"]}
+    call = response_item_from_function_call(
+        call_id="calculation", wire_tool_name="analysis_exec",
+        effective_tool_name="analysis_exec", tool_ref="analysis_exec@43",
+        arguments=json.dumps(arguments), run_id=origin.run_id,
+    )
+    output = response_item_from_function_call_output(
+        call_id="calculation", output='{"error":true,"status":"failed"}',
+        run_id=origin.run_id,
+    )
+    records = [
+        *store.records[:3],
+        _record("response_item", call.model_dump(mode="json")),
+        _record("response_item", output.model_dump(mode="json")),
+        *store.records[3:],
+    ]
+    store = CanonicalChatTranscriptStore(records=tuple(
+        replace(record, global_seq=i + 1, seq=i) for i, record in enumerate(records)
+    ))
+    target = _target(origin)
+    history = store.history_messages_for_attribution(target)
+    projected = json.loads(next(
+        item["arguments"] for item in history
+        if item.get("type") == "function_call" and item["call_id"] == "calculation"
+    ))
+    assert projected["results"]["values"][0]["derivation"]["expression"] == (
+        "v2 + unresolved_v999"
+    )
+    assert projected["inputs"] == ["v2", "unresolved_v999"]
+    assert model_references_in(projected) == {"v2"}
+    assert json.loads(call.arguments) == arguments
 
 
 def test_uncited_prior_answer_does_not_erase_tool_evidence_from_followup():

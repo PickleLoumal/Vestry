@@ -9,10 +9,12 @@ from tests.support.model_preferences import EMPTY_MODEL_PREFERENCES_REPOSITORY
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.run import AttributionRun
 from vestry.orchestrator.tool_contract import (
+    ExecutionMode,
     ResourceClaim,
     ToolCatalogSpec,
     ToolDef,
     ToolDisplaySpec,
+    ToolRuntimeSpec,
     ToolSemanticsSpec,
 )
 from vestry.orchestrator.tool_policy import (
@@ -194,22 +196,16 @@ async def test_preparation_failure_uses_same_emitter_terminal() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("route", "expected_plan_count"),
-    [
-        (TurnRoute.DIRECT, 0),
-        (TurnRoute.AGENTIC, 1),
-    ],
+    "route", [TurnRoute.DIRECT, TurnRoute.AGENTIC],
 )
-async def test_titles_cover_all_successful_routes_but_memory_is_agentic_only(
+async def test_titles_cover_successful_routes_without_legacy_memory_jobs(
     route: TurnRoute,
-    expected_plan_count: int,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     coordinator = TurnCoordinator(
         loop=_RouteLoop(route),  # type: ignore[arg-type]
         model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
     )
-    coordinator._memory_extractor = object()  # type: ignore[assignment]
     title_prepare = AsyncMock(return_value=True)
     dispatch = AsyncMock()
     monkeypatch.setattr(
@@ -228,7 +224,7 @@ async def test_titles_cover_all_successful_routes_but_memory_is_agentic_only(
     assert events[-1].event == "run_completed"
     title_prepare.assert_awaited_once()
     dispatch.assert_awaited_once()
-    assert len(dispatch.await_args.kwargs["plans"]) == expected_plan_count
+    assert dispatch.await_args.kwargs["plans"] == ()
 
 
 @pytest.mark.asyncio
@@ -356,6 +352,7 @@ async def test_next_permission_checkpoint_commits_before_publication(
 
     first_def = ToolDef(
         name="first_write",
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
         input_schema={
             "type": "object",
             "properties": {"value": {"type": "integer"}},
@@ -376,6 +373,7 @@ async def test_next_permission_checkpoint_commits_before_publication(
     )
     second_def = ToolDef(
         name="second_write",
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
         input_schema={
             "type": "object",
             "properties": {"value": {"type": "integer"}},

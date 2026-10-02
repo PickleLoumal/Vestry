@@ -14,6 +14,7 @@ from vestry.attribution.contracts import (
     ParagraphBlock,
     TextInline,
 )
+from vestry.orchestrator.tool_outcome import ToolOutcome
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.routers import agents
 from vestry.runtime import (
@@ -216,7 +217,9 @@ def _profile_timezone(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.asyncio
 async def test_turn_coordinator_persists_only_typed_answer_and_attribution() -> None:
-    memory = SimpleNamespace(store_interaction=AsyncMock())
+    memory = SimpleNamespace(
+        register_session=AsyncMock(), store_interaction_history=AsyncMock()
+    )
 
     def _build(
         request: TurnRequest,
@@ -243,6 +246,9 @@ async def test_turn_coordinator_persists_only_typed_answer_and_attribution() -> 
             tool_name="context_preflight",
             status="success",
             summary="Context ready.",
+            outcome=ToolOutcome.succeeded_result(
+                tool_name="context_preflight", output={}
+            ).audit_record(),
             artifacts=(artifact,),
             duration_ms=4,
         )
@@ -277,7 +283,7 @@ async def test_turn_coordinator_persists_only_typed_answer_and_attribution() -> 
         "answer_document",
         "run_completed",
     ]
-    stored = memory.store_interaction.await_args.args[0]
+    stored = memory.store_interaction_history.await_args.args[0]
     assert stored.document is not None
     assert stored.attribution is not None
     assert stored.response_summary == "Your typed answer."
@@ -335,6 +341,9 @@ def test_turn_coordinator_rejects_conflicting_artifacts_before_persistence() -> 
         call_id="call-analysis",
         tool_name="analysis_exec",
         status="success",
+        outcome=ToolOutcome.succeeded_result(
+            tool_name="analysis_exec", output={}
+        ).audit_record(),
         artifacts=(artifact,),
     )
     output = _output(
@@ -350,7 +359,9 @@ def test_turn_coordinator_rejects_conflicting_artifacts_before_persistence() -> 
 
 @pytest.mark.asyncio
 async def test_turn_coordinator_persists_failure_terminal_without_answer() -> None:
-    memory = SimpleNamespace(store_interaction=AsyncMock())
+    memory = SimpleNamespace(
+        register_session=AsyncMock(), store_interaction_history=AsyncMock()
+    )
     loop = _FakeLoop(
         lambda request, emitter: _failed_outcome(
             request,
@@ -379,7 +390,7 @@ async def test_turn_coordinator_persists_failure_terminal_without_answer() -> No
     assert sum(event.event == "run_started" for event in events) == 1
     assert sum(event.event in {"run_completed", "run_failed"} for event in events) == 1
     assert [event.sequence for event in events] == list(range(len(events)))
-    stored = memory.store_interaction.await_args.args[0]
+    stored = memory.store_interaction_history.await_args.args[0]
     assert stored.success is False
     assert stored.document is None
     assert stored.attribution is None

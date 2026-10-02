@@ -22,8 +22,8 @@ from vestry.attribution.contracts import (
     EvidenceDraft,
 )
 from vestry.attribution.run import AttributionRun
-from vestry.infrastructure.rag.memory import MemoryService
-from vestry.infrastructure.rag.models import Interaction
+from vestry.infrastructure.runtime_store.store import RuntimeStore
+from vestry.infrastructure.runtime_store.models import Interaction
 from vestry.runtime import (
     AnswerDocumentEvent,
     ArtifactEvent,
@@ -908,9 +908,7 @@ async def test_completed_interaction_recovery_rehydrates_jsonb_tuple_fields(
             return None
 
     connection = Connection()
-    memory = MemoryService(
-        use_voyage_embeddings=False,
-        use_tiered_memory=False,
+    memory = RuntimeStore(
         default_user_id="user-recovery",
     )
     stored: Interaction | None = None

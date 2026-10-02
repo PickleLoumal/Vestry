@@ -89,7 +89,14 @@ class TurnRun:
             yield event
 
     async def result(self) -> TurnOutcome:
-        return await self._task
+        outcome = await self._task
+        # The turn records cancellation as a terminal outcome. That must not
+        # swallow cancellation of its caller (shutdown, timeout, task group).
+        # Cancelling only this run still returns the recorded outcome.
+        caller = asyncio.current_task()
+        if caller is not None and caller.cancelling():
+            raise asyncio.CancelledError
+        return outcome
 
     def cancel(self) -> None:
         self._task.cancel()

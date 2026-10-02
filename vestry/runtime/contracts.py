@@ -1127,6 +1127,15 @@ class ArtifactEvent(RuntimeEventBase):
 class _FinancialMissionTerminalEvent(RuntimeEventBase):
     """Terminal event that may atomically carry its final Mission Board."""
 
+    attribution_frontier: SkipJsonSchema[AttributionRunSnapshot | None] = Field(
+        default=None,
+        exclude=True,
+        repr=False,
+    )
+    rollout_response_items: SkipJsonSchema[tuple[dict[str, JsonValue], ...]] = Field(
+        default_factory=tuple, exclude=True, repr=False
+    )
+
     financial_mission: FrozenJsonObject | None = None
 
     @field_validator("financial_mission", mode="before")
@@ -1154,14 +1163,6 @@ class RunCompletedEvent(_FinancialMissionTerminalEvent):
 
     event: Literal["run_completed"] = "run_completed"
     output: RunOutput
-    attribution_frontier: SkipJsonSchema[AttributionRunSnapshot | None] = Field(
-        default=None,
-        exclude=True,
-        repr=False,
-    )
-    rollout_response_items: SkipJsonSchema[tuple[dict[str, JsonValue], ...]] = Field(
-        default_factory=tuple, exclude=True, repr=False
-    )
     final_response_identity: FinalResponseIdentity = Field(
         repr=False,
         description=(

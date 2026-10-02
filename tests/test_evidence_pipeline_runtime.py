@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import uuid
 from collections.abc import AsyncGenerator
 from datetime import date
@@ -31,6 +32,7 @@ from tests.support.analysis_runtime import (
 )
 from tests.support.responses import assistant_message_events
 from vestry.agents.guardian import GuardianAgent
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.source_snapshot import (
     ToolResultProofRef,
     ToolResultSnapshot,
@@ -39,8 +41,8 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
     ResponseToolCall,
 )
-from vestry.infrastructure.rag.memory import MemoryService
-from vestry.infrastructure.rag.models import Interaction
+from vestry.infrastructure.runtime_store.models import Interaction
+from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.ledger.repositories.ledger import LedgerReportingContext
 from vestry.orchestrator.prompts.system import build_unified_system_prompt
 from vestry.orchestrator.tool_pool import (
@@ -48,6 +50,8 @@ from vestry.orchestrator.tool_pool import (
     compile_tool_execution_snapshot,
 )
 from vestry.orchestrator.tools.registry import create_tool_registry
+from vestry.prompts.date_header import get_date_header
+from vestry.runtime.chat_protocol import protocol_record_notification
 from vestry.runtime.chat_run_events import (
     ITEM_KIND_ATTRIBUTION_FRONTIER,
     ITEM_KIND_EMITTED_EVENT,
@@ -67,8 +71,6 @@ from vestry.runtime.json_types import thaw_json_value
 from vestry.runtime.loop.engine import VestryLoop
 from vestry.runtime.loop.execution import build_loop_services
 from vestry.runtime.loop.models import (
-    RetrievalOutcome,
-    TurnExecutionContext,
     TurnRequest,
     TurnStatus,
 )
@@ -76,11 +78,6 @@ from vestry.runtime.providers.contracts import (
     ProviderCapabilities,
     ProviderName,
     ResolvedProvider,
-)
-from vestry.runtime.retrieval.types import (
-    RetrievalRequest,
-    RetrievalState,
-    SelectedContext,
 )
 from vestry.runtime.session_actor import SessionActor, TurnStartOp
 
@@ -96,10 +93,10 @@ QUERY = (
     "exact balance figures."
 )
 FINAL_TEXT = (
-    f"For ledger:{LEDGER_ID} on {FIXTURE_AS_OF}, Net Worth is HKD 12,345.67. "
-    f"For ledger:{LEDGER_ID} on {FIXTURE_AS_OF}, Total Assets are HKD 20,000.00. "
-    f"For ledger:{LEDGER_ID} on {FIXTURE_AS_OF}, Total Liabilities are HKD 7,654.33. "
-    f"For ledger:{LEDGER_ID} on {FIXTURE_AS_OF}, Liquid Assets are HKD 5,000.00."
+    f"For ledger:{LEDGER_ID} on {FIXTURE_AS_OF}, Net Worth is 12,345.67 HKD. "
+    f"For ledger:{LEDGER_ID} on {FIXTURE_AS_OF}, Total Assets are 20,000.00 HKD. "
+    f"For ledger:{LEDGER_ID} on {FIXTURE_AS_OF}, Total Liabilities are 7,654.33 HKD. "
+    f"For ledger:{LEDGER_ID} on {FIXTURE_AS_OF}, Liquid Assets are 5,000.00 HKD."
 )
 FINAL_DRAFT = (
     f"For ledger:{LEDGER_ID} on {FIXTURE_AS_OF}, Net Worth is [value:v1]. "
@@ -108,11 +105,11 @@ FINAL_DRAFT = (
     f"For ledger:{LEDGER_ID} on {FIXTURE_AS_OF}, Liquid Assets are [value:v4]."
 )
 DISPLAY_VALUES = {
-    "HKD 12,345.67",
-    "HKD 20,000.00",
-    "HKD 7,654.33",
-    "HKD 5,000.00",
-    "HKD 0.00",
+    "12,345.67 HKD",
+    "20,000.00 HKD",
+    "7,654.33 HKD",
+    "5,000.00 HKD",
+    "0.00 HKD",
 }
 
 
@@ -206,15 +203,23 @@ class _ScriptedResponsesClient:
             for item in kwargs["input"]:
                 if item.get("type") == "function_call_output":
                     collect(json.loads(item["output"]))
-            draft = FINAL_TEXT
+            markers = {}
             for value in DISPLAY_VALUES:
                 matching = [
                     cell
                     for cell in cells
-                    if cell.get("value", cell.get("display_value")) == value
+                    if cell["value_marker"] == value_anchor(cell["ref"], value)
                 ]
                 assert matching, f"Tool projection did not expose {value}"
-                draft = draft.replace(value, matching[0]["value_marker"])
+                markers[value] = matching[0]["value_marker"]
+            # One replacement pass: 0.00 HKD is also a suffix of 20,000.00 HKD.
+            draft = re.sub(
+                "|".join(
+                    re.escape(value) for value in sorted(markers, key=len, reverse=True)
+                ),
+                lambda match: markers[match.group()],
+                FINAL_TEXT,
+            )
             events = [*assistant_message_events(draft), events[-1]]
 
         async def _stream() -> AsyncGenerator[Any, None]:
@@ -304,29 +309,6 @@ class _FailingSnapshotMemorySpy(_SnapshotMemorySpy):
         raise RuntimeError("proof store unavailable")
 
 
-class _EmptyRetrieval:
-    async def __call__(self, context: TurnExecutionContext) -> RetrievalOutcome:
-        request = RetrievalRequest(
-            query={
-                "text": context.request.query,
-                "session_id": context.request.session_id,
-                "user_id": USER_ID,
-            },
-            enabled_sources={
-                "memory": False,
-                "knowledge": False,
-                "success_cases": False,
-                "domain_knowledge": False,
-            },
-        )
-        return RetrievalOutcome(
-            request=request,
-            state=RetrievalState(
-                selected_context=SelectedContext(query=context.request.query),
-            ),
-        )
-
-
 async def _reporting_context(
     _ledger_id: str | None,
     _owner_user_id: str | None,
@@ -362,7 +344,6 @@ def _build_loop(
     )
     return VestryLoop(
         services=build_loop_services(
-            retrieval_service=_EmptyRetrieval(),
             tool_registry=tool_registry,
             system_prompt_builder=build_unified_system_prompt,
             memory_service=memory_service,
@@ -411,7 +392,7 @@ def _assert_pipeline_outcome(
         item for item in client.create_calls[0]["input"] if item.get("role") == "system"
     ]
     assert len(system_messages) == 1
-    assert f"Date: {FIXTURE_AS_OF}" in str(system_messages[0].get("content"))
+    assert get_date_header(FIXTURE_AS_OF) in str(system_messages[0].get("content"))
     assert outcome.output is not None
     assert outcome.output.document.plain_text == FINAL_TEXT
     assert "…" not in outcome.output.document.plain_text
@@ -449,11 +430,20 @@ def _assert_pipeline_outcome(
         "availability",
         "claim_constraints",
         "evidence",
+        "query_scope",
         "summary_text",
         "tool_name",
     }
+    assert model_output["query_scope"] == event_output["query_scope"]
     assert model_output["claim_constraints"]
-    assert {entry["value"] for entry in model_output["evidence"]} == DISPLAY_VALUES
+    assert len(model_output["evidence"]) == len(DISPLAY_VALUES)
+    assert all(
+        any(
+            entry["value_marker"] == value_anchor(entry["ref"], value)
+            for entry in model_output["evidence"]
+        )
+        for value in DISPLAY_VALUES
+    )
 
     verification = next(
         event for event in outcome.events if isinstance(event, VerificationEvent)
@@ -591,7 +581,7 @@ def _database_dsn(dsn: str, database: str) -> str:
 
 
 class _LoopCoordinator:
-    def __init__(self, *, loop: VestryLoop, memory: MemoryService) -> None:
+    def __init__(self, *, loop: VestryLoop, memory: RuntimeStore) -> None:
         self._loop = loop
         self._memory = memory
         self.outcome: Any = None
@@ -665,14 +655,12 @@ async def test_postgres_persists_canonical_events_frontier_and_tool_proof(
 
     database = f"vestry_evidence_pipeline_{uuid.uuid4().hex}"
     admin = await asyncpg.connect(admin_dsn, timeout=5.0)
-    memory: MemoryService | None = None
+    memory: RuntimeStore | None = None
     actor: SessionActor | None = None
     try:
         await admin.execute(f'CREATE DATABASE "{database}" TEMPLATE template0')
-        memory = MemoryService(
+        memory = RuntimeStore(
             dsn=_database_dsn(admin_dsn, database),
-            use_voyage_embeddings=False,
-            use_tiered_memory=False,
         )
         await memory.initialize()
         async with memory._pool.acquire() as conn:  # type: ignore[union-attr]
@@ -853,7 +841,7 @@ async def test_postgres_persists_canonical_events_frontier_and_tool_proof(
                 CALL_ID,
             )
         assert row is not None
-        snapshot = MemoryService._tool_result_snapshot_from_row(row)
+        snapshot = RuntimeStore._tool_result_snapshot_from_row(row)
         proofs = await memory.get_tool_result_snapshots_for_proofs(
             session_id=SESSION_ID,
             proof_refs=(ToolResultProofRef.from_snapshot(snapshot),),

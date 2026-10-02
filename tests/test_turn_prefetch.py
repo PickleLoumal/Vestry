@@ -99,13 +99,14 @@ def _wire_classifier(
     *,
     manifests: list[SkillManifest] | None = None,
     discovery_enabled: bool = True,
+    missions_enabled: bool = False,
 ) -> list[object]:
     from vestry.runtime import model_routing
     from vestry.runtime.loop import prefetch as prefetch_module
     from vestry.runtime.skills import registry as skill_registry_module
 
     resolved_slots: list[object] = []
-    binding = SimpleNamespace(model="classifier-model")
+    binding = SimpleNamespace(model="classifier-model", source="catalog")
 
     def _resolve(slot: object, *, provider_registry: object):
         del provider_registry
@@ -121,7 +122,10 @@ def _wire_classifier(
     monkeypatch.setattr(
         prefetch_module,
         "get_settings",
-        lambda: SimpleNamespace(skill_discovery_enabled=discovery_enabled),
+        lambda: SimpleNamespace(
+            skill_discovery_enabled=discovery_enabled,
+            financial_missions_enabled=missions_enabled,
+        ),
     )
     return resolved_slots
 
@@ -156,13 +160,16 @@ async def test_combined_prefetch_returns_route_and_skills_from_one_request(
     assert plan.execution_kind is TurnExecutionKind.CHAT
     assert plan.recommended_skill_ids == ("inv-stock-eval", "fs-dcf-model")
     assert plan.classifier_used is True
+    assert plan.classifier_error is None
     assert plan.classifier_latency_ms is not None
     assert slots == [ModelSlot.SKILL_DISCOVERY]
     assert len(client.calls) == 1
     request = client.calls[0]
     assert request["stream"] is False
     assert request["temperature"] == 0.0
-    assert request["max_output_tokens"] == 256
+    assert "max_output_tokens" not in request
+    assert request["text"]["format"]["type"] == "json_schema"
+    assert request["text"]["format"]["schema"]["required"] == ["route", "skills"]
     system_prompt = request["input"][0]["content"]
     assert '"skills":["skill-id"],"route":"agentic"' in system_prompt
     user_prompt = request["input"][1]["content"]
@@ -241,6 +248,9 @@ async def test_invalid_or_failed_classifier_fails_closed_to_agentic(
     assert plan.recommended_skill_ids == ()
     assert plan.classifier_used is True
     assert len(client.calls) == 1
+    assert plan.classifier_error == (
+        type(error).__name__ if error is not None else "JSONDecodeError"
+    )
 
 
 @pytest.mark.asyncio
@@ -268,6 +278,7 @@ async def test_disabled_classifier_fails_closed_without_provider_request(
     assert plan.execution_kind is TurnExecutionKind.CHAT
     assert plan.recommended_skill_ids == ()
     assert client.calls == []
+    assert plan.classifier_error == "ProviderUnavailable"
 
 
 @pytest.mark.asyncio
@@ -325,7 +336,7 @@ async def test_narrow_greeting_is_direct_without_model_request(
 
 
 @pytest.mark.asyncio
-async def test_onboarding_always_stays_agentic_without_model_request(
+async def test_retired_conversational_onboarding_flag_does_not_override_chat_admission(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = _FakeClassifierClient({"route": "direct", "skills": []})
@@ -340,7 +351,7 @@ async def test_onboarding_always_stays_agentic_without_model_request(
     plan = await prefetch.collect()
     await prefetch.close()
 
-    assert plan.route is TurnRoute.AGENTIC
+    assert plan.route is TurnRoute.DIRECT
     assert plan.recommended_skill_ids == ()
     assert slots == []
     assert client.calls == []
@@ -429,6 +440,7 @@ async def test_collect_timeout_cancels_owned_classifier_task(
     assert plan.classifier_used is True
     assert client.started.is_set()
     assert client.cancelled.is_set()
+    assert plan.classifier_error == "TimeoutError"
     await prefetch.close()
 
 
@@ -439,7 +451,7 @@ async def test_explicit_financial_mission_mode_bypasses_classifier(
     client = _FakeClassifierClient(
         {"route": "agentic", "skills": [], "execution_kind": "chat"}
     )
-    slots = _wire_classifier(monkeypatch, client)
+    slots = _wire_classifier(monkeypatch, client, missions_enabled=True)
 
     prefetch = TurnPrefetch.start(
         request=_request(
@@ -479,3 +491,20 @@ async def test_close_cancels_owned_task_and_rejects_future_collect(
     assert client.cancelled.is_set()
     with pytest.raises(RuntimeError, match="closed"):
         await prefetch.collect()
+
+
+@pytest.mark.asyncio
+async def test_disabled_mission_preserves_skill_preparation(monkeypatch):
+    client = _FakeClassifierClient({"route": "agentic", "skills": ["cashflow"]})
+    _wire_classifier(monkeypatch, client, manifests=[_manifest("cashflow")])
+    prefetch = TurnPrefetch.start(
+        request=_request(
+            "Analyse the ledger", metadata={"financial_mission_mode": "required"}
+        ),
+        provider_registry=object(),
+    )
+    plan = await prefetch.collect()
+    await prefetch.close()
+    assert plan.execution_kind is TurnExecutionKind.CHAT
+    assert plan.recommended_skill_ids == ("cashflow",)
+    assert plan.classifier_used

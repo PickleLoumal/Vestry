@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import time
 from collections import deque
 from collections.abc import AsyncGenerator, Awaitable, Callable
@@ -29,6 +30,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 from uuid import uuid4
 
+from vestry.attribution.contracts import AttributionRunSnapshot
 from vestry.automation.session_identity import is_automation_attempt_run_id
 from vestry.ledger.business_date import actor_timezone_scope
 from vestry.ledger.tenancy import ledger_owner_scope
@@ -46,6 +48,7 @@ from vestry.runtime.chat_run_events import (
 )
 from vestry.runtime.chat_turn_control import (
     TURN_ABORTED_CONTEXT_MARKER,
+    TURN_FAILED_CONTEXT_MARKER,
     ChatTerminalCommitParticipant,
     ChatTurn,
     ChatTurnControl,
@@ -53,6 +56,7 @@ from vestry.runtime.chat_turn_control import (
     InMemoryChatTurnControl,
     PostgresChatTurnControl,
     new_turn_id,
+    unfinished_turn_response_items,
 )
 from vestry.runtime.contracts import (
     AssistantMessageDeltaEvent,
@@ -1755,33 +1759,50 @@ class SessionActor:
                 input_items=input_items,
                 events=events,
             )
-        elif isinstance(terminal, RunInterruptedEvent):
+        else:
             provider_visible_query = await self._provider_visible_query(
                 run_id=run_id,
                 fallback=query,
                 events=events,
             )
-            items = [
-                *(
-                    [
-                        response_item_from_message(
-                            role="user",
-                            content=provider_message_content_from_chat_input(
-                                input_items,
-                                fallback_text=provider_visible_query,
-                            ),
-                            run_id=run_id,
-                        )
-                    ]
-                    if provider_visible_query.strip()
-                    else []
-                ),
-                response_item_from_message(
-                    role="user",
-                    content=TURN_ABORTED_CONTEXT_MARKER,
+            try:
+                checkpoint = await self._intent_store.read_checkpoint(
+                    user_id=self.owner_user_id,
+                    session_id=self.session_id,
                     run_id=run_id,
+                )
+            except DurableIntentCorruption as exc:
+                # Corrupt recovery state must never be executed or prevent the
+                # truthful terminal and committed user inputs from being saved.
+                logger.error(
+                    "terminal_checkpoint_invalid", run_id=run_id, error=str(exc)
+                )
+                checkpoint = None
+            internal_items = list(terminal.rollout_response_items)
+            frontier = terminal.attribution_frontier
+            if checkpoint is not None and checkpoint.loop_state is not None:
+                internal_items = list(checkpoint.loop_state.response_items)
+                if checkpoint.attribution_snapshot is not None:
+                    frontier = AttributionRunSnapshot.model_validate_json(
+                        json.dumps(thaw_json_object(checkpoint.attribution_snapshot))
+                    )
+            terminal = terminal.model_copy(update={"attribution_frontier": frontier})
+            items = unfinished_turn_response_items(
+                run_id=run_id,
+                query=provider_visible_query,
+                input_items=input_items,
+                committed_inputs=await self._turn_control.committed_inputs(
+                    user_id=self.owner_user_id,
+                    thread_id=self.session_id,
+                    turn_id=run_id,
                 ),
-            ]
+                rollout=internal_items,
+                marker=(
+                    TURN_ABORTED_CONTEXT_MARKER
+                    if isinstance(terminal, RunInterruptedEvent)
+                    else TURN_FAILED_CONTEXT_MARKER
+                ),
+            )
         records = await self._turn_control.commit_terminal(
             turn_id=run_id,
             thread_id=self.session_id,
@@ -1881,6 +1902,8 @@ class SessionActor:
                 and target is not None
                 and not target.done()
             ):
+                if target.cancelling():
+                    return
                 # Financial writes own the cancellation safe point. The
                 # heartbeat observes the durable latch and cancels only after
                 # the current write frontier has committed.

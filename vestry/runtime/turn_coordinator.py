@@ -1002,7 +1002,11 @@ class TurnCoordinator:
                         user_id=actor,
                         session_id=session_id,
                         run_id=request.run_id,
-                        terminal_event="run_completed",
+                        terminal_event=(
+                            "run_completed"
+                            if final_result.status is TurnStatus.COMPLETED
+                            else "run_failed"
+                        ),
                         plans=post_terminal_jobs,
                     )
             else:
@@ -1131,10 +1135,14 @@ class TurnCoordinator:
         emitter = RunEventEmitter(run_id=run_id, start_sequence=_sequence_start)
         prepared_outputs = [dict(output) for output in pending.prepared_outputs]
 
-        restored_tool_runtime_state = await self._restore_tool_runtime_state(
-            session_id,
-            user_id=data_user_id,
+        restored_tool_runtime_state = (pending.runtime_metadata or {}).get(
+            "tool_runtime_state"
         )
+        if not isinstance(restored_tool_runtime_state, dict):
+            restored_tool_runtime_state = await self._restore_tool_runtime_state(
+                session_id,
+                user_id=data_user_id,
+            )
         tool_runtime_state = ToolRuntimeState.from_dict(restored_tool_runtime_state)
         resume_metadata = {
             **(pending.runtime_metadata or {}),

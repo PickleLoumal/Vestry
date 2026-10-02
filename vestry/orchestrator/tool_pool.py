@@ -115,6 +115,11 @@ class ToolRegistry:
         repr=False,
         compare=False,
     )
+    _discovery_catalog_revision: str = field(
+        init=False,
+        repr=False,
+        compare=False,
+    )
 
     def __post_init__(self) -> None:
         frozen_tool_defs = tuple(
@@ -146,7 +151,23 @@ class ToolRegistry:
                 by_name[alias] = tool_def
         object.__setattr__(self, "_by_name", MappingProxyType(by_name))
         object.__setattr__(self, "_by_ref", MappingProxyType(by_ref))
-        object.__setattr__(self, "_catalog_revision", _catalog_revision(self.tool_defs))
+        revision = _catalog_revision(self.tool_defs)
+        object.__setattr__(self, "_catalog_revision", revision)
+        discovery_defs = tuple(
+            tool_def
+            for tool_def in self.tool_defs
+            if tool_def.name not in _SEARCH_PROTOCOL_TOOL_NAMES
+        )
+        # Both identities belong to this immutable registry. Recomputing a
+        # digest after a handler updates a captured cache or execution log
+        # would invalidate discoveries without any catalog change.
+        object.__setattr__(
+            self,
+            "_discovery_catalog_revision",
+            _catalog_revision(discovery_defs)
+            if len(discovery_defs) != len(self.tool_defs)
+            else revision,
+        )
 
     def get(self, name: str) -> ToolDef | None:
         return self._by_name.get(name)
@@ -161,15 +182,7 @@ class ToolRegistry:
     @property
     def discovery_catalog_revision(self) -> str:
         """Catalog revision minted by tool_search, excluding protocol tools."""
-
-        discovery_tool_defs = tuple(
-            tool_def
-            for tool_def in self.tool_defs
-            if tool_def.name not in _SEARCH_PROTOCOL_TOOL_NAMES
-        )
-        if len(discovery_tool_defs) == len(self.tool_defs):
-            return self._catalog_revision
-        return _catalog_revision(discovery_tool_defs)
+        return self._discovery_catalog_revision
 
 
 class ToolContractCompilationError(ValueError):
@@ -322,16 +335,22 @@ def is_tool_admitted(
     if tool_def.is_native and not request.allow_native_tools:
         return False
 
+    # Background prompt research uses the canonical discovery/execution path,
+    # but cannot ask questions, request permission, or mutate business state.
+    # Apply this before discovery allowlists so use_tool cannot bypass it.
+    if request.mode == "chat_suggestions" and (
+        tool_def.execution_mode is ExecutionMode.EXTERNAL_WRITE
+        or not tool_def.is_read_only
+        or tool_def.semantics.requires_user_interaction
+        or tool_def.display.interaction_kind != "none"
+    ):
+        return False
+
     explicitly_enabled = _matches_requested_name(tool_def, request.enabled_tool_names)
     is_automation = request.mode == "automation" or request.automation_id is not None
-    is_explicit_allowlist_mode = (
-        is_automation or request.mode == "financial_mission_planning"
-    )
-    # Chat preserves the historical "empty means the default catalog" behavior.
-    # Automation and the opening Mission planning phase execute from a frozen
-    # capability allowlist. Once the Mission is attached, the same turn
-    # recompiles to the normal Chat catalog plus its snapshot reader.
-    if is_explicit_allowlist_mode and not explicitly_enabled:
+    # Only scheduled Automations have a frozen tool allowlist. Mission planning
+    # uses the same analysis catalog as its owning Chat turn.
+    if is_automation and not explicitly_enabled:
         return False
 
     if (
@@ -515,13 +534,7 @@ def _validate_execution_contract(tool_def: ToolDef) -> None:
             )
         _validate_bounded_input_schema(tool_def, mutable_schema)
 
-    has_output_schema = tool_def.results.output_schema is not None
     has_output_validator = tool_def.results.validate_output is not None
-    if has_output_schema != has_output_validator:
-        raise _contract_error(
-            tool_def,
-            "output_schema and validate_output must be declared together",
-        )
     if tool_def.results.output_schema is not None:
         output_schema = thaw_json_value(tool_def.results.output_schema)
         if not isinstance(output_schema, dict):

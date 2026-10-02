@@ -19,10 +19,18 @@ from dataclasses import dataclass, field, replace
 from typing import Any, Literal, cast
 
 import httpx
+import sentry_sdk
+from sentry_sdk.tracing import Span
 
 from vestry.attribution.anchors import BLOCK_ANCHOR_SEPARATOR
 from vestry.attribution.contracts import AttributionRunSnapshot
-from vestry.attribution.references import MODEL_EVIDENCE_REFERENCE_RE
+from vestry.attribution.references import (
+    MODEL_EVIDENCE_REFERENCE_RE,
+    ModelEvidenceReferenceIndex,
+    model_evidence_cell,
+    model_references_in,
+    rebind_model_references,
+)
 from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDelta,
     ResponseAssistantMessageDone,
@@ -179,9 +187,90 @@ def _provider_input_items(value: Any) -> list[dict[str, Any]]:
     return [{"role": "user", "content": str(value)}]
 
 
+def _semantic_frontier_value(
+    value: Any, snapshot: AttributionRunSnapshot | None
+) -> Any:
+    """Compare business observations, independently of proof hashes and vN aliases.
+
+    Only canonical evidence cells may discard their redundant presentation. Raw
+    tool output, unknown refs, source revisions, periods, entities and quote
+    timestamps keep their meaning. Integrity fingerprints are never changed.
+    """
+    index = ModelEvidenceReferenceIndex.from_snapshot(snapshot) if snapshot else None
+    evidence = index.evidence_by_reference if index else {}
+    identities = {}
+    for ref, item in evidence.items():
+        raw = item.model_dump(mode="json")
+        semantic = {
+            key: raw[key]
+            for key in (
+                "tool_name",
+                "source",
+                "kind",
+                "label",
+                "quantity",
+                "literal",
+                "source_revision",
+                "locator",
+                "confidence",
+                "source_authority",
+                "metadata",
+            )
+        }
+        if item.source in {"market", "web", "user"}:
+            semantic["captured_at"] = raw["captured_at"]
+        identities[ref] = (
+            "evidence:"
+            + hashlib.sha256(
+                json.dumps(
+                    semantic,
+                    sort_keys=True,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                ).encode()
+            ).hexdigest()
+        )
+
+    def normalize(current: Any) -> Any:
+        if isinstance(current, Mapping):
+            ref = current.get("ref")
+            if isinstance(ref, str) and ref in evidence:
+                cell = model_evidence_cell(ref, evidence[ref].model_dump(mode="json"))
+                if all(
+                    current[key] == expected
+                    for key, expected in cell.items()
+                    if key in current
+                ):
+                    return {
+                        "evidence": identities[ref],
+                        **{
+                            key: normalize(item)
+                            for key, item in current.items()
+                            if key not in cell
+                        },
+                    }
+            return {key: normalize(item) for key, item in current.items()}
+        if isinstance(current, (list, tuple)):
+            return [normalize(item) for item in current]
+        if isinstance(current, str) and current.lstrip().startswith(("{", "[")):
+            try:
+                return normalize(json.loads(current))
+            except json.JSONDecodeError:
+                pass
+        return current
+
+    normalized = normalize(value)
+    refs = model_references_in(normalized)
+    return rebind_model_references(
+        normalized, {ref: identities.get(ref, ref) for ref in refs}
+    )
+
+
 def _tool_frontier_fingerprint(
     calls: Sequence[BufferedToolCall],
     outputs: Sequence[Mapping[str, Any]],
+    *,
+    snapshot: AttributionRunSnapshot | None = None,
 ) -> str:
     """Hash semantic tool work while excluding provider-generated identities."""
 
@@ -203,18 +292,26 @@ def _tool_frontier_fingerprint(
         recovery = recovery if isinstance(recovery, dict) else {}
         rejected_inputs[str(output.get("call_id"))] = {
             "error_code": payload["error_code"],
-            "code": recovery.get("code"),
+            "code": (
+                "invalid_arguments"
+                if recovery.get("code")
+                in {"invalid_arguments_json", "invalid_arguments_envelope"}
+                else recovery.get("code")
+            ),
             "validation_path": recovery.get("validation_path"),
             "validation_keyword": recovery.get("validation_keyword"),
         }
     semantic_outputs = [
         rejected_inputs[str(output.get("call_id"))]
         if str(output.get("call_id")) in rejected_inputs
-        else {
-            key: value
-            for key, value in output.items()
-            if key not in _VOLATILE_FRONTIER_OUTPUT_FIELDS
-        }
+        else _semantic_frontier_value(
+            {
+                key: value
+                for key, value in output.items()
+                if key not in _VOLATILE_FRONTIER_OUTPUT_FIELDS
+            },
+            snapshot,
+        )
         for output in outputs
     ]
     return hashlib.sha256(
@@ -226,7 +323,10 @@ def _tool_frontier_fingerprint(
                         # Rephrasing prose or moving a JSON syntax error does
                         # not repair the same invalid field. Successful work
                         # still fingerprints its actual arguments and results.
-                        "arguments": rejected_inputs.get(call.call_id, call.arguments),
+                        "arguments": rejected_inputs.get(
+                            call.call_id,
+                            _semantic_frontier_value(call.arguments, snapshot),
+                        ),
                     }
                     for call in calls
                 ],
@@ -683,6 +783,8 @@ def _response_terminal_disposition(
     finish_status = _reasoning_finish_status(completed.finish_reason)
     if finish_status == "error":
         return "error"
+    if finish_status == "truncated":
+        return "incomplete"
     return completed.terminal_status
 
 
@@ -3403,6 +3505,9 @@ class ModelToolLoop:
                 _record_visible_evidence(prepared_output_items)
                 prepared_outputs = tuple(prepared_output_items)
                 pending_runtime_metadata = dict(turn_runtime_metadata)
+                pending_runtime_metadata["tool_runtime_state"] = (
+                    self._tool_runtime_state.to_dict()
+                )
                 request = self._execution_snapshot.request
                 if request.automation_id is not None:
                     pending_runtime_metadata["automation_id"] = request.automation_id
@@ -3614,6 +3719,11 @@ class ModelToolLoop:
                 frontier_fingerprint = _tool_frontier_fingerprint(
                     buffered_tool_calls,
                     pending_tool_outputs,
+                    snapshot=(
+                        self._attribution_snapshot_provider()
+                        if self._attribution_snapshot_provider
+                        else None
+                    ),
                 )
                 if frontier_fingerprint == last_frontier_fingerprint:
                     repeated_frontier_count += 1

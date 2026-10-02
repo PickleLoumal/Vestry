@@ -45,6 +45,7 @@ from vestry.runtime.durable_intent import (
     DurableIntentState,
     IntentContractSnapshot,
     IntentFrontierCheckpoint,
+    NullDurableIntentCheckpointStore,
 )
 from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.loop_state import ResponsesLoopState
@@ -129,6 +130,12 @@ async def test_aborted_turn_emits_usage_already_acknowledged_by_provider() -> No
             {
                 "type": "message",
                 "role": "user",
+                "content": "Original question",
+                "run_id": run_id,
+            },
+            {
+                "type": "message",
+                "role": "user",
                 "content": (
                     "<turn_aborted>\n"
                     "The user interrupted the previous turn on purpose. Any "
@@ -138,7 +145,7 @@ async def test_aborted_turn_emits_usage_already_acknowledged_by_provider() -> No
                     "</turn_aborted>"
                 ),
                 "run_id": run_id,
-            }
+            },
         ]
     finally:
         run_usage_registry.discard(run_id)
@@ -284,7 +291,7 @@ async def _run_admitted_turn(actor: SessionActor, op: TurnStartOp) -> None:
     await actor._run_turn(replace(op, runtime_metadata=runtime_metadata))
 
 
-class _ControlIntentFence:
+class _ControlIntentFence(NullDurableIntentCheckpointStore):
     async def admit(self, *_args: Any, **_kwargs: Any) -> bool:
         return True
 
@@ -663,7 +670,7 @@ class _FakeContinuationCoordinator:
             self.active_continuations -= 1
 
 
-class _FakeContinuationIntentStore:
+class _FakeContinuationIntentStore(NullDurableIntentCheckpointStore):
     def __init__(self) -> None:
         self.completed: list[tuple[str, str | None]] = []
         self.released: list[tuple[str, str]] = []
@@ -1019,7 +1026,7 @@ async def test_turn_setup_failure_is_a_request_error_without_a_phantom_run(
 async def test_durable_admission_pins_business_date_before_execution(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    class _IntentStore:
+    class _IntentStore(NullDurableIntentCheckpointStore):
         def __init__(self) -> None:
             self.admitted: list[IntentFrontierCheckpoint] = []
 
@@ -1125,7 +1132,7 @@ async def test_loop_failure_retires_the_durable_intent_checkpoint() -> None:
                 ),
             )
 
-    class _IntentStore:
+    class _IntentStore(NullDurableIntentCheckpointStore):
         def __init__(self) -> None:
             self.abandoned: list[tuple[str, str | None]] = []
 
@@ -1968,6 +1975,7 @@ async def test_financial_mission_forwards_exact_turn_model_to_coordinator() -> N
             provider_options={"thinking": True, "reasoning_effort": "high"},
             runtime_metadata={
                 "financial_mission_mode": "required",
+                "financial_mission_source_id": "fastest-rising-categories",
                 "model_profile_id": ("deepseek-v4-flash-vision-exp-effort-high"),
             },
         ),
@@ -1982,14 +1990,13 @@ async def test_financial_mission_forwards_exact_turn_model_to_coordinator() -> N
     assert coordinator.calls[0]["_runtime_metadata"]["financial_mission_mode"] == (
         "required"
     )
-    assert coordinator.calls[0]["_runtime_metadata"][
-        "financial_mission_source_id"
-    ] == "fastest-rising-categories"
     assert (
-        coordinator.calls[0]["_runtime_metadata"][
-            "financial_mission_expected_nodes"
-        ]
-        == 2
+        coordinator.calls[0]["_runtime_metadata"]["financial_mission_source_id"]
+        == "fastest-rising-categories"
+    )
+    assert (
+        "financial_mission_expected_nodes"
+        not in coordinator.calls[0]["_runtime_metadata"]
     )
 
 
@@ -2539,6 +2546,7 @@ async def test_reconcile_repairs_terminal_after_commit_delivery_gap() -> None:
     assert [record.record_kind for record in protocol_records] == [
         "error",
         "turn_completed",
+        "context_marker",
     ]
 
 
@@ -2592,7 +2600,7 @@ async def test_reconcile_resumes_a_committed_intent_frontier(
                 "output": '{"ok":true}',
             }
         ],
-        attribution_snapshot={},
+        attribution_snapshot={"run_id": run_id, "session_id": session_id},
         contract_snapshot=IntentContractSnapshot.create(
             system_prompt="system",
             active_user_request="继续完成本月异常支出分析",
@@ -2602,7 +2610,7 @@ async def test_reconcile_resumes_a_committed_intent_frontier(
         ),
     )
 
-    class _IntentStore:
+    class _IntentStore(NullDurableIntentCheckpointStore):
         def __init__(self) -> None:
             self.completed: list[tuple[str, str | None]] = []
 
@@ -3101,6 +3109,9 @@ async def test_shutdown_preserves_permission_only_with_durable_intent(
         "run_started",
         "tool_permission_request",
     ]
+    if not has_checkpoint:
+        expected.append("run_interrupted")
+    assert [event.event for event in persisted_events] == expected
 
 
 @pytest.mark.asyncio

@@ -114,6 +114,10 @@ def _turn_context():
 async def test_financial_mission_board_update_uses_same_turn_accepted_binding(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from vestry.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "financial_missions_enabled", True)
+
     from vestry.orchestrator.mission_tool_names import (
         FINANCIAL_MISSION_MANAGE_TOOL_NAME,
         FINANCIAL_MISSION_QUERY_TOOL_NAME,

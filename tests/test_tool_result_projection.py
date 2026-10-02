@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from vestry.attribution.anchors import value_anchor
-
 import json
 from datetime import date
 from decimal import Decimal
@@ -14,6 +12,7 @@ from tests.support.analysis_runtime import (
     CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
     construction_only_proposal_service,
 )
+from vestry.attribution.anchors import value_anchor
 from vestry.orchestrator.tool_contract import ToolDef, ToolResultSpec
 from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
 from vestry.orchestrator.tool_result_store import (
@@ -129,6 +128,11 @@ def test_project_model_output_evidence_only_drops_bare_numbers() -> None:
         "summary_text": "Liquidity coverage is healthy.",
         "availability": "available",
         "claim_constraints": ["This result is one point-in-time balance observation."],
+        "query_scope": {
+            "as_of": "2026-08-31",
+            "reporting_currency": "HKD",
+            "arguments": {"min_amount": 100, "max_amount": 5000},
+        },
         "report": {
             "metrics": {
                 "net_worth": {
@@ -167,15 +171,13 @@ def test_project_model_output_evidence_only_drops_bare_numbers() -> None:
         "summary_text",
         "availability",
         "claim_constraints",
+        "query_scope",
         "evidence",
     }
     assert "report" not in result
     assert result["evidence"] == [
         {
             "ref": "v1",
-            "value": "HKD 163,850",
-            "citation_marker": "[cite:v1]",
-            "formula_ref": "v1",
             "value_marker": "[HKD 163,850](value:v1)",
             "formula_value": "163850",
             "dimension": "currency",
@@ -244,9 +246,9 @@ def test_evidence_catalog_preserves_matcher_scope_facets() -> None:
     assert "measure=gross_inflow" in catalog
     assert "aggregation=monthly" in catalog
     assert "scenario=forecast" in catalog
-    assert "](value:v1)" in catalog
-    assert "Textless [value:vN] slots are invalid" in catalog
-    assert "Keep the label exactly as supplied, including units" in catalog
+    assert "[GBP 2,046.58](value:v1)" in catalog
+    assert "copy the value_marker" in catalog
+    assert "without also typing its number or unit" in catalog
     assert "Use prose or a real Markdown table" in catalog
 
 
@@ -512,7 +514,7 @@ def test_financial_runtime_tools_do_not_persist_results() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_deep_scan_emits_composite_metrics_without_duplicating_balance_facts() -> None:
+def test_deep_scan_keeps_composite_metrics_and_source_balance_facts() -> None:
     from vestry.orchestrator.tools.evidence import _attach_evidence
 
     payload = {
@@ -546,7 +548,12 @@ def test_deep_scan_emits_composite_metrics_without_duplicating_balance_facts() -
     labels = {item.get("label") for item in enriched.get("evidence", [])}
     assert "Zero-Income Emergency Coverage (3-mo)" in labels
     assert "Net-Burn Runway (3-mo)" in labels
-    assert "Liquid Assets" not in labels
+    assert {"Liquid Assets", "Net Worth", "Total Assets", "Total Liabilities"} <= labels
+    balance = [e for e in enriched["evidence"] if e["label"] == "Liquid Assets"]
+    assert len(balance) == 1
+    assert balance[0]["locator"] == (
+        "report.metrics.net_worth.financial_structure.liquid_assets"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -826,6 +833,12 @@ async def test_budget_plan_handler_preserves_meaning_through_compact_projection(
     }
     assert prepared.model_output["scope"]["source_revision"] == "revision-test"
     assert prepared.model_output["totals"]["budget"]["ref"].startswith("v")
+    budget = prepared.model_output["totals"]["budget"]
+    assert budget["per_unit"] == "month"
+    assert "HKD/month" in budget["value_marker"]
+    category = prepared.model_output["categories"][0]["metrics"]["budget"]
+    assert category["per_unit"] == "month"
+    assert "planned_monthly_spending" not in prepared.model_output["totals"]
     assert prepared.model_output["categories"] == [
         {
             "category_id": "cat-shopping",
@@ -1179,7 +1192,11 @@ def test_market_evidence_only_has_no_bare_numbers_outside_facts(tool_name: str) 
 
     projected = project_model_output(enriched, "evidence_only")
     assert set(projected.keys()) <= {
-        "tool_name", "summary_text", "evidence", "retrieved_at", "source_issues"
+        "tool_name",
+        "summary_text",
+        "evidence",
+        "retrieved_at",
+        "source_issues",
     }
 
     # Retrieval metadata is not an unbound financial quantity. In particular,
@@ -1273,12 +1290,15 @@ def test_merchant_spending_projection_uses_canonical_aggregates_and_value_refs()
             "merchants": [merchant, second_merchant],
         },
     )
-    projected = project_merchant_spending_summary_for_model(
-        _materialize_model_evidence(
-            tool_name="ledger_merchant_spending_summary",
-            output=attached,
-        )
+    materialized = _materialize_model_evidence(
+        tool_name="ledger_merchant_spending_summary",
+        output=attached,
     )
+    source_values = {
+        entry["model_ref"]: entry["item"]["display_value"]
+        for entry in materialized["evidence"]
+    }
+    projected = project_merchant_spending_summary_for_model(materialized)
 
     item = projected["merchants"][0]
     for cell in (
@@ -1289,15 +1309,21 @@ def test_merchant_spending_projection_uses_canonical_aggregates_and_value_refs()
         projected["returned_merchant_count"],
         projected["excluded_unidentified_count"],
     ):
-        assert cell["value_marker"] == value_anchor(cell["ref"], cell["value"])
+        assert cell["value_marker"] == value_anchor(
+            cell["ref"], source_values[cell["ref"]]
+        )
+        assert "value" not in cell
+        assert "formula_value" in cell
     assert item["first_transaction_date"]["citation_marker"].startswith("[cite:v")
     assert item["last_transaction_date"]["citation_marker"].startswith("[cite:v")
     assert projected["currency_totals"][0]["amount"]["value_marker"] == value_anchor(
         projected["currency_totals"][0]["amount"]["ref"],
-        projected["currency_totals"][0]["amount"]["value"],
+        source_values[projected["currency_totals"][0]["amount"]["ref"]],
     )
     assert projected["next_cursor"] == "cursor-next"
     second = projected["merchants"][1]
     assert second["merchant_key"] == "corner tea"
     for cell in (second["rank"], second["total_amount"]):
-        assert cell["value_marker"] == value_anchor(cell["ref"], cell["value"])
+        assert cell["value_marker"] == value_anchor(
+            cell["ref"], source_values[cell["ref"]]
+        )

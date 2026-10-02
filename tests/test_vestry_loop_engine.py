@@ -7,15 +7,14 @@ import pytest
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.run import AttributionRun
 from vestry.runtime.contracts import (
-    RetrievalEvent,
     RunCompletedEvent,
     RunStartedEvent,
+    WorkActivityEvent,
 )
 from vestry.runtime.loop.engine import VestryLoop
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.models import (
     AgentOutcome,
-    RetrievalOutcome,
     TurnExecutionContext,
     TurnRequest,
     TurnRoute,
@@ -27,11 +26,6 @@ from vestry.runtime.providers.contracts import (
     ProviderCapabilities,
     ProviderName,
     ResolvedProvider,
-)
-from vestry.runtime.retrieval.types import (
-    RetrievalRequest,
-    RetrievalState,
-    SelectedContext,
 )
 
 
@@ -80,25 +74,6 @@ def _answer(run_id: str):
     )
 
 
-class _Retrieval:
-    def __init__(self) -> None:
-        self.calls = 0
-
-    async def __call__(self, context: TurnExecutionContext) -> RetrievalOutcome:
-        self.calls += 1
-        request = RetrievalRequest(
-            query={"text": context.request.query, "session_id": "session-1"},
-            enabled_sources={
-                "memory": False,
-                "knowledge": False,
-                "success_cases": False,
-                "domain_knowledge": False,
-            },
-        )
-        state = RetrievalState(
-            selected_context=SelectedContext(query=context.request.query),
-        )
-        return RetrievalOutcome(request=request, state=state)
 
 
 class _Agent:
@@ -143,23 +118,22 @@ class _Verifier:
         )
 
 
-def _loop(run_id: str) -> tuple[VestryLoop, _Retrieval, _Agent]:
-    retrieval = _Retrieval()
+def _loop(run_id: str) -> tuple[VestryLoop, _Agent]:
     agent = _Agent(run_id)
     loop = VestryLoop(
         services=VestryLoopServices(
-            retrieval=retrieval,
+
             agent=agent,
             verification=_Verifier(agent),
         ),
         provider_registry=_ProviderRegistry(),  # type: ignore[arg-type]
     )
-    return loop, retrieval, agent
+    return loop, agent
 
 
 @pytest.mark.asyncio
-async def test_direct_route_skips_retrieval_with_one_event_owner() -> None:
-    loop, retrieval, agent = _loop("run-direct")
+async def test_direct_route_has_one_event_owner() -> None:
+    loop, agent = _loop("run-direct")
 
     outcome = await loop.invoke(
         TurnRequest(
@@ -170,19 +144,25 @@ async def test_direct_route_skips_retrieval_with_one_event_owner() -> None:
         )
     )
 
-    assert retrieval.calls == 0
     assert agent.routes == [TurnRoute.DIRECT]
     assert [event.sequence for event in outcome.events] == list(
         range(len(outcome.events))
     )
     assert sum(isinstance(event, RunStartedEvent) for event in outcome.events) == 1
     assert sum(isinstance(event, RunCompletedEvent) for event in outcome.events) == 1
-    assert not any(isinstance(event, RetrievalEvent) for event in outcome.events)
+    activity = next(
+        event
+        for event in outcome.events
+        if isinstance(event, WorkActivityEvent)
+        and event.activity_key == "matching_capabilities"
+        and event.status != "started"
+    )
+    assert activity.status == "completed"
 
 
 @pytest.mark.asyncio
 async def test_agentic_route_honors_external_sequence_owner() -> None:
-    loop, retrieval, agent = _loop("run-agentic")
+    loop, agent = _loop("run-agentic")
     request = TurnRequest(
         run_id="run-agentic",
         query="Review my budget",
@@ -204,10 +184,19 @@ async def test_agentic_route_honors_external_sequence_owner() -> None:
         emit_started=False,
     )
 
-    assert retrieval.calls == 1
     assert agent.routes == [TurnRoute.AGENTIC]
     assert [event.sequence for event in outcome.events] == list(
         range(9, 9 + len(outcome.events))
     )
     assert sum(isinstance(event, RunStartedEvent) for event in outcome.events) == 1
     assert sum(isinstance(event, RunCompletedEvent) for event in outcome.events) == 1
+    activity = next(
+        event
+        for event in outcome.events
+        if isinstance(event, WorkActivityEvent)
+        and event.activity_key == "matching_capabilities"
+        and event.status != "started"
+    )
+    assert activity.status == "failed"
+    assert activity.metadata["match_count"] is None
+    assert activity.metadata["classifier_error"]
