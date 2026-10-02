@@ -436,7 +436,7 @@ async def test_worker_skips_paid_work_or_releases_lease_on_all_exit_paths(
     monkeypatch.setattr(
         ProfileService, "list_active_owner_ids", AsyncMock(return_value=["alice"])
     )
-    service = ChatSuggestionService(None)
+    service = ChatSuggestionService(None, SimpleNamespace())
     token = uuid4()
     service.store = SimpleNamespace(
         claim=AsyncMock(return_value=None if condition == "unchanged" else token),
@@ -489,7 +489,7 @@ async def test_projection_preserves_last_successful_batch_while_refreshing(
         "resolve",
         lambda *_args, **_kwargs: SimpleNamespace(enabled=True),
     )
-    service = ChatSuggestionService(None)
+    service = ChatSuggestionService(None, SimpleNamespace())
     now = utc_now()
     row = {
         "items": [] if state == "empty" else [ITEM],
@@ -609,7 +609,7 @@ async def test_author_uses_selected_facts_and_keeps_full_audit_snapshot(
         "load_actor_provider_credentials",
         AsyncMock(return_value={}),
     )
-    service = ChatSuggestionService(None)
+    service = ChatSuggestionService(None, SimpleNamespace())
     service._personal_context = AsyncMock(
         return_value={
             "recent_conversations": [
@@ -674,7 +674,7 @@ async def test_paths_run_independently_and_keep_authored_items(monkeypatch):
 
     workspace = SimpleNamespace(delete_session_data=AsyncMock())
     monkeypatch.setattr(providers, "get_analysis_workspace_service", lambda: workspace)
-    service = ChatSuggestionService(None)
+    service = ChatSuggestionService(None, SimpleNamespace())
     personal = {"recently_sent_prompts": []}
     service._personal_context = AsyncMock(return_value=personal)
     started = set()
@@ -710,7 +710,7 @@ async def test_failed_path_cancels_and_settles_sibling_before_return(monkeypatch
         "get_analysis_workspace_service",
         lambda: SimpleNamespace(delete_session_data=AsyncMock()),
     )
-    service = ChatSuggestionService(None)
+    service = ChatSuggestionService(None, SimpleNamespace())
     service._personal_context = AsyncMock(return_value={})
     started, settled = asyncio.Event(), asyncio.Event()
 
