@@ -10,10 +10,10 @@ from typing import Any, Literal, Protocol
 
 from vestry.infrastructure.clients.response_turn_adapter import (
     extract_response_delta_text,
-    extract_response_text,
 )
 from vestry.infrastructure.clients.responses_types import ResponseCompleted
 from vestry.logging import get_logger
+from vestry.runtime.loop.model_loop import _response_terminal_disposition
 
 logger = get_logger(__name__)
 
@@ -189,52 +189,31 @@ class ProviderSessionTitleGenerator:
             if provider_options is not None:
                 request["extra_body"] = {"provider_options": provider_options}
 
-        # Qwen chat is operated through its streaming path. Use the same
-        # transport contract for the small title request instead of relying on
-        # a separate non-streaming deployment path.
-        if provider == "qwen":
-            response_stream = await client.create(
-                **request,
-                stream=True,
-            )
-            chunks: list[str] = []
-            completion = None
-            async for event in response_stream:
-                if isinstance(event, ResponseCompleted):
-                    completion = event
-                text = extract_response_delta_text(event)
-                if text is not None:
-                    chunks.append(text)
-            if completion is None or completion.terminal_status != "completed":
-                raise RuntimeError(
-                    "Session title response did not complete: "
-                    + (
-                        completion.finish_reason or completion.terminal_status
-                        if completion
-                        else "missing completion"
-                    )
-                )
-            return "".join(chunks)
-
-        response = await client.create(
+        response_stream = await client.create(
             **request,
-            stream=False,
+            stream=True,
         )
-        status = (
-            response.get("status")
-            if isinstance(response, dict)
-            else getattr(response, "status", None)
-        )
-        if status in {"incomplete", "failed", "cancelled"}:
-            raise RuntimeError(f"Session title response did not complete: {status}")
-        text = extract_response_text(response)
-        if text:
-            return text
-        if isinstance(response, dict):
-            output_text = response.get("output_text")
-            if isinstance(output_text, str):
-                return output_text
-        return ""
+        chunks: list[str] = []
+        completion = None
+        async for event in response_stream:
+            if isinstance(event, ResponseCompleted):
+                completion = event
+            text = extract_response_delta_text(event)
+            if text is not None:
+                chunks.append(text)
+        if (
+            completion is None
+            or _response_terminal_disposition(completion) != "completed"
+        ):
+            raise RuntimeError(
+                "Session title response did not complete: "
+                + (
+                    completion.finish_reason or completion.terminal_status
+                    if completion
+                    else "missing completion"
+                )
+            )
+        return "".join(chunks)
 
     def _resolve_provider(self, provider: str, provider_model: str) -> Any:
         try:
