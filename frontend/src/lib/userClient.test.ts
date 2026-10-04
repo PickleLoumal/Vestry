@@ -34,6 +34,19 @@ function captureFetch(impl: (url: string, init: RequestInit) => Promise<Response
 }
 
 describe('userClient', () => {
+  it('retains the full unexpected body when a successful response is not JSON', async () => {
+    const body = `<html>${'evidence'.repeat(3000)}FINAL_CANARY</html>`
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () => new Response(body, { status: 200, headers: { 'content-type': 'text/html' } })
+      )
+    )
+    await expect(userClient.get('/diagnostic')).rejects.toMatchObject({
+      status: 200,
+      body: { contentType: 'text/html', responseText: body },
+    })
+  })
   it('preserves a non-JSON error response instead of consuming the body twice', async () => {
     vi.stubGlobal(
       'fetch',

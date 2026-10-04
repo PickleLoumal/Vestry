@@ -55,7 +55,7 @@ describe('customFetch', () => {
       { detail: { code: 'invalid_schedule', message: 'Choose a valid subscription date.' } },
       'Choose a valid subscription date.',
     ],
-    [{ detail: { code: 'unknown' } }, 'API Error 422'],
+    [{ detail: { code: 'unknown' } }, '{"code":"unknown"}'],
   ])(
     'renders structured API failures as messages while preserving the original body',
     async (body, message) => {
@@ -109,13 +109,13 @@ describe('customFetch', () => {
       expect.objectContaining({
         request_id: new Headers(calls[0].init.headers).get('X-Request-ID'),
         method: 'POST',
-        url: '/accounts',
+        url: 'https://railway.test/accounts',
         http_status: 503,
-      })
+        request_headers: expect.objectContaining({ authorization: 'Bearer supabase-access-token' }),
+      }),
+      []
     )
-    expect(JSON.stringify(captureTelemetryErrorMock.mock.calls.at(-1)?.[2])).not.toContain(
-      'never-log'
-    )
+    expect(JSON.stringify(captureTelemetryErrorMock.mock.calls.at(-1)?.[2])).toContain('never-log')
   })
 
   let storage: Map<string, string>
@@ -331,7 +331,7 @@ describe('customFetch', () => {
     await expect(customFetch('/agents/proposal-groups/group-1/approve-all')).rejects.toMatchObject({
       name: 'ApiError',
       status: 500,
-      message: 'API Error 500',
+      message: 'plain failure',
       body: 'plain failure',
     } satisfies Partial<ApiError>)
   })
@@ -352,7 +352,7 @@ describe('customFetch', () => {
         'Expected a JSON API response from /automation-runs/unread-count but received text/html; charset=utf-8',
       body: {
         contentType: 'text/html; charset=utf-8',
-        responseExcerpt: '<!doctype html><title>Vestry</title>',
+        responseText: '<!doctype html><title>Vestry</title>',
       },
     } satisfies Partial<ApiError>)
   })

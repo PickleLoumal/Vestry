@@ -1524,6 +1524,7 @@ class QwenResponsesClient:
                     attributes={"provider": "qwen", "model": model},
                 )
             if response.status_code != 200:
+                await response.aread()
                 raise httpx.HTTPStatusError(
                     f"Qwen API error {response.status_code}",
                     request=response.request,

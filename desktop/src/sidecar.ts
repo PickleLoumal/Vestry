@@ -116,10 +116,6 @@ export function desktopRuntimeEnvironment(
     ...directories,
     VESTRY_DATA_HOME: dataHome,
     MPLBACKEND: 'Agg',
-    // VES-638 emergency beta workaround: the private Qwen endpoint currently
-    // presents an untrusted certificate for a different IP address. Remove
-    // this override as soon as the endpoint has a valid matching certificate.
-    QWEN_VERIFY_SSL: 'false',
   }
 }
 

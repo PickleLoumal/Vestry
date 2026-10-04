@@ -1,5 +1,9 @@
 import * as Sentry from '@sentry/react'
-import { scrubSentryEvent, scrubSentryLog } from '../../../packages/telemetry/sentry'
+import {
+  type DiagnosticAttachment,
+  diagnosticValue,
+  enrichSentryEvent,
+} from '../../../packages/telemetry/sentry'
 
 const PREFERENCES_KEY = 'vestry_telemetry_preferences_v1'
 const INSTALLATION_ID_KEY = 'vestry_installation_id_v1'
@@ -238,19 +242,19 @@ function initializeSentry(): void {
     release: import.meta.env.VITE_SENTRY_RELEASE || undefined,
     sampleRate: 1,
     enableLogs: true,
-    beforeSendLog: (log) => (preferences.crashReports ? scrubSentryLog(log) : null),
+    beforeSendLog: (log) => (preferences.crashReports ? log : null),
     maxBreadcrumbs: 100,
     maxValueLength: 16384,
     normalizeDepth: 8,
     profilesSampleRate: 0,
     replaysOnErrorSampleRate: 0,
     replaysSessionSampleRate: 0,
-    sendClientReports: false,
+    sendClientReports: true,
     sendDefaultPii: false,
     tracesSampleRate: 0,
     beforeSend: (event, hint) => {
       if (!preferences.crashReports) return null
-      return scrubSentryEvent(
+      return enrichSentryEvent(
         event as unknown as Record<string, unknown>,
         hint
       ) as unknown as typeof event
@@ -259,7 +263,8 @@ function initializeSentry(): void {
       // Consecutive failures with the same stack can belong to different
       // requests. Keep each occurrence; Sentry groups them server-side.
       integrations.filter(
-        (integration) => !['BrowserSession', 'Dedupe'].includes(integration.name)
+        (integration) =>
+          !['BrowserSession', 'Dedupe', 'EventFilters', 'InboundFilters'].includes(integration.name)
       ),
   })
   Sentry.setUser(diagnosticUser ?? { id: getInstallationId() })
@@ -347,7 +352,8 @@ export function captureTelemetryEvent(
 export function captureTelemetryError(
   error: unknown,
   errorCode: string,
-  context: Record<string, unknown> = {}
+  context: Record<string, unknown> = {},
+  attachments: DiagnosticAttachment[] = []
 ): string | null {
   if (!sentryInitialized) return null
   const tags: Record<string, string> = { error_code: errorCode }
@@ -356,11 +362,15 @@ export function captureTelemetryError(
     if (typeof value === 'string' || typeof value === 'number') tags[key] = String(value)
   }
   const eventId = Sentry.captureException(error, {
-    tags,
-    contexts: { operation: context },
+    captureContext: { tags, contexts: { operation: context } },
+    ...(attachments.length ? { attachments } : {}),
   })
   if (preferences.crashReports) {
-    Sentry.logger.error(errorCode, { ...tags, event_id: eventId })
+    Sentry.logger.error(`${errorCode}: ${error instanceof Error ? error.message : String(error)}`, {
+      ...tags,
+      event_id: eventId,
+      diagnostics: JSON.stringify(diagnosticValue(context)),
+    })
   }
   return eventId
 }

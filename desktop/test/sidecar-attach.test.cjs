@@ -79,7 +79,11 @@ test('desktop runtime keeps writable data and caches under dataHome', () => {
   })
 
   assert.equal(environment.PRESERVED_VALUE, 'yes')
-  assert.equal(environment.QWEN_VERIFY_SSL, 'false')
+  assert.equal(environment.QWEN_VERIFY_SSL, 'true')
+  assert.equal(
+    Object.hasOwn(desktopRuntimeEnvironment(dataHome, {}), 'QWEN_VERIFY_SSL'),
+    false
+  )
   assert.equal(environment.VESTRY_DATA_HOME, dataHome)
   assert.equal(
     environment.VESTRY_ANALYSIS_WORKSPACE_ROOT,

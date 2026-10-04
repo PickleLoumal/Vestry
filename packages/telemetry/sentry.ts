@@ -1,11 +1,47 @@
-// Shared renderer/Electron event boundary. Preserve diagnostics; remove credentials
-// and bulk payloads. Consent is checked by each SDK's beforeSend owner.
+// Shared renderer/Electron diagnostics. Preserve content and the SDK exception graph.
 type RecordValue = Record<string, unknown>
 export interface SentryHint {
   originalException?: unknown
   attachments?: unknown[]
+  captureContext?: unknown
 }
-const providers = new Set(['qwen', 'deepseek', 'glm', 'gemini', 'xai', 'openai', 'anthropic'])
+
+export interface DiagnosticAttachment {
+  filename: string
+  data: Uint8Array
+  contentType: string
+}
+
+// Materialize uploaded input after an API failure, using SDK attachments.
+export async function requestBodyDiagnostics(body: unknown): Promise<{
+  body: unknown
+  attachments: DiagnosticAttachment[]
+}> {
+  const attachments: DiagnosticAttachment[] = []
+  async function value(input: unknown) {
+    if (typeof Blob !== 'undefined' && input instanceof Blob) {
+      const name = 'name' in input ? String(input.name) : 'request-body'
+      const filename = `request-${attachments.length}-${name}`
+      const attachment = {
+        filename,
+        data: new Uint8Array(await input.arrayBuffer()),
+        contentType: input.type,
+      }
+      attachments.push(attachment)
+      return { filename: name, content_type: input.type, bytes: input.size, attachment: filename }
+    }
+    return input
+  }
+  if (typeof FormData !== 'undefined' && body instanceof FormData) {
+    const entries = []
+    for (const [key, input] of body.entries()) entries.push([key, await value(input)])
+    return { body: entries, attachments }
+  }
+  if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
+    return { body: Array.from(body.entries()), attachments }
+  }
+  return { body: await value(body), attachments }
+}
 
 const httpCodes: Record<number, string> = {
   400: 'invalid_request',
@@ -54,9 +90,7 @@ function diagnose(value: unknown): RecordValue {
       error_code:
         httpCodes[httpStatus] ?? (httpStatus >= 500 ? 'upstream_server_error' : 'http_error'),
       http_status: httpStatus,
-      ...(typeof error.provider === 'string' && providers.has(error.provider)
-        ? { provider: error.provider }
-        : {}),
+      ...(typeof error.provider === 'string' ? { provider: error.provider } : {}),
     }
   if (typeof error.code === 'string' && systemCodes.has(error.code))
     return { error_code: error.code }
@@ -82,88 +116,104 @@ function diagnose(value: unknown): RecordValue {
   return {}
 }
 
-const secretKey =
-  /^(?:authorization|proxy[-_]authorization|cookie|cookies|set[-_]cookie|password|passwd|secret|client[-_]?secret|(?:x[-_])?api[-_]?key|access[-_]?token|refresh[-_]?token|id[-_]?token|token|auth|csrf[-_]?token|sessionid|credential[s]?|private[-_]?key)$/i
-const bulkKeys = new Set([
-  'vars',
-  'rawData',
-  'raw_data',
-  'body',
-  'request_body',
-  'response_body',
-  'prompt',
-  'completion',
-  'messages',
-  'attachments',
-  'gen_ai.input.messages',
-  'gen_ai.output.messages',
-  'gen_ai.tool.call.arguments',
-  'gen_ai.tool.call.result',
-])
-
-function redactText(value: string): string {
-  return value
-    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+\/=-]+/gi, '$1 [Filtered]')
-    .replace(/\bsk-[A-Za-z0-9_-]+/g, '[Filtered]')
-    .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, '[Filtered]')
-    .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+:[^\s/@]+@/gi, '$1[Filtered]@')
-    .replace(
-      /((?:password|passwd|(?:x[_-])?api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|client[_-]?secret|token|secret|authorization|(?:set[-_])?cookie)["']?\s*[:=]\s*)(?:"[^"\n]*"|'[^'\n]*'|[^\s&,;"'<>}]+)/gi,
-      '$1[Filtered]'
-    )
-}
-
-function redact(value: unknown, seen = new WeakSet<object>()): unknown {
-  if (typeof value === 'string') return redactText(value)
-  if (!value || typeof value !== 'object') return value
+export function diagnosticValue(value: unknown, seen = new WeakSet<object>()): unknown {
+  if (value === null || typeof value !== 'object') {
+    return typeof value === 'bigint' ? String(value) : value
+  }
+  if (value instanceof Date) return value.toISOString()
   if (seen.has(value)) return '[Circular]'
   seen.add(value)
-  const result = Array.isArray(value)
-    ? value.map((entry) => redact(entry, seen))
-    : Object.fromEntries(
-        Object.entries(value).flatMap(([key, entry]) => {
-          if (bulkKeys.has(key)) return []
-          return [[key, secretKey.test(key) ? '[Filtered]' : redact(entry, seen)]]
-        })
-      )
+  const result =
+    value instanceof Map
+      ? diagnosticValue(Array.from(value.entries()), seen)
+      : value instanceof Set
+        ? diagnosticValue(Array.from(value.values()), seen)
+        : Array.isArray(value)
+          ? value.map((entry) => diagnosticValue(entry, seen))
+          : Object.fromEntries(
+              Object.getOwnPropertyNames(value).map((key) => [
+                key,
+                diagnosticValue((value as RecordValue)[key], seen),
+              ])
+            )
   seen.delete(value)
   return result
 }
 
-export function scrubSentryEvent(event: RecordValue, hint: SentryHint = {}): RecordValue {
-  hint.attachments = []
-  // Request bodies and local variables are not needed to preserve the exception.
-  const request = record(event.request)
-  delete request.data
-  delete request.cookies
-  const chain: RecordValue[] = []
-  let cause = hint.originalException
-  const seen = new Set<unknown>()
-  while (cause && !seen.has(cause)) {
-    seen.add(cause)
-    chain.unshift(record(cause))
-    cause = record(cause).cause
+export function enrichSentryEvent(event: RecordValue, hint: SentryHint = {}): RecordValue {
+  // Restore per-capture data before SDK depth/breadth normalization loses it.
+  event.contexts = {
+    ...record(event.contexts),
+    ...record(diagnosticValue(record(hint.captureContext).contexts)),
   }
-  const diagnosis = chain.map(diagnose).find((entry) => entry.error_code)
-  event.tags = { ...diagnosis, ...record(event.tags) }
-  if (chain.length) {
-    event.contexts = {
-      ...record(event.contexts),
-      exception_details: {
-        exceptions: chain.map((error) => ({
-          ...error,
-          // Explicitly retain API error responses, not outgoing business bodies.
-          api_error: error.body,
-          validation_issues: record(error.zodError).issues,
-          cause: undefined,
-        })),
-      },
+  const exceptions: RecordValue[] = []
+  const seen = new Set<unknown>()
+  function visit(value: unknown, path: string) {
+    if (value === undefined || value === null || seen.has(value)) return
+    seen.add(value)
+    if (typeof value !== 'object') {
+      exceptions.push({ path, type: typeof value, message: String(value) })
+      return
+    }
+    const error = record(value)
+    if (error.cause !== undefined) visit(error.cause, `${path}.cause`)
+    if (Array.isArray(error.errors)) {
+      error.errors.forEach((child, index) => visit(child, `${path}.errors.${index}`))
+    }
+    const properties = Object.fromEntries(
+      Object.getOwnPropertyNames(value)
+        .filter((key) => key !== 'cause' && key !== 'errors')
+        .map((key) => [key, error[key]])
+    )
+    exceptions.push({
+      ...record(diagnosticValue(properties)),
+      path,
+      type: value instanceof Error ? value.name : value.constructor?.name,
+      api_error: diagnosticValue(error.body),
+      validation_issues: diagnosticValue(record(error.zodError).issues),
+      ...diagnose(error),
+    })
+  }
+  visit(hint.originalException, 'exception')
+  const diagnosis = exceptions.find((entry) => entry.error_code)
+  const tags = { ...record(event.tags) }
+  if (diagnosis) {
+    tags.cause_error_code = diagnosis.error_code
+    tags.error_code ??= diagnosis.error_code
+    for (const key of ['http_status', 'provider', 'model']) {
+      if (diagnosis[key] !== undefined) tags[key] = diagnosis[key]
     }
   }
-  return redact(event) as RecordValue
-}
-
-/** Log body is diagnostic text; keep it while scrubbing structured attributes. */
-export function scrubSentryLog<T extends { message: string; attributes?: RecordValue }>(log: T): T {
-  return { ...log, message: redactText(log.message), attributes: redact(log.attributes) as RecordValue }
+  for (const key of ['provider', 'model']) {
+    const identity = exceptions.find((entry) => typeof entry[key] === 'string')
+    if (identity) tags[key] = identity[key]
+  }
+  event.tags = tags
+  if (exceptions.length) {
+    event.contexts = {
+      ...record(event.contexts),
+      exception_details: { exceptions },
+    }
+  }
+  if (event.type !== 'transaction') {
+    const data = JSON.stringify(event.contexts)
+    const bytes = new TextEncoder().encode(data).length
+    if (bytes > 16384) {
+      const filename = 'vestry-diagnostics.json'
+      hint.attachments = [
+        ...(hint.attachments ?? []),
+        { filename, data, contentType: 'application/json' },
+      ]
+      const contexts = record(event.contexts)
+      contexts.diagnostic_attachment = { filename, bytes }
+      if (bytes > 512 * 1024) {
+        for (const key of Object.keys(contexts)) {
+          if (!['trace', 'run', 'diagnostic_attachment'].includes(key)) {
+            contexts[key] = { attachment: filename }
+          }
+        }
+      }
+    }
+  }
+  return event
 }

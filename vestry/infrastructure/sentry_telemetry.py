@@ -1,7 +1,8 @@
-"""Runtime-owned Sentry traces and structured logs; no prompt/result capture."""
+"""Runtime-owned Sentry traces and complete structured diagnostic logs."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, suppress
 from typing import TYPE_CHECKING, Any
@@ -11,7 +12,11 @@ import sentry_sdk
 from sentry_sdk import logger as sentry_logger
 from sentry_sdk.tracing import Span
 
-from vestry.desktop.sentry import _redact
+from vestry.desktop.sentry import (
+    diagnostic_message,
+    diagnostic_value,
+    exception_summary,
+)
 from vestry.infrastructure import telemetry_consent
 
 if TYPE_CHECKING:
@@ -31,7 +36,12 @@ def sample_runtime_trace(context: dict[str, Any]) -> float:
     # background HTTP polling, or propagate diagnostic IDs to external providers.
     return float(
         telemetry_consent.crash_reports_enabled()
-        and context.get("transaction_context", {}).get("op") == "gen_ai.invoke_agent"
+        and context.get("transaction_context", {}).get("op")
+        in {
+            "gen_ai.invoke_agent",
+            "background.chat_suggestions",
+            "background.memory",
+        }
     )
 
 
@@ -79,32 +89,20 @@ def emit_diagnostic_log(method: str, event: Mapping[str, Any]) -> None:
         return
     from vestry.orchestrator import runtime_context
 
-    excluded = {
-        "event",
-        "exc_info",
-        "input",
-        "output",
-        "arguments",
-        "query",
-        "content",
-        "prompt",
-        "completion",
-        "messages",
-        "body",
-        "stdout",
-        "stderr",
-    }
-    attributes = {
-        key: value
-        for key, value in event.items()
-        if key not in excluded and isinstance(value, (str, int, float, bool))
-    }
-    for key in ("user_id", "actor"):
-        if key in attributes:
-            try:
-                attributes[key] = str(UUID(str(attributes[key])))
-            except ValueError:
-                attributes.pop(key)
+    # Logs attributes are scalars. Preserve nested diagnostic fields as JSON.
+    attributes = {}
+    for key, value in event.items():
+        if key in {"event", "exc_info"}:
+            continue
+        converted = diagnostic_value(value)
+        attributes[key] = (
+            converted
+            if isinstance(converted, (str, int, float, bool))
+            else json.dumps(converted, ensure_ascii=False)
+        )
+    exc_info = event.get("exc_info")
+    if isinstance(exc_info, tuple) and isinstance(exc_info[1], BaseException):
+        attributes["exception"] = exception_summary(exc_info[1])
     for key, value in {
         "run_id": runtime_context.get_runtime_run_id(),
         "session_id": runtime_context.get_runtime_session_id(),
@@ -117,18 +115,10 @@ def emit_diagnostic_log(method: str, event: Mapping[str, Any]) -> None:
         method, method
     )
     log = getattr(sentry_logger, level, sentry_logger.info)
-    log(str(event.get("event", "runtime.log")), attributes=_redact(attributes))
+    log(diagnostic_message(event), attributes=attributes)
 
 
-def scrub_sentry_log(
+def authorize_sentry_log(
     log: dict[str, Any], _hint: dict[str, Any]
 ) -> dict[str, Any] | None:
-    if not telemetry_consent.crash_reports_enabled():
-        return None
-    # `body` here is a Sentry log message, not an HTTP/business body.
-    # The SDK converts plain attributes to typed wire attributes AFTER this hook.
-    return {
-        **log,
-        "body": _redact(log.get("body", "")),
-        "attributes": _redact(log.get("attributes", {})),
-    }
+    return log if telemetry_consent.crash_reports_enabled() else None

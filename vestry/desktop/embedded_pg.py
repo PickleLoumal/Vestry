@@ -352,9 +352,13 @@ class EmbeddedPostgres:
             env=env,
         )
         if result.returncode != 0:
-            raise EmbeddedPostgresError(
-                f"psql failed ({sql[:60]}...): {result.stderr.strip()}"
+            error = EmbeddedPostgresError(
+                f"psql failed ({sql}): {result.stderr.strip()}"
             )
+            error.sql = sql
+            error.stdout = result.stdout
+            error.stderr = result.stderr
+            raise error
         return result.stdout.strip()
 
     def _run(self, cmd: list[str]) -> None:

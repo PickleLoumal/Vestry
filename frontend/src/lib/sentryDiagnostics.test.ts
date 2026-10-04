@@ -1,8 +1,120 @@
-import { BrowserClient, Scope, defaultStackParser, dedupeIntegration } from '@sentry/react'
+import {
+  BrowserClient,
+  Scope,
+  dedupeIntegration,
+  defaultStackParser,
+  eventFiltersIntegration,
+} from '@sentry/react'
 import { describe, expect, it } from 'vitest'
-import { scrubSentryEvent } from '../../../packages/telemetry/sentry'
+import { enrichSentryEvent, requestBodyDiagnostics } from '../../../packages/telemetry/sentry'
 
 describe('real Sentry envelopes', () => {
+  it.each([
+    [true, 0],
+    [false, 1],
+  ] as const)(
+    'SDK error-filter ablation: enabled=%s retains %s errors',
+    async (filter, expected) => {
+      const events: unknown[] = []
+      const client = new BrowserClient({
+        dsn: 'https://public@example.com/1',
+        stackParser: defaultStackParser,
+        integrations: filter ? [eventFiltersIntegration()] : [],
+        sendClientReports: false,
+        transport: () => ({
+          send: async (envelope) => {
+            events.push(envelope)
+            return { statusCode: 200 }
+          },
+          flush: async () => true,
+        }),
+      })
+      client.init()
+      const scope = new Scope()
+      scope.setClient(client)
+      scope.captureException(
+        new Error('ResizeObserver loop completed with undelivered notifications.')
+      )
+      await client.flush()
+      expect(events).toHaveLength(expected)
+      await client.close()
+    }
+  )
+  it('retains duplicate multipart fields and exact uploaded bytes as SDK attachments', async () => {
+    const data = new FormData()
+    data.append('category', 'one')
+    data.append('category', 'two')
+    data.append('file', new Blob(['原始 CSV\nBODY_CANARY'], { type: 'text/csv' }), 'ledger.csv')
+    const file = data.get('file') as File
+    // jsdom has FileReader but lacks Chromium's Blob.arrayBuffer method.
+    Object.defineProperty(file, 'arrayBuffer', {
+      value: () =>
+        new Promise((resolve) => {
+          const reader = new FileReader()
+          reader.onload = () => resolve(reader.result)
+          reader.readAsArrayBuffer(file)
+        }),
+    })
+    const result = await requestBodyDiagnostics(data)
+    expect((result.body as unknown[]).slice(0, 2)).toEqual([
+      ['category', 'one'],
+      ['category', 'two'],
+    ])
+    expect(result.attachments[0].filename).toBe('request-0-ledger.csv')
+    expect(new TextDecoder().decode(result.attachments[0].data)).toBe('原始 CSV\nBODY_CANARY')
+  })
+  it('keeps the full body and deep capture context through SDK limits in an attachment', async () => {
+    const envelopes: unknown[] = []
+    const client = new BrowserClient({
+      dsn: 'https://public@example.com/1',
+      stackParser: defaultStackParser,
+      integrations: [],
+      normalizeDepth: 3,
+      maxValueLength: 16384,
+      beforeSend: (event, hint) =>
+        enrichSentryEvent(
+          event as unknown as Record<string, unknown>,
+          hint
+        ) as unknown as typeof event,
+      transport: () => ({
+        send: async (envelope) => {
+          envelopes.push(envelope)
+          return { statusCode: 200 }
+        },
+        flush: async () => true,
+      }),
+    })
+    const scope = new Scope()
+    scope.setClient(client)
+    const body = { details: `${'原始证据'.repeat(100000)}FINAL_CANARY` }
+    const child = Object.assign(new Error('Provider failed'), {
+      status: 429,
+      provider: 'typesafe',
+      model: 'jev-1.13.0',
+      body,
+    })
+    scope.captureException(new AggregateError([child], 'Suggestion task failed'), {
+      captureContext: {
+        contexts: {
+          operation: { request_id: 'request-large', a: { b: { c: { input: 'DEEP_CANARY' } } } },
+        },
+      },
+    })
+    await client.flush()
+    const [, items] = envelopes[0] as [unknown, [{ type: string }, unknown][]]
+    const event = items.find(([header]) => header.type === 'event')?.[1] as Record<string, unknown>
+    const attachment = items.find(([header]) => header.type === 'attachment')?.[1] as Uint8Array
+    const diagnostic = JSON.parse(new TextDecoder().decode(attachment))
+    expect(diagnostic.operation.a.b.c.input).toBe('DEEP_CANARY')
+    expect(diagnostic.exception_details.exceptions[0].api_error).toEqual(body)
+    expect(event.tags).toMatchObject({
+      provider: 'typesafe',
+      model: 'jev-1.13.0',
+      http_status: 429,
+    })
+    expect(JSON.stringify(event).length).toBeLessThan(1024 * 1024)
+    await client.close()
+  })
   it.each([
     [true, 1],
     [false, 2],
@@ -53,7 +165,7 @@ describe('real Sentry envelopes', () => {
       }),
       sendClientReports: false,
       beforeSend: (event, hint) =>
-        scrubSentryEvent(
+        enrichSentryEvent(
           event as unknown as Record<string, unknown>,
           hint
         ) as unknown as typeof event,
@@ -76,7 +188,7 @@ describe('real Sentry envelopes', () => {
     await client.flush()
     expect(envelopes).toHaveLength(1)
     const [, items] = envelopes[0] as [unknown, [{ type: string }, Record<string, unknown>][]]
-    expect(items.map(([header]) => header.type)).toEqual(['event'])
+    expect(items.map(([header]) => header.type)).toEqual(['event', 'attachment'])
     const event = items[0][1]
     expect(event).toMatchObject({
       user: { id: 'account-a', username: 'Alice' },
@@ -87,8 +199,10 @@ describe('real Sentry envelopes', () => {
       breadcrumbs: [{ message: 'proposal.approve' }],
       exception: { values: [{ value: expect.stringContaining('Model quota exhausted') }] },
     })
-    expect(JSON.stringify(event)).not.toContain('sk-secret-value')
-    expect(JSON.stringify(envelopes)).not.toContain('ATTACHMENT_CONTENT')
+    expect(JSON.stringify(event)).toContain('sk-secret-value')
+    expect(new TextDecoder().decode(items[1][1] as unknown as Uint8Array)).toBe(
+      'ATTACHMENT_CONTENT'
+    )
     await client.close()
   })
 })

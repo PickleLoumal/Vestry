@@ -759,11 +759,15 @@ class GeminiResponsesClient:
                     attributes={"provider": "gemini", "model": model},
                 )
             if resp.status_code != 200:
-                raise httpx.HTTPStatusError(
+                await resp.aread()
+                error = httpx.HTTPStatusError(
                     f"Gemini API error {resp.status_code}",
                     request=resp.request,
                     response=resp,
                 )
+                error.provider = "gemini"
+                error.model = model
+                raise error
 
             buffer = ""
             provider_byte_observed = False

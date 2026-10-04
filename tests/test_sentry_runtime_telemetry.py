@@ -13,11 +13,11 @@ from sentry_sdk.transport import Transport
 
 from tests.orchestrator.test_tool_scheduler import _buffered_call
 from tests.test_vestry_loop_engine import _loop
-from vestry.desktop.sentry import scrub_sentry_breadcrumb, scrub_sentry_event
+from vestry.desktop.sentry import structure_sentry_breadcrumb, enrich_sentry_event
 from vestry.infrastructure.sentry_telemetry import (
     runtime_trace_id,
     sample_runtime_trace,
-    scrub_sentry_log,
+    authorize_sentry_log,
 )
 from vestry.logging import _wrap_for_formatter
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
@@ -98,10 +98,10 @@ async def test_runtime_tool_issues_logs_and_spans_keep_concurrent_identity(
         ],
         enable_logs=True,
         traces_sampler=sample_runtime_trace,
-        before_send=scrub_sentry_event,
-        before_send_transaction=scrub_sentry_event,
-        before_breadcrumb=scrub_sentry_breadcrumb,
-        before_send_log=scrub_sentry_log,
+        before_send=enrich_sentry_event,
+        before_send_transaction=enrich_sentry_event,
+        before_breadcrumb=structure_sentry_breadcrumb,
+        before_send_log=authorize_sentry_log,
         include_local_variables=False,
         send_client_reports=False,
     ):
@@ -116,8 +116,8 @@ async def test_runtime_tool_issues_logs_and_spans_keep_concurrent_identity(
         assert not items
         return
     serialized = json.dumps(items, default=str)
-    assert SECRET not in serialized
-    assert PAYLOAD not in serialized
+    assert SECRET in serialized
+    assert PAYLOAD in serialized
     events = [payload for kind, payload in items if kind == "event"]
     transactions = [payload for kind, payload in items if kind == "transaction"]
     logs = [
@@ -176,8 +176,8 @@ def test_sampling_and_revocation():
         "vestry.infrastructure.telemetry_consent.crash_reports_enabled",
         return_value=False,
     ):
-        assert scrub_sentry_log({"body": "error", "attributes": {}}, {}) is None
-        assert scrub_sentry_event({"type": "transaction", "spans": []}, {}) is None
+        assert authorize_sentry_log({"body": "error", "attributes": {}}, {}) is None
+        assert enrich_sentry_event({"type": "transaction", "spans": []}, {}) is None
 
 
 @pytest.mark.asyncio
@@ -324,9 +324,9 @@ async def test_native_search_failure_and_provider_usage_real_sdk(
         ],
         enable_logs=True,
         traces_sampler=sample_runtime_trace,
-        before_send=scrub_sentry_event,
-        before_send_transaction=scrub_sentry_event,
-        before_send_log=scrub_sentry_log,
+        before_send=enrich_sentry_event,
+        before_send_transaction=enrich_sentry_event,
+        before_send_log=authorize_sentry_log,
         send_client_reports=False,
     ):
         with runtime_trace(

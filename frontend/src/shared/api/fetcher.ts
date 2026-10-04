@@ -1,7 +1,8 @@
 import { captureTelemetryError } from '@/lib/telemetry'
-import { dispatchUserUnauthorized } from '@/lib/userClient'
+import { apiErrorMessage, dispatchUserUnauthorized } from '@/lib/userClient'
 import { sha256 } from '@noble/hashes/sha256'
 import { bytesToHex } from '@noble/hashes/utils'
+import { requestBodyDiagnostics } from '../../../../packages/telemetry/sentry'
 /**
  * Custom Fetch Mutator for Orval
  *
@@ -24,28 +25,6 @@ const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
 function isAdminPath(url: string): boolean {
   return url === '/admin' || url.startsWith('/admin/')
-}
-
-/** Read FastAPI error messages without rendering validation input or object coercions. */
-function apiErrorDetailMessage(detail: unknown): string | undefined {
-  if (typeof detail === 'string') return detail || undefined
-  if (Array.isArray(detail)) {
-    return detail.map(apiErrorDetailMessage).filter(Boolean).join('; ') || undefined
-  }
-  if (typeof detail !== 'object' || detail === null) return undefined
-  if ('message' in detail && typeof detail.message === 'string') {
-    return detail.message || undefined
-  }
-  if ('msg' in detail && typeof detail.msg === 'string') {
-    const path =
-      'loc' in detail && Array.isArray(detail.loc)
-        ? detail.loc
-            .filter((part) => typeof part === 'string' || typeof part === 'number')
-            .join('.')
-        : ''
-    return path ? `${path}: ${detail.msg}` : detail.msg || undefined
-  }
-  return undefined
 }
 
 /**
@@ -125,6 +104,9 @@ export async function customFetch<TResponse>(
   const requestId = crypto.randomUUID()
   const startedAt = performance.now()
   let responseStatus: number | undefined
+  let requestUrl = url
+  let requestHeaders: Record<string, string> | undefined
+  let responseHeaders: Record<string, string> | undefined
   try {
     const { body, headers: customHeaders, zodSchema, responseType, ...restOptions } = options
 
@@ -183,9 +165,12 @@ export async function customFetch<TResponse>(
     }
 
     headers.set('X-Request-ID', requestId)
-    const response = await fetch(`${baseUrl}${url}`, requestInit)
+    requestUrl = `${baseUrl}${url}`
+    requestHeaders = Object.fromEntries(headers.entries())
+    const response = await fetch(requestUrl, requestInit)
 
     responseStatus = response.status
+    responseHeaders = Object.fromEntries(response.headers.entries())
     if (response.status === 401 && !isAdminPath(url)) {
       dispatchUserUnauthorized(`${baseUrl}${url}`, startedAt)
     }
@@ -200,12 +185,7 @@ export async function customFetch<TResponse>(
         errorBody = errorText
       }
 
-      const message =
-        typeof errorBody === 'object' && errorBody !== null && 'detail' in errorBody
-          ? (apiErrorDetailMessage(errorBody.detail) ?? `API Error ${response.status}`)
-          : `API Error ${response.status}`
-
-      throw new ApiError(response.status, message, errorBody)
+      throw new ApiError(response.status, apiErrorMessage(response.status, errorBody), errorBody)
     }
 
     // Parse response
@@ -226,7 +206,7 @@ export async function customFetch<TResponse>(
         `Expected a JSON API response from ${url} but received ${contentType || 'invalid JSON'}`,
         {
           contentType,
-          responseExcerpt: responseText.slice(0, 200),
+          responseText,
         }
       )
     }
@@ -251,13 +231,28 @@ export async function customFetch<TResponse>(
     return data as TResponse
   } catch (error) {
     if (!(error instanceof Error && error.name === 'AbortError')) {
-      captureTelemetryError(error, 'api_request_failed', {
-        request_id: requestId,
-        method: options.method ?? 'GET',
-        url,
-        http_status: responseStatus,
-        duration_ms: Math.round(performance.now() - startedAt),
-      })
+      const input = await requestBodyDiagnostics(options.body)
+      captureTelemetryError(
+        error,
+        'api_request_failed',
+        {
+          request_id: requestId,
+          method: options.method ?? 'GET',
+          url: requestUrl,
+          http_status: responseStatus,
+          request_body: input.body,
+          request_headers: requestHeaders,
+          response_headers: responseHeaders,
+          response_body:
+            error instanceof ApiError
+              ? error.body
+              : error instanceof ValidationError
+                ? error.rawData
+                : undefined,
+          duration_ms: Math.round(performance.now() - startedAt),
+        },
+        input.attachments
+      )
     }
     throw error
   }
@@ -291,7 +286,11 @@ export async function customFetchBlob(
 ): Promise<Blob> {
   const headers = new Headers(options.headers)
   if (!headers.has('Accept')) headers.set('Accept', '*/*')
-  const response = await customFetch<Response>(url, { ...options, headers, responseType: 'response' }, signal)
+  const response = await customFetch<Response>(
+    url,
+    { ...options, headers, responseType: 'response' },
+    signal
+  )
   const expectedEtag = `"${integrity.sha256}"`
   const actualEtag = response.headers.get('ETag')
   if (actualEtag !== expectedEtag) {

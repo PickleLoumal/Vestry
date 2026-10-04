@@ -1116,7 +1116,7 @@ class GLMResponsesClient:
                 error_body = await response.aread()
                 raise httpx.HTTPStatusError(
                     f"GLM API error {response.status_code}: "
-                    f"{error_body.decode(errors='replace')[:500]}",
+                    f"{error_body.decode(errors='replace')}",
                     request=response.request,
                     response=response,
                 )

@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-from vestry.desktop.sentry import scrub_sentry_event
+from vestry.desktop.sentry import enrich_sentry_event
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -55,7 +55,7 @@ def logging_matrix() -> list[dict]:
                 transport=MemoryTransport,
                 default_integrations=False,
                 integrations=[LoggingIntegration()],
-                before_send=scrub_sentry_event,
+                before_send=enrich_sentry_event,
                 include_local_variables=False,
                 send_client_reports=False,
             ),
@@ -115,7 +115,7 @@ def run(ref: str) -> dict:
             ]:
                 event = copy.deepcopy(fixture["event"])
                 if variant != "no_filter":
-                    event = (scrub_sentry_event if variant == "current" else baseline)(
+                    event = (enrich_sentry_event if variant == "current" else baseline)(
                         event, {}
                     )
                 field = {
