@@ -1866,7 +1866,7 @@ type AnalysisCommandDisplay = {
   output: string
   status: 'running' | 'succeeded' | 'failed' | 'cancelled'
   exitCode: number | null
-  resultInvalid: boolean
+  validationMessage: string | null
 }
 
 const appendAnalysisLog = (current: string, addition: string): string => {
@@ -1890,6 +1890,9 @@ const analysisCommandDisplayFromMetadata = (
 
   const stdout = toStringValue(asRecord(metadata.stdout)?.text) ?? ''
   const stderr = toStringValue(asRecord(metadata.stderr)?.text) ?? ''
+  const valueErrors = Array.isArray(metadata.value_errors)
+    ? metadata.value_errors.filter((value): value is string => typeof value === 'string')
+    : []
   const rawStatus = toStringValue(metadata.status)
   const status: AnalysisCommandDisplay['status'] =
     rawStatus === 'running'
@@ -1908,11 +1911,15 @@ const analysisCommandDisplayFromMetadata = (
     command,
     output: appendAnalysisLog(
       appendAnalysisLog(stdout, stderr),
-      toStringValue(metadata.error_message) ?? ''
+      [toStringValue(metadata.error_message), ...valueErrors].filter(Boolean).join('\n')
     ),
     status,
     exitCode: toNumberValue(metadata.exit_code),
-    resultInvalid: metadata.error_code === 'analysis_result_invalid',
+    validationMessage: valueErrors.length
+      ? 'Valid results published; some values rejected'
+      : metadata.error_code === 'analysis_result_invalid'
+        ? 'Command completed; result validation failed'
+        : null,
   }
 }
 

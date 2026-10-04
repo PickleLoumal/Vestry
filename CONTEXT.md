@@ -99,6 +99,10 @@ scope-relation enum does not establish comparability and is ignored at output
 ingestion. Its historical serialized field remains solely for receipt hash
 compatibility until old receipts are migrated. Command exit status and result
 validation are distinct: an exit code of zero does not publish invalid results.
+Each rejected value and its dependents are omitted; independent valid values
+retain their receipts and evidence. `value_errors` reports the original causes
+without repeating them for every dependent. A batch with no usable outputs
+still fails. Command/process failures never publish results.
 If process monitoring fails and cleanup also raises, the monitor still commits
 one failed result before signaling completion, retaining both diagnostic causes.
 

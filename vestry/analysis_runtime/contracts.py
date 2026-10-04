@@ -8,7 +8,7 @@ import hashlib
 import json
 import re
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import datetime
 from decimal import Decimal, DecimalException, InvalidOperation
 from pathlib import PurePosixPath
@@ -34,6 +34,8 @@ from vestry.ledger.currencies import is_supported_currency, normalize_currency_c
 _IDENTIFIER_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 _SHA256_PATTERN = r"^[a-f0-9]{64}$"
 _DECIMAL_PATTERN = re.compile(r"^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$")
+# Match the NAME tokens consumed by expression_variables, including Unicode.
+ANALYSIS_VARIABLE_PATTERN = r"^[^\W\d]\w*$"
 # macOS /bin/sh is Bash 3.2: its heredocs ignore TMPDIR and fall back to
 # the current directory. zsh supports an explicitly scoped TMPPREFIX.
 DEFAULT_ANALYSIS_SHELL = "/bin/zsh" if sys.platform == "darwin" else "/bin/sh"
@@ -271,6 +273,32 @@ class AnalysisDerivation(AnalysisContract):
     rounding_mode: str = "ROUND_HALF_EVEN"
 
 
+def normalize_analysis_derivation_inputs(
+    expression: str,
+    declared_refs: list[JsonValue] | None,
+    *,
+    record_input_names: Collection[str] = (),
+) -> tuple[list[JsonValue], bool]:
+    """One dependency rule for direct recipe binding and result ingestion."""
+    variables = expression_variables(expression)
+    inferred = not declared_refs or (
+        bool(variables)
+        and not any(re.fullmatch(r"x\d+", token.string) for token in variables)
+        and (
+            all(token.string not in record_input_names for token in variables)
+            or not any(
+                isinstance(ref, dict) and ref.get("locator") for ref in declared_refs
+            )
+        )
+    )
+    return (
+        [{"name": name} for name in dict.fromkeys(token.string for token in variables)]
+        if inferred
+        else declared_refs,
+        inferred,
+    )
+
+
 def resolve_analysis_derivation_inputs(
     derivation: AnalysisDerivation,
     *,
@@ -415,7 +443,6 @@ def _materialize_analysis_value(
                     "An assumed parameter uses kind=simulation and value; marking "
                     "copied ledger amounts as simulation does not bind those sources."
                 )
-            declared_refs = raw_derivation.get("inputs")
             scalar_paths = {
                 item.relative_path
                 for item in data_files
@@ -424,29 +451,16 @@ def _materialize_analysis_value(
             # Named formulas already identify their dependencies. An additional
             # scalar input list cannot redefine them or reselect their fields.
             # Positional formulas and record locators retain their mapping.
-            inferred_inputs = not declared_refs or (
-                bool(variables)
-                and not any(re.fullmatch(r"x\d+", token.string) for token in variables)
-                and (
-                    all(
-                        token.string not in input_paths
-                        or input_paths[token.string] in scalar_paths
-                        for token in variables
-                    )
-                    or not any(
-                        isinstance(ref, dict) and ref.get("locator")
-                        for ref in declared_refs
-                    )
-                )
+            input_refs, inferred_inputs = normalize_analysis_derivation_inputs(
+                expression,
+                raw_derivation.get("inputs"),
+                record_input_names={
+                    name
+                    for name, path in input_paths.items()
+                    if path not in scalar_paths
+                },
             )
-            if inferred_inputs:
-                raw_derivation = {
-                    **raw_derivation,
-                    "inputs": [
-                        {"name": name}
-                        for name in dict.fromkeys(token.string for token in variables)
-                    ],
-                }
+            raw_derivation = {**raw_derivation, "inputs": input_refs}
             declared_inputs = AnalysisDerivation.model_validate(
                 raw_derivation, strict=False
             ).inputs
@@ -532,7 +546,12 @@ def _materialize_analysis_value(
                     currency=result.get("currency"),
                     per_unit=result.get("per_unit"),
                 )
-                if result.get("unit") or result.get("currency") else None
+                # Currency names the numerator, not a missing time denominator.
+                # Omitted cadence inherits the formula. Only an explicit cadence
+                # (including null for a total) can type a standalone time factor.
+                if result.get("unit")
+                or (result.get("currency") and "per_unit" in result)
+                else None
             ),
         )
     except ValueError as exc:
@@ -562,7 +581,7 @@ def materialize_analysis_values(
     data_files: tuple[AnalysisDataBinding, ...],
     input_paths: dict[str, str],
     require_source_derivations: bool = False,
-) -> tuple[list[JsonValue], dict[str, dict[str, JsonValue]]]:
+) -> tuple[list[JsonValue], dict[str, dict[str, JsonValue]], tuple[str, ...]]:
     """Resolve a result batch once, including forward references and cycles.
 
     Inputs keep their host-owned identities; local dependencies keep their
@@ -572,6 +591,8 @@ def materialize_analysis_values(
     for index, value in enumerate(values):
         if not isinstance(value, dict) or not isinstance(value.get("key"), str):
             raise ValueError("analysis values require an object with a string key")
+        if not re.fullmatch(ANALYSIS_VARIABLE_PATTERN, value["key"]):
+            raise ValueError("analysis value keys must be expression identifiers")
         if value["key"] in indices:
             raise ValueError("analysis value keys must be unique")
         indices[value["key"]] = index
@@ -682,15 +703,19 @@ def materialize_analysis_values(
                     input_paths=input_paths,
                     require_source_derivations=require_source_derivations,
                 )
+                AnalysisValue.model_validate(payload, strict=False)
                 published[name] = payload
             else:
                 resolve_output(name)
         except ValueError as exc:
             errors.append(str(exc))
-    if errors:
-        # Return one failed batch with all diagnostics, never partial values.
-        raise ValueError("\n".join(dict.fromkeys(errors)))
-    return [published[name] for name in indices], local
+    accepted = [name for name in indices if name in published]
+    # Published locators address the surviving result list, including when a
+    # rejected sibling preceded a valid forward dependency in program output.
+    for index, name in enumerate(accepted):
+        if name in local:
+            local[name]["locator"] = f"values.{index}.value"
+    return [published[name] for name in accepted], local, tuple(dict.fromkeys(errors))
 
 
 class AnalysisValue(AnalysisContract):
@@ -970,6 +995,9 @@ class AnalysisExecutionResult(AnalysisContract):
     stdout: AnalysisLogSnapshot = Field(default_factory=AnalysisLogSnapshot)
     stderr: AnalysisLogSnapshot = Field(default_factory=AnalysisLogSnapshot)
     values: tuple[AnalysisValue, ...] = ()
+    value_errors: tuple[str, ...] = Field(
+        default=(), exclude_if=lambda value: not value
+    )
     artifacts: tuple[AnalysisArtifact, ...] = ()
     receipt: AnalysisExecutionReceipt | None = None
     started_at: datetime
@@ -1090,8 +1118,8 @@ class AnalysisExecRequest(AnalysisContract):
         if len(paths) != len(set(paths)) or len(sources) != len(set(sources)):
             raise ValueError("analysis data paths and source IDs must be unique")
         for name, path in self.input_paths.items():
-            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]{0,95}", name):
-                raise ValueError("analysis input name must be a portable file stem")
+            if not re.fullmatch(ANALYSIS_VARIABLE_PATTERN, name) or len(name) > 96:
+                raise ValueError("analysis input name must be an expression identifier")
             if path not in paths:
                 raise ValueError(
                     "analysis input path must reference a supplied data file"

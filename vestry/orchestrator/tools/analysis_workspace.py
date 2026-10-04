@@ -35,9 +35,11 @@ from vestry.analysis_runtime import (
     analysis_session_scope_id,
 )
 from vestry.analysis_runtime.contracts import (
+    ANALYSIS_VARIABLE_PATTERN,
     DEFAULT_ANALYSIS_SHELL,
     AnalysisStructuredOutput,
     materialize_analysis_values,
+    normalize_analysis_derivation_inputs,
     resolve_analysis_derivation_inputs,
 )
 from vestry.attribution.anchors import BLOCK_ANCHOR_RENDER_CONTRACT, artifact_anchor
@@ -52,7 +54,6 @@ from vestry.attribution.financial_evidence import (
     format_decimal,
     format_percent,
 )
-from vestry.attribution.formula_semantics import expression_variables
 from vestry.attribution.references import model_evidence_cell
 from vestry.attribution.scope import formula_evidence_scope_payload
 from vestry.attribution.source_locator import resolve_source_locator_context
@@ -86,9 +87,8 @@ from vestry.orchestrator.tool_outcome import (
 from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.runtime.contracts import ArtifactPayload
 
-_ANALYSIS_EXEC_CONTRACT_VERSION = "54"
+_ANALYSIS_EXEC_CONTRACT_VERSION = "56"
 _ANALYSIS_CONTROL_CONTRACT_VERSION = "44"
-_BINDING_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]{0,95}$")
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
 
@@ -121,6 +121,9 @@ class AnalysisToolOutput(_AnalysisToolModel):
     data_files: tuple[AnalysisDataBinding, ...] = ()
     data_manifest_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     values: tuple[AnalysisValue, ...] = ()
+    value_errors: tuple[str, ...] = Field(
+        default=(), exclude_if=lambda value: not value
+    )
     artifacts: tuple[AnalysisArtifact, ...] = ()
     receipt: AnalysisExecutionReceipt | None = None
     public_artifacts: tuple[ArtifactPayload, ...] = Field(
@@ -221,6 +224,8 @@ def _proof_key(reference: ToolResultProofRef) -> tuple[str, str]:
 def _requested_data(
     raw_inputs: object,
     context: ToolRuntimePreparationContext,
+    *,
+    input_locations: Mapping[str, str] | None = None,
 ) -> tuple[tuple[_RequestedData, ...], tuple[ToolResultProofRef, ...]]:
     if not isinstance(raw_inputs, list):
         raise ToolInputRepairError(
@@ -245,9 +250,13 @@ def _requested_data(
         name = str(raw_input.get("name") or "").strip()
         selection = str(raw_input.get("selection") or "").strip()
         evidence_ref = str(raw_input.get("evidence_ref") or "").strip()
-        if not _BINDING_PATTERN.fullmatch(name) or name in names:
+        if (
+            not re.fullmatch(ANALYSIS_VARIABLE_PATTERN, name)
+            or len(name) > 96
+            or name in names
+        ):
             raise ToolInputRepairError(
-                "Analysis input names must be unique portable file stems.",
+                "Analysis input names must be unique expression identifiers.",
                 details={"validation_path": f"$.inputs[{index}].name"},
             )
         if selection not in {"value", "record", "result"}:
@@ -260,7 +269,11 @@ def _requested_data(
         if evidence is None or alias is None:
             raise ToolInputRepairError(
                 f"Analysis input {name!r} has an unknown evidence_ref.",
-                details={"validation_path": f"$.inputs[{index}].evidence_ref"},
+                details={
+                    "validation_path": (input_locations or {}).get(
+                        name, f"$.inputs[{index}].evidence_ref"
+                    )
+                },
             )
         names.add(name)
         proof_ref = ToolResultProofRef.from_evidence(evidence)
@@ -284,7 +297,9 @@ def _select_data(
 ) -> _SelectedData:
     evidence = requested.evidence
     anchor = resolve_source_locator_context(
-        snapshot.canonical_payload, evidence.locator
+        snapshot.canonical_payload,
+        evidence.locator,
+        record_key=evidence.metadata.get("source_record_key"),
     )
     if requested.selection == "value":
         return _SelectedData(
@@ -322,6 +337,7 @@ def _select_data(
         item_anchor = resolve_source_locator_context(
             snapshot.canonical_payload,
             item.locator,
+            record_key=item.metadata.get("source_record_key"),
         )
         if item_anchor.source_record is anchor.source_record:
             record_members.append(item)
@@ -441,6 +457,9 @@ async def _prepare_analysis_exec(
 ) -> PreparedToolArguments:
     command = str(arguments.get("cmd") or "")
     inputs = list(arguments.get("inputs", []))
+    input_locations: dict[str, str] = {}
+    published_names: set[str] = set()
+    known_snapshots: dict[tuple[str, str], ToolResultSnapshot] = {}
     if isinstance(arguments.get("results"), dict):
         # A recipe is the same results file that a script writes. Serialize it
         # once here; the existing executor, materializer and receipt own it.
@@ -453,21 +472,87 @@ async def _prepare_analysis_exec(
         values = arguments["results"].get("values", [])
         names = {value["key"] for value in values}
         names.update(item if isinstance(item, str) else item["name"] for item in inputs)
-        for value in values:
-            references = [
-                token.string
-                for token in expression_variables(value.get("expression", ""))
-            ]
-            references.extend(
-                ref if isinstance(ref, str) else ref["name"]
-                for ref in value.get("inputs", [])
+        record_names = {
+            item["name"]
+            for item in inputs
+            if isinstance(item, dict) and item.get("selection") != "value"
+        }
+        for index, value in enumerate(values):
+            references, inferred = normalize_analysis_derivation_inputs(
+                value.get("expression", ""),
+                value.get("inputs"),
+                record_input_names=record_names,
             )
-            for name in references:
-                if re.fullmatch(r"v[1-9][0-9]*", name) and name not in names:
-                    inputs.append(name)
-                    names.add(name)
-    requested, proof_refs = _requested_data(inputs, context)
-    snapshots = await context.resolve_source_snapshots(proof_refs)
+            for input_index, reference in enumerate(references):
+                name = reference if isinstance(reference, str) else reference["name"]
+                if name not in names:
+                    input_locations[name] = (
+                        f"$.results.values[{index}].expression"
+                        if inferred
+                        else f"$.results.values[{index}].inputs[{input_index}]"
+                    )
+                    if re.fullmatch(r"v[1-9][0-9]*", name):
+                        inputs.append(name)
+                        names.add(name)
+                    else:
+                        published_names.add(name)
+        if published_names:
+            # Prior result keys already belong to canonical source records.
+            # Resolve those records, not labels, equal numbers or a second
+            # mutable variable store. Local batch/file names take precedence.
+            published = tuple(
+                item
+                for item in context.evidence_resolver.snapshot.evidence
+                if item.tool_name in {"analysis_exec", "analysis_write"}
+                and item.origin_run_id == context.attribution_run.run_id
+                and item.quantity is not None
+            )
+            prior_refs = {
+                (
+                    item.origin_run_id,
+                    item.origin_call_id,
+                ): ToolResultProofRef.from_evidence(item)
+                for item in published
+            }
+            known_snapshots = {
+                (item.run_id, item.call_id): item
+                for item in await context.resolve_source_snapshots(
+                    tuple(prior_refs.values())
+                )
+            }
+            by_name: dict[str, list[str]] = {}
+            for item in published:
+                source = known_snapshots[(item.origin_run_id, item.origin_call_id)]
+                record = resolve_source_locator_context(
+                    source.canonical_payload, item.locator
+                ).field_parent
+                key = record.get("key") if record is not None else None
+                ref = context.evidence_resolver.reference_for_evidence_id(
+                    item.evidence_id
+                )
+                if key in published_names and ref is not None:
+                    by_name.setdefault(key, []).append(ref)
+            for name, refs in by_name.items():
+                # Reused keys can describe different scenarios. The ordinary
+                # materializer rejects unresolved names; vN disambiguates them.
+                if len(refs) == 1:
+                    inputs.append(
+                        {"name": name, "selection": "value", "evidence_ref": refs[0]}
+                    )
+    requested, proof_refs = _requested_data(
+        inputs, context, input_locations=input_locations
+    )
+    known_snapshots.update(
+        {
+            (item.run_id, item.call_id): item
+            for item in await context.resolve_source_snapshots(
+                tuple(
+                    ref for ref in proof_refs if _proof_key(ref) not in known_snapshots
+                )
+            )
+        }
+    )
+    snapshots = tuple(known_snapshots[_proof_key(ref)] for ref in proof_refs)
     snapshots_by_key = {
         (snapshot.run_id, snapshot.call_id): snapshot for snapshot in snapshots
     }
@@ -568,6 +653,8 @@ def _artifact_kind(mime_type: str, relative_path: str) -> str:
 def _summary_for_result(result: AnalysisExecutionResult) -> str:
     if result.error_code == "analysis_result_invalid":
         return "Command completed; result validation failed."
+    if result.value_errors:
+        return "Command completed; valid results published, some values rejected."
     return {
         "failed": "Command failed; inspect its output and revise the command.",
         "running": "Analysis command is still running.",
@@ -626,6 +713,7 @@ def _tool_output(
         data_files=result.data_files,
         data_manifest_sha256=result.data_manifest_sha256,
         values=result.values,
+        value_errors=result.value_errors,
         artifacts=result.artifacts,
         receipt=result.receipt,
         public_artifacts=public_artifacts,
@@ -657,11 +745,13 @@ def _analysis_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
         "execution_receipt": receipt.model_dump(mode="json"),
     }
     observations: list[EvidenceObservation] = []
-    _, local_outputs = materialize_analysis_values(
+    _, local_outputs, value_errors = materialize_analysis_values(
         [value.model_dump(mode="json") for value in output.values],
         data_files=receipt.data_files,
         input_paths=receipt.input_paths,
     )
+    if value_errors:
+        raise ValueError("Published analysis values failed revalidation")
     for index, value in enumerate(output.values):
         derivation = None
         source_scope = None
@@ -692,7 +782,10 @@ def _analysis_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
         display_value = format_decimal(Decimal(value.value))
         if value.currency:
             display_value = format_currency(
-                value.value, value.currency, per_unit=value.per_unit
+                value.value,
+                value.currency,
+                per_unit=value.per_unit,
+                measure=value.measure,
             )
         elif value.unit == "percentage_point":
             display_value = f"{format_decimal(Decimal(value.value))} pp"
@@ -827,27 +920,15 @@ def _model_projection(value: Any) -> Any:
     if not isinstance(value, Mapping):
         return value
     evidence = _evidence_by_locator(value)
-    receipt = value.get("receipt") or {}
-    files = {
-        item["relative_path"]: item["metadata"]
-        for item in receipt.get("data_files", [])
-    }
-    bindings = {
-        name: files[path] for name, path in receipt.get("input_paths", {}).items()
-    }
     projected_values = []
     if isinstance(raw_values := value.get("values"), list):
-        published_refs = {
-            item["key"]: evidence[f"values.{index}.value"]["model_ref"]
-            for index, item in enumerate(raw_values)
-            if isinstance(item, Mapping) and f"values.{index}.value" in evidence
-        }
         for index, item in enumerate(raw_values):
             if not isinstance(item, Mapping):
                 continue
             projected = {
                 key: item[key]
                 for key in (
+                    "key",
                     "kind",
                     "label",
                     "value",
@@ -855,7 +936,6 @@ def _model_projection(value: Any) -> Any:
                     "currency",
                     "per_unit",
                     "measure",
-                    "calculation_method",
                     "temporal_scope",
                     "entity_scope",
                     "aggregation",
@@ -871,7 +951,7 @@ def _model_projection(value: Any) -> Any:
                 else ""
             )
             if reference:
-                projected["formula_value"] = projected.pop("value")
+                projected.pop("value")
                 projected["evidence_ref"] = reference
                 cell = model_evidence_cell(reference, materialized["item"])
                 projected["value_marker"] = cell["value_marker"]
@@ -879,51 +959,6 @@ def _model_projection(value: Any) -> Any:
                     projected["is_partial"] = materialized["item"]["metadata"][
                         "is_partial"
                     ]
-            derivation = item.get("derivation")
-            if isinstance(derivation, Mapping):
-                sources = []
-                for source in derivation["inputs"]:
-                    binding = bindings.get(source["name"])
-                    if binding is None:
-                        # Local names end with this command. Published operands
-                        # use the same canonical references as every other read.
-                        sources.append({"evidence_ref": published_refs[source["name"]]})
-                        continue
-                    locator = source.get("locator") or binding["selected_locator"]
-                    field = next(
-                        field
-                        for field in binding["quantity_evidence"]
-                        if field["locator"] == locator
-                    )
-                    sources.append(
-                        {
-                            "field": locator,
-                            **({"label": field["label"]} if field.get("label") else {}),
-                            **{
-                                key: field[key]
-                                for key in ("is_partial", "period_state")
-                                if key in field
-                            },
-                            **{
-                                key: field["quantity"][key]
-                                for key in (
-                                    "decimal_value",
-                                    "canonical_unit",
-                                    "per_unit",
-                                    "semantic_key",
-                                    "semantic_role",
-                                    "temporal_scope",
-                                )
-                                if field["quantity"].get(key) is not None
-                            },
-                        }
-                    )
-                # Preserve actual operands separately from program-authored names.
-                # This is receipt data, not an inferred economic interpretation.
-                projected["calculation"] = {
-                    "expression": derivation["expression"],
-                    "operands": sources,
-                }
             projected_values.append(projected)
     projected_artifacts = []
     if isinstance(raw_artifacts := value.get("_artifacts"), list):
@@ -946,10 +981,11 @@ def _model_projection(value: Any) -> Any:
             if value.get("status") == "running"
             else {}
         ),
-        "execution_id": value.get("execution_id"),
         "values": projected_values,
+        **(
+            {"value_errors": value["value_errors"]} if value.get("value_errors") else {}
+        ),
         "artifacts": projected_artifacts,
-        "duration_ms": value.get("duration_ms"),
         "exit_code": value.get("exit_code"),
         "error_code": value.get("error_code"),
         "error_message": value.get("error_message"),
@@ -990,7 +1026,17 @@ def _exec_schema() -> dict[str, Any]:
     # Recipes omit the values and bindings that the materializer computes.
     value_schema = definitions["AnalysisValue"]
     value_schema["required"] = ["key"]
-    for field in ("precision", "rounding", "scope_relation", "calculation_method", "measure"):
+    value_schema["properties"]["key"]["pattern"] = ANALYSIS_VARIABLE_PATTERN
+    definitions["AnalysisDerivationInput"]["properties"]["name"].update(
+        pattern=ANALYSIS_VARIABLE_PATTERN, maxLength=128
+    )
+    for field in (
+        "precision",
+        "rounding",
+        "scope_relation",
+        "calculation_method",
+        "measure",
+    ):
         value_schema["properties"].pop(field, None)
     value_schema["properties"]["unit"]["description"] = (
         "For a percent result use percent (15 means 15%); differences between "
@@ -1076,7 +1122,8 @@ def _exec_schema() -> dict[str, Any]:
                             "properties": {
                                 "name": {
                                     "type": "string",
-                                    "pattern": _BINDING_PATTERN.pattern,
+                                    "pattern": ANALYSIS_VARIABLE_PATTERN,
+                                    "maxLength": 96,
                                 },
                                 "selection": {
                                     "type": "string",
@@ -1237,19 +1284,23 @@ def make_analysis_tool_defs(
             '{"results":{"values":[{"key":"change_percent",'
             '"unit":"percent","expression":"(v1-v2)/v2*100"}]}}. '
             "The example is a tool call. A program instead writes only its results "
-            "object to $VESTRY_RESULTS_PATH: {\"values\":[{\"key\":\"change_percent\", "
-            "\"unit\":\"percent\",\"expression\":\"(v1-v2)/v2*100\"}]}, "
+            'object to $VESTRY_RESULTS_PATH: {"values":[{"key":"change_percent", '
+            '"unit":"percent","expression":"(v1-v2)/v2*100"}]}, '
             "without an outer results key. "
             "In results, vN identifiers resolve actual evidence directly; no repeated "
             "inputs list is needed. Names also resolve named files and other "
-            "values[].key entries in this batch, "
-            "including forward references. The host supplies value, currency and units; "
+            "values[].key entries in this batch, including forward references. "
+            "A unique published key from an earlier call in this run also resolves "
+            "its original source; use vN when a key was reused. "
+            "The host supplies value, currency and units; "
             "do not repeat source numbers or write a second calculation in Python. "
             "Arithmetic supports +, -, *, /, parentheses and round(expression, places). "
-            "Declare the result currency/unit and per_unit when a numeric factor "
-            "represents time: 6 * monthly_expense - liquid_assets with currency=HKD "
+            "Currency alone preserves source cadence. Declare per_unit when a numeric factor "
+            "represents time (month/year for a rate, null for a total), or bind a duration ref. "
+            "For example, 6 * monthly_expense - liquid_assets with currency=HKD "
             "is a six-month reserve gap; assets / (quarter_expense / 3) with unit=month "
-            "is coverage in months. A total divided by a period count with "
+            "is coverage in months; balance + 1 * monthly_net advances a balance by one month. "
+            "A total divided by a period count with "
             "per_unit=month is a monthly average or allocation. Bind a returned "
             "duration ref when available. An annual rate divided "
             "by 12 converts to per_unit=month; a monthly rate multiplied by 12 "

@@ -504,5 +504,9 @@ def test_analysis_uses_the_main_visible_value_authoring_contract():
         execute,
     )
     assert projected["values"][0]["value_marker"] == "[HKD 42.00](value:v1)"
-    assert "key" not in projected["values"][0]
+    assert projected["values"][0]["evidence_ref"] == "v1"
+    assert "value" not in projected["values"][0]
+    assert "formula_value" not in projected["values"][0]
+    assert "decimal_value" not in projected["values"][0]
+    assert projected["values"][0]["key"] == "total"
     assert "evidence" not in projected
