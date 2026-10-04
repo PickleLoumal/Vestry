@@ -17,7 +17,6 @@ import { useUnreadAutomationRunCount } from '@/features/automations/hooks'
 import { useCategories } from '@/features/categories/hooks'
 import { GettingStartedChecklist } from '@/features/guidance/GettingStartedChecklist'
 import { OnboardingDebugResetButton } from '@/features/onboarding/OnboardingDebugResetButton'
-import { useDreamProfileStatus } from '@/hooks/useDreamProfile'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { requestBetaFeedback } from '@/lib/betaFeedback'
 import { cn } from '@/lib/utils'
@@ -32,6 +31,7 @@ import { isLocalAppMode } from '@/shared/api/runtime'
 import { hasSeenFirstEntryWelcome, markFirstEntryWelcomeSeen } from '@/shared/userStorage'
 import {
   AddMoneyCircleIcon,
+  Book03Icon,
   BookOpen02Icon,
   BubbleChatIcon,
   Calendar03Icon,
@@ -353,6 +353,11 @@ function buildSidebarSections({
           href: '/plugins',
           icon: PackageOpenIcon,
         },
+        {
+          text: 'Memory',
+          href: '/memory',
+          icon: Book03Icon,
+        },
       ],
     },
     {
@@ -382,10 +387,6 @@ function SidebarAccountMenu({
 }) {
   const { me, logout, status } = useUserAuth()
   const navigate = useNavigate()
-  const dreamStatus = useDreamProfileStatus(me?.id ?? null, {
-    enabled:
-      status !== 'loading' && Boolean(me?.authenticated && me.id && me.capabilities?.dreamProfile),
-  })
   const [avatarFailed, setAvatarFailed] = useState(false)
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
 
@@ -447,31 +448,6 @@ function SidebarAccountMenu({
         <HugeiconsIcon icon={Settings02Icon} size={15} strokeWidth={1.6} aria-hidden />
         Settings
       </Link>
-      {me.capabilities?.dreamProfile ? (
-        <Link
-          to={
-            dreamStatus.data?.has_unseen_changes
-              ? '/settings/memory/dream?view=changes'
-              : '/settings/memory/dream'
-          }
-          className={accountMenuItemClass}
-          onClick={() => {
-            setAccountMenuOpen(false)
-            onOpenChange?.(false)
-            onNavigate()
-          }}
-        >
-          <HugeiconsIcon icon={BookOpen02Icon} size={15} strokeWidth={1.6} aria-hidden />
-          <span className="min-w-0 flex-1 truncate">Dream</span>
-          {dreamStatus.data?.has_unseen_changes ? (
-            <span
-              className="ml-auto size-1.5 shrink-0 rounded-full bg-amber-500"
-              role="status"
-              aria-label="Dream has unseen changes"
-            />
-          ) : null}
-        </Link>
-      ) : null}
       <button
         type="button"
         className={accountMenuItemClass}

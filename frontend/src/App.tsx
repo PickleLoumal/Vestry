@@ -110,6 +110,9 @@ const MemoryManagerPage = lazy(() =>
     default: module.MemoryManagerPage,
   }))
 )
+const MemorySettingsPage = lazy(() =>
+  import('./pages/MemorySettingsPage').then((module) => ({ default: module.MemorySettingsPage }))
+)
 const DreamMemoryPage = lazy(() =>
   import('./pages/DreamMemoryPage').then((module) => ({ default: module.DreamMemoryPage }))
 )
@@ -207,6 +210,7 @@ function AppContent() {
                 <Route path="/goals/:goalId" element={<GoalDetailPage />} />
                 <Route path="/plugins" element={<PluginsPage />} />
                 <Route path="/plugins/:pluginId" element={<PluginDetailPage />} />
+                <Route path="/memory" element={<MemoryManagerPage />} />
                 <Route
                   path="/chat"
                   element={
@@ -240,7 +244,7 @@ function AppContent() {
                 <Route path="categories" element={<Navigate to="/categories" replace />} />
                 <Route path="imports/csv" element={<CsvImportPage />} />
                 <Route path="skills" element={<SkillsPage />} />
-                <Route path="memory" element={<MemoryManagerPage />} />
+                <Route path="memory" element={<MemorySettingsPage />} />
                 <Route path="memory/dream" element={<DreamMemoryPage />} />
                 <Route path="tools" element={<Navigate to="/settings/skills" replace />} />
                 <Route path="archived-chats" element={<ArchivedChatsPage />} />

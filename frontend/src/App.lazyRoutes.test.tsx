@@ -44,7 +44,13 @@ vi.mock('@/components/layout/AppLayout', () => ({
     </div>
   ),
 }))
-vi.mock('@/components/layout/SettingsLayout', () => ({ [exports.settingsLayout]: Outlet }))
+vi.mock('@/components/layout/SettingsLayout', () => ({
+  [exports.settingsLayout]: () => (
+    <div data-testid="settings-layout">
+      <Outlet />
+    </div>
+  ),
+}))
 vi.mock('@/components/ui/sonner', () => ({ [exports.toaster]: () => null }))
 vi.mock('@/contexts/UserAuthContext', () => ({
   [exports.userAuthProvider]: ({ children }: { children: React.ReactNode }) => children,
@@ -68,12 +74,32 @@ vi.mock('./pages/GoalsPage', () => ({
 vi.mock('@/features/onboarding/OnboardingPage', () => ({
   OnboardingPage: () => <div data-testid="onboarding-route">Onboarding route</div>,
 }))
+vi.mock('./pages/MemoryManagerPage', () => ({ MemoryManagerPage: () => <div>Memory library</div> }))
+vi.mock('./pages/MemorySettingsPage', () => ({
+  MemorySettingsPage: () => <div>Memory preferences</div>,
+}))
 
 import App from './App'
 
 describe('App lazy routes', () => {
   beforeEach(() => {
     window.history.replaceState({}, '', '/goals')
+  })
+
+  it('opens the memory library in the main app workspace', async () => {
+    window.history.replaceState({}, '', '/memory?topic=people/person')
+    render(<App />)
+    expect(await screen.findByText('Memory library')).toBeInTheDocument()
+    expect(screen.getByTestId('app-layout')).toBeInTheDocument()
+    expect(screen.queryByTestId('settings-layout')).not.toBeInTheDocument()
+  })
+
+  it('opens memory preferences in the shared settings layout', async () => {
+    window.history.replaceState({}, '', '/settings/memory')
+    render(<App />)
+    expect(await screen.findByText('Memory preferences')).toBeInTheDocument()
+    expect(screen.getByTestId('settings-layout')).toBeInTheDocument()
+    expect(screen.queryByTestId('app-layout')).not.toBeInTheDocument()
   })
 
   it('resolves the Goals page default export to a React component', async () => {

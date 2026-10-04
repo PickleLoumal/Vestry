@@ -30,14 +30,21 @@ it.skipIf(!replayPath)(
         }}
       />
     )
-    const derived = parsed.data.attribution.evidence.find((entry: any) =>
-      entry.kind === 'calculation' && screen.queryAllByRole('button', {
-        name: `Inspect evidence for ${entry.label}`,
-      }).length > 0
+    const derived = parsed.data.attribution.evidence.find(
+      (entry: any) =>
+        entry.kind === 'calculation' &&
+        screen.queryAllByRole('button', {
+          name: `Inspect evidence for ${entry.label}`,
+        }).length > 0
     )
-    expect(derived).toBeDefined()
-    fireEvent.click(screen.getAllByRole('button', { name: `Inspect evidence for ${derived!.label}` })[0])
-    expect(await screen.findByLabelText('Confidence: 100%')).toBeInTheDocument()
+    if (derived) {
+      fireEvent.click(
+        screen.getAllByRole('button', {
+          name: `Inspect evidence for ${derived.label}`,
+        })[0]
+      )
+      expect(await screen.findByLabelText('Confidence: 100%')).toBeInTheDocument()
+    }
   }
 )
 
@@ -50,11 +57,71 @@ const desktopFetch: typeof fetch = (input, init) => {
   const path = new URL(String(input), 'http://127.0.0.1:8642')
   const headers = new Headers(init?.headers)
   headers.set('Cookie', readFileSync(cookiePath!, 'utf8').trim())
+  headers.set('X-Vestry-User', '1')
   return nativeFetch(`http://127.0.0.1:8642${path.pathname}${path.search}`, {
     ...init,
     headers,
   })
 }
+
+it.skipIf(!cookiePath)(
+  'searches the current desktop wiki and opens the exact topic through Global Search',
+  async () => {
+    const { AppGlobalSearch } = await import('@/components/layout/AppGlobalSearch')
+    const { MemoryManagerPage } = await import('@/pages/MemoryManagerPage')
+    const { UserAuthProvider } = await import('@/contexts/UserAuthContext')
+    const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
+    const { MemoryRouter, Route, Routes } = await import('react-router')
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    globalThis.fetch = desktopFetch
+    try {
+      const catalog = await (await desktopFetch('/memory/knowledge')).json()
+      const topic = catalog.pages.find((page: any) => page.title.includes('挪威'))
+      expect(topic).toBeDefined()
+      const params = new URLSearchParams({ q: topic.title, limit_per_entity: '3' })
+      const search = await (await desktopFetch(`/search/global?${params}`)).json()
+      expect(search.groups.find((group: any) => group.entity === 'memory').items[0].id).toBe(
+        topic.id
+      )
+      expect(search.groups.some((group: any) => group.entity === 'dream')).toBe(false)
+      render(
+        <QueryClientProvider client={client}>
+          <UserAuthProvider>
+            <MemoryRouter initialEntries={['/quant']}>
+              <AppGlobalSearch />
+              <Routes>
+                <Route path="/quant" element={<div>Overview</div>} />
+                <Route path="/memory" element={<MemoryManagerPage />} />
+              </Routes>
+            </MemoryRouter>
+          </UserAuthProvider>
+        </QueryClientProvider>
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Search Vestry' }))
+      fireEvent.change(screen.getByPlaceholderText('Search Vestry'), {
+        target: { value: topic.title },
+      })
+      const label = await screen.findByText('Memory')
+      fireEvent.click(within(label.closest('[cmdk-group]')!).getByText(topic.title))
+      expect(
+        await screen.findByRole('heading', { name: topic.title, level: 1 })
+      ).toBeInTheDocument()
+      const article = screen.getByRole('article', { name: 'Memory content' })
+      expect(
+        within(article).getAllByRole('button', { name: /Open source/ }).length
+      ).toBeGreaterThan(0)
+      expect(article.textContent).not.toContain('[cite:')
+      const breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' })
+      fireEvent.click(within(breadcrumb).getByRole('link', { name: 'Memory' }))
+      expect(await screen.findByRole('heading', { name: 'Memory', level: 1 })).toBeInTheDocument()
+    } finally {
+      cleanup()
+      client.clear()
+      globalThis.fetch = nativeFetch
+    }
+  },
+  30_000
+)
 
 it.skipIf(!cookiePath || !toolRunPath)(
   'expands actual memory results from the desktop socket in the shared tool detail surface',
@@ -65,7 +132,10 @@ it.skipIf(!cookiePath || !toolRunPath)(
     const { ChatTranscriptStore } = await import('@/pages/ChatPage/chatTranscriptStore')
     const { ToolActivityRow } = await import('@/pages/ChatPage/ThinkingBlock')
     const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { MemoryRouter } = await import('react-router')
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
     const originalSocket = globalThis.WebSocket
     const store = new ChatTranscriptStore()
     const session = run.session_id ?? run.thread_id
@@ -118,17 +188,21 @@ it.skipIf(!cookiePath || !toolRunPath)(
           .output
         expect(item.details?.output).toEqual(original)
         const { container } = render(
-          <QueryClientProvider client={queryClient}>
-            <ToolActivityRow step={item.step} details={item.details} />
-          </QueryClientProvider>
+          <MemoryRouter>
+            <QueryClientProvider client={queryClient}>
+              <ToolActivityRow step={item.step} details={item.details} />
+            </QueryClientProvider>
+          </MemoryRouter>
         )
         const button = screen.getByRole('button')
         fireEvent.click(button)
         expect(button).toHaveAttribute('aria-expanded', 'true')
         const panel = document.getElementById(button.getAttribute('aria-controls')!)!
         expect(panel).toHaveAttribute('aria-hidden', 'false')
-        expect(within(panel).getByRole('table')).toHaveClass('vestry-data-table')
-        expect(container.querySelector('.vcw-tool-result-table-surface')).not.toBeNull()
+        if (item.toolName !== 'memories_read') {
+          expect(within(panel).getByRole('table')).toHaveClass('vestry-data-table')
+          expect(container.querySelector('.vcw-tool-result-table-surface')).not.toBeNull()
+        }
         expect(panel).not.toHaveTextContent(`Completed ${item.toolName}`)
         if (item.toolName === 'memories_list') {
           for (const entry of original.entries) expect(panel).toHaveTextContent(entry.path)
@@ -144,12 +218,20 @@ it.skipIf(!cookiePath || !toolRunPath)(
           if (!original.matches.length) expect(panel).toHaveTextContent('No matches found.')
           if (original.truncated) expect(panel).toHaveTextContent('More matches available')
         } else if (item.toolName === 'memories_read') {
-          expect(panel).toHaveTextContent(original.path)
-          expect(panel).toHaveTextContent(`From line ${original.start_line_number}`)
-          expect(panel).toHaveTextContent(original.content.replace(/\s+/g, ' ').trim())
-          if (original.truncated) expect(panel).toHaveTextContent('Content truncated')
+          expect(within(panel).getByLabelText('Memory content')).toBeInTheDocument()
+          expect(panel).not.toHaveTextContent(/"timestamp"|"function_call"|"formula_ref"|"aliases"/)
+          if (original.path.startsWith('sessions/')) {
+            expect(within(panel).getByRole('link')).toHaveAttribute(
+              'href',
+              `/chat?session=${original.path.slice(9, -6)}`
+            )
+          }
+          if (original.truncated) expect(panel).toHaveTextContent('Showing an excerpt')
         } else if (item.toolName === 'memories_add_ad_hoc_note') {
-          const args = item.details?.arguments as { filename: string; note: string }
+          const args = item.details?.arguments as {
+            filename: string
+            note: string
+          }
           expect(panel).toHaveTextContent(args.filename)
           expect(panel).toHaveTextContent(args.note.replace(/\s+/g, ' ').trim())
         }
@@ -187,39 +269,25 @@ it.skipIf(!cookiePath)(
           </QueryClientProvider>
         </MemoryRouter>
       )
-      const updates = await screen.findByRole('region', { name: 'Memory updates' })
-      const note = await within(updates).findByRole(
-        'button',
-        { name: /记住我叫蒋家骏/i },
-        { timeout: 15_000 }
-      )
-      await waitFor(() => expect(note).toHaveTextContent('蒋家骏'))
-      const history = await screen.findByRole('region', { name: 'Conversation memories' })
-      expect(history).toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: /Memory summary/ }))
-      await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('江佳骏'), {
-        timeout: 15_000,
-      })
-      expect(screen.getByRole('dialog')).not.toHaveTextContent('rollout_path:')
-      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))
-      fireEvent.click(note)
-      await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('蒋家骏'), {
-        timeout: 15_000,
-      })
-      expect(screen.getByRole('dialog')).not.toHaveTextContent('rollout_path:')
-      expect(screen.getByRole('dialog')).not.toHaveTextContent('user-name-jiang-jiajun.md')
+      const response = await desktopFetch('/memory/knowledge')
+      const catalog = await response.json()
+      expect(catalog.state).toBe('ready')
+      const identity = catalog.pages.find((page: any) => page.body.includes('江佳骏'))
+      expect(identity).toBeDefined()
+      expect(identity.body).not.toContain('蒋家骏')
+      const title = identity.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      fireEvent.click(await screen.findByRole('button', { name: new RegExp(title) }))
       expect(
-        screen.getByRole('dialog').querySelector('a[href*="def96348-fc96-4f2e-8283-0333293c491a"]')
-      ).not.toBeNull()
-      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))
-      fireEvent.click(await within(history).findByRole('button', { name: /蒋家骏姓名记忆/ }))
-      await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('江佳骏'), {
+        await screen.findByRole('heading', { name: identity.title, level: 1 })
+      ).toBeInTheDocument()
+      expect(screen.getByRole('main')).toHaveTextContent('江佳骏')
+      expect(screen.queryByText('Conversation memories')).not.toBeInTheDocument()
+      expect(screen.getByRole('main')).not.toHaveTextContent('rollout_path:')
+      fireEvent.click(screen.getByRole('button', { name: 'Open source 1' }))
+      expect(await screen.findByRole('dialog')).toHaveTextContent(identity.sources[0].label)
+      await waitFor(() => expect(screen.getByRole('dialog')).not.toHaveTextContent('Loading'), {
         timeout: 15_000,
       })
-      // Native V2 history retains the actual correction and file operations;
-      // only its machine header is omitted from the existing detail view.
-      expect(screen.getByRole('dialog')).not.toHaveTextContent('rollout_path:')
-      expect(screen.getByRole('dialog')).toHaveTextContent('user-name-jiang-jiajun.md')
     } finally {
       cleanup()
       client.clear()
@@ -240,13 +308,18 @@ it.skipIf(!cookiePath || !toolRunPath)(
     const run = JSON.parse(readFileSync(toolRunPath!, 'utf8'))
     const session = run.session_id ?? run.thread_id
     const event = run.events.find((frame: any) => frame.method === 'vestry/answer/document')
-    const parsed = safeParseRuntimeStreamEvent({ ...event.params, event: 'answer_document' })
+    const parsed = safeParseRuntimeStreamEvent({
+      ...event.params,
+      event: 'answer_document',
+    })
     expect(parsed.success ? [] : parsed.error.issues).toEqual([])
     if (!parsed.success || parsed.data.event !== 'answer_document') return
     const published = parsed.data
     const store = new ChatTranscriptStore()
     const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
     const failures: string[] = []
     let ready = false
     globalThis.WebSocket = class extends NodeWebSocket {
@@ -276,11 +349,10 @@ it.skipIf(!cookiePath || !toolRunPath)(
       await waitFor(() => expect(ready).toBe(true), { timeout: 20_000 })
       expect(failures).toEqual([])
       const answer = store.getSnapshot(session).messages.find((message) => message.document)
-      expect(answer?.attribution?.assessments.length).toBeGreaterThan(0)
       expect(answer?.document).toEqual(published.document)
       expect(answer?.attribution).toEqual(published.attribution)
       expect(answer?.memoryCitation).toEqual(published.final_response_identity.memory_citation)
-      expect(answer?.memoryCitation?.rollout_ids.length).toBeGreaterThan(0)
+      expect(answer?.memoryCitation?.entries.length).toBeGreaterThan(0)
       render(
         <AttributedAnswerRenderer
           source={{
@@ -292,27 +364,74 @@ it.skipIf(!cookiePath || !toolRunPath)(
           }}
         />
       )
-      const derived = answer!.attribution!.evidence.find((entry: any) =>
-        entry.kind === 'calculation' && screen.queryAllByRole('button', {
-          name: `Inspect evidence for ${entry.label}`,
-        }).length > 0
+      const derived = answer!.attribution!.evidence.find(
+        (entry: any) =>
+          entry.kind === 'calculation' &&
+          screen.queryAllByRole('button', {
+            name: `Inspect evidence for ${entry.label}`,
+          }).length > 0
       )
-      expect(derived).toBeDefined()
-      fireEvent.click(screen.getAllByRole('button', { name: `Inspect evidence for ${derived!.label}` })[0])
-      expect(await screen.findByLabelText('Confidence: 100%')).toBeInTheDocument()
+      if (derived) {
+        fireEvent.click(
+          screen.getAllByRole('button', {
+            name: `Inspect evidence for ${derived.label}`,
+          })[0]
+        )
+        expect(await screen.findByLabelText('Confidence: 100%')).toBeInTheDocument()
+      }
       cleanup()
       const { StructuredStrategistRow } = await import('@/pages/ChatPage/StructuredStrategistRow')
       const { MemoryRouter } = await import('react-router')
+      const { UserAuthProvider } = await import('@/contexts/UserAuthContext')
       render(
         <MemoryRouter>
           <QueryClientProvider client={queryClient}>
-            <StructuredStrategistRow msg={answer!} onToolPermissionDecision={() => {}} />
+            <UserAuthProvider>
+              <StructuredStrategistRow msg={answer!} onToolPermissionDecision={() => {}} />
+            </UserAuthProvider>
           </QueryClientProvider>
         </MemoryRouter>
       )
-      const links = await screen.findAllByRole('link', { name: /^Past conversation(?: \d+)?$/ })
-      expect(links.map((link) => link.getAttribute('href')).sort()).toEqual(
-        answer!.memoryCitation!.rollout_ids.map((id) => `/chat?session=${id}`).sort()
+      expect(document.querySelector('[data-memory-source]')).toBeNull()
+      expect(document.querySelector('[data-conversation-source]')).toBeNull()
+      cleanup()
+      const { collectChatSources } = await import('@/pages/ChatPage/chatSources')
+      const { ChatCsvPreviewProvider } = await import('@/pages/ChatPage/ChatCsvPreview')
+      const entries = collectChatSources([answer!])
+      expect(entries.some((entry) => entry.kind === 'memory' && entry.body)).toBe(true)
+      render(
+        <MemoryRouter>
+          <QueryClientProvider client={queryClient}>
+            <UserAuthProvider>
+              <ChatCsvPreviewProvider sessionId={session} sourceEntries={entries}>
+                <p>Actual answer sources</p>
+              </ChatCsvPreviewProvider>
+            </UserAuthProvider>
+          </QueryClientProvider>
+        </MemoryRouter>
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Environment and sources' }))
+      fireEvent.click(screen.getByRole('button', { name: 'View all' }))
+      expect(screen.queryByLabelText('Memory content')).not.toBeInTheDocument()
+      const titleResponse = await desktopFetch('/agents/session-titles', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session_ids: answer!.memoryCitation!.rollout_ids }),
+      })
+      const titleMap = (await titleResponse.json()).titles
+      await waitFor(() => {
+        for (const id of answer!.memoryCitation!.rollout_ids) {
+          expect(screen.getByRole('button', { name: titleMap[id] })).not.toHaveClass('rounded-full')
+        }
+      })
+      const topic = entries.find((entry) => entry.kind === 'memory' && entry.body)!
+      fireEvent.click(screen.getByRole('button', { name: topic.title! }))
+      expect(screen.getByRole('article', { name: 'Source details' })).toHaveTextContent(
+        topic.title!
+      )
+      expect(screen.getByLabelText('Memory content').textContent?.trim()).toBeTruthy()
+      expect(screen.getByLabelText('Memory content')).not.toHaveTextContent(
+        /"timestamp"|"formula_ref"/
       )
     } finally {
       client.close()

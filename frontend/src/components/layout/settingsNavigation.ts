@@ -18,8 +18,6 @@ export type SettingsNavItem = {
   href: string
   icon: SidebarIcon
   keywords?: string[]
-  /** Prefix match for nested routes (e.g. /settings/memory/dream → Memory). */
-  activePrefix?: string
 }
 
 export type SettingsNavSection = {
@@ -29,6 +27,12 @@ export type SettingsNavSection = {
 
 export function buildSettingsSections(showDesktopSettings: boolean): SettingsNavSection[] {
   const aiItems: SettingsNavItem[] = [
+    {
+      text: 'Memory',
+      href: '/settings/memory',
+      icon: Book03Icon,
+      keywords: ['memory settings', 'learn from conversations', 'use memory in answers'],
+    },
     {
       text: 'AI models',
       href: '/settings/ai-models',
@@ -52,13 +56,6 @@ export function buildSettingsSections(showDesktopSettings: boolean): SettingsNav
       href: '/settings/skills',
       icon: Knowledge02Icon,
       keywords: ['agent skills'],
-    },
-    {
-      text: 'Memory',
-      href: '/settings/memory',
-      icon: Book03Icon,
-      keywords: ['dream memory', 'user memory'],
-      activePrefix: '/settings/memory',
     },
   ]
 

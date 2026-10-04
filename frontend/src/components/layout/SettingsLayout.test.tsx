@@ -66,7 +66,7 @@ describe('SettingsLayout', () => {
     )
   })
 
-  it('keeps budgeting and categories out of settings navigation', () => {
+  it('keeps primary destinations out of settings navigation', () => {
     render(
       <MemoryRouter initialEntries={['/settings/imports/csv']}>
         <Routes>
@@ -79,6 +79,7 @@ describe('SettingsLayout', () => {
 
     expect(screen.queryByRole('link', { name: 'Budgeting' })).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Categories' })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Memory' })).toHaveAttribute('href', '/settings/memory')
     expect(screen.getByRole('link', { name: 'CSV imports' })).toHaveAttribute(
       'href',
       '/settings/imports/csv'

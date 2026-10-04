@@ -22,7 +22,8 @@ import { Popover, PopoverContent, PopoverTrigger } from './popover'
 export const vestrySelectionMenuRadiusClassName =
   'rounded-[14px] sm:rounded-[14px] supports-[corner-shape:squircle]:rounded-[25.2px] sm:supports-[corner-shape:squircle]:rounded-[25.2px] supports-[corner-shape:squircle]:[corner-shape:squircle]'
 
-export const vestrySelectionMenuOptionClassName = '-mx-2 flex h-7 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[-0.01em] text-zinc-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300'
+export const vestrySelectionMenuOptionClassName =
+  '-mx-2 flex h-7 w-[calc(100%+1rem)] items-center gap-2 rounded-[10px] px-2 text-left text-[13px] font-normal tracking-[-0.01em] text-zinc-900 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300'
 
 export const vestrySelectionMenuShellClassName = `${vestrySelectionMenuRadiusClassName} border border-zinc-200/90 bg-white px-3 pt-2 pb-1 text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.05),0_14px_36px_rgba(0,0,0,0.12)]`
 
@@ -332,7 +333,7 @@ export function VestrySelection({
         <div
           ref={viewportRef}
           data-vestry-selection-viewport
-          className={viewportClassName}
+          className={cn('-mx-2 px-2', viewportClassName)}
           onWheelCapture={(event) => event.stopPropagation()}
           onTouchMoveCapture={(event) => event.stopPropagation()}
         >
@@ -610,7 +611,9 @@ export function VestrySelectionMenuNavRow({
       {...buttonProps}
     >
       {icon != null ? (
-        <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>{icon}</span>
+        <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
+          {icon}
+        </span>
       ) : null}
       <span className="shrink-0 text-zinc-900">{label}</span>
       <span className="min-w-0 flex-1 truncate text-right text-zinc-400">{value}</span>
