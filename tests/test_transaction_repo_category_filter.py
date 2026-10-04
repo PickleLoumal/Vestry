@@ -376,6 +376,8 @@ async def test_query_snapshot_guard_compares_source_not_display(
                 "description",
                 "journal_entry_id",
                 "entry_kind",
+                "exclude_from_ei",
+                "exclude_from_budget",
                 "account_id",
                 "counter_account_id",
                 "category_id",

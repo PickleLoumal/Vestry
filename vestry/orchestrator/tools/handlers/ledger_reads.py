@@ -78,6 +78,9 @@ def build_ledger_read_handlers(
             ),
             tags_any=_parse_optional_string_list(arguments.get("tags_any")),
             currencies_any=requested_currencies,
+            currencies_exclude=_parse_optional_string_list(
+                arguments.get("currencies_exclude")
+            ),
             amount_min=(
                 Decimal(str(arguments["amount_min"]))
                 if arguments.get("amount_min") is not None
@@ -92,6 +95,8 @@ def build_ledger_read_handlers(
             sort_direction=str(arguments.get("sort_direction") or "desc"),
             cursor=arguments.get("cursor"),
             limit=int(arguments.get("limit") or 50),
+            exclude_from_ei=arguments.get("exclude_from_ei"),
+            exclude_from_budget=arguments.get("exclude_from_budget"),
         )
         result = validate_ledger_transaction_query_result(result)
         if cross_currency_amount_sort_fallback:

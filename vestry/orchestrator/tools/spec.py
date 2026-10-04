@@ -437,7 +437,7 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
             "For cross-currency queries, keep sort_by='transaction_date'; amount "
             "sorting or filtering requires exactly one currencies_any value. "
             "This tool returns source transactions and match counts only; use "
-            "its evidence-backed period_totals for monthly sums/counts when the "
+            "its evidence-backed period_totals/date_totals for monthly/daily sums and counts when the "
             "match set is complete, quant_get_expenses for category aggregation, "
             "and analysis_exec for any remaining arithmetic. It also returns an evidence-backed "
             "count of distinct calendar dates containing matches. Those are transaction "
@@ -447,7 +447,11 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
             "A null link means unlinked, not a one-off purchase or proof of cancellation. "
             "Foreign-currency records include reporting_amount using the same "
             "transaction-date FX valuation as Quant; use it to reconcile historical "
-            "totals. amount remains the original currency amount."
+            "totals with the same inclusion policy: set exclude_from_ei=false for "
+            "Quant income/expense totals, or exclude_from_budget=false for budget "
+            "totals. Omit each filter to read all records, including excluded ones. "
+            "Each item retains its original exclusion flags. amount remains the "
+            "original currency amount."
         ),
         parameters={
             "type": "object",
@@ -515,6 +519,22 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
                     "uniqueItems": True,
                     "description": "Match any listed canonical business tag.",
                 },
+                "exclude_from_ei": {
+                    "type": "boolean",
+                    "description": (
+                        "Exact transaction exclusion flag filter: false selects records "
+                        "included in income/expense totals; true selects excluded "
+                        "records only. Omit to include both. Use false to reconcile Quant."
+                    ),
+                },
+                "exclude_from_budget": {
+                    "type": "boolean",
+                    "description": (
+                        "Exact transaction exclusion flag filter: false selects records "
+                        "included in budget totals; true selects excluded records only. "
+                        "Omit to include both."
+                    ),
+                },
                 "currencies_any": {
                     "type": "array",
                     "items": {
@@ -522,7 +542,23 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
                         "pattern": "^[A-Za-z]{3}$",
                     },
                     "uniqueItems": True,
-                    "description": "Match any listed transaction currency.",
+                    "description": (
+                        "Match any listed transaction currency. Omit for all currencies; "
+                        "currencies_exclude then removes listed currencies."
+                    ),
+                },
+                "currencies_exclude": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z]{3}$",
+                    },
+                    "uniqueItems": True,
+                    "description": (
+                        "Exclude these original transaction currencies. To read all "
+                        "non-HKD records, set [\"HKD\"] and omit currencies_any; "
+                        "do not enumerate other currencies."
+                    ),
                 },
                 "amount_min": {
                     "type": "number",
@@ -1612,7 +1648,7 @@ def _ledger_read_tool_def(
             matched_count = output.get("matched_count")
             returned_count = output.get("returned_count")
             if isinstance(matched_count, int) and isinstance(returned_count, int):
-                if output.get("has_more") is True:
+                if returned_count < matched_count:
                     return (
                         f"{_tool_display_name(name)} returned {returned_count} "
                         f"of {matched_count} matching rows"
@@ -1692,7 +1728,7 @@ def _ledger_read_tool_def(
         catalog=ToolCatalogSpec(
             namespace="ledger",
             contract_version=(
-                "5"
+                "7"
                 if name == "ledger_transactions_query"
                 else "3"
                 if name

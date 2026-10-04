@@ -4994,9 +4994,7 @@ def create_ledger_proposal_tools(
         query = str(arguments.get("query") or "").strip()
         active_only = bool(arguments.get("active_only", False))
         as_of = date.fromisoformat(str(arguments.get("as_of") or ""))
-        repo = LedgerSubscriptionRepository(
-            market_data_provider=market_data_provider
-        )
+        repo = LedgerSubscriptionRepository(market_data_provider=market_data_provider)
         ledger_id = await repo.resolved_ledger_id()
         rows = await repo.list(as_of=as_of, active_only=active_only)
         if query:
@@ -5006,20 +5004,26 @@ def create_ledger_proposal_tools(
                 if _subscription_text_matches_query(row.get("name"), query)
                 or _subscription_text_matches_query(row.get("source_url"), query)
             ]
-        query_scope = scope_payload_with_fingerprint({
-            "ledger_id": ledger_id,
-            "entity_scope": f"ledger:{ledger_id}",
-            "as_of": as_of.isoformat(),
-            "timezone": get_actor_timezone() or DEFAULT_LEDGER_TIMEZONE,
-            "active_only": active_only,
-            "query": query,
-        })
+        query_scope = scope_payload_with_fingerprint(
+            {
+                "ledger_id": ledger_id,
+                "entity_scope": f"ledger:{ledger_id}",
+                "as_of": as_of.isoformat(),
+                "timezone": get_actor_timezone() or DEFAULT_LEDGER_TIMEZONE,
+                "active_only": active_only,
+                "query": query,
+            }
+        )
         return {
-            "subscriptions": rows, "count": len(rows),
-            "active_only": active_only, "as_of": as_of.isoformat(),
+            "subscriptions": rows,
+            "count": len(rows),
+            "active_only": active_only,
+            "as_of": as_of.isoformat(),
             "query_scope": query_scope,
             "scope_fingerprint": query_scope["scope_fingerprint"],
-            "frequency_currency_totals": LedgerReadService.subscription_frequency_totals(rows),
+            "frequency_currency_totals": LedgerReadService.subscription_frequency_totals(
+                rows
+            ),
         }
 
     async def _validate_and_build_subscription_change_entry(

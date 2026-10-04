@@ -45,7 +45,7 @@ class FinancialToolQueryScope(BaseModel):
     start_date: str | None = None
     end_date: str | None = None
     category_range: FinancialCategoryRange | None = None
-    exclude_from_ei: bool | None = None
+    respect_ei_exclusion: bool | None = None
     arguments: dict[str, Any]
     scope_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
 
@@ -138,7 +138,7 @@ def make_financial_query_scope(
     start_date: str | None = None,
     end_date: str | None = None,
     category_range: dict[str, Any] | None = None,
-    exclude_from_ei: bool | None = None,
+    respect_ei_exclusion: bool | None = None,
 ) -> dict[str, Any]:
     payload = canonical_scope_payload(
         {
@@ -151,7 +151,7 @@ def make_financial_query_scope(
             "start_date": start_date,
             "end_date": end_date,
             "category_range": category_range,
-            "exclude_from_ei": exclude_from_ei,
+            "respect_ei_exclusion": respect_ei_exclusion,
             "arguments": arguments,
         }
     )

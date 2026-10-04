@@ -155,7 +155,7 @@ def _category_range(
             "match": match,
             "view": view,
         },
-        bool(filters.get("exclude_from_ei", True)),
+        bool(filters.get("respect_ei_exclusion", True)),
     )
 
 
@@ -284,7 +284,7 @@ def contractualize_financial_tool_result(
         temporal_mode="iso8601",
         timedelta_mode="iso8601",
     )
-    category_range, exclude_from_ei = _category_range(
+    category_range, respect_ei_exclusion = _category_range(
         tool_name=tool_name,
         arguments=canonical_arguments,
         breakdown=breakdown,
@@ -299,7 +299,7 @@ def contractualize_financial_tool_result(
                 raise ValueError(
                     f"financial analysis scope {key} differs from execution context"
                 )
-        exclude_from_ei = analysis_scope["exclude_from_ei"]
+        respect_ei_exclusion = analysis_scope["respect_ei_exclusion"]
         if category_range is None:
             category_range = {
                 "include": [],
@@ -317,7 +317,7 @@ def contractualize_financial_tool_result(
         start_date=start_date,
         end_date=end_date,
         category_range=category_range,
-        exclude_from_ei=exclude_from_ei,
+        respect_ei_exclusion=respect_ei_exclusion,
     )
 
     health = result.get("health")

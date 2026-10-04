@@ -279,24 +279,28 @@ async def test_transaction_query_finds_person_across_categories_and_binds_scope(
             "transaction_date": "2026-07-07",
             "currency": "HKD",
             "amount": "118.00",
+            "reporting_amount": {"amount": "118.00", "currency": "HKD"},
             "count": 1,
         },
         {
             "transaction_date": "2026-07-09",
             "currency": "HKD",
             "amount": "275.63",
+            "reporting_amount": {"amount": "275.63", "currency": "HKD"},
             "count": 1,
         },
         {
             "transaction_date": "2026-07-17",
             "currency": "HKD",
             "amount": "160.00",
+            "reporting_amount": {"amount": "160.00", "currency": "HKD"},
             "count": 1,
         },
         {
             "transaction_date": "2026-07-20",
             "currency": "HKD",
             "amount": "267.00",
+            "reporting_amount": {"amount": "267.00", "currency": "HKD"},
             "count": 1,
         },
     ]
@@ -1179,7 +1183,8 @@ async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
             "label": field["label"],
             "content": (
                 field["value_marker"]
-                if field["field_id"] == "amount" else field["value"]
+                if field["field_id"] == "amount"
+                else field["value"]
             ),
         }
         for field in fields
@@ -1191,14 +1196,13 @@ async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
             "content": "Uber打车送Lydia",
         },
         {
-            "field_id": "amount", "label": "Amount",
+            "field_id": "amount",
+            "label": "Amount",
             "content": value_anchor(fields[2]["ref"], "275.63 HKD"),
         },
     ]
     assert all(field["ref"].startswith("v") for field in fields)
-    assert fields[2]["value_marker"] == value_anchor(
-        fields[2]["ref"], "275.63 HKD"
-    )
+    assert fields[2]["value_marker"] == value_anchor(fields[2]["ref"], "275.63 HKD")
     assert "formula_ref" not in fields[2]
     assert "citation_marker" not in fields[2]
     assert fields[1]["citation_marker"] == f"[cite:{fields[1]['ref']}]"
@@ -1248,10 +1252,12 @@ def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
             "distinct_transaction_dates": ["2026-07-07"],
             "distinct_transaction_date_count": 1,
             "returned_count": 4,
-            "query_scope": {"text_query": "Lydia"},
+            "query_scope": {"text_query": "Lydia", "cursor_offset": 0},
             "items": [
                 {
                     "transaction_id": "tx-lydia",
+                    "exclude_from_ei": False,
+                    "exclude_from_budget": False,
                     "journal_entry_id": "journal-tx-lydia",
                     "entry_kind": "expense",
                     "description": "Lydia Brunch",
@@ -1344,7 +1350,6 @@ def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
         "value_marker": value_anchor("v1", "4"),
     }
     assert projected["pagination"]["continuation_tool"] == ("ledger_transactions_query")
-    assert "Evidence refs" in projected["pagination"]["instruction"]
     assert projected["items"][0]["amount"] == {
         "ref": "v2",
         "dimension": "currency",
@@ -1374,7 +1379,6 @@ def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
     }
     assert projected["items"][0]["journal_entry_id"] == "journal-tx-lydia"
     assert projected["items"][0]["entry_kind"] == "expense"
-    assert "not proven meetings" in projected["activity_dates"]["semantics"]
     assert "returned_count" not in projected
 
 
@@ -1469,3 +1473,315 @@ async def test_transaction_query_binds_multiple_unique_amounts_and_date_total() 
     assert not [
         issue for issue in answer.attribution.issues if issue.code == "BARE_QUANTITY"
     ]
+
+
+@pytest.mark.asyncio
+async def test_last_query_page_totals_stay_incomplete() -> None:
+    rows = [
+        _transaction(
+            f"tx-{index}",
+            transaction_date=date(2026, 7, 9),
+            description="same day, different page",
+            amount=amount,
+            category_id="dining",
+            category_name="Dining",
+        )
+        for index, amount in enumerate(("10.00", "20.00", "30.00"))
+    ]
+    service = LedgerReadService(
+        transaction_repo=_TransactionRepository(rows),
+        account_repo=_AccountRepository(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    )
+    arguments = {"as_of": date(2026, 7, 25), "limit": 2}
+    first = await service.query_transactions(**arguments)
+    last = await service.query_transactions(**arguments, cursor=first["next_cursor"])
+    whole = await service.query_transactions(**{**arguments, "limit": 100})
+
+    assert last["has_more"] is False
+    assert last["returned_count"] == 1
+    assert last["matched_count"] == 3
+    for payload, complete in ((first, False), (last, False), (whole, True)):
+        attached = _attach_evidence("ledger_transactions_query", payload)
+        projected = project_transactions_query_for_model(attached)
+        expected = "complete_match_set" if complete else "returned_page_only"
+        assert {item["completeness"] for item in projected["period_totals"]} == {
+            expected
+        }
+        assert {item["completeness"] for item in projected["date_totals"]} == {expected}
+        assert (
+            projected["pagination"]["cursor_offset"]
+            == payload["query_scope"]["cursor_offset"]
+        )
+        assert projected["pagination"]["returned_count"] == payload["returned_count"]
+        aggregate_evidence = [
+            item
+            for item in attached["evidence"]
+            if item["locator"].startswith(
+                ("returned_period_totals.", "returned_date_totals.")
+            )
+        ]
+        assert aggregate_evidence
+        assert all(
+            item["metadata"]["match_set_complete"] is complete
+            and "returned_page_complete" not in item["metadata"]
+            for item in aggregate_evidence
+        )
+    assert sum(
+        Decimal(page["returned_period_totals"][0]["amount"]) for page in (first, last)
+    ) == Decimal(whole["returned_period_totals"][0]["amount"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("filters", "expected_ids"),
+    [
+        ({}, {"neither", "ei", "budget", "both"}),
+        ({"exclude_from_ei": False}, {"neither", "budget"}),
+        ({"exclude_from_ei": True}, {"ei", "both"}),
+        ({"exclude_from_budget": False}, {"neither", "ei"}),
+        ({"exclude_from_budget": True}, {"budget", "both"}),
+        (
+            {"exclude_from_ei": False, "exclude_from_budget": False},
+            {"neither"},
+        ),
+    ],
+)
+async def test_query_exclusion_filters_preserve_exact_record_flags_and_scope(
+    filters: dict[str, bool], expected_ids: set[str]
+) -> None:
+    rows = [
+        replace(
+            _transaction(
+                key,
+                transaction_date=date(2026, 7, 9),
+                description="Installment payment",
+                amount="100.00",
+                category_id="shopping",
+                category_name="Shopping",
+            ),
+            entry_kind="installment_charge",
+            exclude_from_ei=ei,
+            exclude_from_budget=budget,
+        )
+        for key, ei, budget in (
+            ("neither", False, False),
+            ("ei", True, False),
+            ("budget", False, True),
+            ("both", True, True),
+        )
+    ]
+    service = LedgerReadService(
+        transaction_repo=_TransactionRepository(rows),
+        account_repo=_AccountRepository(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    )
+    payload = await service.query_transactions(as_of=date(2026, 7, 25), **filters)
+    assert {item["transaction_id"] for item in payload["items"]} == expected_ids
+    assert payload["matched_count"] == len(expected_ids)
+    assert Decimal(payload["returned_period_totals"][0]["amount"]) == 100 * len(
+        expected_ids
+    )
+    attached = _attach_evidence("ledger_transactions_query", payload)
+    projected = project_transactions_query_for_model(attached)
+    by_id = {row.id: row for row in rows}
+    for field in ("exclude_from_ei", "exclude_from_budget"):
+        assert payload["query_scope"][field] is filters.get(field)
+        assert projected["filters"][field] is filters.get(field)
+        for item in projected["items"]:
+            assert item[field] is getattr(by_id[item["transaction_id"]], field)
+        for evidence in attached["evidence"]:
+            if evidence["locator"].endswith(".amount") and evidence[
+                "locator"
+            ].startswith("items."):
+                source = payload["items"][int(evidence["locator"].split(".")[1])]
+                assert evidence["metadata"]["raw_fields"][field] is source[field]
+                assert evidence["metadata"][field] is source[field]
+
+
+@pytest.mark.asyncio
+async def test_query_cursor_binds_exclusion_policy_and_source_record_flags() -> None:
+    row = _transaction(
+        "first",
+        transaction_date=date(2026, 7, 9),
+        description="Included",
+        amount="100.00",
+        category_id="shopping",
+        category_name="Shopping",
+    )
+    repository = _TransactionRepository([row, replace(row, id="second")])
+    service = LedgerReadService(
+        transaction_repo=repository,
+        account_repo=_AccountRepository(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    )
+    arguments = {"as_of": date(2026, 7, 25), "limit": 1}
+    first_page = await service.query_transactions(**arguments)
+    for field in ("exclude_from_ei", "exclude_from_budget"):
+        with pytest.raises(ValueError, match="cursor does not belong"):
+            await service.query_transactions(
+                **arguments, **{field: False}, cursor=first_page["next_cursor"]
+            )
+    revision = first_page["source_revision"]
+    repository.rows[0] = replace(row, exclude_from_ei=True)
+    assert transaction_source_revision(repository.rows) != revision
+    with pytest.raises(ValueError, match="source snapshot changed"):
+        await service.query_transactions(**arguments, cursor=first_page["next_cursor"])
+
+
+@pytest.mark.asyncio
+async def test_currency_exclusion_covers_unenumerated_currencies_and_keeps_paging():
+    currencies = ["HKD", "EUR", "BRL", "CHF", "BRL"]
+    rows = [
+        replace(
+            _transaction(
+                f"tx-{index}",
+                transaction_date=date(2026, 7, 9),
+                description="Same kind of purchase",
+                amount="100",
+                category_id="shopping",
+                category_name="Shopping",
+            ),
+            currency=currency,
+        )
+        for index, currency in enumerate(currencies)
+    ]
+    service = LedgerReadService(
+        transaction_repo=_TransactionRepository(rows),
+        account_repo=_AccountRepository(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    )
+    arguments = {
+        "as_of": date(2026, 7, 25),
+        "currencies_exclude": ["hkd"],
+        "limit": 2,
+    }
+    first = await service.query_transactions(**arguments)
+    last = await service.query_transactions(**arguments, cursor=first["next_cursor"])
+    assert first["matched_count"] == last["matched_count"] == 4
+    assert first["returned_count"] == last["returned_count"] == 2
+    assert last["has_more"] is False
+    assert {
+        row["transaction_id"] for page in (first, last) for row in page["items"]
+    } == {"tx-1", "tx-2", "tx-3", "tx-4"}
+    for page in (first, last):
+        assert page["query_scope"]["currencies_exclude"] == ["HKD"]
+        assert page["query_scope"]["currencies_any"] == []
+        attached = _attach_evidence("ledger_transactions_query", page)
+        projected = project_transactions_query_for_model(attached)
+        assert projected["filters"]["currencies_exclude"] == ["HKD"]
+        assert {r["completeness"] for r in projected["period_totals"]} == {
+            "returned_page_only"
+        }
+    with pytest.raises(ValueError, match="cursor does not belong"):
+        await service.query_transactions(
+            **{**arguments, "currencies_exclude": ["HKD", "JPY"]},
+            cursor=first["next_cursor"],
+        )
+    selected = await service.query_transactions(
+        as_of=date(2026, 7, 25),
+        currencies_any=["EUR", "BRL"],
+        currencies_exclude=["EUR"],
+    )
+    assert {item["currency"] for item in selected["items"]} == {"BRL"}
+    empty = await service.query_transactions(
+        as_of=date(2026, 7, 25),
+        currencies_any=["HKD"],
+        currencies_exclude=["HKD"],
+    )
+    assert empty["matched_count"] == 0
+    assert empty["items"] == []
+
+
+@pytest.mark.asyncio
+async def test_reporting_totals_reuse_each_transaction_fx_and_prove_the_sum():
+    class FxRepository(_TransactionRepository):
+        async def query_transactions(self, request):
+            page = await super().query_transactions(request)
+            amounts = {"cny-a": Decimal("110"), "cny-b": Decimal("240")}
+            return replace(
+                page,
+                reporting_amounts=tuple(
+                    amounts.get(row.id, row.amount) for row in page.rows
+                ),
+            )
+
+    rows = [
+        replace(
+            _transaction(
+                name,
+                transaction_date=day,
+                description=name,
+                amount=amount,
+                category_id="app",
+                category_name="App",
+            ),
+            currency=currency,
+        )
+        for name, day, amount, currency in [
+            ("cny-a", date(2026, 7, 5), "100", "CNY"),
+            ("cny-b", date(2026, 7, 12), "200", "CNY"),
+            ("hkd", date(2026, 7, 12), "80", "HKD"),
+        ]
+    ]
+    service = LedgerReadService(
+        transaction_repo=FxRepository(rows),
+        account_repo=_AccountRepository(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    )
+    payload = await service.query_transactions(as_of=date(2026, 7, 31))
+    total = payload["returned_period_totals"][0]
+    assert (total["currency"], total["amount"], total["reporting_amount"]) == (
+        "CNY",
+        "300",
+        {"amount": "350", "currency": "HKD"},
+    )
+    attached = _attach_evidence("ledger_transactions_query", payload)
+    run = AttributionRun.open(run_id="fx-totals", session_id="fx-totals")
+    handles = run.ingest_tool_result(
+        call_id="fx-read",
+        tool_name="ledger_transactions_query",
+        drafts=tuple(
+            EvidenceDraft.model_validate_json(json.dumps(e))
+            for e in attached["evidence"]
+        ),
+    )
+    snapshot = run.freeze()
+    selected = next(
+        e
+        for e in snapshot.evidence
+        if e.locator == "returned_period_totals.0.reporting_amount.amount"
+    )
+    handle = next(h for h in handles if h.evidence_id == selected.evidence_id)
+    formula = next(
+        f for f in snapshot.formulas if f.output_evidence_id == selected.evidence_id
+    )
+    sources = {e.evidence_id: e for e in snapshot.evidence}
+    assert {sources[i].quantity.decimal_value for i in formula.input_evidence_ids} == {
+        Decimal(110),
+        Decimal(240),
+    }
+    anchor = value_anchor(handle.alias, handle.display_value)
+    answer = AnswerAttributor.compile(
+        raw_markdown=f"人民币交易的港币合计为 {anchor}。",
+        evidence=snapshot,
+    )
+    source = ToolResultSnapshot.capture(
+        interaction_id="fx-totals",
+        user_id="user",
+        session_id="fx-totals",
+        run_id="fx-totals",
+        call_id="fx-read",
+        tool_name="ledger_transactions_query",
+        arguments={"as_of": "2026-07-31"},
+        payload=payload,
+        ledger_id="ledger-test",
+    )
+    verified = verify_answer_snapshot(
+        answer, interaction_id="fx-totals", source_snapshots=(source,)
+    )
+    assert verified.status == "passed", verified
+    broken = deepcopy(payload)
+    broken["returned_period_totals"][0]["reporting_amount"]["amount"] = "330"
+    with pytest.raises(ValueError, match="totals mismatch"):
+        validate_ledger_transaction_query_result(broken)

@@ -451,7 +451,7 @@ class LedgerCreditCardPaymentStatement(BaseModel):
     effective_paid_amount: ExactDecimal
     cycle_state: Literal["open", "naturally_closed", "manually_closed"]
     obligation_state: Literal["forecast", "unpaid", "partially_paid"]
-    payment_attribution_basis: Literal["effective_fifo_allocated"]
+    payment_attribution_basis: Literal["posting_date"]
     reminder_state: str
     reminder_reason: str
     recommendation_allowed: bool

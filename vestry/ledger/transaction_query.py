@@ -49,6 +49,9 @@ class LedgerTransactionQueryRequest:
     after_transaction_id: str | None
     expected_source_revision: str | None
     limit: int
+    exclude_from_ei: bool | None = None
+    exclude_from_budget: bool | None = None
+    currencies_exclude: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -78,6 +81,16 @@ def _matches_request(
     tx: Transaction,
     request: LedgerTransactionQueryRequest,
 ) -> tuple[bool, float]:
+    if (
+        request.exclude_from_ei is not None
+        and tx.exclude_from_ei != request.exclude_from_ei
+    ):
+        return False, 0.0
+    if (
+        request.exclude_from_budget is not None
+        and tx.exclude_from_budget != request.exclude_from_budget
+    ):
+        return False, 0.0
     if request.start_date is not None and tx.date < request.start_date:
         return False, 0.0
     if tx.date > request.end_date:
@@ -98,6 +111,8 @@ def _matches_request(
     ):
         return False, 0.0
     if request.currencies_any and tx.currency.upper() not in request.currencies_any:
+        return False, 0.0
+    if tx.currency.upper() in request.currencies_exclude:
         return False, 0.0
     if request.amount_min is not None and tx.amount < request.amount_min:
         return False, 0.0
@@ -138,6 +153,8 @@ def _transaction_source_record(tx: Transaction) -> dict[str, Any]:
         "transaction_id": tx.id,
         "journal_entry_id": tx.journal_entry_id,
         "entry_kind": tx.entry_kind,
+        "exclude_from_ei": tx.exclude_from_ei,
+        "exclude_from_budget": tx.exclude_from_budget,
         "transaction_type": tx.transaction_type.value,
         "amount": format(tx.amount, "f"),
         "currency": tx.currency.upper(),

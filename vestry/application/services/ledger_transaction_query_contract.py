@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+from collections.abc import Mapping
 from datetime import date
 from decimal import Decimal
 from typing import Any, Literal
@@ -126,8 +127,11 @@ class LedgerTransactionQueryScope(BaseModel):
     category_ids_any: list[str] = Field(default_factory=list)
     tags_any: list[str] = Field(default_factory=list)
     currencies_any: list[str] = Field(default_factory=list)
+    currencies_exclude: list[str] = Field(default_factory=list)
     amount_min: str | None = None
     amount_max: str | None = None
+    exclude_from_ei: bool | None = None
+    exclude_from_budget: bool | None = None
     sort_by: TransactionSortField
     sort_direction: SortDirection
     cursor_offset: int = Field(ge=0)
@@ -164,6 +168,7 @@ class LedgerTransactionQueryScope(BaseModel):
             "category_ids_any",
             "tags_any",
             "currencies_any",
+            "currencies_exclude",
         ):
             values = getattr(self, field_name)
             if any(not value.strip() for value in values):
@@ -177,7 +182,7 @@ class LedgerTransactionQueryScope(BaseModel):
             or len(currency) != 3
             or not currency.isascii()
             or not currency.isalpha()
-            for currency in self.currencies_any
+            for currency in (*self.currencies_any, *self.currencies_exclude)
         ):
             raise ValueError("transaction query currencies are not canonical")
         amount_bounds = [
@@ -240,6 +245,8 @@ class LedgerTransactionQueryItem(BaseModel):
     amount: str
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     reporting_amount: LedgerTransactionReportingAmount
+    exclude_from_ei: bool
+    exclude_from_budget: bool
     transaction_date: str
     description: str
     source_account_id: str | None = None
@@ -268,9 +275,10 @@ class LedgerTransactionQueryItem(BaseModel):
     @model_validator(mode="after")
     def validate_source_record(self) -> LedgerTransactionQueryItem:
         amount = Decimal(self.amount)
-        if not amount.is_finite() or not Decimal(
-            self.reporting_amount.amount
-        ).is_finite():
+        if (
+            not amount.is_finite()
+            or not Decimal(self.reporting_amount.amount).is_finite()
+        ):
             raise ValueError("transaction query item amount must be finite")
         date.fromisoformat(self.transaction_date)
         return self
@@ -284,6 +292,7 @@ class LedgerTransactionPeriodTotal(BaseModel):
     period: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}$")
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     amount: str
+    reporting_amount: LedgerTransactionReportingAmount
     count: int = Field(ge=1)
 
     @model_validator(mode="after")
@@ -303,6 +312,7 @@ class LedgerTransactionDateTotal(BaseModel):
     transaction_date: str
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     amount: str
+    reporting_amount: LedgerTransactionReportingAmount
     count: int = Field(ge=1)
 
     @model_validator(mode="after")
@@ -393,37 +403,36 @@ class LedgerTransactionsQueryResponse(BaseModel):
             )
         if self.returned_count != len(self.items):
             raise ValueError("transaction query returned_count mismatch")
-        expected_period_totals: dict[tuple[str, str], tuple[Decimal, int]] = {}
-        for item in self.items:
-            key = (item.transaction_date[:7], item.currency)
-            amount, count = expected_period_totals.get(
-                key,
-                (Decimal("0"), 0),
-            )
-            expected_period_totals[key] = (amount + Decimal(item.amount), count + 1)
-        declared_period_totals = {
-            (total.period, total.currency): (Decimal(total.amount), total.count)
-            for total in self.returned_period_totals
-        }
-        if declared_period_totals != expected_period_totals:
-            raise ValueError("transaction query returned period totals mismatch")
-        expected_date_totals: dict[tuple[str, str], tuple[Decimal, int]] = {}
-        for item in self.items:
-            key = (item.transaction_date, item.currency)
-            amount, count = expected_date_totals.get(key, (Decimal("0"), 0))
-            expected_date_totals[key] = (
-                amount + Decimal(item.amount),
-                count + 1,
-            )
-        declared_date_totals = {
-            (total.transaction_date, total.currency): (
-                Decimal(total.amount),
-                total.count,
-            )
-            for total in self.returned_date_totals
-        }
-        if declared_date_totals != expected_date_totals:
-            raise ValueError("transaction query returned date totals mismatch")
+        for field, date_width, totals in (
+            ("period", 7, self.returned_period_totals),
+            ("transaction_date", 10, self.returned_date_totals),
+        ):
+            expected: dict[tuple[str, str], tuple[Decimal, Decimal, str, int]] = {}
+            for item in self.items:
+                key = (item.transaction_date[:date_width], item.currency)
+                reporting_currency = item.reporting_amount.currency
+                amount, reporting, currency, count = expected.get(
+                    key, (Decimal(0), Decimal(0), reporting_currency, 0)
+                )
+                if currency != reporting_currency:
+                    raise ValueError("transaction query mixes reporting currencies")
+                expected[key] = (
+                    amount + Decimal(item.amount),
+                    reporting + Decimal(item.reporting_amount.amount),
+                    currency,
+                    count + 1,
+                )
+            declared = {
+                (getattr(total, field), total.currency): (
+                    Decimal(total.amount),
+                    Decimal(total.reporting_amount.amount),
+                    total.reporting_amount.currency,
+                    total.count,
+                )
+                for total in totals
+            }
+            if len(totals) != len(expected) or declared != expected:
+                raise ValueError(f"transaction query returned {field} totals mismatch")
         if self.source_revision != self.match_frontier.source_revision:
             raise ValueError("transaction query source revision mismatch")
         if self.matched_count != len(self.match_frontier.record_keys):
@@ -480,6 +489,9 @@ def make_ledger_transaction_query_scope(
     sort_direction: str,
     cursor_offset: int,
     limit: int,
+    exclude_from_ei: bool | None = None,
+    exclude_from_budget: bool | None = None,
+    currencies_exclude: list[str] | None = None,
 ) -> dict[str, Any]:
     """Build and validate a stable, ledger-bound query scope."""
 
@@ -499,12 +511,15 @@ def make_ledger_transaction_query_scope(
             "category_ids_any": sorted(set(category_ids_any)),
             "tags_any": sorted(set(tags_any), key=str.casefold),
             "currencies_any": sorted(set(currencies_any)),
+            "currencies_exclude": sorted(set(currencies_exclude or [])),
             "amount_min": str(amount_min) if amount_min is not None else None,
             "amount_max": str(amount_max) if amount_max is not None else None,
             "sort_by": sort_by,
             "sort_direction": sort_direction,
             "cursor_offset": cursor_offset,
             "limit": limit,
+            "exclude_from_ei": exclude_from_ei,
+            "exclude_from_budget": exclude_from_budget,
         }
     )
     payload["query_fingerprint"] = scope_fingerprint(
@@ -516,6 +531,14 @@ def make_ledger_transaction_query_scope(
     )
     payload["scope_fingerprint"] = scope_fingerprint(payload)
     return LedgerTransactionQueryScope.model_validate(payload).model_dump(mode="json")
+
+
+def transaction_query_covers_match_set(payload: Mapping[str, Any]) -> bool:
+    """Whether this page, by itself, contains the entire matching frontier."""
+    return (
+        payload["query_scope"]["cursor_offset"] == 0
+        and payload["returned_count"] == payload["matched_count"]
+    )
 
 
 def validate_ledger_transaction_query_result(payload: Any) -> dict[str, Any]:
@@ -563,6 +586,7 @@ __all__ = [
     "ledger_transaction_query_materialized_output_schema",
     "ledger_transaction_query_output_schema",
     "make_ledger_transaction_query_scope",
+    "transaction_query_covers_match_set",
     "validate_ledger_transaction_query_materialized_result",
     "validate_ledger_transaction_query_result",
 ]
