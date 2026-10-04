@@ -1,10 +1,13 @@
-"""PostgreSQL global-search adapter for conversation and memory data."""
+"""Global search over original chats and the actor's current knowledge wiki."""
 
 from __future__ import annotations
 
+import asyncio
+from pathlib import Path
 from typing import Any
 
 from vestry.infrastructure.runtime_store.store import RuntimeStore
+from vestry.memories import wiki
 
 _RUNTIME_GLOBAL_SEARCH_SQL = r"""
 WITH needle AS (
@@ -15,7 +18,7 @@ WITH needle AS (
             ELSE websearch_to_tsquery('simple', btrim($1))
         END AS tsquery
 ),
-chat_candidates AS (
+candidates AS (
     SELECT
         'chat_session'::text AS entity,
         session.session_id AS id,
@@ -47,22 +50,6 @@ chat_candidates AS (
      AND session.user_id = conversation.user_id
     WHERE conversation.user_id = $2
       AND session.archived_at IS NULL
-),
-dream_candidates AS (
-    SELECT
-        'dream'::text AS entity,
-        dream.id::text AS id,
-        dream.title,
-        'Dream profile'::text AS subtitle,
-        concat_ws(' ', dream.title, dream.content_markdown) AS searchable,
-        dream.updated_at AS changed_at
-    FROM rag_dream_profile_blocks AS dream
-    WHERE dream.user_id = $2
-),
-candidates AS (
-    SELECT * FROM chat_candidates
-    UNION ALL
-    SELECT * FROM dream_candidates
 ),
 scored AS (
     SELECT
@@ -130,12 +117,51 @@ ORDER BY rank DESC, changed_at DESC, id
 """
 
 
-class RagGlobalSearchRepository:
-    """Search RAG-owned entities without exposing embeddings or reasoning."""
+class RuntimeGlobalSearchRepository:
+    """Read chats from PostgreSQL and current topics from their Markdown owner."""
 
-    def __init__(self, memory_service: RuntimeStore, *, user_id: str) -> None:
-        self._memory_service = memory_service
+    def __init__(
+        self, runtime: RuntimeStore, *, user_id: str, knowledge_root: Path
+    ) -> None:
+        self._runtime = runtime
         self._user_id = user_id
+        self._knowledge_root = knowledge_root
+
+    def _search_knowledge(self, query: str, limit: int) -> list[dict[str, Any]]:
+        needle = query.strip().casefold()
+        terms = needle.split()
+        items = []
+        for page in wiki.pages(self._knowledge_root):
+            names = [name.casefold() for name in [page.title, *page.aliases]]
+            searchable = " ".join([*names, page.summary, page.body]).casefold()
+            if not all(term in searchable for term in terms):
+                continue
+            score = (
+                0
+                if not needle
+                else 4
+                if needle in names
+                else 3
+                if any(name.startswith(needle) for name in names)
+                else 2
+                if all(term in " ".join(names) for term in terms)
+                else 1
+            )
+            items.append(
+                {
+                    "entity": "memory",
+                    "id": page.id,
+                    "title": page.title,
+                    "subtitle": page.summary,
+                    "updated_at": page.updated_at,
+                    "score": score,
+                }
+            )
+        items.sort(
+            key=lambda item: (item["score"], item["updated_at"], item["id"]),
+            reverse=True,
+        )
+        return items[:limit]
 
     async def search(
         self,
@@ -143,7 +169,7 @@ class RagGlobalSearchRepository:
         *,
         limit_per_entity: int,
     ) -> list[dict[str, Any]]:
-        async with self._memory_service._connection() as connection:
+        async with self._runtime._connection() as connection:
             rows = await connection.fetch(
                 _RUNTIME_GLOBAL_SEARCH_SQL,
                 query,
@@ -154,14 +180,14 @@ class RagGlobalSearchRepository:
             str(row["id"]) for row in rows if str(row["entity"]) == "chat_session"
         ]
         visible_session_titles = (
-            await self._memory_service.get_session_titles_for_ids(
+            await self._runtime.get_session_titles_for_ids(
                 chat_session_ids,
                 user_id=self._user_id,
             )
             if chat_session_ids
             else {}
         )
-        return [
+        items = [
             {
                 "entity": str(row["entity"]),
                 "id": str(row["id"]),
@@ -175,3 +201,7 @@ class RagGlobalSearchRepository:
             }
             for row in rows
         ]
+        items.extend(
+            await asyncio.to_thread(self._search_knowledge, query, limit_per_entity)
+        )
+        return items
