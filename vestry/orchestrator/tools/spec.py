@@ -685,8 +685,7 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
             "Read-only: preview next credit-card statement amounts. The main result "
             "is the open-cycle forecast (next_statement_amount/new charges/cycle dates); "
             "actionable finalized statements may be included separately. Statements "
-            "that are settled or explicitly reminder-suppressed by manual close or "
-            "disabled carry-forward are omitted from that actionable field. Use this "
+            "that are settled or explicitly reminder-suppressed by manual close are omitted from that actionable field. Use this "
             "for 'how much is my next card bill'."
         ),
         parameters={
@@ -737,7 +736,7 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
             "statements. It filters and sorts source-owned records, preserves each "
             "source and occurrence identity, and returns attributable totals by source "
             "type and currency. Open-cycle forecasts, settled statements, and statements "
-            "explicitly reminder-suppressed by manual close or disabled carry-forward "
+            "explicitly reminder-suppressed by manual close "
             "are excluded. Never infer an overdue recommendation for an excluded "
             "statement. Defaults to overdue plus the next 7 days. Use this for 'what "
             "payments are due in the next 7 days'."

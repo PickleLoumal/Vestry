@@ -27,28 +27,11 @@ class CreditCardStatementProjection:
 
     cycle_state: CycleState
     obligation_state: ObligationState
-    payment_attribution_basis: Literal["effective_fifo_allocated"]
+    payment_attribution_basis: Literal["posting_date"]
     remaining_due: Decimal
     reminder_state: ReminderState
     reminder_reason: str
     recommendation_allowed: bool
-
-
-def reminder_disposition_from_user_controls(
-    *,
-    carry_forward_disabled: bool,
-    manual_close_date: date | None,
-) -> tuple[ReminderDisposition, str | None]:
-    """Project the explicit suppression state from reversible user controls."""
-
-    sources: list[str] = []
-    if carry_forward_disabled:
-        sources.append("carry_forward_disabled")
-    if manual_close_date is not None:
-        sources.append("manual_close")
-    if not sources:
-        return "active", None
-    return "user_suppressed", "+".join(sources)
 
 
 def project_credit_card_statement(
@@ -58,11 +41,10 @@ def project_credit_card_statement(
     closing_date: date,
     due_date: date,
     manual_close_date: date | None,
-    reminder_disposition: str,
     as_of: date,
     currency: str,
 ) -> CreditCardStatementProjection:
-    """Classify one statement using effective FIFO settlement for reminders."""
+    """Classify one statement using settlement after its closing date."""
 
     balance = quantize_currency_amount(Decimal(statement_balance), currency)
     paid = quantize_currency_amount(Decimal(effective_paid_amount), currency)
@@ -84,7 +66,7 @@ def project_credit_card_statement(
         return CreditCardStatementProjection(
             cycle_state=cycle_state,
             obligation_state=obligation_state,
-            payment_attribution_basis="effective_fifo_allocated",
+            payment_attribution_basis="posting_date",
             remaining_due=remaining,
             reminder_state="not_eligible",
             reminder_reason="open_cycle_forecast",
@@ -96,19 +78,19 @@ def project_credit_card_statement(
         return CreditCardStatementProjection(
             cycle_state=cycle_state,
             obligation_state=obligation_state,
-            payment_attribution_basis="effective_fifo_allocated",
+            payment_attribution_basis="posting_date",
             remaining_due=remaining,
             reminder_state="resolved",
-            reminder_reason="settled_with_effective_fifo_payments",
+            reminder_reason="settled_balance",
             recommendation_allowed=False,
         )
 
     obligation_state = "partially_paid" if paid > Decimal("0") else "unpaid"
-    if reminder_disposition != "active":
+    if manually_closed:
         return CreditCardStatementProjection(
             cycle_state=cycle_state,
             obligation_state=obligation_state,
-            payment_attribution_basis="effective_fifo_allocated",
+            payment_attribution_basis="posting_date",
             remaining_due=remaining,
             reminder_state="suppressed",
             reminder_reason="user_suppressed",
@@ -119,7 +101,7 @@ def project_credit_card_statement(
     return CreditCardStatementProjection(
         cycle_state=cycle_state,
         obligation_state=obligation_state,
-        payment_attribution_basis="effective_fifo_allocated",
+        payment_attribution_basis="posting_date",
         remaining_due=remaining,
         reminder_state=reminder_state,
         reminder_reason=(
@@ -138,5 +120,4 @@ __all__ = [
     "ReminderDisposition",
     "ReminderState",
     "project_credit_card_statement",
-    "reminder_disposition_from_user_controls",
 ]

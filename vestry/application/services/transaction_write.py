@@ -17,6 +17,7 @@ from vestry.application.services.journal import (
     Money,
     build_journal_spec,
 )
+from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.category_visibility import is_internal_category_name
 from vestry.ledger.currencies import quantize_currency_amount
 from vestry.ledger.db import session_scope
@@ -25,6 +26,8 @@ from vestry.ledger.models import (
     AccountReconciliationModel,
     AutomationEventOutboxModel,
     CategoryModel,
+    CreditCardStatementModel,
+    CreditCardStatementPaymentModel,
     CurrentTransactionModel,
     FxExecutionContextModel,
     InstallmentModel,
@@ -65,7 +68,6 @@ ENTRY_KINDS_BY_TRANSACTION_TYPE = {
 }
 
 DOMAIN_MANAGED_SOURCE_TYPES = {
-    "credit_card_payment",
     "goal",
     "installment",
     "installment_fee",
@@ -437,6 +439,16 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             **(await self._payload_from_existing_row(session, current)),
             **dict(payload),
         }
+        if "amount" in payload and "original_amount" not in payload:
+            # The editable amount is the sent leg. A retained FX context must
+            # not override it with the amount from the preceding revision.
+            merged_payload["original_amount"] = payload["amount"]
+        if (
+            "original_amount" in merged_payload
+            and {"amount", "original_amount", "settled_amount"}.intersection(payload)
+            and "fx_rate_source" not in payload
+        ):
+            merged_payload["fx_rate_source"] = "actual_received_amount"
         next_type = self._normalize_transaction_type(
             merged_payload.get("transaction_type") or merged_payload.get("type")
         )
@@ -489,6 +501,20 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         revised = await self._load_current_transaction(session, aggregate.id)
         if revised is None:
             raise RuntimeError("revised transaction has no current Journal revision")
+        if current.source_type == "credit_card_payment":
+            link = await session.scalar(
+                select(CreditCardStatementPaymentModel).where(
+                    CreditCardStatementPaymentModel.transaction_id == aggregate.id
+                )
+            )
+            if link is not None:
+                link.amount = await session.scalar(
+                    select(PostingModel.amount_signed).where(
+                        PostingModel.journal_entry_id == revised.journal_entry_id,
+                        PostingModel.account_id == revised.counter_account_id,
+                    )
+                )
+
         response = await self._build_response(session, revised)
         await self._record_automation_event(
             session,
@@ -993,6 +1019,23 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             raise ValueError(
                 "Transfer source and destination must be different accounts"
             )
+
+        if payload.get("source_type") == "credit_card_payment":
+            day = self._to_date(payload.get("date") or payload.get("transaction_date"))
+            if day > ledger_business_date():
+                raise ValueError("Actual payment date cannot be in the future")
+            statement = await session.get(
+                CreditCardStatementModel, self._coerce_uuid(payload.get("source_id"))
+            )
+            if (
+                statement is None
+                or statement.ledger_id != ledger_id
+                or transaction_type != "transfer"
+                or statement.account_id != counter_account_id
+            ):
+                raise ValueError(
+                    "Credit-card payment destination must match its statement"
+                )
 
         account_rows = await self._load_account_rows(
             session=session,

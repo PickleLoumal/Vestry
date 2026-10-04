@@ -1279,6 +1279,7 @@ class LedgerReadService:
             )
             for account in accounts:
                 account_id = str(account.get("id") or "")
+                covered_statement_amount = Decimal("0")
                 for statement in actionable_by_account.get(account_id, []):
                     due = self._parse_date(statement.get("due_date"))
                     if due is None:
@@ -1291,23 +1292,26 @@ class LedgerReadService:
                             )
                         )
                         continue
-                    if not scope.contains(due):
-                        continue
                     try:
-                        obligations.append(
-                            project_card_statement_obligation(
-                                statement,
-                                scope=scope,
-                                due_date=due,
-                                account_name=str(
-                                    account_by_id.get(account_id, {}).get("name")
-                                    or "Credit card"
-                                ),
-                                currency=self._required_currency(
-                                    account.get("currency_code"), source="account"
-                                ),
-                            )
+                        obligation = project_card_statement_obligation(
+                            statement,
+                            scope=scope,
+                            due_date=due,
+                            account_name=str(
+                                account_by_id.get(account_id, {}).get("name")
+                                or "Credit card"
+                            ),
+                            currency=self._required_currency(
+                                account.get("currency_code"), source="account"
+                            ),
+                            covered_statement_amount=covered_statement_amount,
                         )
+                        covered_statement_amount = max(
+                            covered_statement_amount,
+                            obligation.detail_snapshot["settlement_remaining_due"],
+                        )
+                        if scope.contains(due) and obligation.amount > 0:
+                            obligations.append(obligation)
                     except (RuntimeError, ValueError) as exc:
                         issues.append(
                             ObligationProjectionIssue(

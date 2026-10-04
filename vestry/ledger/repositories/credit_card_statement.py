@@ -29,7 +29,6 @@ from vestry.ledger.models import (
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.services.credit_card_statement_projection import (
     project_credit_card_statement,
-    reminder_disposition_from_user_controls,
 )
 from vestry.ledger.services.credit_card_statements import (
     CardCycle,
@@ -37,7 +36,6 @@ from vestry.ledger.services.credit_card_statements import (
     _day_in_month,
     _month_with_delta,
     build_statement_drafts,
-    compute_due_date,
     first_statement_cycle_start,
     payment_progress,
 )
@@ -122,11 +120,6 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             # Recorded inputs and their history are retained; all projections refresh.
             kept: list[CreditCardStatementModel] = []
             for row in rows:
-                superseded_projection = self._is_superseded_open_projection(
-                    row,
-                    current_closings,
-                    as_of=today,
-                )
                 if self._is_stale_derived(
                     row,
                     current_closings,
@@ -134,11 +127,6 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                     has_payments=row.id in payment_statement_ids,
                 ):
                     await session.delete(row)
-                elif superseded_projection:
-                    # A payment link is immutable accounting history, so retain
-                    # its old projection in storage while hiding that superseded
-                    # schedule from the active statement timeline.
-                    continue
                 else:
                     kept.append(row)
             await session.flush()
@@ -306,7 +294,6 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             row.carry_forward_disabled = bool(disabled)
             row.carry_forward_note = normalized_note if disabled else None
             row.carry_forward_updated_at = changed_at
-            self._synchronize_reminder_disposition(row, changed_at=changed_at)
             await session.flush()
             return self._statement_to_dict(
                 row,
@@ -346,10 +333,6 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             )
             if row is None:
                 raise ValueError("Credit card statement not found")
-            if not self._manual_close_actionable(row, today):
-                raise ValueError(
-                    "Manual close can only be changed during the active billing window"
-                )
             if closed:
                 self._validate_manual_close_date(
                     row,
@@ -363,7 +346,6 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 row.manual_close_note = None
             changed_at = datetime.now(UTC)
             row.manual_close_updated_at = changed_at
-            self._synchronize_reminder_disposition(row, changed_at=changed_at)
             await session.flush()
             return self._statement_to_dict(
                 row,
@@ -379,32 +361,10 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         *,
         as_of: date | None = None,
     ) -> None:
-        actionable = CreditCardStatementRepository._manual_close_actionable
-        if as_of is not None and not actionable(row, as_of):
-            raise ValueError(
-                "Manual close can only be changed during the active billing window"
-            )
         if close_date < row.cycle_start_date:
             raise ValueError("Manual close date cannot precede cycle start")
-        if close_date > row.due_date:
-            raise ValueError("Manual close date cannot be later than due date")
-
-    def _synchronize_reminder_disposition(
-        self,
-        row: CreditCardStatementModel,
-        *,
-        changed_at: datetime,
-    ) -> None:
-        disposition, reason = reminder_disposition_from_user_controls(
-            carry_forward_disabled=bool(row.carry_forward_disabled),
-            manual_close_date=row.manual_close_date,
-        )
-        row.reminder_disposition = disposition
-        row.reminder_suppression_reason = reason
-        row.reminder_disposition_updated_at = changed_at
-        row.reminder_suppressed_by_actor = (
-            self._owner_user_id if disposition == "user_suppressed" else None
-        )
+        if as_of is not None and close_date > as_of:
+            raise ValueError("Manual close date cannot be in the future")
 
     @staticmethod
     def _validate_confirmed_statement_input(
@@ -440,6 +400,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         )
         if self._owner_user_id:
             stmt = stmt.where(LedgerModel.owner_user_id == self._owner_user_id)
+        stmt = stmt.with_for_update(of=AccountModel)
         return (await session.execute(stmt)).scalars().first()
 
     async def _build_drafts(
@@ -463,18 +424,30 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             and profile.statement_day is not None
             and profile.payment_due_day is not None
         )
-        anchor = (
-            self._select_schedule_anchor(
-                [row for row in rows if not self._row_is_open(row, as_of)], profile
-            )
-            if scheduled
-            else None
+        payment_ids = set(
+            (
+                await session.scalars(
+                    select(CreditCardStatementPaymentModel.statement_id).where(
+                        CreditCardStatementPaymentModel.statement_id.in_(
+                            [row.id for row in rows]
+                        )
+                    )
+                )
+            ).all()
         )
+        retained = [
+            row
+            for row in rows
+            if row.closing_date <= as_of
+            or row.confirmed_balance is not None
+            or row.manual_close_updated_at is not None
+            or row.id in payment_ids
+        ]
+        anchor = max((row.closing_date for row in retained), default=None)
         preserved = [
             CardCycle(row.cycle_start_date, row.closing_date, row.due_date)
             for row in reversed(rows)
-            if (anchor is not None and row.closing_date <= anchor.closing_date)
-            or (not scheduled and row.confirmed_balance is not None)
+            if anchor is not None and row.closing_date <= anchor
         ]
         if not scheduled and not preserved:
             raise ValueError(
@@ -509,11 +482,6 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             minimum_payment_rule=profile.minimum_payment_rule if profile else None,
             carry_forward_disabled_closing_dates={
                 row.closing_date for row in rows if row.carry_forward_disabled
-            },
-            manual_close_dates_by_closing_date={
-                row.closing_date: row.manual_close_date
-                for row in rows
-                if row.manual_close_date is not None
             },
             confirmed_balances_by_closing_date={
                 row.closing_date: row.confirmed_balance
@@ -644,7 +612,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 statement_balance=draft.statement_balance,
                 minimum_payment_due=draft.minimum_payment_due,
                 paid_amount=draft.paid_amount,
-                cash_paid_amount=draft.cash_payments,
+                cash_paid_amount=draft.settlement_cash_payments,
                 statement_credit_amount=draft.statement_credits,
                 balance_correction_amount=draft.balance_correction_amount,
                 status=self._status_for_draft(draft, as_of),
@@ -662,7 +630,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             "statement_balance": draft.statement_balance,
             "minimum_payment_due": draft.minimum_payment_due,
             "paid_amount": draft.paid_amount,
-            "cash_paid_amount": draft.cash_payments,
+            "cash_paid_amount": draft.settlement_cash_payments,
             "statement_credit_amount": draft.statement_credits,
             "balance_correction_amount": draft.balance_correction_amount,
             "status": self._status_for_draft(draft, as_of),
@@ -721,8 +689,6 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         # Mirror DraftStatement.is_open (cycle.closing_date > as_of) so a row that
         # was persisted as the open cycle self-heals into a closed status once its
         # closing date passes.
-        if row.manual_close_date is not None and row.manual_close_date <= as_of:
-            return False
         return row.closing_date > as_of
 
     @staticmethod
@@ -730,7 +696,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         row: CreditCardStatementModel,
         as_of: date,
     ) -> bool:
-        return row.cycle_start_date <= as_of <= row.due_date
+        return row.cycle_start_date <= as_of
 
     @staticmethod
     def _timeline_segment_states(
@@ -817,41 +783,6 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         return first_statement_cycle_start(created, profile.statement_day)
 
     @staticmethod
-    def _row_matches_profile_schedule(
-        row: CreditCardStatementModel,
-        profile: CreditCardProfileModel,
-    ) -> bool:
-        if profile.statement_day is None or profile.payment_due_day is None:
-            return False
-        expected_closing = _day_in_month(
-            row.closing_date.year,
-            row.closing_date.month,
-            profile.statement_day,
-        )
-        if row.closing_date != expected_closing:
-            return False
-        return row.due_date == compute_due_date(
-            row.closing_date,
-            profile.payment_due_day,
-        )
-
-    @classmethod
-    def _select_schedule_anchor(
-        cls,
-        rows: list[CreditCardStatementModel],
-        profile: CreditCardProfileModel,
-    ) -> CreditCardStatementModel | None:
-        """Pick the latest immutable row created by an earlier schedule."""
-        return next(
-            (
-                row
-                for row in rows
-                if not cls._row_matches_profile_schedule(row, profile)
-            ),
-            None,
-        )
-
-    @staticmethod
     def _previous_statement_date(closing_date: date, statement_day: int) -> date:
         year, month = _month_with_delta(closing_date.year, closing_date.month, -1)
         return _day_in_month(year, month, statement_day)
@@ -889,12 +820,10 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             (
                 row.confirmed_balance
                 if row.confirmed_balance is not None
-                else row.previous_balance
-                + row.new_charges
-                - row.statement_credit_amount
+                else row.previous_balance + row.new_charges - row.payments_credits
             )
             - row.balance_correction_amount
-            - row.cash_paid_amount,
+            - effective_paid,
             currency=currency,
         )
         remaining_due = max(
@@ -912,7 +841,6 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             closing_date=row.closing_date,
             due_date=row.due_date,
             manual_close_date=row.manual_close_date,
-            reminder_disposition=row.reminder_disposition,
             as_of=today,
             currency=currency,
         )
@@ -932,11 +860,11 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             "minimum_payment_due": row.minimum_payment_due,
             "minimum_remaining_due": min(
                 remaining_due,
-                max(row.minimum_payment_due - effective_paid, Decimal("0")),
+                max(row.minimum_payment_due - cash_paid, Decimal("0")),
             ),
             "full_payment_available": remaining_due > 0,
             "minimum_payment_available": 0
-            < row.minimum_payment_due - effective_paid
+            < row.minimum_payment_due - cash_paid
             < remaining_due,
             "later_applied_amount": max(effective_paid - cash_paid, Decimal("0")),
             "previous_balance_display": -row.previous_balance,
@@ -982,11 +910,12 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             "is_open": is_open,
             "carry_forward_disabled": bool(row.carry_forward_disabled),
             "carry_forward_note": row.carry_forward_note,
-            "carry_forward_updated_at": (
-                row.carry_forward_updated_at.isoformat()
-                if row.carry_forward_updated_at is not None
-                else None
-            ),
+            "carry_forward_updated_at": row.carry_forward_updated_at.isoformat()
+            if row.carry_forward_updated_at
+            else None,
+            "excluded_carry_amount": activity.excluded_carry_amount
+            if activity
+            else Decimal("0"),
             "manually_closed": row.manual_close_date is not None,
             "manual_close_date": (
                 row.manual_close_date.isoformat()
@@ -1005,14 +934,16 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             "payment_attribution_basis": (
                 reminder_projection.payment_attribution_basis
             ),
-            "reminder_disposition": row.reminder_disposition,
-            "reminder_suppression_reason": row.reminder_suppression_reason,
-            "reminder_disposition_updated_at": (
-                row.reminder_disposition_updated_at.isoformat()
-                if row.reminder_disposition_updated_at is not None
-                else None
-            ),
-            "reminder_suppressed_by_actor": row.reminder_suppressed_by_actor,
+            "reminder_disposition": "user_suppressed"
+            if reminder_projection.reminder_state == "suppressed"
+            else "active",
+            "reminder_suppression_reason": "manual_close"
+            if reminder_projection.reminder_state == "suppressed"
+            else None,
+            "reminder_disposition_updated_at": row.manual_close_updated_at.isoformat()
+            if row.manual_close_updated_at
+            else None,
+            "reminder_suppressed_by_actor": None,
             "reminder_state": reminder_projection.reminder_state,
             "reminder_reason": reminder_projection.reminder_reason,
             "recommendation_allowed": reminder_projection.recommendation_allowed,

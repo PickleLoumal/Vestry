@@ -2,7 +2,6 @@ import type { AccountOption } from '@/components/transactions/types'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { formatCurrencyAmountForWire } from '@/shared/currencyMoney'
 import {
-  AnimatePresence,
   LayoutGroup,
   MotionConfig,
   motion,
@@ -14,7 +13,6 @@ import {
   PAYMENT_PANEL_SPRING,
   PaymentActionButton,
   PaymentAmountEditor,
-  PaymentBackIcon,
   PaymentCompletion,
   PaymentFundingAccount,
   PaymentMoney,
@@ -31,6 +29,7 @@ export type CreditCardRepaymentDraft = {
   paymentAmount: string
   fundingAccountId: string
   fundingAmount: string | null
+  paymentDate: string
   snapshotFingerprint?: string
 }
 
@@ -99,12 +98,13 @@ export function CreditCardRepaymentDialog({
   const validDefault = fundingAccounts.some((account) => account.id === defaultFundingAccountId)
     ? (defaultFundingAccountId ?? '')
     : ''
-  const [stage, setStage] = useState<'payment' | 'review' | 'complete'>('payment')
+  const [stage, setStage] = useState<'payment' | 'complete'>('payment')
   const [mode, setMode] = useState<RepaymentMode>(remainingAvailable ? 'remaining' : 'custom')
-  const [reviewDraft, setReviewDraft] = useState<CreditCardRepaymentDraft | null>(null)
+  const [recordedDraft, setRecordedDraft] = useState<CreditCardRepaymentDraft | null>(null)
   const [result, setResult] = useState<CreditCardRepaymentResult | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const submittingRef = useRef(false)
+  const [actualPaymentDate, setActualPaymentDate] = useState(paymentDate)
   const [sourceAccountId, setSourceAccountId] = useState(validDefault)
   const [fundingAmount, setFundingAmount] = useState('')
   const [receivedAmount, setReceivedAmount] = useState('')
@@ -119,7 +119,7 @@ export function CreditCardRepaymentDialog({
   const headingRef = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
-    if (stage === 'review' || stage === 'complete') headingRef.current?.focus()
+    if (stage === 'complete') headingRef.current?.focus()
   }, [stage])
 
   const sourceAccount = fundingAccounts.find((account) => account.id === sourceAccountId)
@@ -154,7 +154,7 @@ export function CreditCardRepaymentDialog({
   const fundingInvalid = crossCurrency && fundingAmount.trim() === ''
   const accountInvalid = !sourceAccount
   const review = async () => {
-    if (pending) return
+    if (pending || submittingRef.current) return
     setValidationAttempted(true)
     if (accountInvalid || fundingInvalid || paymentInvalid) {
       void reviewShake.start({ x: reduceMotion ? 0 : [0, -5, 5, -4, 4, 0] })
@@ -165,49 +165,40 @@ export function CreditCardRepaymentDialog({
       paymentAmount: receivedAmount,
       fundingAccountId: sourceAccountId,
       fundingAmount: crossCurrency ? fundingAmount : null,
+      paymentDate: actualPaymentDate,
     }
+    submittingRef.current = true
     setPreviewing(true)
     setLocalError(null)
     try {
       const resolved = await onPreview(draft)
       setPreview(resolved)
-      setReviewDraft({
+      const resolvedDraft = {
         ...draft,
         paymentAmount: resolved.payment_amount,
         fundingAmount: resolved.funding_amount,
         snapshotFingerprint: resolved.snapshot_fingerprint,
-      })
+      }
+      setRecordedDraft(resolvedDraft)
       setReceivedAmount(resolved.payment_amount)
       setValidationAttempted(false)
-      setStage('review')
-    } catch (failure) {
-      setLocalError(failure instanceof Error ? failure.message : 'Could not preview payment.')
-    } finally {
       setPreviewing(false)
-    }
-  }
-
-  const submit = async () => {
-    if (pending || submittingRef.current || !reviewDraft) return
-    submittingRef.current = true
-    setSubmitting(true)
-    setLocalError(null)
-    try {
-      const posted = await onSubmit(reviewDraft)
+      setSubmitting(true)
+      const posted = await onSubmit(resolvedDraft)
       if (posted) {
         setResult(posted)
         setStage('complete')
       }
     } catch (failure) {
-      setLocalError(failure instanceof Error ? failure.message : 'Payment failed.')
+      setLocalError(failure instanceof Error ? failure.message : 'Could not record payment.')
     } finally {
-      submittingRef.current = false
+      setPreviewing(false)
       setSubmitting(false)
+      submittingRef.current = false
     }
   }
 
   const settled = stage === 'complete'
-  const reviewing = stage === 'review'
   const editing = stage === 'payment'
   const actionLabel = pending
     ? previewing
@@ -215,12 +206,9 @@ export function CreditCardRepaymentDialog({
       : 'Recording…'
     : settled
       ? 'Done'
-      : reviewing
-        ? 'Record payment'
-        : 'Review payment'
+      : 'Record payment'
   const advance = () => {
     if (settled) onOpenChange(false)
-    else if (reviewing) void submit()
     else void review()
   }
 
@@ -248,66 +236,8 @@ export function CreditCardRepaymentDialog({
               >
                 Close statement payment
               </button>
-              <AnimatePresence initial={false}>
-                {reviewing && (
-                  <motion.div
-                    key="back"
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{
-                      height: PAYMENT_PANEL_SPRING,
-                      opacity: { duration: 0.15 },
-                    }}
-                    style={{ overflow: 'hidden', flexShrink: 0 }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        padding: '10px 10px 18px 6px',
-                      }}
-                    >
-                      <motion.button
-                        type="button"
-                        disabled={pending}
-                        onClick={() => {
-                          setLocalError(null)
-                          setStage('payment')
-                        }}
-                        whileTap={{ scale: 0.97 }}
-                        aria-label="Back"
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 6,
-                          padding: 0,
-                          background: 'none',
-                          border: 'none',
-                          cursor: 'pointer',
-                          fontFamily: 'inherit',
-                          color: '#0D0D0D',
-                          WebkitTapHighlightColor: 'transparent',
-                        }}
-                      >
-                        <PaymentBackIcon />
-                        <span
-                          style={{
-                            fontSize: 14,
-                            fontWeight: 500,
-                            letterSpacing: '-0.01em',
-                          }}
-                        >
-                          Back
-                        </span>
-                      </motion.button>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
               <DialogTitle ref={headingRef} tabIndex={-1} className="sr-only">
-                {settled ? 'Payment recorded' : reviewing ? 'Review payment' : 'Statement payment'}
+                {settled ? 'Payment recorded' : 'Statement payment'}
               </DialogTitle>
               <DialogDescription className="sr-only">
                 {cardAccount.name}. Statement {cycleStartDate} to {closingDate}. Due {dueDate}.
@@ -323,23 +253,21 @@ export function CreditCardRepaymentDialog({
                       <PaymentCompletion accountName={cardAccount.name} />
                     ) : (
                       <>
-                        <p className="vestry-type-small text-zinc-500">
-                          {reviewing ? 'Review payment' : 'Payment amount'}
-                        </p>
+                        <p className="vestry-type-small text-zinc-500">Payment amount</p>
                         <PaymentAmountEditor
                           value={receivedAmount}
                           currency={destinationCurrency}
                           onChange={changeReceivedAmount}
-                          disabled={pending || reviewing}
-                          locked={reviewing}
+                          disabled={pending}
+                          locked={false}
                           invalid={validationAttempted && paymentInvalid}
                         />
                       </>
                     )}
                   </PaymentSheetSection>
                   <div className="mb-1.5 mt-5 h-px bg-black/[0.08]" />
-                  <PaymentSheetSection name={reviewing || settled ? 'summary' : 'presets'}>
-                    {reviewing || settled ? (
+                  <PaymentSheetSection name={settled ? 'summary' : 'presets'}>
+                    {settled ? (
                       <dl>
                         <PaymentSummaryRow label="Pay from">
                           {sourceAccount?.name}
@@ -350,14 +278,14 @@ export function CreditCardRepaymentDialog({
                         </PaymentSummaryRow>
                         <PaymentSummaryRow label="Account debit">
                           <PaymentMoney
-                            amount={reviewDraft?.fundingAmount ?? 0}
+                            amount={recordedDraft?.fundingAmount ?? 0}
                             currency={sourceCurrency}
                           />
                         </PaymentSummaryRow>
                         {settled && (
                           <PaymentSummaryRow label="Payment">
                             <PaymentMoney
-                              amount={reviewDraft?.paymentAmount ?? 0}
+                              amount={recordedDraft?.paymentAmount ?? 0}
                               currency={destinationCurrency}
                             />
                           </PaymentSummaryRow>
@@ -372,7 +300,9 @@ export function CreditCardRepaymentDialog({
                             currency={destinationCurrency}
                           />
                         </PaymentSummaryRow>
-                        <PaymentSummaryRow label="Payment date">{paymentDate}</PaymentSummaryRow>
+                        <PaymentSummaryRow label="Payment date">
+                          {recordedDraft?.paymentDate ?? actualPaymentDate}
+                        </PaymentSummaryRow>
                         <PaymentSummaryRow label="Extra card credit">
                           <PaymentMoney
                             amount={preview?.card_credit ?? '0'}
@@ -410,6 +340,18 @@ export function CreditCardRepaymentDialog({
                             Choose the amount the card receives
                           </PaymentPreset>
                         </div>
+                        <label className="mt-4 flex flex-col gap-2 text-sm text-zinc-500">
+                          Payment date
+                          <input
+                            type="date"
+                            value={actualPaymentDate}
+                            max={paymentDate}
+                            onChange={(event) => setActualPaymentDate(event.target.value)}
+                            disabled={pending}
+                            required
+                            className="rounded-lg border bg-white px-3 py-2 text-zinc-900"
+                          />
+                        </label>
                         {crossCurrency && (
                           <div className="mt-4 border-t border-black/[0.08] pt-4">
                             <label className="flex flex-col gap-2 text-sm text-zinc-500">
@@ -442,7 +384,7 @@ export function CreditCardRepaymentDialog({
               <motion.div
                 style={{ display: 'flex', alignItems: 'center', flexShrink: 0 }}
                 initial={false}
-                animate={{ marginBottom: reviewing || settled ? 0 : 18 }}
+                animate={{ marginBottom: settled ? 0 : 18 }}
                 transition={{ marginBottom: PAYMENT_PANEL_SPRING }}
               >
                 <motion.div className="flex min-w-0 flex-1" animate={reviewShake}>

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 
 import vestry.ledger.repositories.credit_card_statement as statement_repository_module
-from vestry.ledger.models import CreditCardProfileModel, CreditCardStatementModel
+from vestry.ledger.models import CreditCardStatementModel
 from vestry.ledger.repositories.credit_card_statement import (
     CreditCardStatementRepository,
 )
@@ -79,6 +79,7 @@ async def test_upsert_statement_persists_cash_and_issuer_credit_separately() -> 
         is_open=False,
         paid_amount=Decimal("200.00"),
         cash_payments=Decimal("200.00"),
+        settlement_cash_payments=Decimal("200.00"),
         statement_credits=Decimal("50.00"),
     )
 
@@ -150,6 +151,7 @@ async def test_upsert_open_statement_leaves_unchanged_projection_clean() -> None
         is_open=True,
         paid_amount=row.paid_amount,
         cash_payments=row.cash_paid_amount,
+        settlement_cash_payments=row.cash_paid_amount,
         statement_credits=row.statement_credit_amount,
     )
 
@@ -232,7 +234,7 @@ def test_statement_repo_serializes_closed_statement_row() -> None:
         manual_close_note="Start July cycle early",
         manual_close_updated_at=datetime(2026, 6, 20, 9, 30, 0),
         reminder_disposition="user_suppressed",
-        reminder_suppression_reason="carry_forward_disabled+manual_close",
+        reminder_suppression_reason="manual_close",
         reminder_disposition_updated_at=datetime(2026, 6, 20, 9, 30, 0),
         reminder_suppressed_by_actor="user-1",
     )
@@ -247,7 +249,7 @@ def test_statement_repo_serializes_closed_statement_row() -> None:
     assert payload["statement_balance"] == 1500.0
     assert payload["cash_paid_amount"] == 500.0
     assert payload["statement_credit_amount"] == 50.0
-    assert payload["signed_remainder"] == 950.0
+    assert payload["signed_remainder"] == 1000.0
     assert payload["remaining_due"] == 1000.0
     assert payload["paid_amount"] == 500.0
     assert payload["payment_progress_label"] == "33% paid"
@@ -255,9 +257,6 @@ def test_statement_repo_serializes_closed_statement_row() -> None:
     assert payload["payment_progress_paid_percent"] == 33
     assert payload["payment_progress_overpaid_percent"] == 0
     assert payload["is_open"] is False
-    assert payload["carry_forward_disabled"] is True
-    assert payload["carry_forward_note"] == "Do not roll into July"
-    assert payload["carry_forward_updated_at"] == "2026-06-14T10:00:00"
     assert payload["manually_closed"] is True
     assert payload["manual_close_date"] == "2026-06-20"
     assert payload["manual_close_note"] == "Start July cycle early"
@@ -266,11 +265,9 @@ def test_statement_repo_serializes_closed_statement_row() -> None:
     assert payload["settlement_remaining_due"] == 1000.0
     assert payload["cycle_state"] == "manually_closed"
     assert payload["obligation_state"] == "partially_paid"
-    assert payload["payment_attribution_basis"] == "effective_fifo_allocated"
+    assert payload["payment_attribution_basis"] == "posting_date"
     assert payload["reminder_disposition"] == "user_suppressed"
-    assert payload["reminder_suppression_reason"] == (
-        "carry_forward_disabled+manual_close"
-    )
+    assert payload["reminder_suppression_reason"] == ("manual_close")
     assert payload["reminder_state"] == "suppressed"
     assert payload["recommendation_allowed"] is False
 
@@ -307,35 +304,6 @@ def test_statement_repo_serializes_open_row_with_persisted_id() -> None:
 
 
 @pytest.mark.asyncio
-async def test_disable_carry_forward_persists_auditable_reminder_suppression(
-    monkeypatch,
-) -> None:
-    row = _persisted_statement_row(
-        date(2026, 7, 3),
-        due_date=date(2026, 7, 18),
-        statement_balance=Decimal("282.00"),
-    )
-
-    repo = CreditCardStatementRepository(owner_user_id="user-1")
-    _patch_statement_update_session(monkeypatch, row, repo)
-
-    payload = await repo.update_carry_forward(
-        account_id=str(row.account_id),
-        statement_id=str(row.id),
-        disabled=True,
-        note="Handled outside Vestry",
-        as_of=date(2026, 7, 20),
-    )
-
-    assert row.reminder_disposition == "user_suppressed"
-    assert row.reminder_suppression_reason == "carry_forward_disabled"
-    assert row.reminder_suppressed_by_actor == "user-1"
-    assert row.reminder_disposition_updated_at == row.carry_forward_updated_at
-    assert payload["reminder_state"] == "suppressed"
-    assert payload["recommendation_allowed"] is False
-
-
-@pytest.mark.asyncio
 async def test_manual_close_persists_reminder_suppression_without_settling_debt(
     monkeypatch,
 ) -> None:
@@ -360,9 +328,6 @@ async def test_manual_close_persists_reminder_suppression_without_settling_debt(
 
     assert row.statement_balance == Decimal("282.00")
     assert row.paid_amount == Decimal("0.00")
-    assert row.reminder_disposition == "user_suppressed"
-    assert row.reminder_suppression_reason == "manual_close"
-    assert row.reminder_suppressed_by_actor == "user-1"
     assert payload["obligation_state"] == "unpaid"
     assert payload["reminder_state"] == "suppressed"
     assert payload["recommendation_allowed"] is False
@@ -380,7 +345,7 @@ def test_row_is_open_tracks_closing_date_against_as_of() -> None:
     assert repo._row_is_open(closed_row, as_of) is False
     # closing_date == as_of means the cycle has closed (matches draft is_open).
     assert repo._row_is_open(on_closing, as_of) is False
-    assert repo._row_is_open(manually_closed, as_of) is False
+    assert repo._row_is_open(manually_closed, as_of) is True
 
 
 def test_validate_manual_close_date_rejects_after_due_date() -> None:
@@ -403,10 +368,11 @@ def test_validate_manual_close_date_rejects_after_due_date() -> None:
     )
 
     CreditCardStatementRepository._validate_manual_close_date(row, date(2026, 8, 8))
-    with pytest.raises(ValueError, match="later than due date"):
+    with pytest.raises(ValueError, match="future"):
         CreditCardStatementRepository._validate_manual_close_date(
             row,
             date(2026, 8, 9),
+            as_of=date(2026, 8, 8),
         )
 
 
@@ -432,22 +398,14 @@ def test_statement_payload_limits_manual_close_actions_to_active_window() -> Non
     )
 
     assert actionable["manual_close_actionable"] is True
-    assert expired["manual_close_actionable"] is False
+    assert expired["manual_close_actionable"] is True
 
 
-def test_manual_close_rejects_backdating_an_expired_statement() -> None:
-    row = _persisted_statement_row(
-        date(2026, 4, 1),
-        due_date=date(2026, 4, 8),
-        statement_balance=Decimal("3075.66"),
+def test_overdue_statement_can_end_and_restore_reminders() -> None:
+    row = _persisted_statement_row(date(2026, 4, 1), due_date=date(2026, 4, 8))
+    CreditCardStatementRepository._validate_manual_close_date(
+        row, date(2026, 7, 14), as_of=date(2026, 7, 14)
     )
-
-    with pytest.raises(ValueError, match="active billing window"):
-        CreditCardStatementRepository._validate_manual_close_date(
-            row,
-            date(2026, 4, 8),
-            as_of=date(2026, 7, 14),
-        )
 
 
 def test_validate_confirmed_statement_input_rejects_negative_amounts() -> None:
@@ -763,45 +721,6 @@ def test_is_stale_derived_keeps_confirmed_snapshot_even_when_orphaned() -> None:
     assert repo._is_stale_derived(row, current, as_of=date(2026, 5, 31)) is False
 
 
-def test_closed_statement_from_previous_schedule_becomes_forward_anchor() -> None:
-    row = _persisted_statement_row(
-        date(2026, 5, 16),
-        due_date=date(2026, 6, 8),
-    )
-    profile = CreditCardProfileModel(statement_day=28, payment_due_day=25)
-
-    assert (
-        CreditCardStatementRepository._row_matches_profile_schedule(
-            row,
-            profile,
-        )
-        is False
-    )
-
-
-def test_latest_previous_schedule_row_is_selected_as_transition_anchor() -> None:
-    newest_current = _persisted_statement_row(
-        date(2026, 7, 28),
-        due_date=date(2026, 8, 25),
-    )
-    last_previous = _persisted_statement_row(
-        date(2026, 7, 16),
-        due_date=date(2026, 8, 8),
-    )
-    older_previous = _persisted_statement_row(
-        date(2026, 6, 16),
-        due_date=date(2026, 7, 8),
-    )
-    profile = CreditCardProfileModel(statement_day=28, payment_due_day=25)
-
-    anchor = CreditCardStatementRepository._select_schedule_anchor(
-        [newest_current, last_previous, older_previous],
-        profile,
-    )
-
-    assert anchor is last_previous
-
-
 @pytest.mark.parametrize(
     "source,confirmed,is_open,expected_cash",
     [
@@ -843,6 +762,7 @@ async def test_payment_projection_refreshes_for_open_closed_and_confirmed_cycles
         minimum_payment_due=Decimal("0"),
         is_open=is_open,
         cash_payments=Decimal("893.71"),
+        settlement_cash_payments=Decimal("893.71"),
         paid_amount=Decimal("893.71"),
     )
     result = MagicMock()
