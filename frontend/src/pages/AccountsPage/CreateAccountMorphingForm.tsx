@@ -1,15 +1,20 @@
-import { AccountCardArtPicker, AccountCardDesignControl } from '@/components/accounts/AccountCardArtPicker'
+import {
+  AccountCardArtPicker,
+  AccountCardDesignControl,
+} from '@/components/accounts/AccountCardArtPicker'
 import { AccountCardColorPicker } from '@/components/accounts/AccountCardColorPicker'
 import { AccountCardInteractive } from '@/components/accounts/AccountCardInteractive'
-import { AccountLabelWithLast4 } from '@/components/accounts/AccountLabelWithLast4'
+import { AccountConfirmationSummary } from '@/components/accounts/AccountConfirmationSummary'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestrySelectionOption'
 import { type AccountCardColor, useAccountCardColor } from '@/components/accounts/accountCardColor'
 import {
   ACCOUNT_DEBT_CLASS_OPTIONS,
+  ACCOUNT_KIND_OPTIONS,
   ACCOUNT_LIQUIDITY_CLASS_OPTIONS,
   type AccountDebtClass,
   type AccountLiquidityClass,
+  CARD_NETWORK_OPTIONS,
 } from '@/components/accounts/accountClassification'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { ArrowDown01Icon, ArrowLeft01Icon } from '@/components/common/sharpArrowIcons'
@@ -68,21 +73,6 @@ export type CreateAccountCardNetwork =
   | 'unionpay'
   | 'jcb'
 
-const ACCOUNT_KIND_OPTIONS = [
-  { value: 'asset', label: 'Assets' },
-  { value: 'liability', label: 'Liability' },
-  { value: 'credit_card', label: 'Credit card' },
-] as const
-
-const CARD_NETWORK_OPTIONS = [
-  { value: 'generic', label: 'Default' },
-  { value: 'visa', label: 'Visa' },
-  { value: 'mastercard', label: 'Mastercard' },
-  { value: 'amex', label: 'Amex' },
-  { value: 'unionpay', label: 'UnionPay' },
-  { value: 'jcb', label: 'JCB' },
-] as const
-
 const AUTOPAY_MODE_OPTIONS = [
   { value: 'off', label: 'Off' },
   { value: 'minimum_due', label: 'Minimum due' },
@@ -91,7 +81,7 @@ const AUTOPAY_MODE_OPTIONS = [
 ] as const
 
 const MINIMUM_PAYMENT_RULE_OPTIONS = [
-  { value: 'issuer_default', label: 'Full statement balance fallback' },
+  { value: 'issuer_default', label: 'From issuer statement' },
   { value: 'fixed_amount', label: 'Fixed amount' },
 ] as const
 
@@ -207,28 +197,6 @@ function StepField({
           {error}
         </motion.p>
       ) : null}
-    </div>
-  )
-}
-
-function SummaryRow({
-  label,
-  children,
-  emphasized = false,
-}: {
-  label: string
-  children: ReactNode
-  emphasized?: boolean
-}) {
-  return (
-    <div
-      className={cn(
-        'flex justify-between gap-4 py-[0.4375rem] text-[0.8125rem] [&+&]:border-t',
-        emphasized && 'font-semibold'
-      )}
-    >
-      <dt className={emphasized ? 'text-foreground' : 'text-muted-foreground'}>{label}</dt>
-      <dd className="min-w-0 text-right font-medium text-foreground">{children}</dd>
     </div>
   )
 }
@@ -490,6 +458,15 @@ export function CreateAccountMorphingFormSurface({
         )
       }
       if (isCreditCard) {
+        for (const [field, label, value] of [
+          ['statementDay', 'Statement day', statementDay],
+          ['paymentDueDay', 'Payment due day', paymentDueDay],
+        ]) {
+          const day = Number(value)
+          if (!value.trim() || !Number.isInteger(day) || day < 1 || day > 31) {
+            nextErrors[field] = `${label} is required and must be a whole day from 1 to 31.`
+          }
+        }
         if (creditLimit.trim() && currencyAmountInputToWire(creditLimit, currencyCode) === null) {
           nextErrors.creditLimit = moneyPrecisionMessage('Credit limit', currencyCode)
         }
@@ -880,27 +857,37 @@ export function CreateAccountMorphingFormSurface({
                     aria-invalid={errors.creditLimit ? 'true' : undefined}
                   />
                 </StepField>
-                <StepField label="Statement day">
+                <StepField label="Statement day" error={errors.statementDay}>
                   <input
                     aria-label="Statement day"
                     className={cn(MORPH_INPUT, 'tabular-nums')}
                     type="number"
                     min={1}
                     max={31}
+                    required
                     value={statementDay}
-                    onChange={(event) => setStatementDay(event.target.value)}
+                    onChange={(event) => {
+                      setStatementDay(event.target.value)
+                      clearError('statementDay')
+                    }}
+                    aria-invalid={errors.statementDay ? 'true' : undefined}
                     placeholder="1–31"
                   />
                 </StepField>
-                <StepField label="Payment due day">
+                <StepField label="Payment due day" error={errors.paymentDueDay}>
                   <input
                     aria-label="Payment due day"
                     className={cn(MORPH_INPUT, 'tabular-nums')}
                     type="number"
                     min={1}
                     max={31}
+                    required
                     value={paymentDueDay}
-                    onChange={(event) => setPaymentDueDay(event.target.value)}
+                    onChange={(event) => {
+                      setPaymentDueDay(event.target.value)
+                      clearError('paymentDueDay')
+                    }}
+                    aria-invalid={errors.paymentDueDay ? 'true' : undefined}
                     placeholder="1–31"
                   />
                 </StepField>
@@ -965,7 +952,6 @@ export function CreateAccountMorphingFormSurface({
                             key={candidate.id}
                             account={candidate}
                             selected={candidate.id === defaultFundingAccountId}
-                            value={candidate.currency_code}
                             onSelect={() => {
                               setDefaultFundingAccountId(candidate.id)
                               setFundingMenuOpen(false)
@@ -1054,38 +1040,24 @@ export function CreateAccountMorphingFormSurface({
     return (
       <>
         <StepChild i={0} cascade={cascade}>
-          <dl className="flex flex-col">
-            <SummaryRow label="Account">{name.trim()}</SummaryRow>
-            <SummaryRow label="Type">
-              {ACCOUNT_KIND_OPTIONS.find((option) => option.value === accountKind)?.label}
-            </SummaryRow>
-            {accountKind === 'asset' ? (
-              <SummaryRow label="Liquidity">
-                {
-                  ACCOUNT_LIQUIDITY_CLASS_OPTIONS.find((option) => option.value === liquidityClass)
-                    ?.label
-                }
-              </SummaryRow>
-            ) : null}
-            {accountKind === 'liability' ? (
-              <SummaryRow label="Debt type">
-                {ACCOUNT_DEBT_CLASS_OPTIONS.find((option) => option.value === debtClass)?.label}
-              </SummaryRow>
-            ) : null}
-            <SummaryRow label="Card">
-              <AccountLabelWithLast4 last4={cardLast4}>
-                <span>
-                  {CARD_NETWORK_OPTIONS.find((option) => option.value === cardNetwork)?.label}
-                </span>
-              </AccountLabelWithLast4>
-            </SummaryRow>
-            <SummaryRow label="Currency">{currencyCode}</SummaryRow>
-            <SummaryRow label={isCreditCard ? 'Current owed' : 'Balance'} emphasized>
-              <span className="tabular-nums">
-                {openingBalance || '0'} {currencyCode}
-              </span>
-            </SummaryRow>
-          </dl>
+          <AccountConfirmationSummary
+            account={{
+              name: name.trim(),
+              account_type: accountKind,
+              liquidity_class: liquidityClass,
+              debt_class: debtClass,
+              card_network: cardNetwork,
+              card_last4: cardLast4,
+              currency_code: currencyCode,
+              opening_balance: openingBalance || '0',
+              credit_card: isCreditCard
+                ? {
+                    statement_day: parseOptionalNumber(statementDay),
+                    payment_due_day: parseOptionalNumber(paymentDueDay),
+                  }
+                : undefined,
+            }}
+          />
         </StepChild>
         {!onSubmitAndAddAnother ? (
           <StepChild i={1} cascade={cascade}>

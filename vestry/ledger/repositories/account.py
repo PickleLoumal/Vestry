@@ -24,7 +24,7 @@ from vestry.ledger.currencies import (
     quantize_currency_amount,
     validate_currency_amount_precision,
 )
-from vestry.ledger.db import session_scope
+from vestry.ledger.db import ledger_unit_of_work_scope, session_scope
 from vestry.ledger.models import (
     AccountModel,
     AccountReconciliationModel,
@@ -474,6 +474,14 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 currency=currency_code,
             )
             is_credit_card = account_type == "credit_card"
+            if is_credit_card and (
+                normalized_credit_card is None
+                or normalized_credit_card["statement_day"] is None
+                or normalized_credit_card["payment_due_day"] is None
+            ):
+                raise ValueError(
+                    "Credit cards require both statement_day and payment_due_day (1-31)"
+                )
             if (
                 normalized_credit_card is not None or seed_statement is not None
             ) and not is_credit_card:
@@ -828,8 +836,10 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         name: str | None = None,
         currency_code: str | None = None,
         include_net_worth: bool | None = None,
-        notes: str | None = None,
+        notes: str | None | object = _UNSET,
         opening_balance: Decimal | None = None,
+        opening_balance_as_of: date | None = None,
+        display_order: int | None = None,
         account_type: str | None = None,
         liquidity_class: str | None | object = _UNSET,
         debt_class: str | None | object = _UNSET,
@@ -861,16 +871,35 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                         name,
                         currency_code,
                         include_net_worth,
-                        notes,
                         opening_balance,
+                        opening_balance_as_of,
+                        display_order,
                         account_type,
                         card_network,
                     )
                 )
+                or notes is not _UNSET
                 or card_last4 is not _UNSET
                 or credit_card is not _UNSET
             ):
                 return None
+
+            if (
+                credit_card is not _UNSET
+                and credit_card is not None
+                and account.type == "credit_card"
+                and account.credit_card_profile is not None
+                and account.credit_card_profile.statement_day is not None
+                and account.credit_card_profile.payment_due_day is not None
+                and any(
+                    field in credit_card
+                    for field in ("statement_day", "payment_due_day")
+                )
+            ):
+                with ledger_unit_of_work_scope(session):
+                    await CreditCardStatementRepository(
+                        owner_user_id=self._owner_user_id
+                    ).list_statements(account_id)
 
             next_account_type = (
                 _normalize_account_type(account_type)
@@ -915,7 +944,18 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 )
             )
             if (
+                opening_balance_as_of is not None
+                and opening_balance_as_of > ledger_business_date()
+            ):
+                raise ValueError("opening_balance_as_of cannot be in the future")
+            if display_order is not None and display_order < 0:
+                raise ValueError("display_order must be non-negative")
+            if (
                 next_account_type != account.type
+                or (
+                    opening_balance_as_of is not None
+                    and opening_balance_as_of != account.opening_balance_as_of
+                )
                 or next_currency != account.currency
                 or (
                     opening_balance is not None
@@ -925,6 +965,44 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 await self._assert_structural_change_allowed(
                     session,
                     account=account,
+                )
+
+            profile = account.credit_card_profile
+            merged_credit_card = credit_card
+            if (
+                credit_card is not _UNSET
+                and credit_card is not None
+                and profile is not None
+            ):
+                merged_credit_card = {
+                    **{
+                        column.name: getattr(profile, column.name)
+                        for column in CreditCardProfileModel.__table__.columns
+                    },
+                    **credit_card,
+                }
+            normalized_credit_card = (
+                _normalize_credit_card_payload(
+                    merged_credit_card, currency=next_currency
+                )
+                if credit_card is not _UNSET
+                else _UNSET
+            )
+            has_credit_card_payload = (
+                normalized_credit_card is not _UNSET
+                and normalized_credit_card is not None
+            )
+            if (
+                next_account_type == "credit_card"
+                and (classification_type_changed or credit_card is not _UNSET)
+                and (
+                    not has_credit_card_payload
+                    or normalized_credit_card["statement_day"] is None
+                    or normalized_credit_card["payment_due_day"] is None
+                )
+            ):
+                raise ValueError(
+                    "Credit cards require both statement_day and payment_due_day (1-31)"
                 )
 
             if name is not None:
@@ -944,7 +1022,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             account.debt_class = next_debt_class
             if include_net_worth is not None:
                 account.include_in_net_worth = include_net_worth
-            if notes is not None:
+            if notes is not _UNSET:
                 account.notes = notes
             if opening_balance is not None:
                 account.opening_balance = next_opening_balance
@@ -953,22 +1031,14 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     account.opening_balance_recorded_at = datetime.now(UTC)
                 else:
                     account.opening_balance_recorded_at = None
+            if opening_balance_as_of is not None:
+                account.opening_balance_as_of = opening_balance_as_of
+            if display_order is not None:
+                account.display_order = display_order
             if card_network is not None:
                 account.card_network = _normalize_card_network(card_network)
             if card_last4 is not _UNSET:
                 account.card_last4 = _normalize_card_last4(card_last4)
-            normalized_credit_card = (
-                _normalize_credit_card_payload(
-                    credit_card,
-                    currency=next_currency,
-                )
-                if credit_card is not _UNSET
-                else _UNSET
-            )
-            has_credit_card_payload = (
-                normalized_credit_card is not _UNSET
-                and normalized_credit_card is not None
-            )
             if has_credit_card_payload and next_account_type != "credit_card":
                 raise ValueError(
                     "credit_card metadata requires account_type='credit_card'"
@@ -1100,22 +1170,28 @@ class LedgerAccountRepository(LedgerRepositoryBase):
 
     async def get_account_identities(
         self,
-        account_ids: list[str],
+        account_ids: list[str] | None = None,
+        *,
+        include_goal_virtual: bool = True,
     ) -> list[dict[str, Any]]:
         """Resolve visible account identity without loading balance analytics."""
 
-        if not account_ids:
+        if account_ids == []:
             return []
         requested_ids = tuple(
-            dict.fromkeys(self._coerce_uuid(item) for item in account_ids)
+            dict.fromkeys(self._coerce_uuid(item) for item in account_ids or [])
         )
         async with session_scope() as session:
             stmt = select(AccountModel).where(
-                AccountModel.id.in_(requested_ids),
                 self._account_visibility_predicate(
-                    include_goal_virtual=True,
+                    include_goal_virtual=include_goal_virtual,
                     archived=False,
                 ),
+            )
+            if account_ids is not None:
+                stmt = stmt.where(AccountModel.id.in_(requested_ids))
+            stmt = stmt.order_by(
+                AccountModel.display_order.asc(), AccountModel.created_at.asc()
             )
             rows = (await session.execute(self._scope_to_owner(stmt))).scalars().all()
             managed_goal_ids = await self._managed_goal_ids_by_account_ids(
@@ -1136,6 +1212,8 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 }
                 for account in rows
             }
+        if account_ids is None:
+            return list(identities.values())
         return [
             identities[account_id]
             for account_id in requested_ids

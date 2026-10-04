@@ -1,3 +1,5 @@
+import type { AccountCardSelection } from '@/components/accounts/AccountCardDialog'
+import { fetchAccountPreview } from '@/components/accounts/accountPreviewApi'
 import { useChatStream } from '@/components/chat/ChatStreamProvider'
 import type { ChatTurnSendPayload, ChatTurnSubmission } from '@/components/chat/chatTurnQueue'
 import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
@@ -162,6 +164,11 @@ export function useChatPageController({
   const queryClient = useQueryClient()
   const location = useLocation()
   const navigate = useNavigate()
+  const [accountCardSelection, setAccountCardSelection] = useState<AccountCardSelection | null>(null)
+  const openAccountCard = useCallback(async (accountId: string) => {
+    const preview = await fetchAccountPreview(accountId)
+    setAccountCardSelection({ account: preview.account, width: 371, trigger: null })
+  }, [])
   const { me } = useUserAuth()
   const {
     store,
@@ -882,7 +889,7 @@ export function useChatPageController({
             (await tryRefreshProposalGroupFromServer(messageId, groupId))
           setSessionRefreshTrigger((prev) => prev + 1)
           void invalidateLedgerDerivedQueries(queryClient)
-          if (approved) showApprovedProposalToast(approved, navigate, queryClient)
+          if (approved) showApprovedProposalToast(approved, navigate, queryClient, openAccountCard)
           else toast.warning('Approved, but the result could not be loaded. Refresh to view it.')
           return
         } catch (error) {
@@ -928,7 +935,7 @@ export function useChatPageController({
         }
       }
     },
-    [applyProposalGroupFromApi, navigate, queryClient, tryRefreshProposalGroupFromServer]
+    [applyProposalGroupFromApi, navigate, queryClient, tryRefreshProposalGroupFromServer, openAccountCard]
   )
 
   const handleApproveProposalGroupItem = useCallback(
@@ -959,7 +966,7 @@ export function useChatPageController({
             (await tryRefreshProposalGroupFromServer(messageId, groupId))
           setSessionRefreshTrigger((prev) => prev + 1)
           void invalidateLedgerDerivedQueries(queryClient)
-          if (approved) showApprovedProposalToast(approved, navigate, queryClient)
+          if (approved) showApprovedProposalToast(approved, navigate, queryClient, openAccountCard)
           else toast.warning('Approved, but the result could not be loaded. Refresh to view it.')
           return
         } catch (error) {
@@ -1005,7 +1012,7 @@ export function useChatPageController({
         }
       }
     },
-    [applyProposalGroupFromApi, navigate, queryClient, tryRefreshProposalGroupFromServer]
+    [applyProposalGroupFromApi, navigate, queryClient, tryRefreshProposalGroupFromServer, openAccountCard]
   )
 
   const handleRejectProposalGroup = useCallback(
@@ -1159,6 +1166,8 @@ export function useChatPageController({
 
   return {
     input,
+    accountCardSelection,
+    setAccountCardSelection,
     setInput,
     mentions,
     setMentions: setComposerMentions,

@@ -22,6 +22,41 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('CreateAccountMorphingForm step advance', () => {
+  it('requires both credit-card cycle days before confirmation and submits them', async () => {
+    const onSubmit = vi.fn()
+    render(
+      <CreateAccountMorphingForm
+        accounts={[]}
+        onSubmit={onSubmit}
+        initialData={{
+          name: 'HSBC Visa',
+          accountType: 'credit_card',
+          currencyCode: 'HKD',
+          cardLast4: '1234',
+        }}
+      />
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(screen.getByLabelText('Statement day')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('Payment due day')).toHaveAttribute('aria-invalid', 'true')
+    expect(onSubmit).not.toHaveBeenCalled()
+    await userEvent.type(screen.getByLabelText('Statement day'), '31')
+    await userEvent.type(screen.getByLabelText('Payment due day'), '15')
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(screen.getByText('Step 3 of 3: Confirm')).toBeInTheDocument()
+    expect(screen.getByText('31')).toBeInTheDocument()
+    expect(screen.getByText('15')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Save account/i }))
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        creditCard: expect.objectContaining({
+          statement_day: 31,
+          payment_due_day: 15,
+        }),
+      })
+    )
+  })
   it.each([
     ['Cash and deposits', 'cash'],
     ['Restricted funds', 'restricted'],

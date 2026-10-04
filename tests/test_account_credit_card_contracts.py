@@ -22,7 +22,6 @@ from vestry.ledger.repositories.account import (
 from vestry.ledger.services.account_balance_view import AccountBalanceView
 from vestry.presentation.schemas.accounts import (
     AccountCreateRequest,
-    CreditCardStatementCarryForwardRequest,
     CreditCardStatementPaymentRequest,
     CreditCardStatementResponse,
 )
@@ -308,6 +307,7 @@ def test_account_create_request_accepts_unionpay_card_network() -> None:
         currency_code="USD",
         account_type="credit_card",
         card_network="unionpay",
+        credit_card={"statement_day": 12, "payment_due_day": 28},
     )
 
     assert request.card_network == "unionpay"
@@ -480,16 +480,12 @@ def test_credit_card_statement_api_schemas() -> None:
         manual_close_actionable=True,
         cycle_state="naturally_closed",
         obligation_state="unpaid",
-        payment_attribution_basis="effective_fifo_allocated",
+        payment_attribution_basis="posting_date",
         reminder_disposition="user_suppressed",
         reminder_suppression_reason="carry_forward_disabled",
         reminder_state="suppressed",
         reminder_reason="user_suppressed",
         recommendation_allowed=False,
-    )
-    carry_request = CreditCardStatementCarryForwardRequest(
-        disabled=True,
-        note="Bank treats this as external balance only",
     )
     payment = CreditCardStatementPaymentRequest(
         mode="custom",
@@ -500,13 +496,10 @@ def test_credit_card_statement_api_schemas() -> None:
     )
 
     assert statement.statement_balance == 2000
-    assert statement.carry_forward_disabled is True
-    assert statement.carry_forward_note == "Bank treats this as external balance only"
     assert statement.manual_close_actionable is True
     assert statement.reminder_disposition == "user_suppressed"
     assert statement.reminder_state == "suppressed"
     assert statement.recommendation_allowed is False
-    assert carry_request.disabled is True
     assert payment.mode == "custom"
     assert payment.funding_amount == 200
     assert payment.idempotency_key == "statement-payment-0001"

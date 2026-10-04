@@ -47,8 +47,23 @@ function proposalToastContent(group: ProposalGroupView): {
   title: string
   description?: string
   viewPath?: string
+  accountId?: string
 } {
   const item = group.items[0]
+  if (group.kind === 'account_change' && item) {
+    const action = item.current_revision.payload.action
+    return {
+      title:
+        action === 'create' ? 'Card added' : action === 'delete' ? 'Card removed' : 'Card updated',
+      description: text(item.current_revision.details.account_name) ?? undefined,
+      accountId:
+        action === 'delete'
+          ? undefined
+          : (text(record(record(item.execution_result).account).id) ??
+            text(item.current_revision.payload.account_id) ??
+            undefined),
+    }
+  }
   if (group.kind === 'category_change') {
     const action = item ? categoryAction(item) : ''
     return {
@@ -159,22 +174,33 @@ function undoAction(group: ProposalGroupView): {
 export function showApprovedProposalToast(
   group: ProposalGroupView,
   navigate: Navigate,
-  queryClient: QueryClient
+  queryClient: QueryClient,
+  openAccount?: (accountId: string) => Promise<void>
 ): void {
   const content = proposalToastContent(group)
   const undo = undoAction(group)
   const viewPath = content.viewPath
+  const accountId = content.accountId
+  const hasView = Boolean(viewPath || (accountId && openAccount))
   let undoing = false
   const toastId = toast.success(content.title, {
     description: content.description,
-    duration: viewPath || undo ? 5_000 : undefined,
-    action: viewPath ? (
+    duration: hasView || undo ? 5_000 : undefined,
+    action: hasView ? (
       <Button
         size="xs"
         className={undo ? undefined : 'ml-auto'}
         onClick={() => {
-          toast.dismiss(toastId)
-          navigate(viewPath)
+          if (accountId && openAccount) {
+            void openAccount(accountId)
+              .then(() => toast.dismiss(toastId))
+              .catch(() => {
+                toast.error('Unable to open account. Please try again.')
+              })
+          } else if (viewPath) {
+            toast.dismiss(toastId)
+            navigate(viewPath)
+          }
         }}
       >
         View

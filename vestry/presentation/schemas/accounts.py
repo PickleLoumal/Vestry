@@ -58,8 +58,18 @@ class CreditCardProfileInput(BaseModel):
 
     issuer: str | None = Field(None, max_length=255)
     credit_limit: Decimal | None = Field(None, ge=0, allow_inf_nan=False, strict=False)
-    statement_day: int | None = Field(None, ge=1, le=31)
-    payment_due_day: int | None = Field(None, ge=1, le=31)
+    statement_day: int | None = Field(
+        None,
+        ge=1,
+        le=31,
+        description="Statement closing day; required when creating a credit card.",
+    )
+    payment_due_day: int | None = Field(
+        None,
+        ge=1,
+        le=31,
+        description="Payment due day; required when creating a credit card.",
+    )
     autopay_mode: AutopayMode | None = Field(None)
     minimum_payment_rule: MinimumPaymentRule | None = Field(None)
     minimum_payment_fixed_amount: Decimal | None = Field(
@@ -71,18 +81,6 @@ class CreditCardProfileInput(BaseModel):
     planned_monthly_payment: Decimal | None = Field(
         None, gt=0, allow_inf_nan=False, strict=False
     )
-
-    @model_validator(mode="after")
-    def validate_minimum_payment_rule(self) -> CreditCardProfileInput:
-        if self.minimum_payment_rule == "fixed_amount" and (
-            self.minimum_payment_fixed_amount is None
-            or self.minimum_payment_fixed_amount <= 0
-        ):
-            raise ValueError(
-                "minimum_payment_fixed_amount must be greater than zero "
-                "when minimum_payment_rule='fixed_amount'"
-            )
-        return self
 
 
 class CreditCardProfileResponse(CreditCardProfileInput):
@@ -205,6 +203,7 @@ class CreditCardStatementResponse(BaseModel):
     carry_forward_disabled: bool = False
     carry_forward_note: str | None = None
     carry_forward_updated_at: str | None = None
+    excluded_carry_amount: float = 0
     manually_closed: bool = False
     manual_close_date: date | None = None
     manual_close_note: str | None = None
@@ -212,7 +211,7 @@ class CreditCardStatementResponse(BaseModel):
     manual_close_actionable: bool = False
     cycle_state: CreditCardCycleState
     obligation_state: CreditCardObligationState
-    payment_attribution_basis: Literal["effective_fifo_allocated"]
+    payment_attribution_basis: Literal["posting_date"]
     reminder_disposition: CreditCardReminderDisposition = "active"
     reminder_suppression_reason: str | None = None
     reminder_disposition_updated_at: str | None = None
@@ -225,7 +224,6 @@ class CreditCardStatementResponse(BaseModel):
 
 class CreditCardStatementCarryForwardRequest(BaseModel):
     model_config = ConfigDict(strict=False)
-
     disabled: bool
     note: str | None = Field(None, max_length=1000)
 
@@ -260,6 +258,7 @@ class CreditCardStatementPaymentPreviewRequest(BaseModel):
 
 
 class CreditCardStatementPaymentRequest(CreditCardStatementPaymentPreviewRequest):
+    payment_date: date | None = None
     idempotency_key: str = Field(..., min_length=8, max_length=255)
     expected_snapshot_fingerprint: str | None = None
     approved_payment_amount: Decimal | None = Field(None, gt=0, allow_inf_nan=False)
@@ -301,6 +300,8 @@ class AccountUpdateRequest(BaseModel):
         strict=False,
         description="Replacement opening balance in the account currency",
     )
+    opening_balance_as_of: date | None = Field(default=None)
+    display_order: int | None = Field(default=None, ge=0)
     include_net_worth: bool | None = Field(
         None, description="Whether to include this account in net worth calculation"
     )
@@ -339,6 +340,11 @@ class AccountUpdateRequest(BaseModel):
                 self.opening_balance,
                 self.currency_code,
             )
+        if (
+            self.opening_balance_as_of is not None
+            and self.opening_balance_as_of > ledger_business_date()
+        ):
+            raise ValueError("opening_balance_as_of cannot be in the future")
         return self
 
 
@@ -373,7 +379,10 @@ class AccountCreateRequest(BaseModel):
     )
     credit_card: CreditCardProfileInput | None = Field(
         default=None,
-        description="Credit-card specific profile metadata",
+        description=(
+            "Required for credit_card accounts; provide statement_day "
+            "and payment_due_day (1-31)."
+        ),
     )
     seed_statement: CreditCardSeedStatementInput | None = Field(
         default=None,
@@ -430,6 +439,15 @@ class AccountCreateRequest(BaseModel):
             self.credit_card is not None or self.seed_statement is not None
         ) and self.account_type != "credit_card":
             raise ValueError("credit_card metadata requires account_type='credit_card'")
+        if self.account_type == "credit_card" and (
+            self.credit_card is None
+            or self.credit_card.statement_day is None
+            or self.credit_card.payment_due_day is None
+        ):
+            raise ValueError(
+                "Credit cards require both credit_card.statement_day "
+                "and credit_card.payment_due_day (1-31)"
+            )
         return self
 
 

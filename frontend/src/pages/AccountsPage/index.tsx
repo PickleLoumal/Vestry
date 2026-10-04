@@ -147,7 +147,7 @@ const AUTOPAY_MODE_OPTIONS = [
 ] as const
 
 const MINIMUM_PAYMENT_RULE_OPTIONS = [
-  { value: 'issuer_default', label: 'Full statement balance fallback' },
+  { value: 'issuer_default', label: 'From issuer statement' },
   { value: 'fixed_amount', label: 'Fixed amount' },
 ] as const
 

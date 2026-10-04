@@ -49,6 +49,7 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import type { ProposalItemView } from '../proposals/types'
 import { AccountReconciliationProposal } from './accountReconciliation'
+import { AccountChangeProposal } from './accountChange'
 import type { BudgetPlanScope } from './budgetPlan'
 import { BudgetPlanCarousel } from './budgetPlan/BudgetPlanCarousel'
 import { CreditCardPaymentProposal } from './creditCardPayment'
@@ -162,6 +163,7 @@ export function useProposalGroupController({
     proposalGroup.kind === 'transaction_batch' || proposalGroup.kind === 'transaction_change'
   const isCreditCardPaymentGroup = proposalGroup.kind === 'credit_card_payment'
   const isAccountReconciliationGroup = proposalGroup.kind === 'account_reconciliation'
+  const isAccountChangeGroup = proposalGroup.kind === 'account_change'
   const hasPendingItems = items.some((item) => item.status === 'pending')
   const canEdit = canAct && isPendingGroup && !!onEditProposalGroupItem
   const groupApproveLabel = items.length > 1 ? 'Approve all' : 'Approve'
@@ -702,6 +704,7 @@ export function useProposalGroupController({
     isTransactionGroup,
     isCreditCardPaymentGroup,
     isAccountReconciliationGroup,
+    isAccountChangeGroup,
     decisionOutcome,
     hasPendingItems,
     canEdit,
@@ -783,6 +786,7 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
     isTransactionGroup,
     isCreditCardPaymentGroup,
     isAccountReconciliationGroup,
+    isAccountChangeGroup,
     decisionOutcome,
     hasPendingItems,
     canEdit,
@@ -815,6 +819,7 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
     isInstallmentGroup ||
     isGoalGroup ||
     isAccountReconciliationGroup ||
+    isAccountChangeGroup ||
     isCategoryGroup ||
     isSubscriptionGroup
   )
@@ -1018,6 +1023,14 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
               </Fragment>
             ))}
           </div>
+        </div>
+      )
+    }
+
+    if (isAccountChangeGroup) {
+      return (
+        <div className="flex w-full flex-col gap-4">
+          {items.map((item) => <AccountChangeProposal key={item.item_id} item={item} />)}
         </div>
       )
     }
@@ -1231,7 +1244,7 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
   return (
     <>
       {renderDetails()}
-      {!isPendingGroup && !isCategoryGroup && !hasProposalHeader ? (
+      {!isPendingGroup && !isCategoryGroup && !isAccountChangeGroup && !hasProposalHeader ? (
         <output
           className="mt-2 block text-xs text-muted-foreground"
           aria-label={proposalStatusLabel(proposalGroup.status)}
@@ -1239,7 +1252,7 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
           {proposalStatusLabel(proposalGroup.status)}
         </output>
       ) : null}
-      {props.decisionContainer && !isBudgetPlanGroup
+      {props.decisionContainer && !isBudgetPlanGroup && (!isAccountChangeGroup || isPendingGroup)
         ? createPortal(decisionControl, props.decisionContainer)
         : null}
     </>

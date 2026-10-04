@@ -1,3 +1,4 @@
+import { AccountCardDialog } from '@/components/accounts/AccountCardDialog'
 import type { ChatTurnSendPayload, FinancialMissionIntent } from '@/components/chat/chatTurnQueue'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import {
@@ -189,6 +190,8 @@ export default function ChatPage({
 
   const {
     input,
+    accountCardSelection,
+    setAccountCardSelection,
     setInput,
     mentions,
     setMentions,
@@ -1030,6 +1033,10 @@ export default function ChatPage({
             )}
           </main>
         </div>
+        <AccountCardDialog
+          selection={accountCardSelection}
+          onClose={() => setAccountCardSelection(null)}
+        />
         {csvImportSession ? (
           <CsvImportWorkspace
             open={csvWorkspaceOpen}

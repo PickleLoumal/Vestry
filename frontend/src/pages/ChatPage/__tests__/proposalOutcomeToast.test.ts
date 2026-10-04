@@ -59,6 +59,31 @@ describe('proposal outcome notification', () => {
     mocks.invalidate.mockResolvedValue(undefined)
   })
 
+  it('opens the created card from its execution receipt in Quick View', async () => {
+    const group = approvedCategory('unused', 'unused')
+    group.kind = 'account_change'
+    group.items[0].current_revision.payload = { action: 'create' }
+    group.items[0].current_revision.details = { account_name: 'HSBC Visa' }
+    group.items[0].execution_result = { account: { id: 'created-card' } }
+    const navigate = vi.fn()
+    const openAccount = vi.fn().mockResolvedValue(undefined)
+    showApprovedProposalToast(group, navigate, new QueryClient(), openAccount)
+
+    expect(mocks.success).toHaveBeenCalledWith('Card added', expect.objectContaining({ description: 'HSBC Visa' }))
+    mocks.success.mock.calls[0][1].action.props.onClick()
+    await vi.waitFor(() => expect(openAccount).toHaveBeenCalledWith('created-card'))
+    expect(navigate).not.toHaveBeenCalled()
+  })
+
+  it('does not offer a preview for a removed card', () => {
+    const group = approvedCategory('unused', 'unused')
+    group.kind = 'account_change'
+    group.items[0].current_revision.payload = { action: 'delete', account_id: 'removed-card' }
+    showApprovedProposalToast(group, vi.fn(), new QueryClient(), vi.fn())
+    expect(mocks.success.mock.calls[0][0]).toBe('Card removed')
+    expect(mocks.success.mock.calls[0][1].action).toBeUndefined()
+  })
+
   it('names the created child category and offers a real View and Undo', async () => {
     const navigate = vi.fn()
     showApprovedProposalToast(
