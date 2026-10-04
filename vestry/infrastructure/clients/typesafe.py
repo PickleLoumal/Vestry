@@ -7,7 +7,7 @@ import time
 from typing import Annotated, Any, Literal
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from vestry.config import get_settings
 from vestry.infrastructure.ai_usage import record_ai_usage
@@ -15,17 +15,29 @@ from vestry.runtime.provider_credentials import resolve_provider_api_key
 
 API_BASE = "https://api.typesafe.ai/v1"
 Probability = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
+# Conservative UTF-8 byte bounds for the native 32k/64k token budgets. Packing
+# callers and the transport must count the same serialized state/questions.
+MAX_QUESTION_CONTEXT_BYTES = 30_000
+MAX_REQUEST_CONTEXT_BYTES = 60_000
+
+
+def context_bytes(value: Any) -> int:
+    return len(json.dumps(value, ensure_ascii=False).encode())
 
 
 class TypeSafeError(RuntimeError):
-    """Safe, user-visible error; upstream bodies and credentials stay private."""
+    """User-facing message retains the actual upstream failure as its cause."""
+
+    provider = "typesafe"
 
 
 class ChoiceQuestion(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     type: Literal["choice"] = "choice"
     instructions: str = Field(min_length=1)
-    criteria: dict[str, str] = Field(min_length=2, max_length=255)
+    criteria: dict[str, str | dict[str, JsonValue] | list[JsonValue] | None] = Field(
+        min_length=2, max_length=255
+    )
 
 
 class ChoiceAnswer(BaseModel):
@@ -88,12 +100,12 @@ class TypeSafeClient:
             },
         }
         # UTF-8 bytes conservatively bound token count, including non-Latin input.
-        state_size = len(json.dumps(state, ensure_ascii=False).encode())
-        sizes = [
-            len(json.dumps(q.model_dump(), ensure_ascii=False).encode())
-            for q in questions.values()
-        ]
-        if state_size + max(sizes) > 30_000 or state_size + sum(sizes) > 60_000:
+        state_size = context_bytes(state)
+        sizes = [context_bytes(q.model_dump()) for q in questions.values()]
+        if (
+            state_size + max(sizes) > MAX_QUESTION_CONTEXT_BYTES
+            or state_size + sum(sizes) > MAX_REQUEST_CONTEXT_BYTES
+        ):
             raise TypeSafeError("TypeSafe candidates exceed the model context limit.")
         started = time.perf_counter()
         client = self._http or httpx.AsyncClient(
@@ -108,22 +120,47 @@ class TypeSafeClient:
                 headers={"Authorization": f"Bearer {key}"},
             )
         except httpx.TimeoutException as exc:
-            raise TypeSafeError("TypeSafe timed out. Please retry.") from exc
+            error = TypeSafeError("TypeSafe timed out. Please retry.")
+            error.model = model
+            error.diagnostics = {
+                "stage": "fact_selection",
+                "request_body": payload,
+                "timeout_seconds": self._timeout,
+                "elapsed_ms": round((time.perf_counter() - started) * 1000),
+            }
+            raise error from exc
         except httpx.HTTPError as exc:
-            raise TypeSafeError("Could not reach TypeSafe. Please retry.") from exc
+            error = TypeSafeError("Could not reach TypeSafe. Please retry.")
+            error.model = model
+            error.diagnostics = {
+                "stage": "fact_selection",
+                "request_body": payload,
+                "elapsed_ms": round((time.perf_counter() - started) * 1000),
+            }
+            raise error from exc
         finally:
             if self._http is None:
                 await client.aclose()
-        if response.status_code in {401, 403}:
-            raise TypeSafeError(
-                "TypeSafe rejected the API key. Update it in AI providers."
-            )
-        if response.status_code in {429, 529}:
-            raise TypeSafeError("TypeSafe is busy. Please retry shortly.")
         if not response.is_success:
-            raise TypeSafeError(
-                "TypeSafe could not evaluate this request. Please retry."
-            )
+            try:
+                response.raise_for_status()
+            except httpx.HTTPStatusError as exc:
+                message = (
+                    "TypeSafe rejected the API key. Update it in AI providers."
+                    if response.status_code in {401, 403}
+                    else "TypeSafe is busy. Please retry shortly."
+                    if response.status_code in {429, 529}
+                    else "TypeSafe could not evaluate this request. Please retry."
+                )
+                error = TypeSafeError(message)
+                error.model = model
+                error.status_code = response.status_code
+                error.diagnostics = {
+                    "stage": "fact_selection",
+                    "request_body": payload,
+                    "elapsed_ms": round((time.perf_counter() - started) * 1000),
+                }
+                raise error from exc
         try:
             raw = response.json()
             usage = Usage.model_validate(raw["usage"])
@@ -163,6 +200,15 @@ class TypeSafeClient:
                     raise ValueError("Choice is not the highest probability")
             return result
         except (ValueError, KeyError, TypeError, ValidationError) as exc:
-            raise TypeSafeError(
+            error = TypeSafeError(
                 "TypeSafe returned an invalid decision response. Please retry."
-            ) from exc
+            )
+            error.model = model
+            error.diagnostics = {
+                "stage": "fact_selection",
+                "request_body": payload,
+                "response_body": response.text,
+                "response_headers": dict(response.headers),
+                "elapsed_ms": round((time.perf_counter() - started) * 1000),
+            }
+            raise error from exc

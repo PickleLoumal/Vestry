@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import asyncio
-import json
 from typing import Any
 
+import httpx
+
 from vestry.infrastructure.clients.typesafe import (
+    MAX_QUESTION_CONTEXT_BYTES,
+    MAX_REQUEST_CONTEXT_BYTES,
     ChoiceQuestion,
     TypeSafeClient,
     TypeSafeError,
+    context_bytes,
 )
 
 SELECTION_INSTRUCTION = """Select one source observation from the options.
@@ -91,63 +95,85 @@ async def select_fact_combinations(
     model: str,
     client: TypeSafeClient | None = None,
 ) -> list[list[dict]]:
-    client = client or TypeSafeClient()
+    # One connection pool for this background selection, closed after every
+    # page has finished or settled cancellation. Interactive defaults (8s)
+    # should not cut off an otherwise valid background response.
+    http = (
+        httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=5.0))
+        if client is None
+        else None
+    )
+    client = client or TypeSafeClient(http=http)
+    # Page questions run independently in the native API. Bound simultaneous
+    # HTTP batches rather than opening one request for every source page.
+    requests = asyncio.Semaphore(4)
 
     async def choose(candidates: list[dict], selected: list[dict]) -> dict | None:
-        # Page by the native client's context budget, not handpicked topics.
-        # Every source fact participates; page winners compete together.
-        context = {"path": path, "as_of": as_of, "combination": list(selected)}
-        overhead = len(json.dumps(context, ensure_ascii=False).encode())
-        pages: list[list[dict]] = [[]]
-        size = overhead
-        for fact in candidates:
-            length = len(json.dumps(fact, ensure_ascii=False).encode()) + 100
-            if pages[-1] and (size + length > 20_000 or len(pages[-1]) >= 254):
-                pages.append([])
-                size = overhead
-            pages[-1].append(fact)
-            size += length
-
-        async def pick(page: list[dict]) -> dict | None:
-            by_id = {fact["id"]: fact for fact in page}
-            result = await client.evaluate(
-                model=model,
-                state=context,
-                questions={
-                    "next": ChoiceQuestion(
-                        instructions=SELECTION_INSTRUCTION,
-                        criteria={
-                            **{
-                                key: json.dumps(
-                                    {
-                                        k: v
-                                        for k, v in value.items()
-                                        if k not in {"id", "evidence_ids"}
-                                    },
-                                    ensure_ascii=False,
-                                )
-                                for key, value in by_id.items()
-                            },
-                            "none": (
-                                "The combination has enough context, or no remaining "
-                                "fact adds meaning."
-                                if selected
-                                else "No informative starting observation exists."
-                            ),
-                        },
-                    )
-                },
-                scenario="chat_suggestion_facts",
-            )
-            choice = result.answers["next"].choice
-            return None if choice == "none" else by_id[choice]
-
         if not candidates:
             return None
+        context = {"path": path, "as_of": as_of, "combination": list(selected)}
+        state_size = context_bytes(context)
+        none = (
+            "The combination has enough context, or no remaining fact adds meaning."
+            if selected
+            else "No informative starting observation exists."
+        )
+        base_size = context_bytes(
+            {
+                "type": "choice",
+                "instructions": SELECTION_INSTRUCTION,
+                "criteria": {"none": none},
+            }
+        )
+        pages: list[dict[str, dict[str, Any]]] = [{}]
+        sizes = [base_size]
+        for fact in candidates:
+            description = {
+                k: v for k, v in fact.items() if k not in {"id", "evidence_ids"}
+            }
+            # Native criteria accept structured source facts without an inner
+            # JSON string. Count exactly what the transport validates.
+            # Removing the entry's braces and adding a comma cancel (two bytes).
+            length = context_bytes({fact["id"]: description})
+            if state_size + base_size + length > MAX_QUESTION_CONTEXT_BYTES:
+                raise TypeSafeError("Source fact exceeds the selection context budget")
+            if pages[-1] and (
+                state_size + sizes[-1] + length > MAX_QUESTION_CONTEXT_BYTES
+                or len(pages[-1]) >= 254
+            ):
+                pages.append({})
+                sizes.append(base_size)
+            pages[-1][fact["id"]] = description
+            sizes[-1] += length
+
+        batches: list[dict[str, ChoiceQuestion]] = [{}]
+        size = state_size
+        for index, (page, question_size) in enumerate(zip(pages, sizes, strict=True)):
+            if batches[-1] and size + question_size > MAX_REQUEST_CONTEXT_BYTES:
+                batches.append({})
+                size = state_size
+            batches[-1]["next" if index == 0 else f"page_{index}"] = ChoiceQuestion(
+                instructions=SELECTION_INSTRUCTION, criteria={**page, "none": none}
+            )
+            size += question_size
+
+        async def pick(batch):
+            async with requests:
+                return await client.evaluate(
+                    model=model,
+                    state=context,
+                    questions=batch,
+                    scenario="chat_suggestion_facts",
+                )
+
+        async with asyncio.TaskGroup() as group:
+            tasks = [group.create_task(pick(batch)) for batch in batches]
+        by_id = {fact["id"]: fact for fact in candidates}
         winners = [
-            fact
-            for fact in await asyncio.gather(*(pick(page) for page in pages))
-            if fact is not None
+            by_id[choice]
+            for batch, task in zip(batches, tasks, strict=True)
+            for name in batch
+            if (choice := task.result().answers[name].choice) != "none"
         ]
         if len(pages) == 1:
             return winners[0] if winners else None
@@ -155,19 +181,23 @@ async def select_fact_combinations(
             raise TypeSafeError("Fact combination exceeds the selection context budget")
         return await choose(winners, selected) if winners else None
 
-    remaining = list(facts)
-    combinations = []
-    # Keep one compact subject per authoring slot; Jev can stop earlier.
-    for _ in range(5):
-        selected: list[dict] = []
-        while remaining and len(selected) < 4:
-            fact = await choose(remaining, selected)
-            if fact is None:
+    try:
+        remaining = list(facts)
+        combinations = []
+        # Keep one compact subject per authoring slot; Jev can stop earlier.
+        for _ in range(5):
+            selected: list[dict] = []
+            while remaining and len(selected) < 4:
+                fact = await choose(remaining, selected)
+                if fact is None:
+                    break
+                selected.append(fact)
+                remaining = [item for item in remaining if item["id"] != fact["id"]]
+            if not selected:
                 break
-            selected.append(fact)
-            remaining = [item for item in remaining if item["id"] != fact["id"]]
-        if not selected:
-            break
-        if len(selected) >= 2:
-            combinations.append(selected)
-    return combinations
+            if len(selected) >= 2:
+                combinations.append(selected)
+        return combinations
+    finally:
+        if http is not None:
+            await http.aclose()

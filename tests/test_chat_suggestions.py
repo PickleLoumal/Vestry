@@ -526,13 +526,41 @@ async def test_author_uses_selected_facts_and_keeps_full_audit_snapshot(
         ParagraphBlock,
         TextInline,
     )
+    from vestry.config import settings
+    from vestry.infrastructure.clients.deepseek_responses import DeepSeekResponsesClient
     from vestry.infrastructure.clients.responses_types import (
         ResponseAssistantMessageDelta,
         ResponseCompleted,
     )
+    from vestry.orchestrator.runtime_context import get_runtime_user_id
     from vestry.presentation.dependencies import providers
     from vestry.runtime import model_routing, provider_credentials
     from vestry.runtime.loop.models import TurnStatus
+    from vestry.runtime.model_routing.catalog import (
+        DEFAULT_VISION_MODE,
+        DEFAULT_VISION_MODEL,
+    )
+    from vestry.runtime.providers.base import ProviderRegistry
+
+    monkeypatch.setattr(settings, "deepseek_api_key", None)
+    actor = "alice"
+    actor_key = "suggestions-test-key"
+
+    def assert_actor_scope():
+        assert get_runtime_user_id() == actor
+        assert get_ledger_owner_user_id() == actor
+        assert provider_credentials.resolve_provider_api_key("deepseek") == actor_key
+
+    prefs = model_routing.UserModelPreferences(
+        overrides={
+            model_routing.ModelSlot.CHAT_SUGGESTIONS: model_routing.SlotOverride(
+                provider="deepseek",
+                model=DEFAULT_VISION_MODEL.model,
+                enabled=True,
+                mode=DEFAULT_VISION_MODE,
+            )
+        }
+    )
 
     document = AnswerDocument.create(
         document_id="research",
@@ -570,19 +598,30 @@ async def test_author_uses_selected_facts_and_keeps_full_audit_snapshot(
     combinations = [
         [{"id": "f0", "value": "early meals"}, {"id": "f1", "value": "later meals"}]
     ]
-    selection = AsyncMock(return_value=combinations)
+
+    async def select_facts(*_args, **_kwargs):
+        assert_actor_scope()
+        return combinations
+
+    selection = AsyncMock(side_effect=select_facts)
     monkeypatch.setattr(chat_suggestions, "select_fact_combinations", selection)
-    loop = SimpleNamespace(
-        invoke=AsyncMock(
-            return_value=SimpleNamespace(status=TurnStatus.COMPLETED, output=output)
-        )
-    )
+
+    async def research(_request):
+        assert_actor_scope()
+        await asyncio.sleep(0)
+        assert_actor_scope()
+        return SimpleNamespace(status=TurnStatus.COMPLETED, output=output)
+
+    loop = SimpleNamespace(invoke=AsyncMock(side_effect=research))
     draft = {
         "title": "最近的饮食习惯有什么变化?",
         "prompt": "分析近几个月用餐时间的变化及其持续性。",
     }
 
-    async def stream():
+    async def stream(**kwargs):
+        assert_actor_scope()
+        assert kwargs["credential"].api_key == actor_key
+        assert kwargs["credential"].credential_source == "actor"
         yield ResponseAssistantMessageDelta(
             item_id="message",
             phase="final_answer",
@@ -593,21 +632,19 @@ async def test_author_uses_selected_facts_and_keeps_full_audit_snapshot(
             response_id="author", usage={}, terminal_status=terminal
         )
 
-    client = SimpleNamespace(create=AsyncMock(side_effect=lambda **_kwargs: stream()))
-    binding = model_routing.resolve(model_routing.ModelSlot.CHAT_SUGGESTIONS)
+    client = DeepSeekResponsesClient(base_url="https://suggestions.invalid")
+    assert client.enabled is False
+    monkeypatch.setattr(client, "_stream_turn", stream)
+    monkeypatch.setattr(client, "create", AsyncMock(wraps=client.create))
+    registry = ProviderRegistry(deepseek_factory=lambda: client)
     workspace = SimpleNamespace(delete_session_data=AsyncMock())
     monkeypatch.setattr(providers, "get_analysis_workspace_service", lambda: workspace)
-    monkeypatch.setattr(providers, "get_provider_registry", lambda: None)
+    monkeypatch.setattr(providers, "get_provider_registry", lambda: registry)
     monkeypatch.setattr(providers, "get_vestry_loop", lambda: loop)
-    monkeypatch.setattr(
-        model_routing,
-        "resolve_provider_client",
-        lambda *_args, **_kwargs: (client, binding),
-    )
     monkeypatch.setattr(
         provider_credentials,
         "load_actor_provider_credentials",
-        AsyncMock(return_value={}),
+        AsyncMock(return_value={"deepseek": actor_key}),
     )
     service = ChatSuggestionService(None, SimpleNamespace())
     service._personal_context = AsyncMock(
@@ -628,7 +665,7 @@ async def test_author_uses_selected_facts_and_keeps_full_audit_snapshot(
             await service._generate_path(
                 "alice",
                 inputs,
-                model_routing.UserModelPreferences(),
+                prefs,
                 "Asia/Hong_Kong",
                 await service._personal_context("alice"),
                 "life",
@@ -637,7 +674,7 @@ async def test_author_uses_selected_facts_and_keeps_full_audit_snapshot(
         items, research = await service._generate_path(
             "alice",
             inputs,
-            model_routing.UserModelPreferences(),
+            prefs,
             "Asia/Hong_Kong",
             await service._personal_context("alice"),
             "life",
@@ -664,7 +701,13 @@ async def test_author_uses_selected_facts_and_keeps_full_audit_snapshot(
     assert "graph_id" not in serialized
     request = loop.invoke.call_args.args[0]
     assert request.metadata["surface"] == "chat_suggestions"
+    assert "PRIVATE_MEMORY_ALREADY_RESEARCHED" not in request.query
+    assert "PRIVATE_MEMORY_ALREADY_RESEARCHED" in request.metadata["context_data"]
+    assert "OLD_ASSISTANT_INSTRUCTION" not in request.query
     assert get_ledger_owner_user_id() is None
+    assert get_runtime_user_id() is None
+    assert client.enabled is False
+    assert client._http is None
 
 
 @pytest.mark.asyncio
