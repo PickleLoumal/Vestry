@@ -1,0 +1,119 @@
+.programme {
+  font-family: "Special Elite", "Courier New", monospace;
+  color: #494840;
+  background: #e6e3dc;
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  --navy: #002048;
+  --blue: #708090;
+  --paper: #f4f1e9;
+  --rule: #70809040;
+}
+.programme a { color: inherit; text-underline-offset: 5px; }
+.programme :focus-visible { outline: 2px solid var(--blue); outline-offset: 5px; }
+.programme { display: grid; gap: 36px; padding: 0; }
+.programme .paper { position: relative; isolation: isolate; width: min(100%, 860px); min-height: 1113px; margin: 0 auto; padding: 62px 86px 62px; background: var(--paper); box-shadow: 0 1px 2px #443b2b0c, 0 14px 48px -26px #443b2b40; }
+.programme .paper::before { content: ""; position: absolute; inset: 0; z-index: -1; background: url("./assets/cotton-paper-v1.png") center / cover; opacity: .14; mix-blend-mode: multiply; pointer-events: none; }
+.programme h3 { font-family: Baskerville, "Times New Roman", serif; font-weight: 400; color: var(--navy); }
+.programme .letter-content { font: 400 14px/1.8 "Special Elite", "Courier New", monospace; letter-spacing: 0; }
+.programme .letter-content p { margin: 0; }
+.programme .letter-body { margin: 72px 0 0; line-height: 1.5; word-spacing: .12em; }
+.programme .letter-body p + p { margin-top: 19px; }
+.programme .invitation-marked-word { position: relative; display: inline-block; }
+.programme .invitation-ink-quote { position: absolute; top: -.45em; width: .65em; height: .8em; object-fit: fill; opacity: .9; mix-blend-mode: multiply; pointer-events: none; }
+.programme .invitation-ink-quote-left { left: -.95em; transform: rotate(-8deg); }
+.programme .invitation-ink-quote-right { right: -.6em; transform: rotate(5deg); }
+.programme .membership-underline { padding-bottom: .08em; background: url("./assets/highlighter-underline-v1.png") left bottom / 100% .38em no-repeat; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.programme .calendar-section { margin-top: 75px; }
+.programme .months { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; }
+.programme .month h3 { margin: 0 0 13px; font-size: 21px; }
+.programme .month table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 11px; text-align: center; }
+.programme .month th { font-weight: 400; color: #737973; font-size: 9px; padding-bottom: 7px; }
+.programme .month td { height: 25px; padding: 0; }
+.programme .month td > span, .programme .month .calendar-week > span, .programme .month .calendar-week > a { width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; line-height: 1; padding-top: 2px; border-radius: 50%; text-decoration: none; }
+.programme .month .outside-beta { color: #9a9a90; }
+.programme .month .calendar-week { padding: 0; font-size: 9px; font-weight: 400; color: #737973; }
+.programme .month .call-week { position: relative; isolation: isolate; color: var(--paper); }
+.programme .month .call-week::before { content: ""; position: absolute; z-index: -1; inset: -1.2px; background: url("./assets/pencil-calendar-round-v3.png") center / contain no-repeat; transform: rotate(-6deg); pointer-events: none; }
+.programme .month:nth-child(2) tr:nth-child(even) .call-week::before { transform: rotate(7deg); }
+.programme .month:nth-child(2) tr:nth-child(odd) .call-week::before { transform: rotate(-11deg); }
+.programme .month:nth-child(3) .call-week::before { transform: rotate(9deg); }
+.programme .month .call-week:hover::before { filter: brightness(.85); }
+.programme .month .start-day { border: 1px solid var(--blue); color: var(--navy); }
+.programme .calendar-key { display: flex; gap: 24px; margin-top: 16px; font-size: 10px; color: #676d6b; }
+.programme .calendar-key > span { display: inline-flex; align-items: center; gap: 7px; }
+.programme .calendar-key i { width: 8px; height: 8px; border-radius: 50%; }
+.programme .start-key { border: 1px solid var(--blue); }
+.programme .calendar-key .call-key { border-radius: 0; background: url("./assets/pencil-calendar-round-v3.png") center / 110% no-repeat; }
+.programme .folio { display: flex; justify-content: center; position: absolute; bottom: 25px; left: 86px; right: 86px; font-size: 9px; color: #7b7d75; }
+.programme .running-head { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 17px; border-bottom: 1px solid var(--rule); font-size: 11px; color: #6c7881; }
+.programme .running-head > span:first-child { color: var(--navy); font: 20px/1.2 Baskerville, "Times New Roman", serif; font-variant-caps: small-caps; letter-spacing: .025em; }
+.programme .running-head sup { color: var(--blue); font-size: 9px; }
+.programme .schedule-index { --index-columns: 32px 168px minmax(0, 1fr); --index-gap: 22px; margin: 130px 0 0 40px; }
+.programme .timeline { padding: 0; margin: 0; list-style: none; }
+.programme .timeline li { display: grid; grid-template-columns: var(--index-columns); gap: var(--index-gap); padding: 13px 0 25px; border-top: 1px solid var(--rule); scroll-margin-top: 50px; }
+.programme .conversation-week { color: var(--navy); line-height: 1.25; }
+.programme .conversation-week span { display: block; }
+.programme .conversation-week span:first-child { margin-bottom: 6px; color: #657789; font-size: 9px; text-transform: uppercase; }
+.programme .conversation-week span:last-child { font-size: 17px; }
+.programme .conversation-copy { min-width: 0; }
+.programme .timeline-date { color: var(--navy); font-size: 14px; line-height: 1.4; }
+.programme .timeline-date time { white-space: nowrap; }
+.programme .meeting-label { margin: 10px 0; font-size: 10px; color: #657789; }
+.programme .conversation-copy > p { font-size: 11px; line-height: 1.65; margin: 0; }
+.programme .timeline-closing { margin: 0; padding-top: calc(17px + 3cm); border-top: 1px solid var(--rule); }
+.programme .timeline-closing p { font-size: 16px; line-height: 1.7; margin: 0; }
+.programme .download-here { display: inline; white-space: nowrap; color: var(--navy); text-decoration: none; }
+.programme .download-here > span { background: url("./assets/highlighter-underline-v1.png") left bottom / 100% .42em no-repeat; padding-bottom: .08em; }
+.programme .download-logo { display: inline-block; height: 2em; width: auto; margin-right: .3em; vertical-align: middle; transform: translateY(-1px); }
+.programme .download-here > span, .programme .download-logo { transition: filter 180ms ease; }
+.programme .download-here:is(:hover, :focus-visible) > span { text-decoration: none; filter: saturate(1.4) brightness(.9); }
+.programme .download-here:is(:hover, :focus-visible) .download-logo { filter: contrast(1.3); }
+@media screen {
+  .invitation-folio, .programme .paper, .programme .running-head, .programme .timeline, .programme .folio, .programme .download-intro, .programme .download-punctuation { transition: opacity 180ms ease; }
+  .invitation-stage:has(.download-here:is(:hover, :focus-visible)) .invitation-folio,
+  .invitation-stage:has(.download-here:is(:hover, :focus-visible)) .programme .paper:not(:has(.download-here)),
+  .invitation-stage:has(.download-here:is(:hover, :focus-visible)) .programme .paper:has(.download-here) > .running-head,
+  .invitation-stage:has(.download-here:is(:hover, :focus-visible)) .programme .paper:has(.download-here) > .folio,
+  .invitation-stage:has(.download-here:is(:hover, :focus-visible)) .programme .timeline,
+  .invitation-stage:has(.download-here:is(:hover, :focus-visible)) .programme .download-intro,
+  .invitation-stage:has(.download-here:is(:hover, :focus-visible)) .programme .download-punctuation { opacity: .25; }
+  .invitation-stage:has(.download-here:is(:hover, :focus-visible)) .programme .timeline-closing { border-top-color: transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .invitation-stage *, .programme .download-here > span { transition: none; }
+}
+@media (max-width: 650px) {
+  .programme { padding: 0; gap: 18px; }
+  .programme .paper { padding: 40px 28px 70px; min-height: auto; }
+  .programme .months { gap: 18px; grid-template-columns: 1fr; }
+  .programme .month { display: grid; grid-template-columns: 88px 1fr; gap: 20px; }
+  .programme .month h3 { font-size: 21px; padding-top: 24px; }
+  .programme .month table { max-width: 260px; }
+  .programme .month td { height: 27px; }
+  .programme .folio { left: 28px; right: 28px; }
+  .programme .running-head { font-size: 9px; gap: 14px; }
+  .programme .running-head > span:first-child { font-size: 17px; }
+  .programme .schedule-index { --index-columns: 28px minmax(0, 1fr); --index-gap: 16px; margin: 72px 0 0; }
+  .programme .conversation-copy { grid-column: 2; }
+  .programme .timeline li { row-gap: 14px; }
+}
+@media (max-width: 380px) {
+  .programme .month { display: block; }
+  .programme .month h3 { padding-top: 0; }
+  .programme .month table { max-width: none; }
+}
+@media print {
+  .programme { display: block; padding: 0; }
+  .programme .paper { width: 210mm; height: 297mm; min-height: 0; margin: 0; padding: 12mm 20mm; box-shadow: none; break-after: page; }
+  .programme .paper:last-child { break-after: auto; }
+  .programme .overview .calendar-section { margin-top: 63px; }
+  .programme .paper .months { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; }
+  .programme .paper .month { display: block; }
+  .programme .paper .month h3 { padding-top: 0; }
+  .programme .paper .folio { left: 20mm; right: 20mm; bottom: 8mm; }
+  .programme .schedule-index { --index-columns: 28px 155px minmax(0, 1fr); --index-gap: 18px; margin: 95px 0 0 30px; }
+  .programme .conversation-copy { grid-column: auto; }
+  .programme .timeline li { break-inside: avoid; }
+}
+.programme { width: 100%; }
