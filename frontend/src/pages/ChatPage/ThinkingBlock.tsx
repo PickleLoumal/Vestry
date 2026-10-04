@@ -1,5 +1,7 @@
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { MoneyParts } from '@/components/common/MoneyParts'
+import { MemoryContent } from '@/components/memory/MemoryContent'
+import { ConversationSourceLink } from '@/components/memory/ConversationSourceLink'
 import { ChevronRightIcon } from '@/components/ui/Icons'
 import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
@@ -3134,6 +3136,10 @@ export const ToolActivityRow = ({
     ...webSearchTables,
     ...standardToolTablesFromMetadata(effectiveToolName, metadata),
   ]
+  const memoryRead =
+    effectiveToolName === 'memories_read' && typeof metadata.content === 'string'
+      ? { path: String(metadata.path), content: metadata.content }
+      : null
   const reasoning = toStringValue(metadata.reasoning) ?? toolDisplay.reasoning
   const artifactRef = display?.artifact_ref ?? null
   const sourceItems =
@@ -3164,6 +3170,7 @@ export const ToolActivityRow = ({
   const showIndicators = indicators.length > 0 && indicatorValues.length === 0
   const hasMetadata = Boolean(
     resultText ||
+      memoryRead ||
       webSearchDetails ||
       sourceItems.length ||
       matchedSkills.length ||
@@ -3238,7 +3245,8 @@ export const ToolActivityRow = ({
     : displayAction.replace(/^Completed\s+/, `${TOOL_FINISHED_VERB} `)
 
   const hasStructuredPrimaryResult = Boolean(
-    tickerValues.length ||
+    memoryRead ||
+      tickerValues.length ||
       showTickers ||
       indicatorValues.length ||
       showIndicators ||
@@ -3258,6 +3266,17 @@ export const ToolActivityRow = ({
         <div
           className={`vcw-tool-result-surface${expenseTableData || tickerValues.length || indicatorValues.length || ledgerTransactionRows.length || ledgerAccountRows.length || toolSearchRows.length || goalPortfolioRows.length || standardToolTables.length ? ' vcw-tool-result-table-surface' : ''}`}
         >
+          {memoryRead ? (
+            <div className="vcw-tool-result-content space-y-3">
+              {memoryRead.path.startsWith('sessions/') && memoryRead.path.endsWith('.jsonl') && (
+                <ConversationSourceLink sessionId={memoryRead.path.slice(9, -6)} />
+              )}
+              <MemoryContent {...memoryRead} />
+              {metadata.truncated ? (
+                <p className="text-xs text-zinc-400">Showing an excerpt</p>
+              ) : null}
+            </div>
+          ) : null}
           {resultText && !hasStructuredPrimaryResult ? (
             <div className="vcw-tool-result-summary whitespace-pre-wrap break-words">
               {resultText}

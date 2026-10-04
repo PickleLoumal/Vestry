@@ -9,7 +9,7 @@ export type CodexAnalysisShellProps = {
   output: string
   status: TerminalStatus
   exitCode: number | null
-  resultInvalid?: boolean
+  validationMessage?: string | null
 }
 
 type AnsiState = {
@@ -271,10 +271,11 @@ const CodexSuccessIcon = () => (
 const terminalFooter = (
   status: TerminalStatus,
   exitCode: number | null,
-  resultInvalid: boolean
+  validationMessage: string | null
 ): ReactNode => {
   if (status === 'running') return null
   if (status === 'cancelled') return <span>Stopped</span>
+  if (validationMessage) return <span>{validationMessage}</span>
   if (status === 'succeeded') {
     return (
       <span className="cw-terminal-footer-status">
@@ -283,7 +284,6 @@ const terminalFooter = (
       </span>
     )
   }
-  if (resultInvalid) return <span>Command completed; result validation failed</span>
   return <span>Exit code {exitCode ?? 'unknown'}</span>
 }
 
@@ -297,7 +297,7 @@ export const CodexAnalysisShell = ({
   output,
   status,
   exitCode,
-  resultInvalid = false,
+  validationMessage = null,
 }: CodexAnalysisShellProps) => {
   const visibleOutput = output.trim().length > 0 ? output : status === 'running' ? '' : 'No output'
   return (
@@ -310,7 +310,7 @@ export const CodexAnalysisShell = ({
         <div className="cw-terminal-output" data-analysis-command-output>
           <AnsiCode className="cw-terminal-output-inner">{visibleOutput}</AnsiCode>
         </div>
-        <div className="cw-terminal-footer">{terminalFooter(status, exitCode, resultInvalid)}</div>
+        <div className="cw-terminal-footer">{terminalFooter(status, exitCode, validationMessage)}</div>
       </div>
     </div>
   )

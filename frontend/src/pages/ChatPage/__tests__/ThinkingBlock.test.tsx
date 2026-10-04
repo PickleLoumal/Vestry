@@ -54,6 +54,56 @@ import { ThinkingBlock, ToolActivityRow } from '../ThinkingBlock'
 import { ThinkingTimelineRow } from '../ThinkingTimelineRow'
 
 describe('ThinkingBlock', () => {
+  it('shows a read memory topic title once', () => {
+    render(
+      <ToolActivityRow
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Completed memories_read',
+          metadata: { tool: 'memories_read', status: 'success' },
+        }}
+        details={{
+          status: 'success',
+          output: {
+            path: 'knowledge/goals/aurora-trip.md',
+            content: '---\n{"title":"挪威极光之旅"}\n---\n# 挪威极光之旅\n\n计划旅行。',
+          },
+        }}
+      />
+    )
+    expect(screen.getAllByText('挪威极光之旅')).toHaveLength(1)
+    expect(screen.getByText('计划旅行。')).toBeInTheDocument()
+  })
+
+  it('omits query and match-mode captions from memory search results', () => {
+    render(
+      <ToolActivityRow
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Completed memories_search',
+          metadata: { tool: 'memories_search', status: 'success' },
+        }}
+        details={{
+          status: 'success',
+          output: {
+            queries: ['储蓄率', '旅行'],
+            match_mode: { type: 'any' },
+            matches: [
+              { path: 'knowledge/goals/trip.md', match_line_number: 7, content: '安排出行。' },
+            ],
+          },
+        }}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Executed memories_search' }))
+    expect(screen.getByRole('table', { name: 'Memory search matches' })).toHaveTextContent(
+      '安排出行。'
+    )
+    expect(screen.queryByText(/Any term|All memory files|储蓄率/)).not.toBeInTheDocument()
+  })
+
   it('keeps interrupted partial reasoning visible but inactive', () => {
     const { container } = render(
       <ThinkingTimelineRow
@@ -276,9 +326,45 @@ describe('ThinkingBlock', () => {
     )
     await user.click(screen.getByRole('button', { name: /analysis_exec/ }))
     expect(screen.getByText('Command completed; result validation failed')).toBeVisible()
-    expect(screen.getByText("derivation input 'aug_gift' is not bound or a result key")).toBeVisible()
+    expect(
+      screen.getByText("derivation input 'aug_gift' is not bound or a result key")
+    ).toBeVisible()
     expect(screen.queryByText('No output')).not.toBeInTheDocument()
     expect(screen.queryByText('Exit code 0')).not.toBeInTheDocument()
+  })
+
+  it('shows rejected-value diagnostics while independent results remain published', async () => {
+    const user = userEvent.setup()
+    render(
+      <ToolActivityRow
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Completed analysis_exec',
+          metadata: { tool: 'analysis_exec', status: 'success' },
+        }}
+        details={{
+          status: 'success',
+          arguments: { cmd: 'python3 calc.py' },
+          output: {
+            status: 'succeeded',
+            command: 'python3 calc.py',
+            exit_code: 0,
+            values: [{ key: 'income', value: '100', currency: 'HKD' }],
+            value_errors: ["value 'balance': incompatible currency and monthly rate"],
+            stdout: { text: '' },
+            stderr: { text: '' },
+          },
+        }}
+      />
+    )
+    await user.click(screen.getByRole('button', { name: /analysis_exec/ }))
+    expect(screen.getByText('Valid results published; some values rejected')).toBeVisible()
+    expect(
+      screen.getByText("value 'balance': incompatible currency and monthly rate")
+    ).toBeVisible()
+    expect(screen.queryByText('Success')).not.toBeInTheDocument()
+    expect(screen.queryByText('No output')).not.toBeInTheDocument()
   })
 
   it('renders grouped financial indicators through the standard table and MoneyParts', async () => {

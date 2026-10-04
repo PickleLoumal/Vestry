@@ -1,4 +1,5 @@
 import {
+  Book03Icon,
   Calendar03Icon,
   CreditCardChangeIcon,
   DashboardSpeed01Icon,
@@ -73,6 +74,11 @@ const WORKSPACE_ROUTE_PRESENTATIONS: WorkspaceRoutePresentation[] = [
     matches: (path) => path.startsWith('/automations'),
   },
   { label: 'Plugins', icon: PackageOpenIcon, matches: (path) => path.startsWith('/plugins') },
+  {
+    label: 'Memory',
+    icon: Book03Icon,
+    matches: (path) => path === '/memory',
+  },
 ]
 
 function normalizedHref(url: URL): string {

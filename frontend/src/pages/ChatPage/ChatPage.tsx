@@ -371,7 +371,7 @@ export default function ChatPage({
     []
   )
 
-  const webSources = useMemo(() => collectChatSources(chatHistory), [chatHistory])
+  const sourceEntries = useMemo(() => collectChatSources(chatHistory), [chatHistory])
   // Composer state changes do not change the transcript or its attachments.
   const workspaceAttachments = useMemo(
     () =>
@@ -935,7 +935,7 @@ export default function ChatPage({
       sessionId={sessionId}
       files={workspaceFiles}
       running={workspaceRunning}
-      webSources={webSources}
+      sourceEntries={sourceEntries}
     >
       <div
         data-testid="chat-page-surface"

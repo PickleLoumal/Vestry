@@ -45,7 +45,7 @@ import {
   useState,
 } from 'react'
 import { toast } from 'sonner'
-import { Link } from 'react-router'
+import { collectChatSources, type ChatSourceBrowseEntry } from './chatSources'
 import { ASK_USER_QUESTION_TOOL_NAME } from './AskQuestionCard'
 import { RunActivityTimeline } from './RunActivityTimeline'
 import type { RunTimelineRenderContext } from './RunActivityTimeline'
@@ -511,27 +511,15 @@ const ToolPermissionSection = ({
   )
 }
 
-const SourcesGroup = ({
-  sourceUrls,
-  memoryCitation,
-}: { sourceUrls: string[]; memoryCitation?: ChatMessage['memoryCitation'] }) => {
-  const threads = memoryCitation?.rollout_ids ?? []
-  if (sourceUrls.length === 0 && threads.length === 0) {
+const SourcesGroup = ({ entries }: { entries: ChatSourceBrowseEntry[] }) => {
+  const sourceUrls = entries.filter((entry) => !entry.kind).map((entry) => entry.url)
+  if (sourceUrls.length === 0) {
     return null
   }
 
   return (
-    <div className="ml-1 flex items-center gap-2 border-l border-zinc-200 pl-2">
+    <div className="ml-1 flex flex-wrap items-center gap-2 border-l border-zinc-200 pl-2">
       <span className="shrink-0 text-[11px] text-zinc-500">Sources</span>
-      {threads.map((thread, index) => (
-        <Link
-          key={thread}
-          to={`/chat?session=${encodeURIComponent(thread)}`}
-          className="text-[11px] text-zinc-500 underline underline-offset-2"
-        >
-          Past conversation{threads.length > 1 ? ` ${index + 1}` : ''}
-        </Link>
-      ))}
       <div className="flex items-center -space-x-1.5">
         {sourceUrls.slice(0, 5).map((url, index) => {
           const domain = getDomain(url)
@@ -565,7 +553,7 @@ const SourcesGroup = ({
         })}
       </div>
       <span className="sr-only">
-        {sourceUrls.length} source{sourceUrls.length > 1 ? 's' : ''}
+        {entries.length} source{entries.length > 1 ? 's' : ''}
       </span>
     </div>
   )
@@ -761,7 +749,7 @@ const PostHocVerificationButton = ({
 }
 
 const MessageFooterToolbar = ({
-  sourceUrls,
+  sourceEntries,
   msg,
   onFeedback,
   onRegenerate,
@@ -769,7 +757,7 @@ const MessageFooterToolbar = ({
   verificationPending,
   onVerifyCitations,
 }: {
-  sourceUrls: string[]
+  sourceEntries: ChatSourceBrowseEntry[]
   msg: ChatMessage
   onFeedback?: StructuredStrategistRowProps['onFeedback']
   onRegenerate?: StructuredStrategistRowProps['onRegenerate']
@@ -927,7 +915,7 @@ const MessageFooterToolbar = ({
           onVerify={onVerifyCitations}
         />
 
-        <SourcesGroup sourceUrls={sourceUrls} memoryCitation={msg.memoryCitation} />
+        <SourcesGroup entries={sourceEntries} />
       </div>
     </TooltipProvider>
   )
@@ -970,14 +958,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
     [dockedToolPermissionCallId, toolPermissions]
   )
   const messageScopeId = `message-${msg.id}`
-  const sourceUrls = useMemo(
-    () => [
-      ...new Set(
-        msg.attribution?.sources.flatMap((source) => (source.uri ? [source.uri] : [])) ?? []
-      ),
-    ],
-    [msg.attribution?.sources]
-  )
+  const sourceEntries = useMemo(() => collectChatSources([msg]), [msg])
   const verificationWaveCharacterCount = useMemo(
     () =>
       Math.max(
@@ -1441,7 +1422,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
       )}
 
       <MessageFooterToolbar
-        sourceUrls={sourceUrls}
+        sourceEntries={sourceEntries}
         msg={msg}
         onFeedback={onFeedback}
         onRegenerate={onRegenerate}

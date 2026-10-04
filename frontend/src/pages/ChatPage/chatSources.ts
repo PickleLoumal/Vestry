@@ -1,12 +1,19 @@
 import type { ChatMessage } from './types'
+import { readableMemory } from '@/components/memory/MemoryContent'
+import type { WikiSource } from '@/shared/api/generated/model'
 
 export interface ChatSourceBrowseEntry {
   url: string
   domain: string
   title: string | null
+  body?: string
+  summary?: string
+  sources?: WikiSource[]
+  kind?: 'memory' | 'conversation'
+  referenceId?: string
 }
 
-type SourceMessage = Pick<ChatMessage, 'attribution' | 'runTimeline'>
+type SourceMessage = Pick<ChatMessage, 'attribution' | 'runTimeline' | 'memoryCitation'>
 
 // Transcript snapshots are immutable: a stream update replaces only its message.
 // Weak keys let discarded messages/sessions and their projections be collected.
@@ -47,12 +54,68 @@ function sourcesForMessage(message: SourceMessage): ChatSourceBrowseEntry[] {
       for (const source of item.details?.sources ?? []) add(source.url, source.title)
     }
   }
+  for (const citation of message.memoryCitation?.entries ?? []) {
+    if (!citation.path.startsWith('knowledge/') || !citation.path.endsWith('.md')) continue
+    const id = citation.path.slice(10, -3)
+    const result = [...(message.runTimeline ?? [])].reverse().find((item) => {
+      if (item.kind !== 'tool' || item.details?.status !== 'success') return false
+      const output = item.details.output as { path?: string; id?: string } | undefined
+      return (
+        (item.toolName === 'memories_read' && output?.path === citation.path) ||
+        (item.toolName === 'memories_save_page' && output?.id === id)
+      )
+    })
+    const output =
+      result?.kind === 'tool'
+        ? (result.details?.output as {
+            title?: string
+            body?: string
+            content?: string
+            summary?: string
+            sources?: WikiSource[]
+          })
+        : undefined
+    const snapshot = output?.content ? readableMemory(output.content, citation.path) : output
+    const url = `/memory?topic=${encodeURIComponent(id)}`
+    entries.set(url, {
+      url,
+      domain: 'Memory',
+      title: snapshot?.title ?? citation.note,
+      ...(snapshot?.body ? { body: snapshot.body } : {}),
+      ...(snapshot?.summary ? { summary: snapshot.summary } : {}),
+      ...(snapshot?.sources ? { sources: snapshot.sources } : {}),
+      kind: 'memory',
+      referenceId: id,
+    })
+  }
+  for (const id of message.memoryCitation?.rollout_ids ?? []) {
+    const path = `sessions/${id}.jsonl`
+    const result = [...(message.runTimeline ?? [])]
+      .reverse()
+      .find(
+        (item) =>
+          item.kind === 'tool' &&
+          item.toolName === 'memories_read' &&
+          (item.details?.output as { path?: string } | undefined)?.path === path
+      )
+    const output =
+      result?.kind === 'tool' ? (result.details?.output as { content?: string }) : undefined
+    const url = `/chat?session=${encodeURIComponent(id)}`
+    entries.set(url, {
+      url,
+      domain: 'Past conversation',
+      title: null,
+      ...(output?.content ? { body: readableMemory(output.content, path).body } : {}),
+      kind: 'conversation',
+      referenceId: id,
+    })
+  }
   const result = [...entries.values()]
   messageSources.set(message, result)
   return result
 }
 
-/** Source titles come from web evidence/search results, never tool display names. */
+/** One source projection for the answer footer and the conversation workspace. */
 export function collectChatSources(messages: SourceMessage[]): ChatSourceBrowseEntry[] {
   const entries = new Map<string, ChatSourceBrowseEntry>()
   for (const message of messages) {
@@ -61,6 +124,7 @@ export function collectChatSources(messages: SourceMessage[]): ChatSourceBrowseE
       entries.set(source.url, {
         ...source,
         title: source.title ?? previous?.title ?? null,
+        ...((source.body ?? previous?.body) ? { body: source.body ?? previous?.body } : {}),
       })
     }
   }

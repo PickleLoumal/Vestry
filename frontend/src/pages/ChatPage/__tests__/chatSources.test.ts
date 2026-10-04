@@ -110,4 +110,69 @@ describe('conversation source projection', () => {
     } as unknown as ChatMessage
     expect(collectChatSources([message, message, internal])).toHaveLength(1)
   })
+  it('projects memory topics and original chats through the same deduplicated source list', () => {
+    const memory = {
+      memoryCitation: {
+        entries: [
+          {
+            path: 'knowledge/projects/research.md',
+            note: 'Research topic',
+            line_start: 10,
+            line_end: 12,
+          },
+          {
+            path: 'knowledge/projects/research.md',
+            note: 'Research topic',
+            line_start: 14,
+            line_end: 15,
+          },
+          { path: 'sessions/original.jsonl', note: 'Source', line_start: 2, line_end: 2 },
+        ],
+        rollout_ids: ['original'],
+      },
+    } as unknown as ChatMessage
+    const sources = collectChatSources([memory, memory])
+    expect(sources).toEqual([
+      {
+        url: '/memory?topic=projects%2Fresearch',
+        domain: 'Memory',
+        title: 'Research topic',
+        kind: 'memory',
+        referenceId: 'projects/research',
+      },
+      {
+        url: '/chat?session=original',
+        domain: 'Past conversation',
+        title: null,
+        kind: 'conversation',
+        referenceId: 'original',
+      },
+    ])
+  })
+  it('retains the actual title and body read for an answer after the topic is forgotten', () => {
+    const cited = {
+      memoryCitation: {
+        entries: [{ path: 'knowledge/projects/test.md', note: 'Marker source' }],
+        rollout_ids: [],
+      },
+      runTimeline: [
+        {
+          kind: 'tool',
+          toolName: 'memories_save_page',
+          details: {
+            status: 'success',
+            output: {
+              id: 'projects/test',
+              title: 'E2E Memory Atlas',
+              body: 'The test marker is amber-47.',
+            },
+          },
+        },
+      ],
+    } as unknown as ChatMessage
+    expect(collectChatSources([cited])[0]).toMatchObject({
+      title: 'E2E Memory Atlas',
+      body: 'The test marker is amber-47.',
+    })
+  })
 })
