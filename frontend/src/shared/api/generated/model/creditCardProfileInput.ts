@@ -12,7 +12,9 @@ import type { CreditCardProfileInputRepaymentBehavior } from './creditCardProfil
 export interface CreditCardProfileInput {
   issuer?: string | null
   credit_limit?: number | string | null
+  /** Statement closing day; required when creating a credit card. */
   statement_day?: number | null
+  /** Payment due day; required when creating a credit card. */
   payment_due_day?: number | null
   autopay_mode?: CreditCardProfileInputAutopayMode
   minimum_payment_rule?: CreditCardProfileInputMinimumPaymentRule

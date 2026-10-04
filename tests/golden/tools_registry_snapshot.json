@@ -250,6 +250,7 @@
     "market_fx_rates",
     "market_macro_indicators",
     "market_quote_history",
+    "propose_account_change",
     "propose_account_reconciliation",
     "propose_budget_plan",
     "propose_category_change",
@@ -299,6 +300,7 @@
     "market_fx_rates",
     "market_macro_indicators",
     "market_quote_history",
+    "propose_account_change",
     "propose_account_reconciliation",
     "propose_budget_plan",
     "propose_category_change",
@@ -398,14 +400,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "54",
+        "contract_version": "56",
         "exposure": "direct",
         "namespace": "analysis",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:0b17ac7a945c10d0465e79da99cb3e9c95e9242eb0aed7d2eb49f909db6370f0",
-        "tool_ref": "analysis_exec@54"
+        "schema_digest": "sha256:6ddd1ad8b5456159ba755a8aaa55feb491d05b65016af5dc0ead07f46b62bbb1",
+        "tool_ref": "analysis_exec@56"
       },
       "display": {
         "activity_surface": "work",
@@ -439,7 +441,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Publish source calculations with results, or run installed languages and CLIs with cmd in the Chat session's persistent analysis workspace. The host reads bound source values and computes exact Decimal results. Stdout/stderr are diagnostics, not published values. Complete example (replace example refs with actual tool refs): {\"results\":{\"values\":[{\"key\":\"change_percent\",\"unit\":\"percent\",\"expression\":\"(v1-v2)/v2*100\"}]}}. The example is a tool call. A program instead writes only its results object to $VESTRY_RESULTS_PATH: {\"values\":[{\"key\":\"change_percent\", \"unit\":\"percent\",\"expression\":\"(v1-v2)/v2*100\"}]}, without an outer results key. In results, vN identifiers resolve actual evidence directly; no repeated inputs list is needed. Names also resolve named files and other values[].key entries in this batch, including forward references. The host supplies value, currency and units; do not repeat source numbers or write a second calculation in Python. Arithmetic supports +, -, *, /, parentheses and round(expression, places). Declare the result currency/unit and per_unit when a numeric factor represents time: 6 * monthly_expense - liquid_assets with currency=HKD is a six-month reserve gap; assets / (quarter_expense / 3) with unit=month is coverage in months. A total divided by a period count with per_unit=month is a monthly average or allocation. Bind a returned duration ref when available. An annual rate divided by 12 converts to per_unit=month; a monthly rate multiplied by 12 converts to per_unit=year. Rates added together must share a cadence. An explicitly kind=simulation formula may include inline monetary assumptions; additive constants inherit the source amount's currency and cadence. For a separately citable assumption, publish kind=simulation with value and currency or unit; monthly assumptions also set per_unit=month. Their dependent results retain the scenario identity. Currency is an ISO 4217 code; non-money uses unit (percent, scalar, month, count). Percent values store 15, not 0.15: divide a percent input by 100 before applying it to money, or multiply a ratio by 100 and declare unit=percent. General file analysis reads json.load(open(paths['name']))['data'], where paths=json.loads(os.environ['VESTRY_INPUTS_JSON']). This map is per command; To derive from a field in a record/result file, bind it once in that value: expression:'x0/2', inputs:[{name:'rows',locator:'items.0.amount'}]. immutable files persist in $VESTRY_DATA_DIR. The manifest lists attachments and other data. The working directory is already $VESTRY_WORKSPACE_DIR. Generated files are declared in the same JSON's artifacts array with artifact_id, relative_path and mime_type. Observations describe program outputs without asserting financial derivation proof. Preserve full precision and consistent aggregation inputs; display rounding is automatic. Chain dependent shell steps with && so failures retain their exit status.",
+        "description": "Publish source calculations with results, or run installed languages and CLIs with cmd in the Chat session's persistent analysis workspace. The host reads bound source values and computes exact Decimal results. Stdout/stderr are diagnostics, not published values. Complete example (replace example refs with actual tool refs): {\"results\":{\"values\":[{\"key\":\"change_percent\",\"unit\":\"percent\",\"expression\":\"(v1-v2)/v2*100\"}]}}. The example is a tool call. A program instead writes only its results object to $VESTRY_RESULTS_PATH: {\"values\":[{\"key\":\"change_percent\", \"unit\":\"percent\",\"expression\":\"(v1-v2)/v2*100\"}]}, without an outer results key. In results, vN identifiers resolve actual evidence directly; no repeated inputs list is needed. Names also resolve named files and other values[].key entries in this batch, including forward references. A unique published key from an earlier call in this run also resolves its original source; use vN when a key was reused. The host supplies value, currency and units; do not repeat source numbers or write a second calculation in Python. Arithmetic supports +, -, *, /, parentheses and round(expression, places). Currency alone preserves source cadence. Declare per_unit when a numeric factor represents time (month/year for a rate, null for a total), or bind a duration ref. For example, 6 * monthly_expense - liquid_assets with currency=HKD is a six-month reserve gap; assets / (quarter_expense / 3) with unit=month is coverage in months; balance + 1 * monthly_net advances a balance by one month. A total divided by a period count with per_unit=month is a monthly average or allocation. Bind a returned duration ref when available. An annual rate divided by 12 converts to per_unit=month; a monthly rate multiplied by 12 converts to per_unit=year. Rates added together must share a cadence. An explicitly kind=simulation formula may include inline monetary assumptions; additive constants inherit the source amount's currency and cadence. For a separately citable assumption, publish kind=simulation with value and currency or unit; monthly assumptions also set per_unit=month. Their dependent results retain the scenario identity. Currency is an ISO 4217 code; non-money uses unit (percent, scalar, month, count). Percent values store 15, not 0.15: divide a percent input by 100 before applying it to money, or multiply a ratio by 100 and declare unit=percent. General file analysis reads json.load(open(paths['name']))['data'], where paths=json.loads(os.environ['VESTRY_INPUTS_JSON']). This map is per command; To derive from a field in a record/result file, bind it once in that value: expression:'x0/2', inputs:[{name:'rows',locator:'items.0.amount'}]. immutable files persist in $VESTRY_DATA_DIR. The manifest lists attachments and other data. The working directory is already $VESTRY_WORKSPACE_DIR. Generated files are declared in the same JSON's artifacts array with artifact_id, relative_path and mime_type. Observations describe program outputs without asserting financial derivation proof. Preserve full precision and consistent aggregation inputs; display rounding is automatic. Chain dependent shell steps with && so failures retain their exit status.",
         "name": "analysis_exec",
         "parameters": {
           "$defs": {
@@ -491,7 +493,9 @@
                   "title": "Locator"
                 },
                 "name": {
+                  "maxLength": 128,
                   "minLength": 1,
+                  "pattern": "^[^\\W\\d]\\w*$",
                   "title": "Name",
                   "type": "string"
                 }
@@ -598,6 +602,7 @@
                 "key": {
                   "maxLength": 128,
                   "minLength": 1,
+                  "pattern": "^[^\\W\\d]\\w*$",
                   "title": "Key",
                   "type": "string"
                 },
@@ -756,7 +761,8 @@
                         "type": "string"
                       },
                       "name": {
-                        "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,95}$",
+                        "maxLength": 96,
+                        "pattern": "^[^\\W\\d]\\w*$",
                         "type": "string"
                       },
                       "selection": {
@@ -1787,7 +1793,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read-only: preview next credit-card statement amounts. The main result is the open-cycle forecast (next_statement_amount/new charges/cycle dates); actionable finalized statements may be included separately. Statements that are settled or explicitly reminder-suppressed by manual close or disabled carry-forward are omitted from that actionable field. Use this for 'how much is my next card bill'.",
+        "description": "Read-only: preview next credit-card statement amounts. The main result is the open-cycle forecast (next_statement_amount/new charges/cycle dates); actionable finalized statements may be included separately. Statements that are settled or explicitly reminder-suppressed by manual close are omitted from that actionable field. Use this for 'how much is my next card bill'.",
         "name": "ledger_card_statement_read",
         "parameters": {
           "additionalProperties": false,
@@ -2105,14 +2111,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "5",
+        "contract_version": "7",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:80162ea433cf7164f78ff24842738b515c63e215fc65d06baeea0ed0dbe0dfab",
-        "tool_ref": "ledger_transactions_query@5"
+        "schema_digest": "sha256:f6b34729616df556db1ddaec21d417f1a363b2674c934d88bf53d5ffda72b78e",
+        "tool_ref": "ledger_transactions_query@7"
       },
       "display": {
         "activity_surface": "work",
@@ -2146,7 +2152,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "The sole read-only tool for transaction-level ledger lookup. Use it to search descriptions (including people or merchants), filter exact ledger fields, sort rows, and paginate across categories. Do not pre-filter by category when the user asks about a person or free-text description. When pagination.has_more is true, call this same tool again with the exact pagination.next_cursor and unchanged filters; tool_result_fetch does not accept evidence refs and is not a transaction pagination mechanism. For cross-currency queries, keep sort_by='transaction_date'; amount sorting or filtering requires exactly one currencies_any value. This tool returns source transactions and match counts only; use its evidence-backed period_totals for monthly sums/counts when the match set is complete, quant_get_expenses for category aggregation, and analysis_exec for any remaining arithmetic. It also returns an evidence-backed count of distinct calendar dates containing matches. Those are transaction activity dates—not verified meetings—and must not be reported as a meeting count unless the user explicitly supplies that assumption. subscription_id identifies a ledger-linked subscription charge. A null link means unlinked, not a one-off purchase or proof of cancellation. Foreign-currency records include reporting_amount using the same transaction-date FX valuation as Quant; use it to reconcile historical totals. amount remains the original currency amount.",
+        "description": "The sole read-only tool for transaction-level ledger lookup. Use it to search descriptions (including people or merchants), filter exact ledger fields, sort rows, and paginate across categories. Do not pre-filter by category when the user asks about a person or free-text description. When pagination.has_more is true, call this same tool again with the exact pagination.next_cursor and unchanged filters; tool_result_fetch does not accept evidence refs and is not a transaction pagination mechanism. For cross-currency queries, keep sort_by='transaction_date'; amount sorting or filtering requires exactly one currencies_any value. This tool returns source transactions and match counts only; use its evidence-backed period_totals/date_totals for monthly/daily sums and counts when the match set is complete, quant_get_expenses for category aggregation, and analysis_exec for any remaining arithmetic. It also returns an evidence-backed count of distinct calendar dates containing matches. Those are transaction activity dates—not verified meetings—and must not be reported as a meeting count unless the user explicitly supplies that assumption. subscription_id identifies a ledger-linked subscription charge. A null link means unlinked, not a one-off purchase or proof of cancellation. Foreign-currency records include reporting_amount using the same transaction-date FX valuation as Quant; use it to reconcile historical totals with the same inclusion policy: set exclude_from_ei=false for Quant income/expense totals, or exclude_from_budget=false for budget totals. Omit each filter to read all records, including excluded ones. Each item retains its original exclusion flags. amount remains the original currency amount.",
         "name": "ledger_transactions_query",
         "parameters": {
           "additionalProperties": false,
@@ -2180,7 +2186,16 @@
               "uniqueItems": true
             },
             "currencies_any": {
-              "description": "Match any listed transaction currency.",
+              "description": "Match any listed transaction currency. Omit for all currencies; currencies_exclude then removes listed currencies.",
+              "items": {
+                "pattern": "^[A-Za-z]{3}$",
+                "type": "string"
+              },
+              "type": "array",
+              "uniqueItems": true
+            },
+            "currencies_exclude": {
+              "description": "Exclude these original transaction currencies. To read all non-HKD records, set [\"HKD\"] and omit currencies_any; do not enumerate other currencies.",
               "items": {
                 "pattern": "^[A-Za-z]{3}$",
                 "type": "string"
@@ -2195,6 +2210,14 @@
             "end_date": {
               "description": "Optional inclusive YYYY-MM-DD range end; defaults to as_of.",
               "type": "string"
+            },
+            "exclude_from_budget": {
+              "description": "Exact transaction exclusion flag filter: false selects records included in budget totals; true selects excluded records only. Omit to include both.",
+              "type": "boolean"
+            },
+            "exclude_from_ei": {
+              "description": "Exact transaction exclusion flag filter: false selects records included in income/expense totals; true selects excluded records only. Omit to include both. Use false to reconcile Quant.",
+              "type": "boolean"
             },
             "limit": {
               "default": 50,
@@ -2316,7 +2339,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read-only query over canonical upcoming obligations projected from installments, subscriptions, and actionable finalized credit-card statements. It filters and sorts source-owned records, preserves each source and occurrence identity, and returns attributable totals by source type and currency. Open-cycle forecasts, settled statements, and statements explicitly reminder-suppressed by manual close or disabled carry-forward are excluded. Never infer an overdue recommendation for an excluded statement. Defaults to overdue plus the next 7 days. Use this for 'what payments are due in the next 7 days'.",
+        "description": "Read-only query over canonical upcoming obligations projected from installments, subscriptions, and actionable finalized credit-card statements. It filters and sorts source-owned records, preserves each source and occurrence identity, and returns attributable totals by source type and currency. Open-cycle forecasts, settled statements, and statements explicitly reminder-suppressed by manual close are excluded. Never infer an overdue recommendation for an excluded statement. Defaults to overdue plus the next 7 days. Use this for 'what payments are due in the next 7 days'.",
         "name": "ledger_upcoming_payments_read",
         "parameters": {
           "additionalProperties": false,
@@ -2556,6 +2579,745 @@
           },
           "required": [
             "tickers"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "1",
+        "exposure": "searchable",
+        "namespace": "ledger",
+        "permission_class": "write",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:fdd005b0891408856f38e42873fc13160ad15701596217843c1185463ced03d9",
+        "tool_ref": "propose_account_change@1"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "action",
+        "collapse_kind": "default",
+        "group": "proposal",
+        "interaction_kind": "proposal",
+        "result_kind": "approval",
+        "result_surface": "answer_body",
+        "user_facing_name": "Propose Account Change"
+      },
+      "evidence": {
+        "default_summary": "",
+        "extractors": [],
+        "source_override": null
+      },
+      "is_native": false,
+      "name": "propose_account_change",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "model_view": "interaction_ref",
+        "never_persist": true,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Create, update any writable account field, or delete an ordinary account through the existing user-approved ledger proposal. Read ledger_accounts_read before update/delete and use its exact account ID. For update send only fields the user wants changed, including nested credit-card fields. Never infer monetary amounts: send exact decimal strings. The account API's history and system-account rules apply; deletion cannot erase financial history. Do not treat opening_balance as current balance: use propose_account_reconciliation for a current balance adjustment. No write occurs before approval. Put the returned answer_token exactly once on its own line where the approval card belongs.",
+        "name": "propose_account_change",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "Exact ID from ledger_accounts_read; required for update/delete.",
+              "type": "string"
+            },
+            "action": {
+              "enum": [
+                "create",
+                "update",
+                "delete"
+              ],
+              "type": "string"
+            },
+            "fields": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "description": "Request schema for creating an account.",
+                  "properties": {
+                    "account_type": {
+                      "default": "asset",
+                      "description": "Account type",
+                      "enum": [
+                        "asset",
+                        "liability",
+                        "credit_card"
+                      ],
+                      "type": "string"
+                    },
+                    "card_last4": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Safe display-only last four digits of the payment card"
+                    },
+                    "card_network": {
+                      "default": "generic",
+                      "description": "Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)",
+                      "enum": [
+                        "generic",
+                        "visa",
+                        "mastercard",
+                        "amex",
+                        "unionpay",
+                        "jcb"
+                      ],
+                      "type": "string"
+                    },
+                    "credit_card": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "apr": {
+                              "anyOf": [
+                                {
+                                  "maximum": 100,
+                                  "minimum": 0,
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            },
+                            "autopay_mode": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "off",
+                                    "minimum_due",
+                                    "statement_balance",
+                                    "full_balance"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            },
+                            "credit_limit": {
+                              "anyOf": [
+                                {
+                                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            },
+                            "default_funding_account_id": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            },
+                            "issuer": {
+                              "anyOf": [
+                                {
+                                  "maxLength": 255,
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            },
+                            "minimum_payment_fixed_amount": {
+                              "anyOf": [
+                                {
+                                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            },
+                            "minimum_payment_rule": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "issuer_default",
+                                    "fixed_amount"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            },
+                            "payment_due_day": {
+                              "anyOf": [
+                                {
+                                  "maximum": 31,
+                                  "minimum": 1,
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null,
+                              "description": "Payment due day; required when creating a credit card."
+                            },
+                            "planned_monthly_payment": {
+                              "anyOf": [
+                                {
+                                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            },
+                            "repayment_behavior": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "full",
+                                    "minimum",
+                                    "custom"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            },
+                            "statement_day": {
+                              "anyOf": [
+                                {
+                                  "maximum": 31,
+                                  "minimum": 1,
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null,
+                              "description": "Statement closing day; required when creating a credit card."
+                            }
+                          },
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Required for credit_card accounts; provide statement_day and payment_due_day (1-31)."
+                    },
+                    "currency_code": {
+                      "maxLength": 3,
+                      "minLength": 3,
+                      "type": "string"
+                    },
+                    "debt_class": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "mortgage",
+                            "other",
+                            "unclassified"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null
+                    },
+                    "display_order": {
+                      "default": 0,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "include_net_worth": {
+                      "default": true,
+                      "type": "boolean"
+                    },
+                    "liquidity_class": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "cash",
+                            "marketable",
+                            "restricted",
+                            "illiquid",
+                            "unclassified"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null
+                    },
+                    "name": {
+                      "maxLength": 255,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "notes": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null
+                    },
+                    "opening_balance": {
+                      "default": "0",
+                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                      "type": "string"
+                    },
+                    "opening_balance_as_of": {
+                      "anyOf": [
+                        {
+                          "format": "date",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null
+                    },
+                    "seed_statement": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "closing_date": {
+                              "format": "date",
+                              "type": "string"
+                            },
+                            "due_date": {
+                              "format": "date",
+                              "type": "string"
+                            },
+                            "minimum_due": {
+                              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                              "type": "string"
+                            },
+                            "statement_balance": {
+                              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "statement_balance",
+                            "closing_date",
+                            "due_date",
+                            "minimum_due"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Optional confirmed previous statement to seed a new credit card"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "currency_code"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "description": "Request schema for updating an account.",
+                  "properties": {
+                    "account_type": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "asset",
+                            "liability",
+                            "credit_card"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Primary account type (asset, liability, or credit_card)"
+                    },
+                    "card_last4": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Safe display-only last four digits of the payment card"
+                    },
+                    "card_network": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "generic",
+                            "visa",
+                            "mastercard",
+                            "amex",
+                            "unionpay",
+                            "jcb"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)"
+                    },
+                    "credit_card": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "apr": {
+                              "anyOf": [
+                                {
+                                  "maximum": 100,
+                                  "minimum": 0,
+                                  "type": "number"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            },
+                            "autopay_mode": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "off",
+                                    "minimum_due",
+                                    "statement_balance",
+                                    "full_balance"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            },
+                            "credit_limit": {
+                              "anyOf": [
+                                {
+                                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            },
+                            "default_funding_account_id": {
+                              "anyOf": [
+                                {
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            },
+                            "issuer": {
+                              "anyOf": [
+                                {
+                                  "maxLength": 255,
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            },
+                            "minimum_payment_fixed_amount": {
+                              "anyOf": [
+                                {
+                                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            },
+                            "minimum_payment_rule": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "issuer_default",
+                                    "fixed_amount"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            },
+                            "payment_due_day": {
+                              "anyOf": [
+                                {
+                                  "maximum": 31,
+                                  "minimum": 1,
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null,
+                              "description": "Payment due day; required when creating a credit card."
+                            },
+                            "planned_monthly_payment": {
+                              "anyOf": [
+                                {
+                                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            },
+                            "repayment_behavior": {
+                              "anyOf": [
+                                {
+                                  "enum": [
+                                    "full",
+                                    "minimum",
+                                    "custom"
+                                  ],
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            },
+                            "statement_day": {
+                              "anyOf": [
+                                {
+                                  "maximum": 31,
+                                  "minimum": 1,
+                                  "type": "integer"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null,
+                              "description": "Statement closing day; required when creating a credit card."
+                            }
+                          },
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Credit-card specific profile metadata"
+                    },
+                    "currency_code": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Currency code (e.g., HKD, USD)"
+                    },
+                    "debt_class": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "mortgage",
+                            "other",
+                            "unclassified"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null
+                    },
+                    "display_order": {
+                      "anyOf": [
+                        {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null
+                    },
+                    "include_net_worth": {
+                      "anyOf": [
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Whether to include this account in net worth calculation"
+                    },
+                    "liquidity_class": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "cash",
+                            "marketable",
+                            "restricted",
+                            "illiquid",
+                            "unclassified"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null
+                    },
+                    "name": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "New account name"
+                    },
+                    "notes": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Account notes"
+                    },
+                    "opening_balance": {
+                      "anyOf": [
+                        {
+                          "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Replacement opening balance in the account currency"
+                    },
+                    "opening_balance_as_of": {
+                      "anyOf": [
+                        {
+                          "format": "date",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null
+                    }
+                  },
+                  "type": "object"
+                }
+              ],
+              "description": "Create fields or only changed update fields. Omit for delete. Supply monetary values as exact decimal strings."
+            }
+          },
+          "required": [
+            "action"
           ],
           "type": "object"
         },
@@ -5889,14 +6651,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "6",
+        "contract_version": "7",
         "exposure": "direct",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:255a669c5d4dacfec4e4bcb8cbffbbf22148c5d0036ca1f2ed300c45f0dede4b",
-        "tool_ref": "quant_get_cashflow@6"
+        "schema_digest": "sha256:8d6bf4b394347245b4c07a78bd55895ef82fed5b12bed53ac861e20e2fd48de5",
+        "tool_ref": "quant_get_cashflow@7"
       },
       "display": {
         "activity_surface": "work",
@@ -5930,13 +6692,18 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read monthly income, expense and net cash flow together in one call, including each month's evidence and the window totals. Use this for month-by-month comparisons instead of separate income/expense reads. Select mode=complete_months to match the DeepScan window; trailing_months includes the current month through as_of. Use income/expense breakdown tools only when source/category detail is needed.",
+        "description": "Read monthly income, expense and net cash flow together in one call, including each month's evidence and the window totals. Use this for month-by-month comparisons instead of separate income/expense reads. Also returns the user's confirmed onboarding monthly income, spending and surplus estimates, separately from recorded transactions. Select mode=complete_months to match the DeepScan window; trailing_months includes the current month through as_of. For an exact interval, supply start_date and end_date together; these replace mode/months and preserve partial first and last months. Use income/expense breakdown tools only when source/category detail is needed.",
         "name": "quant_get_cashflow",
         "parameters": {
           "additionalProperties": false,
           "properties": {
             "as_of": {
               "description": "Data cutoff date, YYYY-MM-DD, requested by the user. This is not the execution date. Use the current local date only if the request has no explicit cutoff.",
+              "format": "date",
+              "type": "string"
+            },
+            "end_date": {
+              "description": "Inclusive interval end, YYYY-MM-DD, no later than as_of.",
               "format": "date",
               "type": "string"
             },
@@ -5955,6 +6722,11 @@
               "maximum": 36,
               "minimum": 1,
               "type": "integer"
+            },
+            "start_date": {
+              "description": "Inclusive interval start, YYYY-MM-DD. Supply with end_date.",
+              "format": "date",
+              "type": "string"
             }
           },
           "required": [

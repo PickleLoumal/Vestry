@@ -5,34 +5,36 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { AccountUpdateRequestAccountType } from './accountUpdateRequestAccountType'
-import type { AccountUpdateRequestCardNetwork } from './accountUpdateRequestCardNetwork'
-import type { AccountUpdateRequestDebtClass } from './accountUpdateRequestDebtClass'
-import type { AccountUpdateRequestLiquidityClass } from './accountUpdateRequestLiquidityClass'
-import type { CreditCardProfileInput } from './creditCardProfileInput'
+import type { AccountUpdateRequestAccountType } from "./accountUpdateRequestAccountType";
+import type { AccountUpdateRequestCardNetwork } from "./accountUpdateRequestCardNetwork";
+import type { AccountUpdateRequestDebtClass } from "./accountUpdateRequestDebtClass";
+import type { AccountUpdateRequestLiquidityClass } from "./accountUpdateRequestLiquidityClass";
+import type { CreditCardProfileInput } from "./creditCardProfileInput";
 
 /**
  * Request schema for updating an account.
  */
 export interface AccountUpdateRequest {
-  /** New account name */
-  name?: string | null
-  /** Currency code (e.g., HKD, USD) */
-  currency_code?: string | null
-  /** Primary account type (asset, liability, or credit_card) */
-  account_type?: AccountUpdateRequestAccountType
-  liquidity_class?: AccountUpdateRequestLiquidityClass
-  debt_class?: AccountUpdateRequestDebtClass
-  /** Replacement opening balance in the account currency */
-  opening_balance?: number | string | null
-  /** Whether to include this account in net worth calculation */
-  include_net_worth?: boolean | null
-  /** Account notes */
-  notes?: string | null
-  /** Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic) */
-  card_network?: AccountUpdateRequestCardNetwork
-  /** Safe display-only last four digits of the payment card */
-  card_last4?: string | null
-  /** Credit-card specific profile metadata */
-  credit_card?: CreditCardProfileInput | null
+	/** New account name */
+	name?: string | null;
+	/** Currency code (e.g., HKD, USD) */
+	currency_code?: string | null;
+	/** Primary account type (asset, liability, or credit_card) */
+	account_type?: AccountUpdateRequestAccountType;
+	liquidity_class?: AccountUpdateRequestLiquidityClass;
+	debt_class?: AccountUpdateRequestDebtClass;
+	/** Replacement opening balance in the account currency */
+	opening_balance?: number | string | null;
+	opening_balance_as_of?: string | null;
+	display_order?: number | null;
+	/** Whether to include this account in net worth calculation */
+	include_net_worth?: boolean | null;
+	/** Account notes */
+	notes?: string | null;
+	/** Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic) */
+	card_network?: AccountUpdateRequestCardNetwork;
+	/** Safe display-only last four digits of the payment card */
+	card_last4?: string | null;
+	/** Credit-card specific profile metadata */
+	credit_card?: CreditCardProfileInput | null;
 }

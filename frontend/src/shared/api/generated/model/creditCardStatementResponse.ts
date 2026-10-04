@@ -67,6 +67,7 @@ export interface CreditCardStatementResponse {
   carry_forward_disabled?: boolean
   carry_forward_note?: string | null
   carry_forward_updated_at?: string | null
+  excluded_carry_amount?: number
   manually_closed?: boolean
   manual_close_date?: string | null
   manual_close_note?: string | null
@@ -74,7 +75,7 @@ export interface CreditCardStatementResponse {
   manual_close_actionable?: boolean
   cycle_state: CreditCardStatementResponseCycleState
   obligation_state: CreditCardStatementResponseObligationState
-  payment_attribution_basis: 'effective_fifo_allocated'
+  payment_attribution_basis: 'posting_date'
   reminder_disposition?: CreditCardStatementResponseReminderDisposition
   reminder_suppression_reason?: string | null
   reminder_disposition_updated_at?: string | null
