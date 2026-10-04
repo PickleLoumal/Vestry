@@ -903,9 +903,9 @@ class Settings(BaseSettings):
     )
 
     memories: MemoryConfig = Field(
-        default_factory=lambda: MemoryConfig(dedicated_tools=True),
+        default_factory=MemoryConfig,
         validation_alias=AliasChoices("memories", "VESTRY_MEMORIES"),
-        description="Codex Memory V2 configuration; dedicated tools are enabled for the Vestry host.",
+        description="Personal knowledge maintenance and background job configuration.",
     )
 
     memory_root: str = Field(default="~/.vestry/memory", alias="VESTRY_MEMORY_ROOT")

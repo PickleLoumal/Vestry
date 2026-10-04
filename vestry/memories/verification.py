@@ -1,0 +1,133 @@
+"""Review changed knowledge against cited sources before publication."""
+
+import json
+from contextlib import suppress
+from pathlib import Path
+
+from vestry.infrastructure.clients.responses_types import (
+    ResponseAssistantMessageDelta,
+    ResponseAssistantMessageDone,
+    ResponseCompleted,
+)
+from vestry.runtime.loop.model_loop import _response_terminal_disposition
+
+from .wiki import WikiPage
+
+
+async def verify_knowledge(
+    *, root: Path, pages: list[WikiPage], client, model: str
+) -> None:
+    if not pages:
+        return
+    evidence = []
+    sources = {}
+    files = {}
+    for page in pages:
+        for source in page.sources:
+            key = f"{source.path}:{source.line_start}-{source.line_end}"
+            if key in sources:
+                continue
+            if source.path not in files:
+                files[source.path] = (root / source.path).read_text().splitlines()
+            lines = files[source.path][source.line_start - 1 : source.line_end]
+            if source.path.startswith("sessions/"):
+                # JSONL and serialized tool JSON are transport encodings, not
+                # additional evidence. Decode once instead of escaping them
+                # again inside every page's review payload. Keep every field.
+                records = []
+                for line in lines:
+                    record = json.loads(line, parse_float=str)
+                    payload = record.get("payload", {})
+                    output = (
+                        payload.get("output") if isinstance(payload, dict) else None
+                    )
+                    if isinstance(output, str) and output.lstrip().startswith(
+                        ("{", "[")
+                    ):
+                        with suppress(ValueError):
+                            payload["output"] = json.loads(output, parse_float=str)
+                    records.append(record)
+                sources[key] = records
+            else:
+                sources[key] = "\n".join(lines)
+        evidence.append(
+            {
+                "id": page.id,
+                "title": page.title,
+                "body": page.body,
+                "sources": [source.model_dump() for source in page.sources],
+            }
+        )
+    corrections = {
+        p.name: p.read_text()
+        for p in sorted((root / "extensions/ad_hoc/notes").glob("*.md"))
+    }
+    stream = await client.create(
+        model=model,
+        instructions=(
+            "Review a personal knowledge wiki against its original evidence. "
+            "Return supported=true only when every factual claim is supported "
+            "by its cited source and later explicit user corrections have "
+            "replaced contradicted older assertions. Distinguish a user "
+            "statement from assistant speculation, quoted documents, other "
+            "people's circumstances, and hypothetical cases. Do not infer "
+            "missing income or ledger completeness from silence. "
+            "Identify unsupported claims or unresolved contradictions in issues. "
+            "Assess the claims made, not whether every source fact is repeated. "
+            "An omitted example is not a contradiction unless the page explicitly "
+            "claims the list is exhaustive. Writing style and preferred topic "
+            "coverage are not factual-support failures."
+        ),
+        input=[
+            {
+                "type": "message",
+                "role": "user",
+                "content": [
+                    {
+                        "type": "input_text",
+                        "text": json.dumps(
+                            {
+                                "changed_pages": evidence,
+                                "source_records_by_path_and_lines": sources,
+                                "explicit_corrections": corrections,
+                            },
+                            ensure_ascii=False,
+                        ),
+                    }
+                ],
+            }
+        ],
+        reasoning={"effort": "medium"},
+        max_output_tokens=None,
+        stream=True,
+        text={
+            "format": {
+                "type": "json_schema",
+                "name": "knowledge_review",
+                "strict": True,
+                "schema": {
+                    "type": "object",
+                    "properties": {
+                        "supported": {"type": "boolean"},
+                        "issues": {"type": "array", "items": {"type": "string"}},
+                    },
+                    "required": ["supported", "issues"],
+                    "additionalProperties": False,
+                },
+            }
+        },
+    )
+    result, completion = "", None
+    async for event in stream:
+        if isinstance(event, ResponseAssistantMessageDelta):
+            result += event.text
+        elif isinstance(event, ResponseAssistantMessageDone) and not result:
+            result = event.text
+        elif isinstance(event, ResponseCompleted):
+            completion = event
+            break
+    if completion is None or _response_terminal_disposition(completion) != "completed":
+        raise RuntimeError("knowledge source review did not finish")
+    review = json.loads(result)
+    if review["supported"] is not True or review["issues"]:
+        raise ValueError("knowledge source review: " + "; ".join(review["issues"]))

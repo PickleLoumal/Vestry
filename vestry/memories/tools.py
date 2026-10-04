@@ -1,43 +1,187 @@
-"""Native Memory V2 tools on Vestry's existing invocation and approval path."""
+"""Knowledge and source tools on Vestry's existing invocation path."""
+
 import asyncio
+import json
 
 from vestry.orchestrator.runtime_context import get_runtime_user_id
 from vestry.orchestrator.tool_contract import (
-    ExecutionMode, ResourceClaim, ToolCatalogSpec, ToolDef, ToolDisplaySpec, ToolRuntimeSpec, ToolResultSpec,
+    ExecutionMode,
+    ResourceClaim,
+    ToolCatalogSpec,
+    ToolDef,
+    ToolDisplaySpec,
+    ToolResultSpec,
+    ToolRuntimeSpec,
 )
 
-from .contracts import (ListArguments, NoteArguments, ReadArguments, SearchArguments,
-                        ListOutput, ReadOutput, SearchOutput, MemoryArguments)
+from .contracts import (
+    ListArguments,
+    ListOutput,
+    MemoryArguments,
+    ReadArguments,
+    ReadOutput,
+    SearchArguments,
+    SearchOutput,
+)
+from .wiki import (
+    WikiDeleteArguments,
+    WikiPage,
+    WikiSaveArguments,
+    WikiWrite,
+    preferences,
+)
+
+
+def _read_for_model(output):
+    """Expose citation-ready source lines; UI and stored results keep raw text."""
+    result = dict(output)
+    # Use the same physical LF/CRLF lines as LocalMemories.read offsets.
+    lines = [line.removesuffix("\r") for line in output["content"].split("\n")]
+    if lines[-1] == "":
+        lines.pop()
+    offset = output["start_line_number"]
+    if output["path"].startswith("knowledge/") and lines[:1] == ["---"]:
+        try:
+            end = lines.index("---", 1)
+        except ValueError:
+            pass  # A requested excerpt can end inside the header.
+        else:
+            result["sources"] = json.loads("\n".join(lines[1:end]))["sources"]
+            lines = lines[end + 1 :]
+            offset += end + 1
+    result["start_line_number"] = offset
+    result["content"] = "\n".join(
+        f"L{number}: {line}" for number, line in enumerate(lines, offset)
+    )
+    return result
 
 
 def memory_tools(service) -> tuple[ToolDef, ...]:
-    if not service.config.use_memories or not service.config.dedicated_tools:
+    if not service.config.use_memories:
         return ()
     definitions = []
-    outputs = {"list": ListOutput, "read": ReadOutput,
-               "search": SearchOutput, "add_ad_hoc_note": MemoryArguments}
+    outputs = {
+        "list": ListOutput,
+        "read": ReadOutput,
+        "search": SearchOutput,
+        "save_page": WikiPage,
+        "delete_page": MemoryArguments,
+    }
     for name, model, description in (
-        ("list", ListArguments, "List immediate files and directories under a path in the Codex memories store."),
-        ("read", ReadArguments, "Read a Codex memory file by relative path, optionally starting at a 1-indexed line offset and limiting the number of lines returned."),
-        ("search", SearchArguments, "Search Codex memory files for substring matches, optionally normalizing separators or requiring all query substrings on the same line or within a line window."),
-        ("add_ad_hoc_note", NoteArguments, "Create one append-only ad-hoc memory note after the user explicitly asks Codex to remember, forget, or update something."),
+        (
+            "list",
+            ListArguments,
+            "Explore the current actor's knowledge wiki and source directories. "
+            "Start with knowledge/.",
+        ),
+        (
+            "read",
+            ReadArguments,
+            "Read a linked knowledge page or cited original source. Content includes "
+            "original L<number> line labels for citations; no line counting or "
+            "follow-up search is needed. Optionally request an exact line range.",
+        ),
+        (
+            "search",
+            SearchArguments,
+            "Search effective knowledge by default. Specify a sessions/ path only "
+            "to inspect historical source evidence.",
+        ),
+        (
+            "save_page",
+            WikiSaveArguments,
+            "Remember or correct knowledge after an explicit user request. "
+            "Create a topic without page_id; edit an existing topic by page_id. "
+            "Use stable [[group/slug|title]] links. Sources on existing pages are "
+            "preserved. No revision or checksum is required.",
+        ),
+        (
+            "delete_page",
+            WikiDeleteArguments,
+            "Forget a topic immediately by page_id after an explicit user request; "
+            "removes backlinks and prevents automatic recreation. "
+            "No revision or checksum is required.",
+        ),
     ):
-        async def handle(arguments, *, call_id: str | None = None, operation=name, schema=model):
+
+        async def handle(
+            arguments,
+            *,
+            call_id: str | None = None,  # noqa: ARG001 - shared invocation protocol
+            operation=name,
+            schema=model,
+        ):
             user_id = get_runtime_user_id()
             if not user_id:
-                raise RuntimeError("memory tool requires the active authenticated actor")
+                raise RuntimeError(
+                    "memory tool requires the active authenticated actor"
+                )
             parsed = schema.model_validate(arguments)
-            if operation == "add_ad_hoc_note":
-                return await service.add_ad_hoc_note(user_id, parsed)
-            return await asyncio.to_thread(getattr(service.files(user_id), operation), parsed)
-        write = name == "add_ad_hoc_note"
-        definitions.append(ToolDef(
-            name=f"memories_{name}", input_schema=model.model_json_schema(), handler=handle,
-            description_builder=description,
-            display=ToolDisplaySpec(user_facing_name=f"Memory {name}", capability_kind="action" if write else "read"),
-            runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.WORKSPACE_WRITE if write else ExecutionMode.READ),
-            results=ToolResultSpec(output_schema=outputs[name].model_json_schema()),
-            catalog=ToolCatalogSpec(namespace="memories", permission_class="read",
-                resource_claims=(lambda _: (ResourceClaim("memory", get_runtime_user_id() or "", "write"),)) if write else ()),
-        ))
+            if (
+                operation in {"read", "search"}
+                and not preferences(service.files(user_id).root).use_in_answers
+            ):
+                raise RuntimeError("Memory use is disabled in your settings")
+            if operation == "save_page":
+                request = WikiWrite.model_validate(
+                    parsed.model_dump(exclude={"page_id"})
+                )
+                result = await service.edit_page(
+                    user_id, request, page_id=parsed.page_id
+                )
+                return result.model_dump()
+            if operation == "delete_page":
+                await service.edit_page(user_id, None, page_id=parsed.page_id)
+                return {}
+            return await asyncio.to_thread(
+                getattr(service.files(user_id), operation), parsed
+            )
+
+        write = name in {"save_page", "delete_page"}
+        definitions.append(
+            ToolDef(
+                name=f"memories_{name}",
+                input_schema=model.model_json_schema(),
+                handler=handle,
+                description_builder=description,
+                display=ToolDisplaySpec(
+                    user_facing_name={
+                        "list": "Memory topics",
+                        "read": "Memory",
+                        "search": "Memory",
+                        "save_page": "Memory topic",
+                        "delete_page": "Memory topic",
+                    }[name],
+                    capability_kind="action" if write else "read",
+                ),
+                runtime=ToolRuntimeSpec(
+                    execution_mode=ExecutionMode.WORKSPACE_WRITE
+                    if write
+                    else ExecutionMode.READ
+                ),
+                results=ToolResultSpec(
+                    output_schema=outputs[name].model_json_schema(),
+                    validate_output=(
+                        lambda output: ReadOutput.model_validate(output).model_dump()
+                    )
+                    if name == "read"
+                    else None,
+                    model_projector=_read_for_model if name == "read" else None,
+                ),
+                catalog=ToolCatalogSpec(
+                    namespace="memories",
+                    permission_class="read",
+                    contract_version="2" if name == "read" else "1",
+                    resource_claims=(
+                        lambda _: (
+                            ResourceClaim(
+                                "memory", get_runtime_user_id() or "", "write"
+                            ),
+                        )
+                    )
+                    if write
+                    else (),
+                ),
+            )
+        )
     return tuple(definitions)

@@ -1,4 +1,4 @@
-"""Current-user memory lifecycle and Dream profile routes."""
+"""Current-user knowledge wiki and memory lifecycle routes."""
 
 from __future__ import annotations
 
@@ -6,15 +6,21 @@ import asyncio
 import json
 from datetime import datetime
 from pathlib import PurePosixPath
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
-from typing import Literal
 
 from vestry.application.services.use_case_context import UseCaseContext
 from vestry.infrastructure.runtime_store.dream_profile import DreamProfileConflictError
-from vestry.memories.contracts import ListArguments, ListOutput, ReadArguments, ReadOutput
+from vestry.memories import wiki
+from vestry.memories.contracts import (
+    ListArguments,
+    ListOutput,
+    ReadArguments,
+    ReadOutput,
+)
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.dependencies.auth import require_user_write_header
 from vestry.presentation.dependencies.memory import (
@@ -31,6 +37,85 @@ from vestry.presentation.schemas.admin import (
 )
 
 router = APIRouter(prefix="/memory", tags=["Memory"])
+
+
+@router.get("/knowledge", response_model=wiki.WikiCatalog)
+def memory_knowledge(current_user: CurrentUser = Depends(get_current_user)):
+    from vestry.presentation.dependencies.providers import get_memories
+    service = get_memories()
+    root = service.files(str(current_user.id)).root
+    items = wiki.pages(root)
+    status = service.store(str(current_user.id)).status()
+    organization = service.organization(str(current_user.id))
+    job = next((row for row in status["jobs"] if row["job_key"] == "global"), None)
+    migration = (root / "rollout_summaries").exists()
+    state = "ready" if items else "empty"
+    if migration:
+        state = "migration_needed"
+    if (organization and organization.stage in {"queued", "preparing", "organizing", "reviewing", "publishing"}) or (job and job["status"] == "running"):
+        state = "updating"
+    elif (organization and organization.stage in {"failed", "cancelled"}) or (job and job.get("last_error")):
+        state = "failed"
+    return wiki.WikiCatalog(pages=items, state=state,
+                           updated_at=max((p.updated_at for p in items), default=None),
+                           organization=organization, **wiki.preferences(root).model_dump())
+
+
+@router.put("/knowledge/preferences", response_model=wiki.WikiPreferences,
+            dependencies=[Depends(require_user_write_header)])
+async def update_memory_preferences(request: wiki.WikiPreferences,
+                                    current_user: CurrentUser = Depends(get_current_user)):
+    from vestry.presentation.dependencies.providers import get_memories
+    return await get_memories().edit_page(str(current_user.id), None, preferences=request)
+
+
+@router.post("/knowledge/rebuild", status_code=202, response_model=wiki.WikiOrganization,
+             dependencies=[Depends(require_user_write_header)])
+async def rebuild_memory_knowledge(current_user: CurrentUser = Depends(get_current_user)):
+    from vestry.presentation.dependencies.providers import get_memories
+    return get_memories().schedule_consolidation(str(current_user.id))
+
+
+@router.post("/knowledge", response_model=wiki.WikiPage,
+             dependencies=[Depends(require_user_write_header)])
+async def create_memory_page(request: wiki.WikiWrite,
+                             current_user: CurrentUser = Depends(get_current_user)):
+    return await _write_memory_page(current_user, request)
+
+
+@router.put("/knowledge/{page_id:path}", response_model=wiki.WikiPage,
+            dependencies=[Depends(require_user_write_header)])
+async def update_memory_page(page_id: str, request: wiki.WikiWrite,
+                             current_user: CurrentUser = Depends(get_current_user)):
+    return await _write_memory_page(current_user, request, page_id)
+
+
+async def _write_memory_page(current_user, request, page_id=None):
+    from vestry.presentation.dependencies.providers import get_memories
+    try:
+        return await get_memories().edit_page(str(current_user.id), request, page_id=page_id)
+    except wiki.WikiConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.delete("/knowledge/{page_id:path}", dependencies=[Depends(require_user_write_header)])
+async def delete_memory_page(page_id: str,
+                             current_user: CurrentUser = Depends(get_current_user)):
+    from vestry.presentation.dependencies.providers import get_memories
+    try:
+        await get_memories().edit_page(str(current_user.id), None,
+            page_id=page_id)
+    except wiki.WikiConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"status": "deleted"}
 
 
 class MemoryModeRequest(BaseModel):
@@ -51,15 +136,14 @@ class MemoryFileResponse(ReadOutput):
 
 async def _memory_file_source(service, user_id: str, path: str) -> MemoryFileSource | None:
     """Read provenance from committed chat history; never infer it from a slug."""
-    if not path.startswith(("rollout_summaries/", "extensions/ad_hoc/notes/")):
+    if not path.startswith(("sessions/", "extensions/ad_hoc/notes/")):
         return None
     thread_id = turn_id = None
     async with service.runtime._connection() as connection:
-        if path.startswith("rollout_summaries/"):
+        if path.startswith("sessions/"):
             header = await asyncio.to_thread(service.files(user_id).read,
                 ReadArguments(path=path, max_lines=1))
-            if header["content"].startswith("thread_id: "):
-                thread_id = header["content"].split(": ", 1)[1].strip()
+            thread_id = json.loads(header["content"])["payload"]["id"]
         elif path.startswith("extensions/ad_hoc/notes/"):
             filename = PurePosixPath(path).name
             rows = await connection.fetch("""SELECT call.thread_id, call.turn_id, call.payload

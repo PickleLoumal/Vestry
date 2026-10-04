@@ -8,7 +8,7 @@ import json
 import sqlite3
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
@@ -18,7 +18,6 @@ from .config import (
     JOB_LEASE_SECONDS,
     JOB_RETRY_DELAY_SECONDS,
     PHASE2_SUCCESS_COOLDOWN_SECONDS,
-    PRUNE_BATCH_SIZE,
 )
 
 _SQL_ROOT = Path(__file__).parent / "sql"
@@ -130,7 +129,7 @@ class MemoryStore:
                 db.execute(queries[1], (PHASE2, "global", worker_id, token, now,
                            now + max(0, lease_seconds), DEFAULT_RETRY_REMAINING))
                 return Claim("claimed", token, 0)
-            if job["retry_at"] is not None and job["retry_at"] > now:
+            if not user_requested and job["retry_at"] is not None and job["retry_at"] > now:
                 return Claim("skipped_retry_unavailable")
             if job["status"] == "running" and job["lease_until"] is not None and job["lease_until"] > now:
                 return Claim("skipped_running")
@@ -140,7 +139,9 @@ class MemoryStore:
             if job["last_error"] is None and job["finished_at"] is not None and job["finished_at"] > cutoff:
                 return Claim("skipped_cooldown")
             changed = db.execute(queries[2], (worker_id, token, now, now + max(0, lease_seconds),
-                                  PHASE2, "global", now, now, cutoff)).rowcount
+                                  PHASE2, "global", now,
+                                  max(now, job["retry_at"] or 0) if user_requested else now,
+                                  cutoff)).rowcount
             return Claim("claimed", token, job["input_watermark"] or 0) if changed else Claim("skipped_running")
 
     def heartbeat_phase2(self, token: str) -> bool:
@@ -148,16 +149,22 @@ class MemoryStore:
             return bool(db.execute(_QUERIES["heartbeat_global_phase2_job"][0],
                                    (int(self.clock()) + JOB_LEASE_SECONDS, PHASE2, "global", token)).rowcount)
 
-    def finish_phase2(self, token: str, watermark: int, selected: list[dict]) -> bool:
-        with self.transaction() as db:
+    def finish_phase2(self, token: str, watermark: int, selected: list[dict] | None, *,
+                      publication: Callable[[], AbstractContextManager[None]] | None = None) -> bool:
+        # Keep ownership, publication and job completion in one non-awaiting
+        # critical section. If SQLite commit fails, publication restores files.
+        with ExitStack() as effects, self.transaction() as db:
             if not db.execute(_QUERIES["mark_global_phase2_job_succeeded_row"][0],
                               (int(self.clock()), watermark, PHASE2, "global", token)).rowcount:
                 return False
             queries = _QUERIES["mark_global_phase2_job_succeeded"]
-            db.execute(queries[0])
-            for row in selected:
+            if selected is not None:
+                db.execute(queries[0])
+            for row in selected or []:
                 db.execute(queries[1], (row["source_updated_at"], row["thread_id"], row["source_updated_at"]))
-            db.execute("UPDATE consolidation_progress SET max_thread_count = MAX(max_thread_count, ?)", (len(selected),))
+            db.execute("UPDATE consolidation_progress SET max_thread_count = MAX(max_thread_count, ?)", (len(selected or []),))
+            if publication is not None:
+                effects.enter_context(publication())
             return True
 
     def fail_phase2(self, token: str, reason: str, *, if_unowned: bool = False) -> bool:
@@ -167,21 +174,18 @@ class MemoryStore:
             return bool(db.execute(_QUERIES[name][0],
                         (now, now + JOB_RETRY_DELAY_SECONDS, reason, PHASE2, "global", token)).rowcount)
 
-    def phase2_inputs(self, *, limit: int, max_unused_days: int,
+    def phase2_inputs(self, *, limit: int,
                       enabled_threads: dict[str, dict]) -> list[dict]:
         if limit == 0:
             return []
-        cutoff = int(self.clock()) - max(0, max_unused_days) * 86400
         with self.transaction() as db:
             page_size, offset, selected = min(limit, 512), 0, []
             while len(selected) < limit:
                 rows = db.execute("""SELECT * FROM stage1_outputs
                 WHERE (length(trim(raw_memory)) > 0 OR length(trim(rollout_summary)) > 0)
-                AND ((last_usage IS NOT NULL AND last_usage >= ?)
-                     OR (last_usage IS NULL AND source_updated_at >= ?))
                 ORDER BY COALESCE(usage_count,0) DESC,
                   COALESCE(last_usage,source_updated_at) DESC, source_updated_at DESC, thread_id DESC
-                LIMIT ? OFFSET ?""", (cutoff, cutoff, page_size, offset)).fetchall()
+                LIMIT ? OFFSET ?""", (page_size, offset)).fetchall()
                 if not rows:
                     break
                 offset += len(rows)
@@ -191,11 +195,6 @@ class MemoryStore:
                         if len(selected) == limit:
                             break
             return sorted(selected, key=lambda row: row["thread_id"])
-
-    def prune(self, max_unused_days: int) -> int:
-        with self.transaction() as db:
-            return db.execute(_QUERIES["prune_stage1_outputs_for_retention"][0],
-                              (int(self.clock()) - max(0, max_unused_days) * 86400, PRUNE_BATCH_SIZE)).rowcount
 
     def delete_thread(self, thread_id: str) -> None:
         with self.transaction() as db:

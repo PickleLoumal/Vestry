@@ -99,10 +99,17 @@ class ConsolidationCommands:
     async def _monitor(self, session: ProcessSession) -> None:
         try:
             await asyncio.to_thread(session.process.wait)
-            await session.finish_output(2.0)
         finally:
-            session.close_streams()
-            session.done.set()
+            try:
+                # The shell can exit while its background jobs still write.
+                # Reap the owned group before publishing command completion.
+                await session.terminate(2.0)
+            finally:
+                try:
+                    await session.finish_output(2.0)
+                finally:
+                    session.close_streams()
+                    session.done.set()
 
     async def _collect(self, session: ProcessSession, wait_ms: int, tokens: int) -> dict:
         started = time.monotonic()

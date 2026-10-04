@@ -40,8 +40,5 @@
   ],
   "enqueue_global_consolidation_with_executor": [
     "INSERT INTO jobs (\n    kind,\n    job_key,\n    status,\n    worker_id,\n    ownership_token,\n    started_at,\n    finished_at,\n    lease_until,\n    retry_at,\n    retry_remaining,\n    last_error,\n    input_watermark,\n    last_success_watermark\n) VALUES (?, ?, 'pending', NULL, NULL, NULL, NULL, NULL, NULL, ?, NULL, ?, 0)\nON CONFLICT(kind, job_key) DO UPDATE SET\n    status = CASE\n        WHEN jobs.status = 'running' THEN 'running'\n        ELSE 'pending'\n    END,\n    retry_at = CASE\n        WHEN jobs.status = 'running' THEN jobs.retry_at\n        ELSE NULL\n    END,\n    retry_remaining = max(jobs.retry_remaining, excluded.retry_remaining),\n    input_watermark = CASE\n        WHEN excluded.input_watermark > COALESCE(jobs.input_watermark, 0)\n            THEN excluded.input_watermark\n        ELSE COALESCE(jobs.input_watermark, 0) + 1\n    END"
-  ],
-  "prune_stage1_outputs_for_retention": [
-    "DELETE FROM stage1_outputs\nWHERE thread_id IN (\n    SELECT thread_id\n    FROM stage1_outputs\n    WHERE selected_for_phase2 = 0\n      AND COALESCE(last_usage, source_updated_at) < ?\n    ORDER BY\n      COALESCE(last_usage, source_updated_at) ASC,\n      source_updated_at ASC,\n      thread_id ASC\n    LIMIT ?\n)"
   ]
 }

@@ -1,5 +1,7 @@
 """Native file/lease/wire boundaries; real-service acceptance is in artifacts."""
 import json
+from datetime import UTC, datetime
+from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
@@ -7,7 +9,7 @@ from jsonschema import Draft202012Validator
 
 from vestry.memories.citations import split_citation
 from vestry.memories.config import MemoryConfig
-from vestry.memories.contracts import ListArguments, NoteArguments, ReadArguments, SearchArguments
+from vestry.memories.contracts import ListArguments, ReadArguments, SearchArguments
 from vestry.memories.local import LocalMemories
 from vestry.memories.store import MemoryStore
 from vestry.memories.tools import memory_tools
@@ -15,26 +17,92 @@ from vestry.orchestrator.tool_pool import ToolRegistry, compile_tool_execution_s
 from vestry.runtime.contracts import FinalResponseIdentity
 
 
-def test_memory_projection_preserves_facts_without_reusing_authoring_handles():
-    from vestry.memories.history import _evidence_descriptions, _durable_evidence
-    output = {'evidence': [
-        {'ref': 'v2', 'label': 'Monthly Income: 2026-07', 'value': '33,038.00 HKD',
+@pytest.mark.asyncio
+@pytest.mark.parametrize("marker_form", ["complete", "reference_only", "stale_display"])
+async def test_memory_projection_preserves_facts_without_reusing_authoring_handles(tmp_path, marker_form):
+    from vestry.memories.history import MemoryHistory
+    from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
+    from vestry.attribution.run import AttributionRun
+
+    output = {'result': {'values': [
+        {'ref': 'v2', 'label': 'Monthly Income: 2026-07',
+         'value': '33038.000000', 'formula_value': '33038.000000',
          'value_marker': '[33,038.00 HKD](value:v2)', 'temporal_scope': '2026-07'},
-        {'evidence_ref': 'v3', 'key': 'income_diff', 'value': '-30715.60', 'currency': 'HKD',
+        {'evidence_ref': 'v3', 'label': 'Income difference', 'currency': 'HKD',
+         'value': '-30715.600000', 'formula_value': '-30715.600000',
          'value_marker': '[-30,715.60 HKD](value:v3)',
-         'calculation': {'expression': 'x0 - x1', 'inputs': [{'evidence_ref': 'v2'}]}},
-    ], 'description': 'GPT v2; API v3'}
-    references = {}
-    _evidence_descriptions(json.dumps(output), references)
-    projected = _durable_evidence(output, references)
+         'calculation': {'expression': 'x0 - x1', 'inputs': [{'evidence_ref': 'v2'}],
+                         'operands': [{'evidence_ref': 'v2', 'decimal_value': '33038.000000',
+                                       'canonical_unit': 'HKD', 'per_unit': 'month',
+                                       'temporal_scope': '2026-07'}]}},
+    ]}, 'description': 'GPT v2; API v3',
+        'business': {'value': 'invoice amount', 'decimal_value': '1.2345'}}
+    run = AttributionRun.open(run_id='turn-1', session_id='thread')
+    run.ingest_tool_result(call_id='source', tool_name='ledger_read', drafts=[
+        EvidenceDraft(source='ledger', kind='fact', label=label, display_value=display,
+                      source_revision='snapshot', locator=field,
+                      quantity=CanonicalQuantity(decimal_value=Decimal(amount),
+                          dimension='currency', canonical_unit='HKD', currency='HKD'))
+        for field, label, display, amount in (
+            ('unused', 'Unused value', '0.00 HKD', '0'),
+            ('income', 'Monthly Income: 2026-07', '33,038.00 HKD', '33038.000000'),
+            ('difference', 'Income difference', '-30,715.60 HKD', '-30715.600000'),
+        )
+    ])
+    if marker_form != 'complete':
+        for cell in output['result']['values']:
+            reference = cell.get('ref', cell.get('evidence_ref'))
+            cell['value_marker'] = (f'[value:{reference}]' if marker_form == 'reference_only'
+                                    else f'[999.00 HKD](value:{reference})')
+            cell['formula_value'] = '888.000000'
+    original = json.dumps(output)
+    wire = {'type': 'function_call_output', 'call_id': 'analysis', 'output': original}
+    records = [SimpleNamespace(
+        record_kind='context_marker', turn_id='turn-1',
+        payload={'markerKind': 'attribution_frontier', 'item': {
+            'type': 'attribution_frontier', 'run_id': 'turn-1',
+            'snapshot': run.freeze().model_dump(mode='json'),
+        }},
+        created_at=datetime(2026, 10, 1, tzinfo=UTC),
+    ), SimpleNamespace(
+        record_kind='context_marker', turn_id='turn-1',
+        payload={'markerKind': 'response_item', 'item': wire},
+        created_at=datetime(2026, 10, 1, tzinfo=UTC),
+    )]
+
+    async def protocol_records(**_kwargs):
+        return records
+
+    history = MemoryHistory(
+        runtime=None, control=SimpleNamespace(protocol_records=protocol_records),
+        user_id='user', home=tmp_path,
+    )
+    (item,) = await history.export('thread')
+    projected = json.loads(item['output'])
+    cells = projected['result']['values']
     assert projected['description'] == 'GPT v2; API v3'
-    assert projected['evidence'][0]['value'] == '33,038.00 HKD'
-    assert projected['evidence'][0]['temporal_scope'] == '2026-07'
-    assert projected['evidence'][1]['value'] == '-30715.60'
-    assert projected['evidence'][1]['calculation']['expression'] == 'x0 - x1'
-    assert 'Monthly Income: 2026-07' in projected['evidence'][1]['calculation']['inputs'][0]['evidence_ref']
-    assert all('value_marker' not in cell for cell in projected['evidence'])
-    assert output['evidence'][0]['ref'] == 'v2'  # original transcript is not mutated
+    assert projected['business'] == output['business']
+    assert cells[0]['value'] == '33,038.00 HKD'
+    assert cells[0]['temporal_scope'] == '2026-07'
+    assert cells[1]['value'] == '-30,715.60 HKD'
+    assert cells[1]['currency'] == 'HKD'
+    calculation = cells[1]['calculation']
+    assert calculation['expression'] == 'x0 - x1'
+    source = calculation['inputs'][0]['evidence_ref']
+    assert 'Monthly Income: 2026-07' in source
+    assert '33,038.00 HKD' in source
+    assert calculation['operands'] == [{
+        'evidence_ref': source, 'canonical_unit': 'HKD', 'per_unit': 'month',
+        'temporal_scope': '2026-07',
+    }]
+    assert all('value_marker' not in cell for cell in cells)
+    assert all('ref' not in cell and 'evidence_ref' not in cell for cell in cells)
+    assert 'formula_value' not in json.dumps(cells)
+    assert 'decimal_value' not in json.dumps(cells)
+    assert json.dumps(output) == original
+    assert records[1].payload['item']['output'] == original
+    rollout = [json.loads(line) for line in (tmp_path / 'rollouts/thread.jsonl').read_text().splitlines()]
+    assert rollout[-1]['payload']['output'] == original
 
 
 def test_citation_json_round_trip_survives_strict_final_identity():
@@ -47,50 +115,68 @@ def test_citation_json_round_trip_survives_strict_final_identity():
     assert identity.memory_citation.thread_ids() == ['1064d103-652f-4340-b38a-0b390b10a71e']
 
 
-def test_native_note_read_search_page_and_duplicate(tmp_path):
+def test_native_read_preserves_crlf_and_search_range(tmp_path):
+    path = 'sessions/source.jsonl'
+    source = tmp_path / path
+    source.parent.mkdir()
+    source.write_bytes(b'root cause\r\ne2e first\r\n')
     files = LocalMemories(tmp_path)
-    note = NoteArguments(filename='2026-09-30T12-00-00-development.md', note='root cause\r\ne2e first\r\n')
-    assert files.add_ad_hoc_note(note) == {}
-    path = 'extensions/ad_hoc/notes/' + note.filename
     assert files.read(ReadArguments(path=path, line_offset=2, max_lines=1)) == {
         'path': path, 'start_line_number': 2, 'content': 'e2e first\r\n', 'truncated': False,
     }
-    assert files.search(SearchArguments(queries=['root', 'first'], match_mode={'type': 'all_within_lines', 'line_count': 2}))['matches'][0]['matched_queries'] == ['root','first']
-    assert files.list(ListArguments(path='extensions/ad_hoc/notes', max_results=0))['entries'][0]['path'] == path
-    with pytest.raises(ValueError, match='already exists'):
-        files.add_ad_hoc_note(note)
-    assert files.read(ReadArguments(path=path))['content'] == note.note
+    assert files.search(SearchArguments(path='sessions', queries=['root', 'first'], match_mode={
+        'type': 'all_within_lines', 'line_count': 2,
+    }))['matches'][0]['matched_queries'] == ['root', 'first']
+    assert files.list(ListArguments(path='sessions', max_results=0))['entries'][0]['path'] == path
 
 
 def test_native_output_schema_is_declarative_without_second_validator(tmp_path):
-    service = SimpleNamespace(config=MemoryConfig(dedicated_tools=True), files=lambda _:LocalMemories(tmp_path))
+    service = SimpleNamespace(config=MemoryConfig(), files=lambda _:LocalMemories(tmp_path))
     definitions = memory_tools(service)
     compiled = compile_tool_execution_snapshot(ToolRegistry(tool_defs=definitions))
-    assert len(compiled.provider_tools()) == 4
-    note = definitions[-1]
+    assert len(compiled.provider_tools()) == 5
+    note = next(tool for tool in definitions if tool.name == "memories_delete_page")
     assert note.results.validate_output is None
     Draft202012Validator(dict(note.results.output_schema)).validate({})
     # Codex keeps output_schema internal; it is not sent as a function field.
     assert 'output_schema' not in note.render_tool()
 
 
+def test_model_only_configuration_keeps_the_host_memory_tools_available(tmp_path):
+    from vestry.config import Settings
+    config = Settings(memories={
+        'extract_model': 'deepseek-flash', 'consolidation_model': 'deepseek-flash',
+    }).memories
+    service = SimpleNamespace(config=config, files=lambda _: LocalMemories(tmp_path))
+    definitions = memory_tools(service)
+    snapshot = compile_tool_execution_snapshot(ToolRegistry(tool_defs=definitions))
+    assert {tool['name'] for tool in snapshot.provider_tools()} == {
+        'memories_list', 'memories_read', 'memories_search',
+        'memories_save_page', 'memories_delete_page',
+    }
+
+
 @pytest.mark.asyncio
 async def test_native_handlers_accept_executor_call_identity(tmp_path):
     from vestry.orchestrator.runtime_context import set_runtime_identity
-    async def add_note(_user_id, note):
-        return LocalMemories(tmp_path).add_ad_hoc_note(note)
-    service = SimpleNamespace(config=MemoryConfig(dedicated_tools=True),
-                              files=lambda _: LocalMemories(tmp_path), add_ad_hoc_note=add_note)
+    from vestry.memories import wiki
+    from vestry.memories.workspace import ensure_layout
+    ensure_layout(tmp_path)
+    async def edit_page(_user_id, request, *, page_id=None):
+        return wiki.save_page(tmp_path, request, page_id)
+    service = SimpleNamespace(config=MemoryConfig(),
+                              files=lambda _: LocalMemories(tmp_path), edit_page=edit_page)
     definitions = {tool.name: tool for tool in memory_tools(service)}
     with set_runtime_identity(user_id='owner', session_id='thread'):
-        assert await definitions['memories_add_ad_hoc_note'].custom_handler(
-            {'filename': '2026-09-30T12-00-00-preference.md', 'note': 'E2E first'},
+        saved = await definitions['memories_save_page'].custom_handler(
+            {'title': 'E2E preference', 'summary': 'E2E first', 'group': 'preferences', 'body': 'E2E first'},
             call_id='note-call',
-        ) == {}
+        )
+        assert saved['body'].startswith('E2E first')
         result = await definitions['memories_search'].custom_handler(
             {'queries': ['E2E']}, call_id='read-call',
         )
-    assert result['matches'][0]['content'] == 'E2E first'
+    assert any('E2E first' in match['content'] for match in result['matches'])
 
 
 def test_durable_lease_reclaim_rejects_old_worker_and_preserves_cooldown(tmp_path):

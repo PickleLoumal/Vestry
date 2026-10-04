@@ -1,4 +1,4 @@
-"""Pinned V2 templates and bounded, separate memory context messages."""
+"""Knowledge maintenance and progressive reading prompts."""
 
 from pathlib import Path
 import re
@@ -35,6 +35,9 @@ def read_context(root: Path) -> list[dict]:
         return []
     if not summary:
         return []
+    from .workspace import valid_summary
+    if not valid_summary(summary):
+        return []
     text = render("read_path.md", base_path=str(root),
                   memory_summary=truncate_text(summary, SUMMARY_TOKEN_LIMIT, tokens=True))
     return fragments(text, role="developer", kind="memories.instructions")
@@ -48,13 +51,4 @@ def extraction_input(*, rollout_path: str, cwd: str, git_branch: str | None,
 
 
 def consolidation_prompt(root: Path) -> str:
-    extensions = root / "extensions"
-    blocks = {
-        key: render(name, memory_extensions_root=str(extensions)) if extensions.is_dir() else ""
-        for key, name in (
-            ("memory_extensions_folder_structure", "extensions_folder_structure.md"),
-            ("memory_extensions_primary_inputs", "extensions_primary_inputs.md"),
-        )
-    }
-    return render("consolidation.md", memory_root=str(root),
-                  phase2_workspace_diff_file="phase2_workspace_diff.md", **blocks)
+    return render("consolidation.md", memory_root=str(root))

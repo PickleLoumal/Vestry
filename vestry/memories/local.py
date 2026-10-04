@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 from typing import Any
 
-from .contracts import ListArguments, NoteArguments, ReadArguments, SearchArguments
+from .contracts import ListArguments, ReadArguments, SearchArguments
 from .text import truncate_text
 
 
@@ -54,8 +54,9 @@ class LocalMemories:
             return []
 
     def list(self, args: ListArguments) -> dict[str, Any]:
-        start = self.scoped_path(args.path)
-        if not start.exists():
+        relative = args.path if args.path is not None else "knowledge"
+        start = self.scoped_path(relative)
+        if args.path is not None and not start.exists():
             raise FileNotFoundError(f"path '{args.path or ''}' was not found")
         paths = [start] if start.is_file() else self._entries(start)
         entries = [
@@ -67,7 +68,7 @@ class LocalMemories:
         ]
         limit = 2000 if args.max_results is None else max(1, min(args.max_results, 2000))
         entries, cursor = self._page(entries, args.cursor, limit)
-        return {"path": args.path, "entries": entries,
+        return {"path": relative, "entries": entries,
                 "next_cursor": cursor, "truncated": cursor is not None}
 
     def read(self, args: ReadArguments) -> dict[str, Any]:
@@ -104,11 +105,11 @@ class LocalMemories:
         prepared = [prepare(query) for query in queries]
         if any(not query for query in prepared):
             raise ValueError("queries must not be empty or contain empty strings")
-        start = self.scoped_path(args.path)
-        if not start.exists():
+        start = self.scoped_path(args.path if args.path is not None else "knowledge")
+        if args.path is not None and not start.exists():
             raise FileNotFoundError(f"path '{args.path or ''}' was not found")
         mode = args.match_mode.model_dump() if args.match_mode else {"type": "any"}
-        pending, files = ([start], []) if start.is_dir() else ([], [start])
+        pending, files = ([], [start]) if start.is_file() else ([start], [])
         while pending:
             for path in self._entries(pending.pop()):
                 if path.name.startswith(".") or path.is_symlink():
@@ -130,6 +131,13 @@ class LocalMemories:
                      for index, line in enumerate(lines)]
             if lines and lines[-1] == "":
                 lines.pop()
+            if path.is_relative_to(self.root / "knowledge") and lines and lines[0] == "---":
+                try:
+                    header_end = lines.index("---", 1)
+                except ValueError:
+                    continue
+                # Preserve source line numbers while excluding provenance metadata.
+                lines[:header_end + 1] = [""] * (header_end + 1)
             flags = [[query in prepare(line) for query in prepared] for line in lines]
             windows = []
             for first, row in enumerate(flags):
@@ -164,19 +172,3 @@ class LocalMemories:
         matches, cursor = self._page(matches, args.cursor, limit)
         return {"queries": queries, "match_mode": mode, "path": args.path,
                 "matches": matches, "next_cursor": cursor, "truncated": cursor is not None}
-
-    def add_ad_hoc_note(self, args: NoteArguments) -> dict[str, Any]:
-        if len(args.filename.encode()) > 128:
-            raise ValueError("filename must be at most 128 bytes")
-        if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}-[0-9]{2}-[0-9]{2}-[a-z0-9-]{1,80}\.md", args.filename):
-            raise ValueError("filename must use YYYY-MM-DDTHH-MM-SS-<slug>.md with a lowercase ASCII slug")
-        if not args.note.strip():
-            raise ValueError("ad-hoc note must not be empty")
-        path = self.scoped_path(f"extensions/ad_hoc/notes/{args.filename}")
-        path.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            with path.open("x", encoding="utf-8", newline="") as stream:
-                stream.write(args.note)
-        except FileExistsError as exc:
-            raise ValueError(f"ad-hoc note '{args.filename}' already exists") from exc
-        return {}
