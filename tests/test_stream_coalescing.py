@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncGenerator
 
 import pytest
@@ -33,3 +34,32 @@ async def test_first_delta_is_immediate_and_following_burst_is_coalesced() -> No
         *assistant_message_events("answer", " continues"),
         ResponseCompleted(response_id="resp", usage={}),
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("after_buffered_delta", [False, True])
+async def test_closing_coalescer_settles_reader_and_closes_provider_stream(
+    after_buffered_delta: bool,
+) -> None:
+    closed = asyncio.Event()
+
+    async def source() -> AsyncGenerator[ResponseStreamEvent, None]:
+        try:
+            yield ResponseReasoningDelta(text="first")
+            yield ResponseReasoningDelta(text="second")
+            await asyncio.Future()
+        finally:
+            closed.set()
+
+    provider = source()
+    stream = coalesce_response_stream(provider, window_seconds=0.001)
+    try:
+        assert (await anext(stream)).text == "first"
+        if after_buffered_delta:
+            assert (await anext(stream)).text == "second"
+            assert provider.ag_running
+        await stream.aclose()
+        assert closed.is_set()
+        assert not provider.ag_running
+    finally:
+        await provider.aclose()

@@ -163,7 +163,7 @@ explicit service and is bypassed only by a fail-closed direct route.
    call; it never assumes every proof belongs to the answer's current
    interaction and never copies an older proof forward.
 10. **Background ownership is explicit.** Title generation and shadow evaluation
-    use the durable post-terminal accounting manifest. Codex Memory V2 instead
+    use the durable post-terminal accounting manifest. The knowledge wiki instead
     starts at root-session admission: `vestry/memories` owns its SQLite claims,
     leases, extraction, consolidation and six-hour success cooldown. It does not
     block foreground completion or use the retired interaction indexer.

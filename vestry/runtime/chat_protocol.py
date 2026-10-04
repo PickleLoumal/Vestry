@@ -711,11 +711,63 @@ class ChatProtocolProjector:
         thread_id: str,
         after_sequence: int = 0,
     ) -> tuple[ChatProtocolRecord, ...]:
-        return await self._turn_control.protocol_records(
+        records = await self._turn_control.protocol_records(
             user_id=user_id,
             thread_id=thread_id,
             after_sequence=after_sequence,
+            include_context=False,
         )
+        if after_sequence:
+            return records
+
+        # Cold history needs each item's terminal snapshot, not its token-by-
+        # token animation. Keep unfinished items verbatim, including interrupted
+        # reasoning, and leave cursor-based reconnects on the live event path.
+        # The UI preserves streamed agent text when an older terminal snapshot
+        # disagrees with it. Those historical lifecycles must remain verbatim.
+        streamed_text: dict[tuple[str, str], list[str]] = {}
+        for record in records:
+            item = record.payload.get("item")
+            if record.record_kind == "item_started" and isinstance(item, dict):
+                if item.get("type") == "agentMessage" and isinstance(
+                    item.get("id"), str
+                ):
+                    streamed_text[(record.turn_id, item["id"])] = [
+                        str(item.get("text") or "")
+                    ]
+            elif (
+                record.record_kind == "item_delta"
+                and record.payload.get("method") == "item/agentMessage/delta"
+            ):
+                item_id = record.payload.get("itemId")
+                if isinstance(item_id, str):
+                    streamed_text.setdefault((record.turn_id, item_id), []).append(
+                        str(record.payload.get("delta") or "")
+                    )
+        completed_items: set[tuple[str, str]] = set()
+        replay: list[ChatProtocolRecord] = []
+        for record in reversed(records):
+            item = record.payload.get("item")
+            if record.record_kind == "item_completed" and isinstance(item, dict):
+                item_id = item.get("id")
+                if isinstance(item_id, str):
+                    key = (record.turn_id, item_id)
+                    text = "".join(streamed_text.get(key, ()))
+                    if (
+                        item.get("type") != "agentMessage"
+                        or not text
+                        or text == item.get("text")
+                    ):
+                        completed_items.add(key)
+            delta_item_id = record.payload.get("itemId")
+            if (
+                record.record_kind == "item_delta"
+                and isinstance(delta_item_id, str)
+                and (record.turn_id, delta_item_id) in completed_items
+            ):
+                continue
+            replay.append(record)
+        return tuple(reversed(replay))
 
 
 def protocol_record_notification(record: ChatProtocolRecord) -> dict[str, Any] | None:

@@ -2551,6 +2551,57 @@ async def test_reconcile_repairs_terminal_after_commit_delivery_gap() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("terminal_kind", ["failed", "interrupted"])
+async def test_reconcile_abandons_failed_intent_without_success_history_repair(
+    terminal_kind: str,
+) -> None:
+    run_id = f"run-{terminal_kind}-history-gap"
+    session_id = f"session-{terminal_kind}-history-gap"
+    store = _FakeStore()
+    terminal = (
+        RunFailedEvent(
+            run_id=run_id,
+            sequence=0,
+            error=RunError(code="TEST_FAILURE", message="Failed before history commit"),
+        )
+        if terminal_kind == "failed"
+        else RunInterruptedEvent(run_id=run_id, sequence=0, reason="interrupted")
+    )
+    await store.append_batch(
+        run_id=run_id, session_id=session_id, user_id="dev-token", events=[terminal]
+    )
+    intents = _FakeContinuationIntentStore()
+    intents.list_states = AsyncMock(
+        return_value=(
+            DurableIntentState(
+                run_id=run_id,
+                status="active",
+                recoverable=True,
+                retry_after_seconds=None,
+            ),
+        )
+    )
+    actor = SessionActor(
+        session_id,
+        owner_user_id="dev-token",
+        coordinator=_FakeCoordinator(),
+        event_store=store,  # type: ignore[arg-type]
+        intent_checkpoint_store=intents,
+    )
+    actor._ensure_completed_interaction_persisted = AsyncMock(
+        side_effect=AssertionError("A non-success terminal has no success to repair")
+    )
+    try:
+        await actor._reconcile_running_turns()
+        assert intents.abandoned == [(run_id, None)]
+        assert intents.completed == []
+        actor._ensure_completed_interaction_persisted.assert_not_awaited()
+        assert await actor._terminal_event_name(run_id) == f"run_{terminal_kind}"
+    finally:
+        await actor.close()
+
+
+@pytest.mark.asyncio
 async def test_reconcile_resumes_a_committed_intent_frontier(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

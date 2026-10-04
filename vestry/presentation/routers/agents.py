@@ -1272,6 +1272,7 @@ async def _execute_ws_request(
                 received_at_ns=received_at_ns,
                 runtime_metadata={
                     "model_profile_id": profile.id,
+                    "ephemeral": transport_metadata.get("ephemeral") == "true",
                     "client_user_message_id": params.client_user_message_id,
                     "client_sent_at_ms": transport_metadata.get("client_sent_at_ms"),
                     **financial_mission_metadata,

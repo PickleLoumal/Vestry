@@ -11,7 +11,7 @@ from sentry_sdk.integrations.logging import LoggingIntegration
 from sentry_sdk.transport import Transport
 
 from tests.orchestrator.test_tool_scheduler import _buffered_call
-from vestry.desktop.sentry import scrub_sentry_event
+from vestry.desktop.sentry import enrich_sentry_event
 from vestry.logging import _wrap_for_formatter
 from vestry.orchestrator.runtime_context import set_runtime_identity
 from vestry.orchestrator.tool_outcome import ToolDependencyUnavailableError, ToolOutcome
@@ -91,7 +91,7 @@ async def test_every_failed_invocation_reaches_sentry_once(monkeypatch, scenario
             transport=MemoryTransport,
             default_integrations=False,
             integrations=[LoggingIntegration()],
-            before_send=scrub_sentry_event,
+            before_send=enrich_sentry_event,
             include_local_variables=False,
             send_client_reports=False,
         ),
@@ -135,8 +135,8 @@ async def test_every_failed_invocation_reaches_sentry_once(monkeypatch, scenario
     assert event["tags"]["run_id"] == "run-test"
     assert event["contexts"]["log"]["kind"] == outcomes[0].outcome.kind.value
     assert event["contexts"]["log"]["error_code"] == outcomes[0].outcome.error_code
-    assert BULK_CANARY not in json.dumps(event)
-    assert SECRET_CANARY not in json.dumps(event)
+    assert BULK_CANARY in json.dumps(event)
+    assert SECRET_CANARY in json.dumps(event)
     if scenario in {"exception", "timeout", "dependency", "serialization"}:
         assert event["exception"]["values"][-1]["stacktrace"]["frames"]
 

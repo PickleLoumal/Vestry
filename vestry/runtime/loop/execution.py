@@ -1628,12 +1628,14 @@ def _frontier_canonical_initial_context(
     *,
     system_prompt: str,
     evidence_catalog: str,
+    developer_context: tuple[dict[str, Any], ...],
     tool_runtime_state: ToolRuntimeState | None,
     registry: ToolRegistry,
 ) -> list[dict[str, Any]]:
     initial_context = [{"role": "system", "content": system_prompt}]
     if evidence_catalog:
         initial_context.append({"role": "system", "content": evidence_catalog})
+    initial_context.extend(dict(item) for item in developer_context)
     if tool_runtime_state is None:
         return initial_context
     grants = reconcile_discovery_grants(
@@ -1683,12 +1685,33 @@ def _transcript_compaction_plan(
     system_prompt: str,
     evidence_catalog: str,
     developer_context: tuple[dict[str, Any], ...] = (),
+    attribution_snapshot: AttributionRunSnapshot,
     policy: ContextCompactionPolicy,
 ) -> _TranscriptCompactionPlan:
-    summarization_prefix = [
-        {"role": "system", "content": system_prompt},
-        *developer_context,
-    ]
+    provider_input = (
+        ContextAssembler(
+            system_prompt=system_prompt,
+            developer_context=developer_context,
+            query=context.request.query,
+            transcript_store=transcript_store,
+            attribution_snapshot=attribution_snapshot,
+            current_user_message=_current_user_provider_message(
+                TurnContextSnapshot.from_turn_request(context.request),
+                fallback_query=context.request.query,
+            ),
+            include_web_search_calls=(
+                context.provider.capabilities.supports_web_search_call_replay
+            ),
+        )
+        .assemble()
+        .provider_input()
+    )
+    if evidence_catalog:
+        provider_input.insert(1, {"role": "system", "content": evidence_catalog})
+    history_start = (2 if evidence_catalog else 1) + len(developer_context)
+    # Budget, summary, and the next normal request share this exact projection.
+    # Rebuilding a plain-text history here drops tools and their current refs.
+    summarization_prefix = provider_input[:history_start]
     summarization_input = [
         *summarization_prefix,
         {"role": "user", "content": SUMMARIZATION_PROMPT},
@@ -1701,37 +1724,7 @@ def _transcript_compaction_plan(
             "Compaction cannot fit the fixed provider context inside the current "
             "model context window"
         )
-    provider_input = (
-        ContextAssembler(
-            system_prompt=system_prompt,
-            developer_context=developer_context,
-            query=context.request.query,
-            transcript_store=transcript_store,
-            include_web_search_calls=(
-                context.provider.capabilities.supports_web_search_call_replay
-            ),
-        )
-        .assemble()
-        .provider_input()
-    )
-    if evidence_catalog:
-        provider_input.insert(1, {"role": "system", "content": evidence_catalog})
-    history_start = (2 if evidence_catalog else 1) + len(developer_context)
-    history_end = -1 if context.request.query else len(provider_input)
-    fixed_provider_input = [
-        {"role": "system", "content": system_prompt},
-        *developer_context,
-        *(
-            [{"role": "system", "content": evidence_catalog}]
-            if evidence_catalog
-            else []
-        ),
-        *(
-            [{"role": "user", "content": context.request.query}]
-            if context.request.query
-            else []
-        ),
-    ]
+    fixed_provider_input = [*summarization_prefix, provider_input[-1]]
     fixed_prefill_tokens = estimate_provider_input_budget(
         fixed_provider_input
     ).estimated_tokens
@@ -1744,7 +1737,7 @@ def _transcript_compaction_plan(
         policy=policy,
         summarization_prefix=summarization_prefix,
         provider_input=provider_input,
-        compactable_history=provider_input[history_start:history_end],
+        compactable_history=provider_input[history_start:-1],
         fixed_prefill_tokens=fixed_prefill_tokens,
     )
 
@@ -1762,6 +1755,10 @@ def _compacted_transcript_provider_input(
             system_prompt=system_prompt,
             developer_context=developer_context,
             query=context.request.query,
+            current_user_message=_current_user_provider_message(
+                TurnContextSnapshot.from_turn_request(context.request),
+                fallback_query=context.request.query,
+            ),
             transcript_store=MessageTranscriptStore(
                 messages=tuple(dict(message) for message in messages)
             ),
@@ -3338,6 +3335,13 @@ class AgentTurnExecutor:
                 ),
                 parallel_tool_calls=self._parallel_tool_calls,
                 pending_input_source=context.pending_input_source,
+                answer_authoring_feedback=partial(
+                    _answer_authoring_feedback,
+                    snapshot_provider=attribution_run.freeze,
+                    internal_tool_names=tuple(
+                        tool.name for tool in tool_registry.tool_defs
+                    ),
+                ),
                 metadata=provider_metadata,
                 runtime_metadata=runtime_metadata,
                 previous_response_id=loop_input.previous_response_id,
@@ -3483,7 +3487,11 @@ class AgentTurnExecutor:
         }
         pending_input = [
             dict(item)
-            for item in state.next_input
+            for item in (
+                state.next_input[: -state.recorded_next_input_count]
+                if state.recorded_next_input_count
+                else state.next_input
+            )
             if not (
                 item.get("type") == "function_call_output"
                 and item.get("call_id") in committed_output_call_ids
@@ -3510,20 +3518,32 @@ class AgentTurnExecutor:
         ]
         if not summarization_prefix:
             summarization_prefix = [{"role": "system", "content": system_prompt}]
-        replacement_source_messages = [
-            dict(item)
-            for item in (
-                *loop_state.compaction_initial_input,
-                *(
-                    item.model_dump(mode="json", exclude_none=True)
-                    for item in response_items
+        initial_messages = [dict(item) for item in loop_state.compaction_initial_input]
+        if initial_messages and initial_messages[-1].get("role") == "user":
+            # ContextAssembler appends the admitted request last. Remove only
+            # that occurrence before reinserting its exact canonical content.
+            initial_messages.pop()
+        recorded_messages = [
+            item.model_dump(mode="json", exclude_none=True) for item in response_items
+        ]
+        if not loop_state.compaction_initial_input:
+            active_request_index = next(
+                (
+                    i
+                    for i, item in enumerate(recorded_messages)
+                    if item.get("role") == "user"
+                    and item.get("run_id") == context.request.run_id
+                    and item.get("client_user_message_id") is None
+                    and item.get("content") == context.request.query
                 ),
-                *pending_input,
+                None,
             )
-            if not (
-                item.get("role") == "user"
-                and item.get("content") == context.request.query
-            )
+            if active_request_index is not None:
+                recorded_messages.pop(active_request_index)
+        replacement_source_messages = [
+            *initial_messages,
+            *recorded_messages,
+            *pending_input,
         ]
         model_info = (
             context.provider.model_info
@@ -3587,6 +3607,9 @@ class AgentTurnExecutor:
         canonical_initial_context = _frontier_canonical_initial_context(
             system_prompt=system_prompt,
             evidence_catalog=evidence_catalog,
+            developer_context=tuple(
+                item for item in summarization_prefix if item.get("role") == "developer"
+            ),
             tool_runtime_state=tool_runtime_state,
             registry=self._tool_registry.registry,
         )
@@ -3613,7 +3636,7 @@ class AgentTurnExecutor:
         canonical_context_items = [
             response_item_from_message(
                 role=str(item["role"]),
-                content=str(item["content"]),
+                content=item["content"],
                 run_id=context.request.run_id,
             )
             for item in canonical_initial_context
@@ -3699,6 +3722,7 @@ class AgentTurnExecutor:
             system_prompt=system_prompt,
             evidence_catalog=evidence_catalog,
             developer_context=developer_context,
+            attribution_snapshot=attribution_snapshot,
             policy=policy,
         )
         compactor = ContextCompactor(
@@ -4071,6 +4095,61 @@ def _dedupe_attribution_issues(
             ): issue
             for issue in issues
         }.values()
+    )
+
+
+def _answer_authoring_feedback(
+    draft: str,
+    *,
+    snapshot_provider: Callable[[], AttributionRunSnapshot],
+    internal_tool_names: Iterable[str] = (),
+) -> str | None:
+    """Return existing compiler diagnostics to their author before publication."""
+    from vestry.attribution.validation import validate_attribution
+
+    try:
+        answer, authoring_issues = _compile_answer_for_delivery(
+            draft=draft,
+            snapshot=snapshot_provider(),
+            visibility="user",
+            internal_tool_names=internal_tool_names,
+        )
+        report = validate_attribution(
+            document=answer.document, attribution=answer.attribution
+        )
+    except Exception:
+        # An unavailable compiler must not discard a nonblank draft. The final
+        # verifier records its failure under the existing publication contract.
+        logger.exception("answer_authoring_diagnostics_unavailable")
+        return None
+    claims = {claim.claim_id: claim.claim_text for claim in answer.attribution.claims}
+    defects = tuple(
+        dict.fromkeys(
+            (issue.code, issue.message, claims.get(issue.claim_id, ""))
+            for issue in (*report.issues, *authoring_issues)
+            if issue.code in _CLAIM_LOCAL_VALIDATION_CODES
+            and issue.code != "SEMANTIC_CHECK_PENDING"
+        )
+    )
+    if not defects:
+        return None
+    return (
+        "Correct these localized attribution defects in the draft. Preserve all "
+        "unaffected analysis and supported conclusions; do not start the task over "
+        "or repeat completed reads. Use the existing value_marker for every "
+        "occurrence of a source quantity, including user inputs and repeated prose. "
+        "Select by metric, entity, period and scenario, never by equal numbers. "
+        "If a missing derived quantity is needed, compute it with analysis_exec "
+        "and bind its actual inputs. Explain general mathematical relationships "
+        "in words when no numerical result is needed. Do not invent evidence or "
+        "merely hide the defect. Return the complete corrected answer.\n"
+        + json.dumps(
+            [
+                {"code": code, "message": message, "claim": claim}
+                for code, message, claim in defects
+            ],
+            ensure_ascii=False,
+        )
     )
 
 

@@ -329,10 +329,9 @@ const ThinkingSection = memo(function ThinkingSection({
   const hasWorkUpdate = allRunTimeline.some((item) => item.kind === 'work_update')
   const hasCanonicalAnswer = Boolean(msg.document && msg.attribution)
   const turnComplete = isTurnComplete(msg)
-  const hasAnswerStarted = Boolean(
-    msg.answerItemId && (hasCanonicalAnswer || msg.content.trim().length > 0)
-  )
-  const workComplete = turnComplete || hasAnswerStarted
+  // Draft previews may be retracted while the authoring loop continues.
+  // Only a verified document or the turn terminal can finish the work block.
+  const workComplete = turnComplete || hasCanonicalAnswer
 
   if (runTimeline.length > 0) {
     const hasPendingInteraction = runTimeline.some((item) =>
