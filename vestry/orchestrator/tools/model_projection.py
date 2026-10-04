@@ -5,6 +5,9 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from vestry.application.services.ledger_transaction_query_contract import (
+    transaction_query_covers_match_set,
+)
 from vestry.attribution.references import model_evidence_cell
 from vestry.domain.goals import GOAL_FACTOR_CATALOG
 
@@ -251,7 +254,7 @@ def project_macro_indicators_for_model(output: Any) -> Any:
                 "start_date",
                 "end_date",
                 "category_range",
-                "exclude_from_ei",
+                "respect_ei_exclusion",
                 "scope_fingerprint",
             )
             if query_scope.get(key) is not None
@@ -1368,6 +1371,7 @@ def project_transactions_query_for_model(output: Any) -> Any:
 
     if not isinstance(output, dict):
         return output
+    match_set_complete = transaction_query_covers_match_set(output)
     materialized_evidence = _materialized_evidence(output)
     locators = _locator_index(materialized_evidence)
     records, record_key_by_position = _authoring_record_index(materialized_evidence)
@@ -1396,8 +1400,11 @@ def project_transactions_query_for_model(output: Any) -> Any:
             "category_ids_any": query_scope.get("category_ids_any"),
             "tags_any": query_scope.get("tags_any"),
             "currencies_any": query_scope.get("currencies_any"),
+            "currencies_exclude": query_scope.get("currencies_exclude"),
             "amount_min": query_scope.get("amount_min"),
             "amount_max": query_scope.get("amount_max"),
+            "exclude_from_ei": query_scope.get("exclude_from_ei"),
+            "exclude_from_budget": query_scope.get("exclude_from_budget"),
         },
         "query_adjustments": output.get("query_adjustments") or [],
         "matched_count": locators.get("matched_count"),
@@ -1410,22 +1417,24 @@ def project_transactions_query_for_model(output: Any) -> Any:
                 if locators.get(f"distinct_transaction_dates.{position}") is not None
             ],
             "count": locators.get("distinct_transaction_date_count"),
-            "semantics": (
-                "These are distinct calendar dates containing matched transactions, "
-                "not proven meetings. Do not convert them into a meeting count unless "
-                "the user supplies that assumption."
-            ),
         },
         "period_totals": [
             {
                 "period": total.get("period"),
                 "currency": total.get("currency"),
                 "amount": locators.get(f"returned_period_totals.{position}.amount"),
+                **(
+                    {
+                        "reporting_amount": locators.get(
+                            f"returned_period_totals.{position}.reporting_amount.amount"
+                        )
+                    }
+                    if total["currency"] != total["reporting_amount"]["currency"]
+                    else {}
+                ),
                 "count": locators.get(f"returned_period_totals.{position}.count"),
                 "completeness": (
-                    "complete_match_set"
-                    if output.get("has_more") is False
-                    else "returned_page_only"
+                    "complete_match_set" if match_set_complete else "returned_page_only"
                 ),
             }
             for position, total in enumerate(output.get("returned_period_totals") or [])
@@ -1436,47 +1445,29 @@ def project_transactions_query_for_model(output: Any) -> Any:
                 "transaction_date": total.get("transaction_date"),
                 "currency": total.get("currency"),
                 "amount": locators.get(f"returned_date_totals.{position}.amount"),
+                **(
+                    {
+                        "reporting_amount": locators.get(
+                            f"returned_date_totals.{position}.reporting_amount.amount"
+                        )
+                    }
+                    if total["currency"] != total["reporting_amount"]["currency"]
+                    else {}
+                ),
                 "count": locators.get(f"returned_date_totals.{position}.count"),
                 "completeness": (
-                    "complete_match_set"
-                    if output.get("has_more") is False
-                    else "returned_page_only"
+                    "complete_match_set" if match_set_complete else "returned_page_only"
                 ),
             }
             for position, total in enumerate(output.get("returned_date_totals") or [])
             if isinstance(total, dict)
         ],
         "pagination": {
+            "cursor_offset": query_scope["cursor_offset"],
+            "returned_count": output["returned_count"],
             "has_more": output.get("has_more"),
             "next_cursor": output.get("next_cursor"),
             "continuation_tool": "ledger_transactions_query",
-            "instruction": (
-                "When has_more is true, call ledger_transactions_query again with "
-                "this exact next_cursor and the same filters. Evidence refs are not "
-                "tool-result pagination references."
-            ),
-        },
-        "record_authoring": {
-            "rules": [
-                (
-                    "Each item is one producer-owned record. Keep one item per "
-                    "Markdown table row; do not merge multiple items into one row."
-                ),
-                (
-                    "For every quantitative field, copy value_marker verbatim. "
-                    "Never copy its numeric value and unit into the answer."
-                ),
-                (
-                    "For a grouped calendar-date row, use the matching date_totals "
-                    "amount value_marker only when completeness is "
-                    "complete_match_set. Otherwise paginate first. Never add or "
-                    "round item amounts in prose."
-                ),
-                (
-                    "Use a real Markdown table, never a fenced code block. "
-                    "Use ref for analysis input evidence_ref."
-                ),
-            ],
         },
         "items": [
             {
@@ -1484,6 +1475,8 @@ def project_transactions_query_for_model(output: Any) -> Any:
                 "journal_entry_id": item.get("journal_entry_id"),
                 "entry_kind": item.get("entry_kind"),
                 "transaction_type": item.get("transaction_type"),
+                "exclude_from_ei": item.get("exclude_from_ei"),
+                "exclude_from_budget": item.get("exclude_from_budget"),
                 "subscription_id": item.get("subscription_id"),
                 "subscription_name": item.get("subscription_name"),
                 "record": records.get(record_key_by_position.get(position, "")),

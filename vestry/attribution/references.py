@@ -196,10 +196,9 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, st
             value_marker=value_anchor(reference, cell["value"]),
         )
         cell.pop("value")
-        # Selection and calculation see the same producer-owned identity.
-        # Display rounding must not hide the exact value, unit, or period.
+        # Formulas select this identity; the host resolves its exact Decimal.
+        # The model only needs the display and scope, not a second numeric copy.
         for source, target in (
-            ("decimal_value", "formula_value"),
             ("dimension", "dimension"),
             ("canonical_unit", "unit"),
             ("per_unit", "per_unit"),
@@ -224,6 +223,7 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, st
                 "period_state",
                 "value_kind",
                 "exclude_from_ei",
+                "respect_ei_exclusion",
             ):
                 if metadata.get(field) is not None:
                     cell[field] = (

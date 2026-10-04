@@ -121,9 +121,11 @@ model-facing handle and does not create a new evidence record or proof.
 
 Tool projections share one evidence cell contract: a qualitative item has
 `ref`, `value`, and `citation_marker`; a typed quantity has `ref`, `value_marker`,
-`formula_value`, and its canonical quantity identity. Quantitative cells do not
-repeat a separate citation marker or formula alias. Published analysis outputs
-use these same references; command-local recipe keys do not become public aliases.
+and its canonical quantity identity. The marker is the only numeric display in
+the model projection; formulas resolve references to exact host-owned Decimals.
+Quantitative cells and calculation operands do not repeat raw numeric values.
+Published analysis outputs use these same references; command-local recipe keys
+do not become public aliases.
 This applies to full, analysis, evidence-only, and producer-specific views.
 There is no per-tool duplicate catalog message. The initial/compacted catalog
 projects only the selected working set; `ResponsesLoopState` v13 persists its
@@ -204,6 +206,11 @@ metadata is immutable when a result participates in another formula.
 Compositions retain a flat, deduplicated set of original source scopes;
 FormulaRecord owns the intermediate calculation graph. Authenticated user,
 profile, and parameter provenance survives ledger-independent calculations.
+Explicit simulation parameters use the same immutable source snapshot and
+exact-value checks as other formula inputs. Their parameter authority and
+simulation identity remain visible; verification proves the conditional
+arithmetic, not that an assumed amount will occur. The retired calculator's
+separate constant-provenance protocol is not part of this chain.
 Unknown sources cannot gain trust through a formula. Different date windows
 remain visible as different inputs; a successful formula does not imply that
 their economic definitions are interchangeable.

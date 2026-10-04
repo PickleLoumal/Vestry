@@ -21,7 +21,6 @@ from vestry.attribution.contracts import (
     StructuredEvidenceSpan,
     TextEvidenceSpan,
 )
-from vestry.attribution.formula_constants import normalize_typed_formula_constant
 from vestry.attribution.quantity_parser import (
     normalize_visible_unit,
     parse_visible_quantities,
@@ -42,7 +41,7 @@ from vestry.attribution.tool_evidence import source_value_matches
 from vestry.attribution.validation import validate_attribution
 from vestry.canonical_json import canonical_json_bytes
 
-POSTHOC_ALGORITHM_VERSION = "snapshot-source-v19"
+POSTHOC_ALGORITHM_VERSION = "snapshot-source-v21"
 
 VerificationStatus = Literal["passed", "failed", "unverifiable", "not_applicable"]
 CheckStatus = Literal["passed", "failed", "unverifiable", "not_applicable"]
@@ -576,67 +575,6 @@ def _scope_check(
     )
 
 
-def _formula_constant_check(
-    item: EvidenceItem,
-    *,
-    source_record: Mapping[str, Any] | None,
-) -> PostHocVerificationCheck:
-    if item.quantity is None or item.quantity.semantic_role != "formula_constant":
-        return _check(
-            "FORMULA_CONSTANT_NOT_APPLICABLE",
-            "not_applicable",
-            "This evidence is not a typed formula constant.",
-        )
-    provenance = str(item.metadata.get("formula_constant_provenance") or "").strip()
-    if not provenance:
-        return _check(
-            "FORMULA_CONSTANT_PROOF_MISSING",
-            "unverifiable",
-            "The typed formula constant has no canonical provenance.",
-        )
-    if source_record is None:
-        return _check(
-            "FORMULA_CONSTANT_PROOF_MISSING",
-            "unverifiable",
-            "The typed formula constant has no materialized source record.",
-        )
-    raw: dict[str, Any] = {
-        "value": source_record.get("value"),
-        "dimension": item.metadata.get("dimension"),
-        "provenance": provenance,
-    }
-    if provenance == "analysis_horizon":
-        raw.update(
-            {
-                "start_date": item.metadata.get("start_date"),
-                "end_date": item.metadata.get("end_date"),
-                **{
-                    key: item.metadata[key]
-                    for key in ("day_count", "month_count")
-                    if key in item.metadata
-                },
-            }
-        )
-    elif provenance == "unit_conversion":
-        raw["conversion"] = item.metadata.get("conversion")
-    try:
-        _, recomputed = normalize_typed_formula_constant(item.label, raw)
-    except ValueError:
-        return _check(
-            "FORMULA_CONSTANT_RECOMPUTE_FAILED",
-            "failed",
-            "The typed formula constant does not match its declared provenance.",
-        )
-    matches = recomputed == item.quantity
-    return _check(
-        "FORMULA_CONSTANT_RECOMPUTED" if matches else "FORMULA_CONSTANT_MISMATCH",
-        "passed" if matches else "failed",
-        "The typed formula constant was recomputed from its provenance."
-        if matches
-        else "The typed formula constant identity differs from its provenance.",
-    )
-
-
 def _issue_applies_to_evidence(
     issue: AttributionIssue,
     *,
@@ -782,10 +720,16 @@ def _source_checks(
         locator = item.locator
     else:
         locator = span.locator
+    expected_record_key = (
+        (span.record_key if isinstance(span, StructuredEvidenceSpan) else None)
+        or item.metadata.get("source_record_key")
+        or item.metadata.get("transaction_id")
+    )
     try:
         resolved_source = resolve_source_locator_context(
             snapshot.canonical_payload,
             locator,
+            record_key=expected_record_key,
         )
     except (IndexError, KeyError, TypeError):
         if item.kind == "calculation":
@@ -862,11 +806,6 @@ def _source_checks(
                 )
             )
 
-    expected_record_key = (
-        (span.record_key if isinstance(span, StructuredEvidenceSpan) else None)
-        or item.metadata.get("source_record_key")
-        or item.metadata.get("transaction_id")
-    )
     if expected_record_key not in (None, ""):
         actual_record_key = (
             source_record_identifier(source_record)
@@ -1070,7 +1009,6 @@ def verify_answer_snapshot(
                     snapshot=source_snapshot,
                     resolved_source=resolved_source,
                 ),
-                _formula_constant_check(item, source_record=field_parent),
             )
         )
 

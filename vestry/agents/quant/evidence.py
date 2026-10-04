@@ -1674,6 +1674,51 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
             base_currency_hint=base_currency_hint,
         )
 
+    estimate = payload.get("monthly_estimate")
+    if isinstance(estimate, dict):
+        currency = estimate["currency"]
+        for metric in ("income", "expense", "net"):
+            amount = _coerce_decimal(estimate[metric])
+            rows.append(
+                {
+                    "source": "calc" if metric == "net" else "user",
+                    "kind": "derived" if metric == "net" else "observation",
+                    "label": f"Estimated Monthly {metric.title()} (onboarding)",
+                    "numeric_value": amount,
+                    "display_value": _format_currency(
+                        amount, currency, per_unit="month"
+                    ),
+                    "unit": "currency",
+                    "currency": currency,
+                    "per_unit": "month",
+                    "scope": "derived" if metric == "net" else "user_financial",
+                    "locator": f"monthly_estimate.{metric}",
+                    "group": "monthly_estimate",
+                    "metric_id": f"estimated_monthly_{metric}",
+                    "temporal_scope": str(estimate["confirmed_at"]),
+                    "entity_scope": "onboarding_monthly_estimate",
+                    "api_endpoint": "ledger_sql/get_monthly_estimate",
+                    "metadata": {
+                        "basis": "user_estimate",
+                        "confirmed_at": estimate["confirmed_at"],
+                    },
+                    **(
+                        {
+                            "derivation": {
+                                "expression": "x0 - x1",
+                                "evaluator_version": "decimal-expression-v1",
+                                "inputs": (
+                                    {"locator": "monthly_estimate.income"},
+                                    {"locator": "monthly_estimate.expense"},
+                                ),
+                            }
+                        }
+                        if metric == "net"
+                        else {}
+                    ),
+                }
+            )
+
     if isinstance(income_breakdown, dict):
         _append_income_breakdown_evidence(
             rows,
@@ -1700,7 +1745,7 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                 "scope_fingerprint": scope_fingerprint,
                 "category_view": analysis_scope.get("category_view")
                 or (analysis_scope.get("category_range") or {}).get("view"),
-                "exclude_from_ei": analysis_scope.get("exclude_from_ei"),
+                "respect_ei_exclusion": analysis_scope.get("respect_ei_exclusion"),
                 "ledger_id": analysis_scope.get("ledger_id"),
             }
             if temporal_scope and not row.get("temporal_scope"):

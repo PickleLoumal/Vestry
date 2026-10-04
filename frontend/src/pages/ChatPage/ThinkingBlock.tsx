@@ -1000,17 +1000,9 @@ const standardToolTablesFromMetadata = (
   }
 
   if (name === 'memories_search' && Array.isArray(metadata.matches)) {
-    const mode = asRecord(metadata.match_mode)
-    const modeLabel =
-      mode?.type === 'all_on_same_line'
-        ? 'All terms on the same line'
-        : mode?.type === 'all_within_lines'
-          ? `All terms within ${mode.line_count} lines`
-          : 'Any term'
     return [
       {
         ariaLabel: 'Memory search matches',
-        caption: `${toStringArray(metadata.queries).join(' · ')} · ${modeLabel} · ${toStringValue(metadata.path) ?? 'All memory files'}${metadata.truncated ? ' · More matches available' : ''}`,
         columns: [
           { key: 'path', label: 'File' },
           { key: 'line', label: 'Match line' },
@@ -1025,24 +1017,6 @@ const standardToolTablesFromMetadata = (
             content: { value: toStringValue(match.content), format: 'text' },
           },
         })),
-      },
-    ]
-  }
-
-  if (name === 'memories_read' && typeof metadata.content === 'string') {
-    return [
-      {
-        ariaLabel: 'Memory content',
-        caption: `${metadata.path} · From line ${metadata.start_line_number}${metadata.truncated ? ' · Content truncated' : ''}`,
-        columns: [{ key: 'content', label: 'Content' }],
-        rows: [
-          {
-            key: String(metadata.path),
-            cells: {
-              content: { value: metadata.content || 'No content in this range.', format: 'text' },
-            },
-          },
-        ],
       },
     ]
   }

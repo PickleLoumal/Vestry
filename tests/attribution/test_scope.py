@@ -27,6 +27,8 @@ def test_query_scope_uses_full_canonical_hash():
         timezone="Asia/Hong_Kong",
     ).metadata()
     assert len(query["scope_fingerprint"]) == 64
+    assert query["respect_ei_exclusion"] is True
+    assert "exclude_from_ei" not in query
     assert formula_scope_payload([query]) == query
 
 

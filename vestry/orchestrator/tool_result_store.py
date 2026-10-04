@@ -5,12 +5,17 @@ import hashlib
 import json
 import re
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from vestry.attribution.references import model_evidence_cell
+from vestry.attribution.contracts import EvidenceItem
+from vestry.attribution.references import (
+    MODEL_EVIDENCE_REFERENCE_RE,
+    model_evidence_cell,
+)
 from vestry.orchestrator.tool_contract import ToolDef
 from vestry.orchestrator.tool_runtime_state import ToolResultRef, ToolRuntimeState
 
@@ -313,7 +318,34 @@ class FileToolResultStore:
         return reference, payload.get("output")
 
 
-def _project_model_evidence(output: dict[str, Any]) -> dict[str, Any]:
+def _project_model_evidence(
+    output: Any,
+    canonical_evidence: Mapping[str, EvidenceItem] | None = None,
+) -> Any:
+    if isinstance(output, list):
+        return [_project_model_evidence(item, canonical_evidence) for item in output]
+    if not isinstance(output, dict):
+        return output
+    output = {
+        key: _project_model_evidence(value, canonical_evidence)
+        for key, value in output.items()
+    }
+    reference = output.get("ref", output.get("evidence_ref"))
+    if (
+        isinstance(reference, str)
+        and MODEL_EVIDENCE_REFERENCE_RE.fullmatch(reference)
+        and "value_marker" in output
+    ):
+        if canonical_evidence is not None and reference in canonical_evidence:
+            cell = model_evidence_cell(
+                reference, canonical_evidence[reference].model_dump(mode="json")
+            )
+            output["value_marker"] = cell["value_marker"]
+        # Retained tool history uses the same display contract as fresh output.
+        # Only authoring cells lose copies; business payloads keep their values.
+        output.pop("formula_value", None)
+        output.pop("value", None)
+        output.pop("calculation", None)
     evidence = output.get("evidence")
     if not isinstance(evidence, list):
         return output
@@ -365,7 +397,12 @@ def _project_model_evidence(output: dict[str, Any]) -> dict[str, Any]:
     return {**output, "evidence": cells}
 
 
-def project_model_output(output: Any, model_view: str) -> Any:
+def project_model_output(
+    output: Any,
+    model_view: str,
+    *,
+    canonical_evidence: Mapping[str, EvidenceItem] | None = None,
+) -> Any:
     """Restrict what the model sees. event_output stays full upstream."""
     if not isinstance(output, dict):
         return output
@@ -376,7 +413,7 @@ def project_model_output(output: Any, model_view: str) -> Any:
             if key in output
         }
     if model_view != "evidence_only":
-        return _project_model_evidence(output)
+        return _project_model_evidence(output, canonical_evidence)
     if output.get("error") is True:
         summary = next(
             (
@@ -422,7 +459,7 @@ def project_model_output(output: Any, model_view: str) -> Any:
     if availability is not None:
         projected["availability"] = availability
     # Observation metadata must survive both live projection and history replay.
-    for key in ("query_scope", "retrieved_at", "source_issues"):
+    for key in ("query_scope", "retrieved_at", "source_issues", "truncated"):
         if key in output:
             projected[key] = output[key]
     claim_constraints = output.get("claim_constraints")
@@ -432,7 +469,7 @@ def project_model_output(output: Any, model_view: str) -> Any:
         projected["claim_constraints"] = claim_constraints
     if isinstance(output.get("evidence"), list):
         projected["evidence"] = output["evidence"]
-    return _project_model_evidence(projected)
+    return _project_model_evidence(projected, canonical_evidence)
 
 
 def project_tool_model_output(output: Any, tool_def: ToolDef | None) -> Any:

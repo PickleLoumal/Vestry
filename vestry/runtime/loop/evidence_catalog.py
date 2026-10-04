@@ -104,7 +104,6 @@ def _catalog_line(
     marker = cell.get("value_marker") or cell["citation_marker"]
     qualifiers = [f"field={item.locator}"]
     for key in (
-        "formula_value",
         "dimension",
         "unit",
         "per_unit",
@@ -139,7 +138,10 @@ def _catalog_line(
         qualifiers.append(f"entity={literal_key.entity_id}")
         if literal_key.period_id:
             qualifiers.append(f"period_id={literal_key.period_id}")
-    return f"- copy={marker}; {item.label} = {item.display_value}; " + "; ".join(
+    description = (
+        item.label if scope is not None else f"{item.label} = {item.display_value}"
+    )
+    return f"- copy={marker}; {description}; " + "; ".join(
         qualifiers
     )
 
@@ -164,7 +166,7 @@ def _record_catalog_line(
         marker = cell.get("value_marker") or cell["citation_marker"]
         identity = "; ".join(
             f"{key}={cell[key]}"
-            for key in ("formula_value", "unit", "per_unit", "measure")
+            for key in ("unit", "per_unit", "measure")
             if key in cell
         )
         fields.append(f"{field.field_label}: {marker} ({identity})")

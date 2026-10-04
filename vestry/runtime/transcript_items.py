@@ -679,16 +679,58 @@ def model_visible_answer_text(
             separators=(",", ":"),
         )
         structured_result = f"Vestry structured result: {payload}"
-    if markdown and structured_result:
-        return f"{markdown}\n\n{structured_result}"
-    if markdown:
-        return markdown
-    plain_text = document.plain_text.strip()
-    if plain_text:
-        if structured_result:
-            return f"{plain_text}\n\n{structured_result}"
-        return plain_text
-    return structured_result
+    parts = [
+        part
+        for part in (markdown or document.plain_text.strip(), structured_result)
+        if part
+    ]
+    if evidence_references is not None:
+        # Durable answer text remains the canonical document. Provider replay
+        # also carries its existing claim-local limits, so an unverified prior
+        # sentence cannot acquire authority merely by becoming history.
+        claims = {claim.claim_id: claim for claim in attribution.claims}
+        issues_by_claim: dict[str, list[str]] = {}
+        for issue in attribution.issues:
+            if issue.claim_id and issue.severity in {"warning", "error"}:
+                issues_by_claim.setdefault(issue.claim_id, []).append(issue.code)
+        limitations = []
+        semantic_pending = False
+        for assessment in attribution.assessments:
+            semantic_pending |= "SEMANTIC_CHECK_PENDING" in assessment.reason_codes
+            if assessment.claim_id not in claims:
+                continue
+            reasons = list(
+                dict.fromkeys(
+                    code
+                    for code in (
+                        *assessment.reason_codes,
+                        *issues_by_claim.get(assessment.claim_id, ()),
+                    )
+                    if code not in {"SEMANTIC_CHECK_PENDING", "VALUE_BINDINGS_CHECKED"}
+                )
+            )
+            if (
+                assessment.status in {"unsupported", "contradicted", "unverifiable"}
+                or assessment.claim_id in issues_by_claim
+            ) and (reasons or not assessment.reason_codes):
+                limitations.append(
+                    {
+                        "claim": claims[assessment.claim_id].claim_text,
+                        "status": assessment.status,
+                        "reasons": reasons,
+                    }
+                )
+        if semantic_pending:
+            parts.append(
+                "Semantic support was not assessed for all claims in the preceding "
+                "answer. Value bindings alone do not verify surrounding prose."
+            )
+        if limitations:
+            parts.append(
+                "Known verification limits for the preceding answer: "
+                + json.dumps(limitations, ensure_ascii=False, separators=(",", ":"))
+            )
+    return "\n\n".join(parts)
 
 
 def response_item_from_function_call(

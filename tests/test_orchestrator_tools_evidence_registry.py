@@ -56,21 +56,19 @@ def empty_registry():
 
 
 def test_tool_evidence_configs_reference_registered_tools(empty_registry) -> None:
-    from vestry.agents.ledger.tools import (
-        create_default_proposal_service,
-        create_ledger_proposal_tools,
-    )
-
-    _, proposal_handlers = create_ledger_proposal_tools(
-        create_default_proposal_service(
-            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
-        ),
-        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
-    )
-    proposal_names = set(proposal_handlers) - {"bookkeeping_suggest_defaults"}
+    proposal_names = {
+        tool.name
+        for tool in empty_registry.tool_defs
+        if tool.display.interaction_kind == "proposal"
+    }
     registered_names = {tool.name for tool in empty_registry.tool_defs}
 
     assert set(TOOL_EVIDENCE_CONFIGS) <= registered_names - proposal_names
+    # Search lives in the proposal factory, but owns no proposal interaction.
+    search = empty_registry.get_tool_def("subscription_search")
+    assert search.display.capability_kind == "search"
+    assert search.display.interaction_kind == "none"
+    assert "subscription_search" in TOOL_EVIDENCE_CONFIGS
 
 
 def test_every_configured_tool_has_a_definition(empty_registry) -> None:
@@ -128,7 +126,7 @@ def test_attach_evidence_applies_configured_source_override() -> None:
     assert {item["source"] for item in output["evidence"]} == {"market"}
 
 
-def test_deep_scan_publishes_basic_cashflow_metrics_but_not_balance_sheet() -> None:
+def test_deep_scan_publishes_cashflow_and_balance_evidence() -> None:
     output = _attach_evidence(
         "quant_deep_scan",
         {
@@ -163,9 +161,22 @@ def test_deep_scan_publishes_basic_cashflow_metrics_but_not_balance_sheet() -> N
     labels = {item["label"] for item in output["evidence"]}
     assert "Burn Rate" in labels
     assert "Net-Burn Runway (3-mo)" in labels
-    assert labels.isdisjoint(
-        {"Net Worth", "Total Assets", "Total Liabilities", "Liquid Assets"}
-    )
+    balances = {
+        item["label"]: item
+        for item in output["evidence"]
+        if item["label"] in {"Net Worth", "Total Assets", "Total Liabilities"}
+    }
+    assert set(balances) == {"Net Worth", "Total Assets", "Total Liabilities"}
+    for label, field, amount in (
+        ("Net Worth", "net_worth", "92214"),
+        ("Total Assets", "total_assets", "95959"),
+        ("Total Liabilities", "total_liabilities", "3745"),
+    ):
+        item = balances[label]
+        assert item["locator"] == f"report.metrics.net_worth.{field}"
+        assert Decimal(item["quantity"]["decimal_value"]) == Decimal(amount)
+        assert item["quantity"]["currency"] == "HKD"
+    assert "Liquid Assets" not in labels  # No liquid-assets value was supplied.
 
 
 def test_cashflow_summary_evidence_carries_window_semantics() -> None:
@@ -191,6 +202,10 @@ def test_cashflow_summary_evidence_carries_window_semantics() -> None:
     }
     assert by_label["Savings Rate (6-mo)"].display_value == "10.80%"
     assert by_label["Avg Monthly Income"].per_unit == "month"
+    month_count = by_label.pop("Cash Flow Complete Calendar Months")
+    assert month_count.numeric_value == Decimal("6")
+    assert month_count.locator == "report.meta.cash_flow_months"
+    assert month_count.temporal_scope is None  # No actual date window was supplied.
     assert all(row.temporal_scope == "last_6_months" for row in by_label.values())
 
 
@@ -227,6 +242,8 @@ def test_budget_history_evidence_exposes_raw_monthly_amounts() -> None:
 
 
 def test_income_and_expense_shares_have_replayable_decimal_formulas() -> None:
+    income_share = Decimal("84000.00") / Decimal("92500.00") * 100
+    expense_share = Decimal("12197.56") / Decimal("105151.36") * 100
     rows = extract_quant_evidence(
         {
             "income_breakdown": {
@@ -234,14 +251,26 @@ def test_income_and_expense_shares_have_replayable_decimal_formulas() -> None:
                 "start_date": "2026-05-01",
                 "end_date": "2026-07-21",
                 "total_income": "92500.00",
-                "sources": [{"name": "Salary", "amount": "84000.00"}],
+                "sources": [
+                    {
+                        "name": "Salary",
+                        "amount": "84000.00",
+                        "percentage": str(income_share),
+                    }
+                ],
             },
             "expense_breakdown": {
                 "currency": "HKD",
                 "start_date": "2026-05-01",
                 "end_date": "2026-07-21",
                 "total_expense": "105151.36",
-                "categories": [{"name": "Groceries", "amount": "12197.56"}],
+                "categories": [
+                    {
+                        "name": "Groceries",
+                        "amount": "12197.56",
+                        "percentage": str(expense_share),
+                    }
+                ],
             },
         }
     )
@@ -250,8 +279,9 @@ def test_income_and_expense_shares_have_replayable_decimal_formulas() -> None:
     ]
 
     assert {row.display_value for row in shares} == {"90.8%", "11.6%"}
+    assert {row.numeric_value for row in shares} == {income_share, expense_share}
     assert all(
-        row.derivation and row.derivation.expression == "round(x0 / x1 * 100, 1)"
+        row.derivation and row.derivation.expression == "x0 / x1 * 100"
         for row in shares
     )
 
@@ -326,11 +356,16 @@ def test_macro_and_fx_evidence_preserve_units_and_identity() -> None:
         }
     )
     fx_rows = extract_fx_rate_evidence(
-        {"base_currency": "HKD", "rates": {"CNY_HKD": 1.165909}}
+        {
+            "base_currency": "CNY",
+            "quote_currency": "HKD",
+            "rate": "1.165909",
+            "availability": "available",
+        }
     )
 
     assert macro_rows[0].numeric_value == Decimal("2.500")
     assert macro_rows[0].temporal_scope == "2026-07-01"
     assert fx_rows[0].currency == "HKD"
     assert fx_rows[0].per_unit == "CNY"
-    assert fx_rows[0].display_value == "HKD 1.165909/CNY"
+    assert fx_rows[0].display_value == "1.165909 HKD/CNY"

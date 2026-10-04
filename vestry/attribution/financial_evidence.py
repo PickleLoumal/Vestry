@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from decimal import Decimal, InvalidOperation, localcontext
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation, localcontext
 from typing import TYPE_CHECKING, Any
 
 from vestry.attribution.tool_evidence import EvidenceObservation
@@ -37,21 +37,30 @@ def format_currency(
     currency: str,
     *,
     per_unit: str | None = None,
+    measure: str | None = None,
 ) -> str:
-    """Render one amount at the ISO 4217 minor-unit precision."""
+    """Render money at minor-unit precision and FX at rate precision."""
 
     code = currency.strip().upper()
-    digits = currency_minor_units(code)
     decimal = Decimal(str(amount))
     if not decimal.is_finite():
         raise ValueError("Money display requires a finite amount")
+    digits = (
+        (max(6, 1 - decimal.adjusted()) if decimal else 6)
+        if measure == "fx_rate"
+        else currency_minor_units(code)
+    )
     with localcontext() as context:
         context.prec = max(
             context.prec,
             len(decimal.as_tuple().digits),
             decimal.adjusted() + digits + 2,
         )
-        quantized = quantize_currency_amount(decimal, code)
+        quantized = (
+            decimal.quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP)
+            if measure == "fx_rate"
+            else quantize_currency_amount(decimal, code)
+        )
     if quantized.is_zero():
         quantized = abs(quantized)
     value = f"{quantized:,.{digits}f} {code}"
@@ -170,6 +179,7 @@ def evidence_presentation(item: EvidenceItem) -> EvidencePresentation:
             quantity.decimal_value,
             quantity.currency,
             per_unit=quantity.per_unit,
+            measure=quantity.measure,
         )
     detail = item.metadata.get("detail")
     metadata = {**(detail if isinstance(detail, dict) else {}), **item.metadata}
