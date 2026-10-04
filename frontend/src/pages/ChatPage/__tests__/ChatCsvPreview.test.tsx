@@ -37,29 +37,53 @@ afterEach(() => vi.unstubAllGlobals())
 describe('Chat CSV preview', () => {
   it('preserves measured controls and pane width across pointer-down, drag, and close', async () => {
     const observers = new Map<Element, ResizeObserverCallback>()
-    vi.stubGlobal('ResizeObserver', class {
-      constructor(private callback: ResizeObserverCallback) {}
-      observe(element: Element) { observers.set(element, this.callback) }
-      unobserve(element: Element) { observers.delete(element) }
-      disconnect() {
-        for (const [element, callback] of observers) {
-          if (callback === this.callback) observers.delete(element)
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private callback: ResizeObserverCallback) {}
+        observe(element: Element) {
+          observers.set(element, this.callback)
+        }
+        unobserve(element: Element) {
+          observers.delete(element)
+        }
+        disconnect() {
+          for (const [element, callback] of observers) {
+            if (callback === this.callback) observers.delete(element)
+          }
         }
       }
-    })
+    )
     const resize = (element: Element, width: number, height: number) => {
-      act(() => observers.get(element)!([
-        { target: element, borderBoxSize: [{ inlineSize: width, blockSize: height }], contentRect: { width, height } } as ResizeObserverEntry,
-      ], {} as ResizeObserver))
+      act(() =>
+        observers.get(element)!(
+          [
+            {
+              target: element,
+              borderBoxSize: [{ inlineSize: width, blockSize: height }],
+              contentRect: { width, height },
+            } as ResizeObserverEntry,
+          ],
+          {} as ResizeObserver
+        )
+      )
     }
-    const { container } = render(<StrictMode><ChatCsvPreviewProvider sessionId="geometry"><p>Chat</p></ChatCsvPreviewProvider></StrictMode>)
+    const { container } = render(
+      <StrictMode>
+        <ChatCsvPreviewProvider sessionId="geometry">
+          <p>Chat</p>
+        </ChatCsvPreviewProvider>
+      </StrictMode>
+    )
     // Real ResizeObserver delivers after commit. No synchronous DOM geometry
     // is supplied: the entry is the source of layout dimensions (ASAR RV/LV).
     resize(container.querySelector('.cw-split')!, 0, 0)
     resize(container.querySelector('.cw-split')!, 1000, 600)
     resize(container.querySelector('.cw-panel-actions')!, 70, 46)
     expect(container.querySelector('.cw-chat-header .cw-header-spacer')).toBeNull()
-    expect(container.querySelector('.cw-header-slot')).toContainElement(container.querySelector('.cw-panel-actions') as HTMLElement)
+    expect(container.querySelector('.cw-header-slot')).toContainElement(
+      container.querySelector('.cw-panel-actions') as HTMLElement
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Open side panel' }))
     const panel = screen.getByRole('complementary', { name: 'Sources' })
     await waitFor(() => expect(panel).toHaveStyle({ width: '640px' }))
@@ -69,7 +93,9 @@ describe('Chat CSV preview', () => {
     // the normalized width selected by the user.
     resize(container.querySelector('.cw-split')!, 1200, 600)
     await waitFor(() => expect(divider).toHaveAttribute('aria-valuemax', '880'))
-    await waitFor(() => expect(Number(divider.getAttribute('aria-valuenow'))).toBeCloseTo(817.7778, 3))
+    await waitFor(() =>
+      expect(Number(divider.getAttribute('aria-valuenow'))).toBeCloseTo(817.7778, 3)
+    )
     resize(container.querySelector('.cw-split')!, 1000, 600)
     await waitFor(() => expect(divider).toHaveAttribute('aria-valuenow', '640'))
     fireEvent.pointerDown(divider, { button: 0, clientX: 360 })
@@ -103,14 +129,22 @@ describe('Chat CSV preview', () => {
     fireEvent.pointerUp(window, { clientX: 370 })
     await waitFor(() => expect(panel).toHaveStyle({ width: '630px' }))
     resize(container.querySelector('.cw-panel-actions')!, 86, 46)
-    await waitFor(() => expect(panel.querySelector('.cw-header-spacer')).toHaveStyle({ width: '86px' }))
+    await waitFor(() =>
+      expect(panel.querySelector('.cw-header-spacer')).toHaveStyle({ width: '86px' })
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Close CSV preview' }))
-    expect(container.querySelector('.cw-header-slot')).toContainElement(container.querySelector('.cw-panel-actions') as HTMLElement)
+    expect(container.querySelector('.cw-header-slot')).toContainElement(
+      container.querySelector('.cw-panel-actions') as HTMLElement
+    )
     expect(container.querySelector('.cw-chat-header .cw-header-spacer')).toBeNull()
   })
 
   it('keeps the same focused panel toggle through opening and closing', () => {
-    render(<ChatCsvPreviewProvider sessionId="one"><p>Chat</p></ChatCsvPreviewProvider>)
+    render(
+      <ChatCsvPreviewProvider sessionId="one">
+        <p>Chat</p>
+      </ChatCsvPreviewProvider>
+    )
     const toggle = screen.getByRole('button', { name: 'Open side panel' })
     toggle.focus()
     fireEvent.click(toggle)
@@ -129,7 +163,7 @@ describe('Chat CSV preview', () => {
           <ChatCsvPreviewProvider
             sessionId="one"
             files={[file]}
-            webSources={[
+            sourceEntries={[
               { url: 'https://example.com/reference', domain: 'example.com', title: 'Reference' },
             ]}
           >
@@ -157,7 +191,6 @@ describe('Chat CSV preview', () => {
     expect(screen.getByText('The conversation remains visible')).toBeInTheDocument()
     expect(within(panel).getByRole('tablist', { name: 'File tabs' })).toBeInTheDocument()
     expect(within(panel).queryByRole('button', { name: 'Close CSV preview' })).toBeNull()
-
   })
 
   it('keeps summary sections expanded and uses the shared Selection surface', () => {
@@ -175,6 +208,18 @@ describe('Chat CSV preview', () => {
     expect(screen.queryByRole('button', { name: 'Environment', exact: true })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Sources', exact: true })).toBeNull()
     expect(screen.getByRole('button', { name: 'View all' })).toBeInTheDocument()
+  })
+  it('leaves an empty source section blank in the summary and browse panel', () => {
+    render(
+      <ChatCsvPreviewProvider sessionId="empty">
+        <p>Chat</p>
+      </ChatCsvPreviewProvider>
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Environment and sources' }))
+    expect(screen.queryByText('No sources yet')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'View all' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open side panel' }))
+    expect(screen.getByRole('tabpanel').querySelector('.cw-file-content')).toBeEmptyDOMElement()
   })
 
   it('retains the summary motion layer while closed and reverses without remounting', () => {
@@ -330,7 +375,9 @@ describe('Chat CSV preview', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close CSV preview' }))
     await waitFor(() => expect(document.querySelector('.cw-tabs')).toBeNull())
     fireEvent.click(screen.getByRole('button', { name: 'Open side panel' }))
-    expect(screen.getByRole('tablist', { name: 'File tabs' }).closest('.cw-tabs')?.scrollLeft).toBe(84)
+    expect(screen.getByRole('tablist', { name: 'File tabs' }).closest('.cw-tabs')?.scrollLeft).toBe(
+      84
+    )
     expect(screen.getAllByRole('tab')).toHaveLength(2)
     fireEvent.click(screen.getByRole('button', { name: 'Close 流水.csv tab' }))
     expect(screen.getByRole('tab', { name: 'second.csv' })).toHaveAttribute('aria-selected', 'true')
@@ -351,7 +398,9 @@ describe('Chat CSV preview', () => {
     fireEvent.click(screen.getByRole('button', { name: 'View source' }))
     expect(screen.queryByTestId('excel-workbook')).not.toBeInTheDocument()
     expect(screen.getByText(/Alice,000123/)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'File information' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Environment and sources' }))
+    fireEvent.click(screen.getByRole('button', { name: /Vestry Runtime/ }))
+    fireEvent.click(screen.getByRole('tab', { name: file.name }))
     expect(screen.getByText('session-real')).toBeInTheDocument()
     expect(screen.getByText(file.relativePath)).toBeInTheDocument()
   })

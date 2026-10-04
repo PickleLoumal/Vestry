@@ -1375,12 +1375,15 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
     [runTimeline]
   )
 
-  const csvSource = proposalSource(msg.id, displayedProposalGroups.map((proposalGroup) => ({
-    proposalGroup,
-    messageId: msg.id,
-    canAct: canActOnProposalGroups,
-    onEditProposalGroupItem,
-  })))
+  const csvSource = proposalSource(
+    msg.id,
+    displayedProposalGroups.map((proposalGroup) => ({
+      proposalGroup,
+      messageId: msg.id,
+      canAct: canActOnProposalGroups,
+      onEditProposalGroupItem,
+    }))
+  )
 
   return (
     <div className="relative py-1">

@@ -15,7 +15,15 @@ import { customFetch, customFetchBlob } from '@/shared/api/fetcher'
 import { LayoutAlignLeftIcon, LayoutAlignRightIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import * as Popover from '@radix-ui/react-popover'
-import { type MotionValue, animate, motion, useMotionValue, useMotionValueEvent, useReducedMotion, useTransform } from 'framer-motion'
+import {
+  type MotionValue,
+  animate,
+  motion,
+  useMotionValue,
+  useMotionValueEvent,
+  useReducedMotion,
+  useTransform,
+} from 'framer-motion'
 import {
   type ReactNode,
   Suspense,
@@ -30,8 +38,10 @@ import {
   useState,
 } from 'react'
 import { toast } from 'sonner'
-import { ChatSourcesBrowsePanel } from './ChatSourcesBrowsePanel'
+import { ChatSourceDetail, ChatSourcesBrowsePanel } from './ChatSourcesBrowsePanel'
 import type { ChatSourceBrowseEntry } from './chatSources'
+import { MemorySourceLink } from '@/components/memory/MemorySourceLink'
+import { ConversationSourceLink } from '@/components/memory/ConversationSourceLink'
 import { type ChatWorkspaceFile, proposalCsv } from './chatWorkspaceFiles'
 import { flushLedgerEditor } from '@/components/ledger-spreadsheet/pendingEdits'
 import type { ProposalGroupView } from '@/components/tool-permission/proposals/types'
@@ -116,19 +126,19 @@ export function useWorkspaceUploads(
   }, [setUploads, files, images, add, busy])
 }
 
-type WorkspaceTab = { id: string; file?: ChatWorkspaceFile }
+type WorkspaceTab = { id: string; file?: ChatWorkspaceFile; source?: ChatSourceBrowseEntry }
 export function ChatCsvPreviewProvider({
   sessionId,
   children,
   files = EMPTY_FILES,
   running = false,
-  webSources,
+  sourceEntries,
 }: {
   sessionId: string | undefined
   children: ReactNode
   files?: ChatWorkspaceFile[]
   running?: boolean
-  webSources?: ChatSourceBrowseEntry[]
+  sourceEntries?: ChatSourceBrowseEntry[]
 }) {
   // Keying the state owner guarantees no cross-session file flashes or late reads.
   return (
@@ -139,7 +149,7 @@ export function ChatCsvPreviewProvider({
         children,
         files,
         running,
-        webSources,
+        sourceEntries,
       }}
     />
   )
@@ -149,7 +159,7 @@ function ChatWorkspace({
   children,
   files,
   running,
-  webSources,
+  sourceEntries,
 }: Required<
   Pick<Parameters<typeof ChatCsvPreviewProvider>[0], 'files' | 'running'>
 > &
@@ -207,6 +217,14 @@ function ChatWorkspace({
     setVisible(true)
     setSummaryOpen(false)
   }
+  const openSource = (source: ChatSourceBrowseEntry) => {
+    const id = `source:${source.url}`
+    setTabs((current) => current.some((tab) => tab.id === id)
+      ? current : [...current, { id, source }])
+    setActiveId(id)
+    setVisible(true)
+    setSummaryOpen(false)
+  }
   const closeTab = async (id: string) => {
     const tab = resolvedTabs.find((tab) => tab.id === id)
     if (tab?.file && 'proposals' in tab.file) {
@@ -224,9 +242,9 @@ function ChatWorkspace({
     const index = currentTabs.findIndex((tab) => tab.id === id)
     const remaining = currentTabs.filter((tab) => tab.id !== id)
     setTabs((current) => current.filter((tab) => tab.id !== id))
-    setActiveId((current) => current === id
-      ? remaining[Math.min(index, remaining.length - 1)]?.id ?? null
-      : current)
+    setActiveId((current) =>
+      current === id ? (remaining[Math.min(index, remaining.length - 1)]?.id ?? null) : current
+    )
     if (!remaining.length) hide()
   }
   // Codex zL/chi → PL, rNa and ZMa/QOa: animate the clip width while
@@ -266,32 +284,42 @@ function ChatWorkspace({
   })
   // iAa -> RV/LV: consume observer layout boxes, not transformed DOM rects.
   // The static tab spacer and clip share the same observer measurement.
-  const [layoutObserver] = useState(() => new ResizeObserver((entries) => {
-      const measured: Partial<typeof layout> = {}
-      for (const entry of entries) {
-        const box = Array.isArray(entry.borderBoxSize)
-          ? entry.borderBoxSize[0]
-          : entry.borderBoxSize
-        const width = box ? box.inlineSize : entry.contentRect.width
-        const height = box ? box.blockSize : entry.contentRect.height
-        if (entry.target === headerActionsRef.current) measured.controlsWidth = width
-        else if (entry.target === root.current) {
-          measured.width = width
-          measured.height = height
-          // lNa initializes once, so resizing the window preserves the ratio.
-          if (paneRatio.get() === null && width > 0) {
-            const maximum = Math.max(320, width - 320)
-            const initial = Math.max(320, Math.min(height * 1.6, width - 500), Math.min(640, width - 352))
-            paneRatio.set(maximum === 320 ? 0 : Math.min(1, (initial - 320) / (maximum - 320)))
+  const [layoutObserver] = useState(
+    () =>
+      new ResizeObserver((entries) => {
+        const measured: Partial<typeof layout> = {}
+        for (const entry of entries) {
+          const box = Array.isArray(entry.borderBoxSize)
+            ? entry.borderBoxSize[0]
+            : entry.borderBoxSize
+          const width = box ? box.inlineSize : entry.contentRect.width
+          const height = box ? box.blockSize : entry.contentRect.height
+          if (entry.target === headerActionsRef.current) measured.controlsWidth = width
+          else if (entry.target === root.current) {
+            measured.width = width
+            measured.height = height
+            // lNa initializes once, so resizing the window preserves the ratio.
+            if (paneRatio.get() === null && width > 0) {
+              const maximum = Math.max(320, width - 320)
+              const initial = Math.max(
+                320,
+                Math.min(height * 1.6, width - 500),
+                Math.min(640, width - 352)
+              )
+              paneRatio.set(maximum === 320 ? 0 : Math.min(1, (initial - 320) / (maximum - 320)))
+            }
           }
         }
-      }
-      setLayout((current) => {
-        const next = { ...current, ...measured }
-        return current.width === next.width && current.height === next.height && current.controlsWidth === next.controlsWidth
-          ? current : next
+        setLayout((current) => {
+          const next = { ...current, ...measured }
+          return current.width === next.width &&
+            current.height === next.height &&
+            current.controlsWidth === next.controlsWidth
+            ? current
+            : next
+        })
       })
-    }))
+  )
   // RV/rQi/iQi: observation belongs to the actual node's attach/detach cycle.
   // A replaced node must not keep using an effect's captured predecessor.
   const attachWorkspace = useCallback((node: HTMLDivElement | null) => {
@@ -437,17 +465,32 @@ function ChatWorkspace({
           }
         >
           {sourceRows(3)}
-          {!!webSources?.length && (
+          {!!sourceEntries?.length && (
+            <>
+              {sourceEntries
+                .filter((entry) => entry.kind)
+                .slice(0, 3)
+                .map((entry) => entry.kind === 'memory' ? (
+                  <MemorySourceLink key={entry.url} id={entry.referenceId!} note={entry.title ?? ''} title={entry.body ? entry.title : undefined} onOpen={(title) => openSource({ ...entry, title })} />
+                ) : (
+                  <ConversationSourceLink key={entry.url} sessionId={entry.referenceId!} onOpen={(title) => openSource({ ...entry, title })} />
+                ))}
+              {sourceEntries.some((entry) => !entry.kind) && (
+                <WorkspaceRow icon="link" onClick={showSources}>
+                  Web sources
+                  <span className="cw-row-meta">
+                    {' '}
+                    · {sourceEntries.filter((entry) => !entry.kind).length}
+                  </span>
+                </WorkspaceRow>
+              )}
+            </>
+          )}
+          {(sources.length > 0 || !!sourceEntries?.length) && (
             <WorkspaceRow icon="link" onClick={showSources}>
-              Web sources<span className="cw-row-meta"> · {webSources.length}</span>
+              View all
             </WorkspaceRow>
           )}
-          {!sources.length && !webSources?.length && (
-            <span className="cw-row-meta">No sources yet</span>
-          )}
-          <WorkspaceRow icon="link" onClick={showSources}>
-            View all
-          </WorkspaceRow>
         </WorkspaceSection>
       </div>
     </VestrySelectionMenuShell>
@@ -467,8 +510,11 @@ function ChatWorkspace({
   )
   const tabStrip = (visible || paneMounted) && (
     <WorkspaceFileTabs
-      tabs={resolvedTabs.map((tab) => ({ id: tab.id, title: tab.file?.name ?? 'Sources',
-        icon: tab.file ? (isCsvAttachment(tab.file) ? 'spreadsheet' : 'document') : 'link' }))}
+      tabs={resolvedTabs.map((tab) => ({
+        id: tab.id,
+        title: tab.file?.name ?? tab.source?.title ?? 'Sources',
+        icon: tab.file ? (isCsvAttachment(tab.file) ? 'spreadsheet' : 'document') : tab.source?.kind === 'memory' ? 'memory' : 'link',
+      }))}
       activeId={activeId}
       scrollPosition={tabScrollPosition}
       onActivate={setActiveId}
@@ -489,19 +535,6 @@ function ChatWorkspace({
   )
   const panelActions = (
     <div ref={attachHeaderActions} className="cw-chrome cw-panel-actions">
-      <WorkspaceButton
-        icon="bottomPanel"
-        label="File information"
-        color={details ? 'secondary' : 'ghost'}
-        aria-pressed={details}
-        onClick={() => {
-          if (visible) setDetails(!details)
-          else {
-            showSources()
-            setDetails(true)
-          }
-        }}
-      />
       <WorkspaceButton
         className="cw-button-uniform"
         label={visible ? 'Close CSV preview' : 'Open side panel'}
@@ -563,7 +596,7 @@ function ChatWorkspace({
               inert={!visible && !resizing}
               className="cw-chrome cw-panel"
               data-full={full}
-              aria-label={active?.file ? `CSV preview: ${active.file.name}` : 'Sources'}
+              aria-label={active?.file ? `CSV preview: ${active.file.name}` : active?.source ? `Source: ${active.source.title}` : 'Sources'}
             >
               <div className="cw-pane-resize">
                 {((visible && !full) || resizing) && (
@@ -594,10 +627,17 @@ function ChatWorkspace({
                         </div>
                       ))}
                       {active?.file ? (
-                        !('proposals' in active.file) && <FilePreview key={`${active.file.id}:${active.file.sha256}`} file={active.file} />
+                        !('proposals' in active.file) && (
+                          <FilePreview
+                            key={`${active.file.id}:${active.file.sha256}`}
+                            file={active.file}
+                          />
+                        )
                       ) : (
                         <div className="cw-file-content overflow-auto!">
-                          <ChatSourcesBrowsePanel entries={webSources ?? []} files={sources} onOpenFile={open} />
+                          {active?.source
+                            ? <ChatSourceDetail key={active.id} entry={active.source} onOpenSource={openSource} />
+                            : <ChatSourcesBrowsePanel entries={sourceEntries ?? []} files={sources} onOpenFile={open} onOpenSource={openSource} />}
                         </div>
                       )}
                     </div>
@@ -622,13 +662,21 @@ function ChatWorkspace({
                             <>
                               <dt>Path</dt>
                               <dd>{active.file.relativePath}</dd>
-                              {'proposals' in active.file ? <>
-                                <dt>Source</dt><dd>Chat reply</dd>
-                                <dt>Proposals</dt><dd>{active.file.proposals.length}</dd>
-                              </> : <>
-                                <dt>File size</dt><dd>{active.file.byteLength.toLocaleString()} bytes</dd>
-                                <dt>SHA-256</dt><dd>{active.file.sha256}</dd>
-                              </>}
+                              {'proposals' in active.file ? (
+                                <>
+                                  <dt>Source</dt>
+                                  <dd>Chat reply</dd>
+                                  <dt>Proposals</dt>
+                                  <dd>{active.file.proposals.length}</dd>
+                                </>
+                              ) : (
+                                <>
+                                  <dt>File size</dt>
+                                  <dd>{active.file.byteLength.toLocaleString()} bytes</dd>
+                                  <dt>SHA-256</dt>
+                                  <dd>{active.file.sha256}</dd>
+                                </>
+                              )}
                             </>
                           )}
                         </dl>
@@ -763,7 +811,10 @@ function FilePreview({ file }: { file: ChatWorkspaceFile }) {
     try {
       const current = await exportData()
       if (!current) return
-      if (!download) { await copy(current.text); return }
+      if (!download) {
+        await copy(current.text)
+        return
+      }
       const objectUrl = URL.createObjectURL(current.blob)
       const anchor = document.createElement('a')
       anchor.href = objectUrl
@@ -775,12 +826,19 @@ function FilePreview({ file }: { file: ChatWorkspaceFile }) {
     }
   }
   const toggleSource = () => {
-    if (source || !('proposals' in file)) { setSource(!source); return }
-    void exportData().then((current) => {
-      if (!current) return
-      setSourceText(current.text)
-      setSource(true)
-    }).catch((error) => toast.error(error instanceof Error ? error.message : 'Could not read the source.'))
+    if (source || !('proposals' in file)) {
+      setSource(!source)
+      return
+    }
+    void exportData()
+      .then((current) => {
+        if (!current) return
+        setSourceText(current.text)
+        setSource(true)
+      })
+      .catch((error) =>
+        toast.error(error instanceof Error ? error.message : 'Could not read the source.')
+      )
   }
 
   return (
