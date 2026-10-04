@@ -723,18 +723,71 @@ describe('AttributedAnswerRenderer', () => {
   it.each([
     ['Monthly income is [value:v1].', '40,000', 1],
     ['April [HKD 40,000](value:v1), May [HKD 40,000](value:v1).', '40,000', 2],
-    ['Income [HKD 99](value:v1).', '99', 1],
+    ['Income [40000 港元](value:v1).', '40,000', 1],
+    ['Income [40,000](value:v1).', '40,000', 1],
+    ['Income [HKD 99](value:v1).', '40,000', 1],
     ['Income [HKD 99](value:v999).', '99', 1],
     ['Income [HKD 40,000](value:v', '40,000', 1],
-  ])('preserves authored quantities in preview: %s', (markdown, amount, count) => {
+  ])(
+    'uses resolved preview values and preserves unresolved text: %s',
+    (markdown, amount, count) => {
+      const item = (answer as unknown as AttributedAnswer).attribution.evidence[0]
+      const { container } = render(
+        <AttributedAnswerRenderer
+          source={{
+            kind: 'preview',
+            itemId: 'placement',
+            revealOrigin: 'immediate',
+            markdown,
+            liveEvidence: [
+              {
+                model_ref: 'v1',
+                item,
+                handle: {
+                  alias: `e_${'a'.repeat(20)}`,
+                  evidence_id: item.evidence_id,
+                  display_value: item.display_value,
+                },
+              },
+            ],
+          }}
+        />
+      )
+      const text = container.querySelector('article')?.textContent ?? ''
+      expect(text.split(amount).length - 1).toBe(count)
+      expect(text).not.toContain('value:')
+      if (amount === '99') {
+        expect(container.querySelector('[data-evidence-id]')).toBeNull()
+        expect(text).not.toContain('40,000')
+      }
+      for (const value of container.querySelectorAll('[data-evidence-id]')) {
+        expect(value).toHaveAttribute('data-claim-status', 'pending')
+      }
+    }
+  )
+
+  it('can initially open the production evidence inspector for an embedded demo', () => {
+    render(
+      <AttributedAnswerRenderer
+        source={canonicalSource(answer)}
+        initialOpenEvidenceId="ev_run-1_cash"
+      />
+    )
+
+    expect(screen.getByRole('dialog', { name: 'Evidence for Available cash' })).toHaveTextContent(
+      'HKD 40,000'
+    )
+  })
+
+  it('replaces pending reference display with canonical failure status without retaining confidence', () => {
     const item = (answer as unknown as AttributedAnswer).attribution.evidence[0]
-    const { container } = render(
+    const { container, rerender } = render(
       <AttributedAnswerRenderer
         source={{
           kind: 'preview',
-          itemId: 'placement',
+          itemId: 'pending-label',
           revealOrigin: 'immediate',
-          markdown,
+          markdown: 'Income [HKD 99](value:v1).',
           liveEvidence: [
             {
               model_ref: 'v1',
@@ -749,26 +802,28 @@ describe('AttributedAnswerRenderer', () => {
         }}
       />
     )
-    const text = container.querySelector('article')?.textContent ?? ''
-    expect(text.split(amount).length - 1).toBe(count)
-    expect(text).not.toContain('value:')
-    if (amount === '99') {
-      expect(container.querySelector('[data-evidence-id]')).toBeNull()
-      expect(text).not.toContain('40,000')
+    expect(container.querySelector('[data-evidence-id]')).toHaveAttribute(
+      'data-claim-status',
+      'pending'
+    )
+    expect(screen.queryByLabelText('Confidence: 100%')).not.toBeInTheDocument()
+
+    const flagged = structuredClone(answer)
+    flagged.attribution.assessments[0] = {
+      ...flagged.attribution.assessments[0],
+      status: 'unsupported',
+      confidence: 0,
+      reason_codes: ['VALUE_LABEL_MISMATCH'],
     }
-  })
-
-  it('can initially open the production evidence inspector for an embedded demo', () => {
-    render(
-      <AttributedAnswerRenderer
-        source={canonicalSource(answer)}
-        initialOpenEvidenceId="ev_run-1_cash"
-      />
+    rerender(<AttributedAnswerRenderer source={canonicalSource(flagged)} />)
+    expect(container.querySelector('[data-claim-status="pending"]')).toBeNull()
+    expect(container.querySelector('[data-evidence-id="ev_run-1_cash"]')).toHaveAttribute(
+      'data-claim-status',
+      'unsupported'
     )
-
-    expect(screen.getByRole('dialog', { name: 'Evidence for Available cash' })).toHaveTextContent(
-      'HKD 40,000'
-    )
+    fireEvent.click(screen.getByRole('button', { name: 'Inspect evidence for Available cash' }))
+    expect(screen.getByLabelText('Confidence: 0%')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Confidence: 100%')).not.toBeInTheDocument()
   })
 
   it('renders the typed tree and opens the exact evidence inspector without a markdown pass', () => {

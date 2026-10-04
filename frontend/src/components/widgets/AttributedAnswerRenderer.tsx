@@ -1688,7 +1688,8 @@ export const LiveEvidenceInline = memo(function LiveEvidenceInline({
   const label = evidence.map((item) => evidenceDisplayLabel(item)).join(', ')
   if (kind === 'value' && text !== undefined) {
     const item = evidence[0]
-    if (text !== item.display_value) return <>{text}</>
+    // The resolved reference owns the preview value. Authored-label validation
+    // belongs to the canonical compiler; previews never claim verification.
     return (
       <EvidencePopover
         evidence={[item]}
@@ -1977,7 +1978,7 @@ const previewInlineVisibleText = (
   if (node.type === 'link' && node.url?.toLowerCase().startsWith('value:')) {
     const text = valueAnnotationText(node)
     const item = evidenceByReference.get(node.url.slice(6))?.item
-    return item && text === item.display_value ? evidenceDisplayValue(item) : text
+    return item ? evidenceDisplayValue(item) : text
   }
   if (node.type === 'text') {
     return previewTextVisibleValue(node.value ?? '', evidenceByReference)

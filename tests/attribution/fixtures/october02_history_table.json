@@ -1,0 +1,780 @@
+{
+  "origin": "artifacts/runtime-root-repair-20260928/september30-deepseek/october02-stress-implicit-history-frontier.json",
+  "raw_markdown_excerpt": "| 月份 | 历史(2026-09-29 口径) | 今天重读(2026-10-02) |\n|---|---|---|\n| 2026-07 净现金流 | [+7,370.80 HKD](value:v123) | [+7,370.80 HKD](value:v145) |",
+  "aliases": {
+    "v123": "e_8507b769d363f0138198",
+    "v145": "e_9bb88953248bfd29686a"
+  },
+  "snapshot": {
+    "run_id": "01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236",
+    "handles": [
+      {
+        "alias": "e_f8e181c418b7e2b11ae2",
+        "evidence_id": "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_dcc17626928b2fe61a2b",
+        "display_value": "33,038.00 HKD"
+      },
+      {
+        "alias": "e_f325f435bd51ff5d8fb9",
+        "evidence_id": "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_8f520238bad3461a5192",
+        "display_value": "25,667.20 HKD"
+      },
+      {
+        "alias": "e_8507b769d363f0138198",
+        "evidence_id": "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_0faa69c08284d104d540",
+        "display_value": "7,370.80 HKD"
+      },
+      {
+        "alias": "e_1c57f8d9433cbd2c1279",
+        "evidence_id": "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_08981225fcb35fec5996",
+        "display_value": "33,038.00 HKD"
+      },
+      {
+        "alias": "e_bb1a893d83038ad5c82e",
+        "evidence_id": "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_ebde653f0d79555ef8b0",
+        "display_value": "25,667.20 HKD"
+      },
+      {
+        "alias": "e_9bb88953248bfd29686a",
+        "evidence_id": "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_e49a32f984efd388736f",
+        "display_value": "7,370.80 HKD"
+      }
+    ],
+    "sources": [
+      {
+        "uri": null,
+        "title": "quant_get_cashflow",
+        "metadata": {
+          "tool_name": "quant_get_cashflow",
+          "origin_run_id": "01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236",
+          "origin_call_id": "call_00_MxXhJzDk8c3INBeYa3Ky9737",
+          "canonicalization_version": "tool-result-json-v1"
+        },
+        "source_id": "src_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_82ccc2f2da16ecc8d0f3",
+        "captured_at": null,
+        "source_kind": "quant",
+        "content_hash": "a9591c7c5dd92144775387ef764dd5fb8ebd916f63fcc0d14cc9cb936dad1777",
+        "source_revision": "sha256:a9591c7c5dd92144775387ef764dd5fb8ebd916f63fcc0d14cc9cb936dad1777"
+      },
+      {
+        "uri": null,
+        "title": "quant_get_cashflow",
+        "metadata": {
+          "tool_name": "quant_get_cashflow",
+          "origin_run_id": "01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236",
+          "origin_call_id": "call_00_MxXhJzDk8c3INBeYa3Ky9737",
+          "canonicalization_version": "tool-result-json-v1"
+        },
+        "source_id": "src_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_e548262566171923befa",
+        "captured_at": null,
+        "source_kind": "calc",
+        "content_hash": "a9591c7c5dd92144775387ef764dd5fb8ebd916f63fcc0d14cc9cb936dad1777",
+        "source_revision": "sha256:a9591c7c5dd92144775387ef764dd5fb8ebd916f63fcc0d14cc9cb936dad1777"
+      },
+      {
+        "uri": null,
+        "title": "quant_get_cashflow",
+        "metadata": {
+          "tool_name": "quant_get_cashflow",
+          "origin_run_id": "01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236",
+          "origin_call_id": "call_01_kMyHoPaMJ1En7kBiwvNI9512",
+          "canonicalization_version": "tool-result-json-v1"
+        },
+        "source_id": "src_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_ba800fa37187a31f3e9e",
+        "captured_at": null,
+        "source_kind": "quant",
+        "content_hash": "b147129f82faec51fa883701467bc8c1cc78e2799a078fbd3385ac27a948013b",
+        "source_revision": "sha256:b147129f82faec51fa883701467bc8c1cc78e2799a078fbd3385ac27a948013b"
+      },
+      {
+        "uri": null,
+        "title": "quant_get_cashflow",
+        "metadata": {
+          "tool_name": "quant_get_cashflow",
+          "origin_run_id": "01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236",
+          "origin_call_id": "call_01_kMyHoPaMJ1En7kBiwvNI9512",
+          "canonicalization_version": "tool-result-json-v1"
+        },
+        "source_id": "src_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_7027d2df51114e53577d",
+        "captured_at": null,
+        "source_kind": "calc",
+        "content_hash": "b147129f82faec51fa883701467bc8c1cc78e2799a078fbd3385ac27a948013b",
+        "source_revision": "sha256:b147129f82faec51fa883701467bc8c1cc78e2799a078fbd3385ac27a948013b"
+      }
+    ],
+    "evidence": [
+      {
+        "kind": "fact",
+        "label": "Monthly Income: 2026-07",
+        "source": "quant",
+        "literal": null,
+        "locator": "cash_flow.3.income",
+        "metadata": {
+          "group": "monthly_cash_flow",
+          "scope": "user_financial",
+          "period": "2026-07",
+          "ledger_id": "49af0644-7b51-4e25-bb28-755d6d9c93c6",
+          "is_partial": "false",
+          "raw_fields": [
+            "2026-07"
+          ],
+          "scope_kind": "financial_query",
+          "metric_type": "monthly_income",
+          "api_endpoint": "ledger_sql/get_monthly_cashflow",
+          "category_view": null,
+          "scope_payload": {
+            "as_of": "2026-10-02",
+            "end_date": "2026-10-02",
+            "timezone": "Asia/Hong_Kong",
+            "arguments": {
+              "mode": "trailing_months",
+              "as_of": "2026-10-02",
+              "months": 6
+            },
+            "ledger_id": "49af0644-7b51-4e25-bb28-755d6d9c93c6",
+            "tool_name": "quant_get_cashflow",
+            "start_date": "2026-05-01",
+            "entity_scope": "ledger:49af0644-7b51-4e25-bb28-755d6d9c93c6",
+            "category_range": null,
+            "exclude_from_ei": null,
+            "reporting_currency": "HKD"
+          },
+          "exclude_from_ei": null,
+          "confidence_basis": "source_value_match",
+          "scope_fingerprint": "ad63c6bc48011d53d60461feac65d62dd8280e187a8b1423527bbabc30afd0d1",
+          "source_content_hash": "a9591c7c5dd92144775387ef764dd5fb8ebd916f63fcc0d14cc9cb936dad1777",
+          "source_canonicalization_version": "tool-result-json-v1"
+        },
+        "quantity": {
+          "measure": "cash_flow_amount",
+          "currency": "HKD",
+          "per_unit": null,
+          "dimension": "currency",
+          "aggregation": "sum",
+          "scenario_id": null,
+          "entity_scope": "cash_flow_period:2026-07",
+          "semantic_key": {
+            "entity_id": "cash_flow_period:2026-07",
+            "metric_id": "monthly_income",
+            "period_id": "2026-07",
+            "aggregation": "sum",
+            "scenario_id": null,
+            "canonical_unit": "HKD"
+          },
+          "decimal_value": "33038.0000",
+          "semantic_role": "observation",
+          "canonical_unit": "HKD",
+          "temporal_scope": "2026-07"
+        },
+        "tool_name": "quant_get_cashflow",
+        "confidence": 1.0,
+        "captured_at": null,
+        "evidence_id": "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_dcc17626928b2fe61a2b",
+        "fingerprint": "5379c7f0a2861812983afe50b9a5592f8db17585f288aa45957a0d39aec962ac",
+        "presentation": {
+          "value": "33,038.00 HKD",
+          "amounts": {}
+        },
+        "display_value": "33,038.00 HKD",
+        "origin_run_id": "01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236",
+        "presentations": [
+          {
+            "quantum": "0.01",
+            "operation": "identity",
+            "transform_id": "pt_9cd9000527467ef07d90",
+            "rounding_mode": "ROUND_HALF_UP",
+            "canonical_unit": "HKD",
+            "notation_scale": "1",
+            "display_decimal": "33038.00"
+          }
+        ],
+        "origin_call_id": "call_00_MxXhJzDk8c3INBeYa3Ky9737",
+        "source_revision": "sha256:a9591c7c5dd92144775387ef764dd5fb8ebd916f63fcc0d14cc9cb936dad1777",
+        "source_span_ids": [
+          "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_dcc17626928b2fe61a2b:source-span:1"
+        ],
+        "source_authority": "current_run_live"
+      },
+      {
+        "kind": "fact",
+        "label": "Monthly Expense: 2026-07",
+        "source": "quant",
+        "literal": null,
+        "locator": "cash_flow.3.expense",
+        "metadata": {
+          "group": "monthly_cash_flow",
+          "scope": "user_financial",
+          "period": "2026-07",
+          "ledger_id": "49af0644-7b51-4e25-bb28-755d6d9c93c6",
+          "is_partial": "false",
+          "raw_fields": [
+            "2026-07"
+          ],
+          "scope_kind": "financial_query",
+          "metric_type": "monthly_expense",
+          "api_endpoint": "ledger_sql/get_monthly_cashflow",
+          "category_view": null,
+          "scope_payload": {
+            "as_of": "2026-10-02",
+            "end_date": "2026-10-02",
+            "timezone": "Asia/Hong_Kong",
+            "arguments": {
+              "mode": "trailing_months",
+              "as_of": "2026-10-02",
+              "months": 6
+            },
+            "ledger_id": "49af0644-7b51-4e25-bb28-755d6d9c93c6",
+            "tool_name": "quant_get_cashflow",
+            "start_date": "2026-05-01",
+            "entity_scope": "ledger:49af0644-7b51-4e25-bb28-755d6d9c93c6",
+            "category_range": null,
+            "exclude_from_ei": null,
+            "reporting_currency": "HKD"
+          },
+          "exclude_from_ei": null,
+          "confidence_basis": "source_value_match",
+          "scope_fingerprint": "ad63c6bc48011d53d60461feac65d62dd8280e187a8b1423527bbabc30afd0d1",
+          "source_content_hash": "a9591c7c5dd92144775387ef764dd5fb8ebd916f63fcc0d14cc9cb936dad1777",
+          "source_canonicalization_version": "tool-result-json-v1"
+        },
+        "quantity": {
+          "measure": "cash_flow_amount",
+          "currency": "HKD",
+          "per_unit": null,
+          "dimension": "currency",
+          "aggregation": "sum",
+          "scenario_id": null,
+          "entity_scope": "cash_flow_period:2026-07",
+          "semantic_key": {
+            "entity_id": "cash_flow_period:2026-07",
+            "metric_id": "monthly_expense",
+            "period_id": "2026-07",
+            "aggregation": "sum",
+            "scenario_id": null,
+            "canonical_unit": "HKD"
+          },
+          "decimal_value": "25667.20394944955900",
+          "semantic_role": "observation",
+          "canonical_unit": "HKD",
+          "temporal_scope": "2026-07"
+        },
+        "tool_name": "quant_get_cashflow",
+        "confidence": 1.0,
+        "captured_at": null,
+        "evidence_id": "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_8f520238bad3461a5192",
+        "fingerprint": "5fb509f78d98b9e1f4b74ab6aa3b3d4bfbe2a5cc1eb008cb268db5ae5d251173",
+        "presentation": {
+          "value": "25,667.20 HKD",
+          "amounts": {}
+        },
+        "display_value": "25,667.20 HKD",
+        "origin_run_id": "01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236",
+        "presentations": [
+          {
+            "quantum": "0.01",
+            "operation": "quantize",
+            "transform_id": "pt_70fd2dfc48d0aa789e68",
+            "rounding_mode": "ROUND_HALF_UP",
+            "canonical_unit": "HKD",
+            "notation_scale": "1",
+            "display_decimal": "25667.20"
+          },
+          {
+            "quantum": "1",
+            "operation": "quantize",
+            "transform_id": "pt_bb679f7dc44026171ebb",
+            "rounding_mode": "ROUND_HALF_UP",
+            "canonical_unit": "HKD",
+            "notation_scale": "1",
+            "display_decimal": "25667"
+          }
+        ],
+        "origin_call_id": "call_00_MxXhJzDk8c3INBeYa3Ky9737",
+        "source_revision": "sha256:a9591c7c5dd92144775387ef764dd5fb8ebd916f63fcc0d14cc9cb936dad1777",
+        "source_span_ids": [
+          "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_8f520238bad3461a5192:source-span:1"
+        ],
+        "source_authority": "current_run_live"
+      },
+      {
+        "kind": "calculation",
+        "label": "Monthly Net Cash Flow: 2026-07",
+        "source": "calc",
+        "literal": null,
+        "locator": "cash_flow.3.net",
+        "metadata": {
+          "group": "monthly_cash_flow",
+          "scope": "derived",
+          "period": "2026-07",
+          "ledger_id": "49af0644-7b51-4e25-bb28-755d6d9c93c6",
+          "is_partial": "false",
+          "raw_fields": [
+            "2026-07"
+          ],
+          "scope_kind": "financial_query",
+          "metric_type": "monthly_net_cash_flow",
+          "api_endpoint": "ledger_sql/get_monthly_cashflow",
+          "category_view": null,
+          "scope_payload": {
+            "as_of": "2026-10-02",
+            "end_date": "2026-10-02",
+            "timezone": "Asia/Hong_Kong",
+            "arguments": {
+              "mode": "trailing_months",
+              "as_of": "2026-10-02",
+              "months": 6
+            },
+            "ledger_id": "49af0644-7b51-4e25-bb28-755d6d9c93c6",
+            "tool_name": "quant_get_cashflow",
+            "start_date": "2026-05-01",
+            "entity_scope": "ledger:49af0644-7b51-4e25-bb28-755d6d9c93c6",
+            "category_range": null,
+            "exclude_from_ei": null,
+            "reporting_currency": "HKD"
+          },
+          "exclude_from_ei": null,
+          "confidence_basis": "source_value_match",
+          "scope_fingerprint": "ad63c6bc48011d53d60461feac65d62dd8280e187a8b1423527bbabc30afd0d1",
+          "source_content_hash": "a9591c7c5dd92144775387ef764dd5fb8ebd916f63fcc0d14cc9cb936dad1777",
+          "source_canonicalization_version": "tool-result-json-v1"
+        },
+        "quantity": {
+          "measure": "cash_flow_amount",
+          "currency": "HKD",
+          "per_unit": null,
+          "dimension": "currency",
+          "aggregation": "sum",
+          "scenario_id": null,
+          "entity_scope": "cash_flow_period:2026-07",
+          "semantic_key": {
+            "entity_id": "cash_flow_period:2026-07",
+            "metric_id": "monthly_net_cash_flow",
+            "period_id": "2026-07",
+            "aggregation": "sum",
+            "scenario_id": null,
+            "canonical_unit": "HKD"
+          },
+          "decimal_value": "7370.79605055044100",
+          "semantic_role": "observation",
+          "canonical_unit": "HKD",
+          "temporal_scope": "2026-07"
+        },
+        "tool_name": "quant_get_cashflow",
+        "confidence": 1.0,
+        "captured_at": null,
+        "evidence_id": "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_0faa69c08284d104d540",
+        "fingerprint": "a8c301448a120d67f02e23bf8f7710e434f31589fa8e8ffb2be1fa700444c324",
+        "presentation": {
+          "value": "7,370.80 HKD",
+          "amounts": {}
+        },
+        "display_value": "7,370.80 HKD",
+        "origin_run_id": "01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236",
+        "presentations": [
+          {
+            "quantum": "0.01",
+            "operation": "quantize",
+            "transform_id": "pt_5ba53f7afd890c1c1acf",
+            "rounding_mode": "ROUND_HALF_UP",
+            "canonical_unit": "HKD",
+            "notation_scale": "1",
+            "display_decimal": "7370.80"
+          },
+          {
+            "quantum": "1",
+            "operation": "quantize",
+            "transform_id": "pt_b3e7bf5f85ac82fcc499",
+            "rounding_mode": "ROUND_HALF_UP",
+            "canonical_unit": "HKD",
+            "notation_scale": "1",
+            "display_decimal": "7371"
+          }
+        ],
+        "origin_call_id": "call_00_MxXhJzDk8c3INBeYa3Ky9737",
+        "source_revision": "sha256:a9591c7c5dd92144775387ef764dd5fb8ebd916f63fcc0d14cc9cb936dad1777",
+        "source_span_ids": [
+          "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_0faa69c08284d104d540:source-span:1"
+        ],
+        "source_authority": "current_run_derivation"
+      },
+      {
+        "kind": "fact",
+        "label": "Monthly Income: 2026-07",
+        "source": "quant",
+        "literal": null,
+        "locator": "cash_flow.2.income",
+        "metadata": {
+          "group": "monthly_cash_flow",
+          "scope": "user_financial",
+          "period": "2026-07",
+          "ledger_id": "49af0644-7b51-4e25-bb28-755d6d9c93c6",
+          "is_partial": "false",
+          "raw_fields": [
+            "2026-07"
+          ],
+          "scope_kind": "financial_query",
+          "metric_type": "monthly_income",
+          "api_endpoint": "ledger_sql/get_monthly_cashflow",
+          "category_view": null,
+          "scope_payload": {
+            "as_of": "2026-10-02",
+            "end_date": "2026-09-30",
+            "timezone": "Asia/Hong_Kong",
+            "arguments": {
+              "mode": "complete_months",
+              "as_of": "2026-10-02",
+              "months": 6
+            },
+            "ledger_id": "49af0644-7b51-4e25-bb28-755d6d9c93c6",
+            "tool_name": "quant_get_cashflow",
+            "start_date": "2026-04-01",
+            "entity_scope": "ledger:49af0644-7b51-4e25-bb28-755d6d9c93c6",
+            "category_range": null,
+            "exclude_from_ei": null,
+            "reporting_currency": "HKD"
+          },
+          "exclude_from_ei": null,
+          "confidence_basis": "source_value_match",
+          "scope_fingerprint": "b5978832049431508acd5bf2c94f3ca41aca9f9fd2c07cc4052ca3cf05ea56f6",
+          "source_content_hash": "b147129f82faec51fa883701467bc8c1cc78e2799a078fbd3385ac27a948013b",
+          "source_canonicalization_version": "tool-result-json-v1"
+        },
+        "quantity": {
+          "measure": "cash_flow_amount",
+          "currency": "HKD",
+          "per_unit": null,
+          "dimension": "currency",
+          "aggregation": "sum",
+          "scenario_id": null,
+          "entity_scope": "cash_flow_period:2026-07",
+          "semantic_key": {
+            "entity_id": "cash_flow_period:2026-07",
+            "metric_id": "monthly_income",
+            "period_id": "2026-07",
+            "aggregation": "sum",
+            "scenario_id": null,
+            "canonical_unit": "HKD"
+          },
+          "decimal_value": "33038.0000",
+          "semantic_role": "observation",
+          "canonical_unit": "HKD",
+          "temporal_scope": "2026-07"
+        },
+        "tool_name": "quant_get_cashflow",
+        "confidence": 1.0,
+        "captured_at": null,
+        "evidence_id": "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_08981225fcb35fec5996",
+        "fingerprint": "6766c871405c404bb02c045e92db59c85de9648f9c53b5aab61e9fd7466eb410",
+        "presentation": {
+          "value": "33,038.00 HKD",
+          "amounts": {}
+        },
+        "display_value": "33,038.00 HKD",
+        "origin_run_id": "01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236",
+        "presentations": [
+          {
+            "quantum": "0.01",
+            "operation": "identity",
+            "transform_id": "pt_9cd9000527467ef07d90",
+            "rounding_mode": "ROUND_HALF_UP",
+            "canonical_unit": "HKD",
+            "notation_scale": "1",
+            "display_decimal": "33038.00"
+          }
+        ],
+        "origin_call_id": "call_01_kMyHoPaMJ1En7kBiwvNI9512",
+        "source_revision": "sha256:b147129f82faec51fa883701467bc8c1cc78e2799a078fbd3385ac27a948013b",
+        "source_span_ids": [
+          "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_08981225fcb35fec5996:source-span:1"
+        ],
+        "source_authority": "current_run_live"
+      },
+      {
+        "kind": "fact",
+        "label": "Monthly Expense: 2026-07",
+        "source": "quant",
+        "literal": null,
+        "locator": "cash_flow.2.expense",
+        "metadata": {
+          "group": "monthly_cash_flow",
+          "scope": "user_financial",
+          "period": "2026-07",
+          "ledger_id": "49af0644-7b51-4e25-bb28-755d6d9c93c6",
+          "is_partial": "false",
+          "raw_fields": [
+            "2026-07"
+          ],
+          "scope_kind": "financial_query",
+          "metric_type": "monthly_expense",
+          "api_endpoint": "ledger_sql/get_monthly_cashflow",
+          "category_view": null,
+          "scope_payload": {
+            "as_of": "2026-10-02",
+            "end_date": "2026-09-30",
+            "timezone": "Asia/Hong_Kong",
+            "arguments": {
+              "mode": "complete_months",
+              "as_of": "2026-10-02",
+              "months": 6
+            },
+            "ledger_id": "49af0644-7b51-4e25-bb28-755d6d9c93c6",
+            "tool_name": "quant_get_cashflow",
+            "start_date": "2026-04-01",
+            "entity_scope": "ledger:49af0644-7b51-4e25-bb28-755d6d9c93c6",
+            "category_range": null,
+            "exclude_from_ei": null,
+            "reporting_currency": "HKD"
+          },
+          "exclude_from_ei": null,
+          "confidence_basis": "source_value_match",
+          "scope_fingerprint": "b5978832049431508acd5bf2c94f3ca41aca9f9fd2c07cc4052ca3cf05ea56f6",
+          "source_content_hash": "b147129f82faec51fa883701467bc8c1cc78e2799a078fbd3385ac27a948013b",
+          "source_canonicalization_version": "tool-result-json-v1"
+        },
+        "quantity": {
+          "measure": "cash_flow_amount",
+          "currency": "HKD",
+          "per_unit": null,
+          "dimension": "currency",
+          "aggregation": "sum",
+          "scenario_id": null,
+          "entity_scope": "cash_flow_period:2026-07",
+          "semantic_key": {
+            "entity_id": "cash_flow_period:2026-07",
+            "metric_id": "monthly_expense",
+            "period_id": "2026-07",
+            "aggregation": "sum",
+            "scenario_id": null,
+            "canonical_unit": "HKD"
+          },
+          "decimal_value": "25667.20394944955900",
+          "semantic_role": "observation",
+          "canonical_unit": "HKD",
+          "temporal_scope": "2026-07"
+        },
+        "tool_name": "quant_get_cashflow",
+        "confidence": 1.0,
+        "captured_at": null,
+        "evidence_id": "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_ebde653f0d79555ef8b0",
+        "fingerprint": "63b80dae7185c91ec03f0feabebff8b89de7fdb5c31ba5f2fa94b5165d9fe3df",
+        "presentation": {
+          "value": "25,667.20 HKD",
+          "amounts": {}
+        },
+        "display_value": "25,667.20 HKD",
+        "origin_run_id": "01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236",
+        "presentations": [
+          {
+            "quantum": "0.01",
+            "operation": "quantize",
+            "transform_id": "pt_70fd2dfc48d0aa789e68",
+            "rounding_mode": "ROUND_HALF_UP",
+            "canonical_unit": "HKD",
+            "notation_scale": "1",
+            "display_decimal": "25667.20"
+          },
+          {
+            "quantum": "1",
+            "operation": "quantize",
+            "transform_id": "pt_bb679f7dc44026171ebb",
+            "rounding_mode": "ROUND_HALF_UP",
+            "canonical_unit": "HKD",
+            "notation_scale": "1",
+            "display_decimal": "25667"
+          }
+        ],
+        "origin_call_id": "call_01_kMyHoPaMJ1En7kBiwvNI9512",
+        "source_revision": "sha256:b147129f82faec51fa883701467bc8c1cc78e2799a078fbd3385ac27a948013b",
+        "source_span_ids": [
+          "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_ebde653f0d79555ef8b0:source-span:1"
+        ],
+        "source_authority": "current_run_live"
+      },
+      {
+        "kind": "calculation",
+        "label": "Monthly Net Cash Flow: 2026-07",
+        "source": "calc",
+        "literal": null,
+        "locator": "cash_flow.2.net",
+        "metadata": {
+          "group": "monthly_cash_flow",
+          "scope": "derived",
+          "period": "2026-07",
+          "ledger_id": "49af0644-7b51-4e25-bb28-755d6d9c93c6",
+          "is_partial": "false",
+          "raw_fields": [
+            "2026-07"
+          ],
+          "scope_kind": "financial_query",
+          "metric_type": "monthly_net_cash_flow",
+          "api_endpoint": "ledger_sql/get_monthly_cashflow",
+          "category_view": null,
+          "scope_payload": {
+            "as_of": "2026-10-02",
+            "end_date": "2026-09-30",
+            "timezone": "Asia/Hong_Kong",
+            "arguments": {
+              "mode": "complete_months",
+              "as_of": "2026-10-02",
+              "months": 6
+            },
+            "ledger_id": "49af0644-7b51-4e25-bb28-755d6d9c93c6",
+            "tool_name": "quant_get_cashflow",
+            "start_date": "2026-04-01",
+            "entity_scope": "ledger:49af0644-7b51-4e25-bb28-755d6d9c93c6",
+            "category_range": null,
+            "exclude_from_ei": null,
+            "reporting_currency": "HKD"
+          },
+          "exclude_from_ei": null,
+          "confidence_basis": "source_value_match",
+          "scope_fingerprint": "b5978832049431508acd5bf2c94f3ca41aca9f9fd2c07cc4052ca3cf05ea56f6",
+          "source_content_hash": "b147129f82faec51fa883701467bc8c1cc78e2799a078fbd3385ac27a948013b",
+          "source_canonicalization_version": "tool-result-json-v1"
+        },
+        "quantity": {
+          "measure": "cash_flow_amount",
+          "currency": "HKD",
+          "per_unit": null,
+          "dimension": "currency",
+          "aggregation": "sum",
+          "scenario_id": null,
+          "entity_scope": "cash_flow_period:2026-07",
+          "semantic_key": {
+            "entity_id": "cash_flow_period:2026-07",
+            "metric_id": "monthly_net_cash_flow",
+            "period_id": "2026-07",
+            "aggregation": "sum",
+            "scenario_id": null,
+            "canonical_unit": "HKD"
+          },
+          "decimal_value": "7370.79605055044100",
+          "semantic_role": "observation",
+          "canonical_unit": "HKD",
+          "temporal_scope": "2026-07"
+        },
+        "tool_name": "quant_get_cashflow",
+        "confidence": 1.0,
+        "captured_at": null,
+        "evidence_id": "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_e49a32f984efd388736f",
+        "fingerprint": "76c7ed41428f3cb8855a2eeea3c8ab07fb11c0f0443cc8ec2209f2be2949e06c",
+        "presentation": {
+          "value": "7,370.80 HKD",
+          "amounts": {}
+        },
+        "display_value": "7,370.80 HKD",
+        "origin_run_id": "01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236",
+        "presentations": [
+          {
+            "quantum": "0.01",
+            "operation": "quantize",
+            "transform_id": "pt_5ba53f7afd890c1c1acf",
+            "rounding_mode": "ROUND_HALF_UP",
+            "canonical_unit": "HKD",
+            "notation_scale": "1",
+            "display_decimal": "7370.80"
+          },
+          {
+            "quantum": "1",
+            "operation": "quantize",
+            "transform_id": "pt_b3e7bf5f85ac82fcc499",
+            "rounding_mode": "ROUND_HALF_UP",
+            "canonical_unit": "HKD",
+            "notation_scale": "1",
+            "display_decimal": "7371"
+          }
+        ],
+        "origin_call_id": "call_01_kMyHoPaMJ1En7kBiwvNI9512",
+        "source_revision": "sha256:b147129f82faec51fa883701467bc8c1cc78e2799a078fbd3385ac27a948013b",
+        "source_span_ids": [
+          "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_e49a32f984efd388736f:source-span:1"
+        ],
+        "source_authority": "current_run_derivation"
+      }
+    ],
+    "formulas": [
+      {
+        "kind": "decimal_expression",
+        "precision": 28,
+        "expression": "x0 - x1",
+        "formula_id": "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_0faa69c08284d104d540:formula:a97cf73ffaedcc125cad",
+        "rounding_mode": "ROUND_HALF_EVEN",
+        "evaluator_version": "decimal-expression-v1",
+        "input_evidence_ids": [
+          "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_dcc17626928b2fe61a2b",
+          "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_8f520238bad3461a5192"
+        ],
+        "output_evidence_id": "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_0faa69c08284d104d540"
+      },
+      {
+        "kind": "decimal_expression",
+        "precision": 28,
+        "expression": "x0 - x1",
+        "formula_id": "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_e49a32f984efd388736f:formula:eafb422045a1030e0458",
+        "rounding_mode": "ROUND_HALF_EVEN",
+        "evaluator_version": "decimal-expression-v1",
+        "input_evidence_ids": [
+          "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_08981225fcb35fec5996",
+          "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_ebde653f0d79555ef8b0"
+        ],
+        "output_evidence_id": "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_e49a32f984efd388736f"
+      }
+    ],
+    "session_id": "b5042c1d-4d5f-4d82-b8ff-d8ad2edfdfe5",
+    "evidence_spans": [
+      {
+        "kind": "structured",
+        "locator": "cash_flow.3.income",
+        "span_id": "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_dcc17626928b2fe61a2b:source-span:1",
+        "source_id": "src_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_82ccc2f2da16ecc8d0f3",
+        "record_key": null,
+        "value_hash": "db5d68a73ee23c9c3666fba458ddd699c5ca206fec9568b45d934f536145a0f6",
+        "source_revision": "sha256:a9591c7c5dd92144775387ef764dd5fb8ebd916f63fcc0d14cc9cb936dad1777"
+      },
+      {
+        "kind": "structured",
+        "locator": "cash_flow.3.expense",
+        "span_id": "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_8f520238bad3461a5192:source-span:1",
+        "source_id": "src_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_82ccc2f2da16ecc8d0f3",
+        "record_key": null,
+        "value_hash": "3e4a40dd31d2147ae1998119d84141461e7cf9baf296287b00150e858594aa32",
+        "source_revision": "sha256:a9591c7c5dd92144775387ef764dd5fb8ebd916f63fcc0d14cc9cb936dad1777"
+      },
+      {
+        "kind": "structured",
+        "locator": "cash_flow.3.net",
+        "span_id": "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_0faa69c08284d104d540:source-span:1",
+        "source_id": "src_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_e548262566171923befa",
+        "record_key": null,
+        "value_hash": "efe5d54665f3f128bec25f04a5643039dd70ce078209580ee436fd7efa85f0f8",
+        "source_revision": "sha256:a9591c7c5dd92144775387ef764dd5fb8ebd916f63fcc0d14cc9cb936dad1777"
+      },
+      {
+        "kind": "structured",
+        "locator": "cash_flow.2.income",
+        "span_id": "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_08981225fcb35fec5996:source-span:1",
+        "source_id": "src_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_ba800fa37187a31f3e9e",
+        "record_key": null,
+        "value_hash": "db5d68a73ee23c9c3666fba458ddd699c5ca206fec9568b45d934f536145a0f6",
+        "source_revision": "sha256:b147129f82faec51fa883701467bc8c1cc78e2799a078fbd3385ac27a948013b"
+      },
+      {
+        "kind": "structured",
+        "locator": "cash_flow.2.expense",
+        "span_id": "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_ebde653f0d79555ef8b0:source-span:1",
+        "source_id": "src_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_ba800fa37187a31f3e9e",
+        "record_key": null,
+        "value_hash": "3e4a40dd31d2147ae1998119d84141461e7cf9baf296287b00150e858594aa32",
+        "source_revision": "sha256:b147129f82faec51fa883701467bc8c1cc78e2799a078fbd3385ac27a948013b"
+      },
+      {
+        "kind": "structured",
+        "locator": "cash_flow.2.net",
+        "span_id": "ev_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_e49a32f984efd388736f:source-span:1",
+        "source_id": "src_01a0fc90-1fe2-79cd-bfe5-8c8ffa3d0236_7027d2df51114e53577d",
+        "record_key": null,
+        "value_hash": "efe5d54665f3f128bec25f04a5643039dd70ce078209580ee436fd7efa85f0f8",
+        "source_revision": "sha256:b147129f82faec51fa883701467bc8c1cc78e2799a078fbd3385ac27a948013b"
+      }
+    ]
+  }
+}

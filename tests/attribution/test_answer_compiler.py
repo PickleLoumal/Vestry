@@ -1429,8 +1429,8 @@ def test_headings_table_headers_and_month_axes_are_not_claims() -> None:
     )
 
     assert [claim.claim_text for claim in answer.attribution.claims] == [
-        "HKD 100",
-        "HKD 120",
+        "[section: 1. 月度趋势; column: 支出; row: 4 月] HKD 100",
+        "[section: 1. 月度趋势; column: 支出; row: 5 月] HKD 120",
     ]
     bare_surfaces = [
         issue.message

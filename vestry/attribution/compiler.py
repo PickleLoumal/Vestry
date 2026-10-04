@@ -13,6 +13,7 @@ from typing import Literal
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
 
+from vestry.attribution.anchors import AUTHORING_TOKEN_RE
 from vestry.attribution.anchors import MARKER_RE as _MARKER_RE
 from vestry.attribution.contracts import (
     AnswerBlock,
@@ -55,12 +56,16 @@ from vestry.attribution.contracts import (
     TextInline,
     TextMark,
     ThematicBreakBlock,
+    contextual_claim_text,
+    table_claim_contexts,
 )
 from vestry.attribution.quantity_parser import (
     ParsedVisibleQuantity,
     normalize_visible_unit,
+    parse_adjacent_quantity_unit,
     parse_visible_quantities,
 )
+from vestry.ledger.currencies import is_supported_currency
 
 _CLAIM_BOUNDARY_RE = re.compile(
     # CJK prose normally has no whitespace after sentence punctuation. Latin
@@ -162,6 +167,7 @@ class AnswerAttributor:
             raise AttributionContractError("Answer markdown must not be blank")
         compiler = _MarkdownAttributionCompiler(evidence)
         blocks = compiler.compile_blocks(raw_markdown)
+        compiler.bind_table_contexts(blocks)
         plain_text = _plain_text_for_blocks(blocks, compiler.state.evidence_by_id)
         resolved_document_id = document_id or evidence.run_id
         document = AnswerDocument.create(
@@ -218,6 +224,17 @@ class _MarkdownAttributionCompiler:
                 "Markdown token stream did not close cleanly"
             )
         return tuple(blocks)
+
+    def bind_table_contexts(self, blocks: tuple[AnswerBlock, ...]) -> None:
+        contexts = table_claim_contexts(blocks, self.state.evidence_by_id)
+        spans = {span.span_id: span for span in self.state.spans}
+        for index, claim in enumerate(self.state.claims):
+            context = contexts.get(spans[claim.answer_span_id].start.container_id, ())
+            if not context:
+                continue
+            self.state.claims[index] = claim.model_copy(update={
+                "claim_text": contextual_claim_text(claim.claim_text, context)
+            })
 
     def _parse_sequence(
         self,
@@ -493,9 +510,22 @@ class _MarkdownAttributionCompiler:
             elif token.type == "text":
                 result.extend(self._split_text_markers(token.content, tuple(marks)))
             elif token.type == "code_inline":
-                result.append(
-                    _RawInline(type="text", text=token.content, marks=(*marks, "code"))
-                )
+                if any(
+                    match.group("reference")
+                    or (match.group("kind") or "").lower() in {"value", "cite"}
+                    for match in AUTHORING_TOKEN_RE.finditer(token.content)
+                ):
+                    nested = self._markdown.parseInline(token.content)[0].children or []
+                    inlines = self._parse_inlines(nested)
+                    for inline in inlines:
+                        inline.marks = tuple(dict.fromkeys((*marks, *inline.marks)))
+                    result.extend(inlines)
+                else:
+                    result.append(
+                        _RawInline(
+                            type="text", text=token.content, marks=(*marks, "code")
+                        )
+                    )
             elif token.type == "link_open":
                 close_index = index + 1
                 text_parts: list[str] = []
@@ -551,7 +581,59 @@ class _MarkdownAttributionCompiler:
                     _RawInline(type="text", text=token.content, marks=tuple(marks))
                 )
             index += 1
+        self._bind_adjacent_units(result)
         return result
+
+    def _bind_adjacent_units(self, raw: list[_RawInline]) -> None:
+        for index, item in enumerate(raw[:-1]):
+            if item.type != "evidence" or raw[index + 1].type != "text":
+                continue
+            suffixes: list[_RawInline] = []
+            for following in raw[index + 1:]:
+                if following.type != "text":
+                    break
+                suffixes.append(following)
+            unit, per_unit, end = parse_adjacent_quantity_unit(
+                "".join(suffix.text for suffix in suffixes)
+            )
+            if not end:
+                continue
+            evidence = self.state.evidence_by_id[item.evidence_ids[0]]
+            quantity = evidence.quantity
+            if quantity is None:
+                continue
+            # A percentage may qualify money ("8% HKD spending"). That
+            # currency does not replace its already explicit percent unit.
+            if quantity.dimension == "percentage" and is_supported_currency(unit):
+                continue
+            if (
+                unit is not None
+                and unit != normalize_visible_unit(quantity.canonical_unit)
+            ) or (
+                per_unit is not None
+                and per_unit != normalize_visible_unit(quantity.per_unit)
+            ):
+                item.type = "text"
+                item.evidence_ids = ()
+                item.issue_code = "VALUE_LABEL_MISMATCH"
+                continue
+            # The canonical marker already renders its unit. Consume only that
+            # repeated qualifier, preserving any following authored prose.
+            displayed = parse_visible_quantities(evidence.display_value)
+            if len(displayed) == 1:
+                has_unit = (
+                    unit is None or normalize_visible_unit(displayed[0].unit) == unit
+                )
+                display_tail = evidence.display_value[displayed[0].end:]
+                _, displayed_per_unit, _ = parse_adjacent_quantity_unit(display_tail)
+                if has_unit and (per_unit is None or displayed_per_unit == per_unit):
+                    remaining = end
+                    for suffix in suffixes:
+                        consumed = min(remaining, len(suffix.text))
+                        suffix.text = suffix.text[consumed:]
+                        remaining -= consumed
+                        if not remaining:
+                            break
 
     def _split_text_markers(
         self,

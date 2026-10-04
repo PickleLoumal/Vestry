@@ -39,6 +39,8 @@ from vestry.attribution.contracts import (
     TerminalCitationInline,
     TextInline,
     canonical_attribution_graph_hash,
+    contextual_claim_text,
+    table_claim_contexts,
 )
 from vestry.attribution.formula_semantics import (
     contextual_quantity_signatures,
@@ -210,6 +212,7 @@ def validate_attribution(
     _validate_claim_span_closure(
         claims=claims,
         answer_spans=answer_spans,
+        table_contexts=table_claim_contexts(document.blocks, evidence),
         leaves=leaves,
         issues=issues,
     )
@@ -384,7 +387,9 @@ def _document_index(document, evidence, issues):
     return leaves, mentions, terminal_citations
 
 
-def _validate_claim_span_closure(*, claims, answer_spans, leaves, issues):
+def _validate_claim_span_closure(
+    *, claims, answer_spans, table_contexts, leaves, issues
+):
     ordinals = [claim.ordinal for claim in claims.values()]
     if sorted(ordinals) != list(range(len(ordinals))):
         issues.add(
@@ -406,7 +411,12 @@ def _validate_claim_span_closure(*, claims, answer_spans, leaves, issues):
                 claim_id=claim.claim_id,
                 span_id=span.span_id,
             )
-        elif span.quote != claim.claim_text:
+        elif claim.claim_text not in {
+            span.quote,
+            contextual_claim_text(
+                span.quote, table_contexts.get(span.start.container_id, ())
+            ),
+        }:
             issues.add(
                 "CLAIM_TEXT_MISMATCH",
                 f"Claim {claim.claim_id} text differs from its answer span.",
@@ -1133,7 +1143,7 @@ def _validate_bare_quantities(
         leaves.values(), key=lambda item: (item.container_id, item.ordinal)
     ):
         inline = leaf.inline
-        if not isinstance(inline, TextInline | LinkInline) or "code" in inline.marks:
+        if not isinstance(inline, TextInline | LinkInline):
             continue
         # The compiler has already established the canonical claim spans.
         # Layout labels outside those spans, and heading text owned by the
@@ -1141,6 +1151,10 @@ def _validate_bare_quantities(
         if inline.node_id not in claim_by_leaf or leaf.block_id in heading_block_ids:
             continue
         for quantity in parse_visible_quantities(inline.text):
+            # Formatting cannot hide an explicit financial quantity, while
+            # identifiers and unitless constants inside code remain code.
+            if "code" in inline.marks and quantity.unit is None:
+                continue
             issues.add(
                 "BARE_QUANTITY",
                 (

@@ -885,6 +885,45 @@ const inlineText = (inline: InlineNode, evidenceIndex: Map<string, EvidenceItem>
   return ''
 }
 
+const tableClaimContexts = (
+  blocks: AnswerBlock[],
+  evidence: Map<string, EvidenceItem>
+): Map<string, string> => {
+  const contexts = new Map<string, string>()
+  const visible = (inlines: InlineNode[]) =>
+    inlines.map((node) => inlineText(node, evidence)).join('').trim()
+  const visit = (sequence: AnswerBlock[], inheritedHeading = '') => {
+    let heading = inheritedHeading
+    for (const block of sequence) {
+      if (block.type === 'heading') heading = visible(block.inlines)
+      else if (block.type === 'list') for (const item of block.items) visit(item.blocks, heading)
+      else if (block.type === 'blockquote') visit(block.blocks, heading)
+      else if (block.type === 'table') {
+        const headers = block.header.map((cell) => visible(cell.inlines))
+        for (const row of block.rows) {
+          const axes = row.filter((cell) =>
+            !cell.inlines.some((node) => node.type === 'evidence_value'))
+          row.forEach((cell, index) => {
+            const column = headers[index] ?? ''
+            const context = [
+              ...(heading ? [`section: ${heading}`] : []),
+              ...(column ? [`column: ${column}`] : []),
+              ...axes
+                .filter((axis) => axis.cell_id !== cell.cell_id)
+                .map((axis) => visible(axis.inlines))
+                .filter(Boolean)
+                .map((axis) => `row: ${axis}`),
+            ]
+            contexts.set(cell.cell_id, context.length ? `[${context.join('; ')}] ` : '')
+          })
+        }
+      }
+    }
+  }
+  visit(blocks)
+  return contexts
+}
+
 const sliceUtf8 = (value: string, start: number, end: number): string | null => {
   const encoded = new TextEncoder().encode(value)
   if (start > end || end > encoded.length) return null
@@ -1000,6 +1039,7 @@ const validateClosure = (answer: AttributedAnswer, ctx: z.RefinementCtx): void =
     if (!answerSpanIndex.has(claim.answer_span_id))
       issue(ctx, `Claim "${claim.claim_id}" references unknown answer span`)
   }
+  const tableContexts = tableClaimContexts(document.blocks, evidenceIndex)
   for (const span of attribution.answer_spans) {
     if (!claimIndex.has(span.claim_id))
       issue(ctx, `Answer span "${span.span_id}" references unknown claim`)
@@ -1036,7 +1076,8 @@ const validateClosure = (answer: AttributedAnswer, ctx: z.RefinementCtx): void =
     if (rendered.join('') !== span.quote)
       issue(ctx, `Answer span "${span.span_id}" quote differs from the document`)
     const claim = claimIndex.get(span.claim_id)
-    if (claim && claim.claim_text !== span.quote)
+    if (claim && claim.claim_text !== span.quote && claim.claim_text !==
+      `${tableContexts.get(span.start.container_id) ?? ''}${span.quote}`)
       issue(ctx, `Claim "${claim.claim_id}" text differs from its answer span`)
   }
 

@@ -1285,6 +1285,7 @@ class AttributedAnswer(AttributionModel):
             raise ValueError("Terminal citation nodes and citation groups differ")
 
         claim_index = {claim.claim_id: claim for claim in self.attribution.claims}
+        table_contexts = table_claim_contexts(self.document.blocks, evidence_index)
         for span in self.attribution.answer_spans:
             if leaf_to_location.get(span.start.leaf_id) != (
                 span.start.block_id,
@@ -1304,7 +1305,12 @@ class AttributedAnswer(AttributionModel):
                     f"Answer span {span.span_id} quote does not match document"
                 )
             claim = claim_index[span.claim_id]
-            if claim.claim_text != span.quote:
+            if claim.claim_text not in {
+                span.quote,
+                contextual_claim_text(
+                    span.quote, table_contexts.get(span.start.container_id, ())
+                ),
+            }:
                 raise ValueError(
                     f"Claim {claim.claim_id} text differs from its answer span"
                 )
@@ -1397,6 +1403,68 @@ def _inline_text(
     if isinstance(inline, SoftBreakInline | HardBreakInline):
         return "\n"
     return ""
+
+
+def table_claim_contexts(
+    blocks: tuple[AnswerBlock, ...], evidence: dict[str, EvidenceItem]
+) -> dict[str, tuple[tuple[str, str], ...]]:
+    """Resolve table predicates from the canonical document, not Markdown text.
+
+    Context augments claim_text; its value span still points to the exact cell.
+    Existing cell-only claims remain valid without changing persisted hashes.
+    """
+
+    contexts: dict[str, tuple[tuple[str, str], ...]] = {}
+
+    def visible(inlines: tuple[InlineNode, ...]) -> str:
+        return "".join(_inline_text(inline, evidence) for inline in inlines).strip()
+
+    def visit(sequence: tuple[AnswerBlock, ...], heading: str = "") -> None:
+        for block in sequence:
+            if isinstance(block, HeadingBlock):
+                heading = visible(block.inlines)
+            elif isinstance(block, ListBlock):
+                for item in block.items:
+                    visit(item.blocks, heading)
+            elif isinstance(block, BlockquoteBlock):
+                visit(block.blocks, heading)
+            elif isinstance(block, TableBlock):
+                headers = [visible(cell.inlines) for cell in block.header]
+                for row in block.rows:
+                    axes = {
+                        cell.cell_id: visible(cell.inlines)
+                        for cell in row
+                        if not any(
+                            isinstance(inline, EvidenceValueInline)
+                            for inline in cell.inlines
+                        )
+                    }
+                    for index, cell in enumerate(row):
+                        column = headers[index] if index < len(headers) else ""
+                        contexts[cell.cell_id] = tuple(
+                            (role, text)
+                            for role, text in (
+                                ("section", heading),
+                                ("column", column),
+                                *(
+                                    ("row", axis)
+                                    for cell_id, axis in axes.items()
+                                    if cell_id != cell.cell_id
+                                ),
+                            )
+                            if text
+                        )
+
+    visit(blocks)
+    return contexts
+
+
+def contextual_claim_text(quote: str, context: tuple[tuple[str, str], ...]) -> str:
+    """Keep structural qualifiers in the existing semantic-check claim input."""
+
+    if not context:
+        return quote
+    return "[" + "; ".join(f"{role}: {text}" for role, text in context) + "] " + quote
 
 
 def _slice_doc_span(
