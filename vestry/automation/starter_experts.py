@@ -71,7 +71,7 @@ STARTER_EXPERTS: tuple[StarterExpertDefinition, ...] = (
 
 ## Evidence Boundary""",
         cron_expression="0 8 * * *",
-        model_mode="deepseek-v4-flash-vision-exp-effort-high",
+        model_mode="deepseek-flash-effort-high",
         skill_ids=("dream-profile",),
         enabled_tool_names=(
             "dream_profile_commit",

@@ -197,9 +197,9 @@ class Settings(BaseSettings):
         description="IANA billing timezone used by the DeepSeek provider account.",
     )
     deepseek_model: str = Field(
-        default="deepseek-v4-flash-vision-exp",
+        default="deepseek-flash",
         validation_alias=AliasChoices("deepseek_model", "DEEPSEEK_MODEL"),
-        description="Default DeepSeek V4 Flash multimodal model",
+        description="Default DeepSeek V4.1 Flash multimodal model",
     )
     deepseek_reasoning_model: str = Field(
         default="deepseek-v4-pro",
@@ -358,7 +358,7 @@ class Settings(BaseSettings):
         description="Provider for the transaction parsing model slot.",
     )
     transaction_parse_model: str = Field(
-        default="deepseek-v4-flash-vision-exp",
+        default="deepseek-flash",
         validation_alias=AliasChoices(
             "transaction_parse_model", "TRANSACTION_PARSE_MODEL"
         ),

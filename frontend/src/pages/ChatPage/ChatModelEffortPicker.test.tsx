@@ -28,17 +28,19 @@ describe('ChatModelEffortPicker', () => {
 
     render(
       <MemoryRouter>
-        <ChatModelEffortPicker model="glm-5.2-effort-high" onModelChange={onModelChange} />
+        <ChatModelEffortPicker model="deepseek-flash-effort-high" onModelChange={onModelChange} />
       </MemoryRouter>
     )
 
     await user.click(screen.getByRole('button', { name: 'Select model' }))
-    await user.click(screen.getByRole('button', { name: 'ModelGLM 5.2' }))
+    await user.click(screen.getByRole('button', { name: 'ModelDeepSeek V4.1 Flash' }))
 
     const unavailableModel = screen.getByRole('button', {
-      name: 'DeepSeek V4 Flash Vision',
+      name: 'DeepSeek V4.1 Flash',
     })
     expect(unavailableModel).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'GLM 5.2' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Qwen 3.6 27B' })).not.toBeInTheDocument()
     expect(screen.queryByText('No API key')).not.toBeInTheDocument()
 
     await user.click(unavailableModel)

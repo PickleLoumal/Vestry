@@ -29,7 +29,7 @@ type ChatModelEffortPickerProps = {
   onModelChange: (model: string) => void
   /** Match ChatInput: open upward when the composer is docked at the bottom. */
   dropUp?: boolean
-  /** Model catalog (defaults to ChatInput’s GLM / DeepSeek list). */
+  /** Model catalog (defaults to ChatInput’s DeepSeek list). */
   providers?: ChatModelProvider[]
   className?: string
   /** Accessible name for the trigger when using the default pill. */

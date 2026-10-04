@@ -114,7 +114,7 @@ def test_native_memory_composition_uses_canonical_history_and_configuration(tmp_
     _clear_provider_caches()
     from vestry.memories.config import MemoryConfig
     runtime, registry, native = SimpleNamespace(), SimpleNamespace(), SimpleNamespace()
-    config = MemoryConfig(dedicated_tools=True)
+    config = MemoryConfig()
     try:
         with (
             patch("vestry.config.get_settings", return_value=SimpleNamespace(memory_root=str(tmp_path), memories=config)),

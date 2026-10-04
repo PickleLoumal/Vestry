@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-from vestry.orchestrator.tool_contract import ToolRuntimeSpec, ExecutionMode
-
-from tests.support.responses import assistant_message_events
-
 import json
 
 import pytest
 
+from tests.support.responses import assistant_message_events
 from tests.test_model_tool_loop import (
     _FakeResponsesClient,
     _runtime_tool_handler,
@@ -19,6 +16,7 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
     ResponseToolCall,
 )
+from vestry.orchestrator.tool_contract import ExecutionMode, ToolRuntimeSpec
 from vestry.orchestrator.tool_outcome import ToolOutcomeKind
 from vestry.runtime.loop.model_loop import (
     LoopProgressPolicy,
@@ -160,6 +158,156 @@ async def test_repeated_invalid_arguments_use_existing_progress_bound() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("resume_between_states", [False, True])
+async def test_alternating_rejected_constraints_stop_after_revisiting_prior_work(
+    resume_between_states,
+):
+    from vestry.orchestrator.tool_contract import ToolDef
+    from vestry.runtime.loop_state import ResponsesLoopState
+
+    @_runtime_tool_handler
+    async def calculate(_arguments):
+        pytest.fail("Rejected constraints must never execute")
+
+    registry = _tool_snapshot(
+        {"calculate": calculate},
+        tool_defs=(
+            ToolDef(
+                name="calculate",
+                handler=calculate,
+                description_builder="Calculate.",
+                input_schema={
+                    "type": "object",
+                    "properties": {
+                        "amount": {
+                            "type": "integer",
+                            "enum": [1, 2],
+                        }
+                    },
+                    "required": ["amount"],
+                },
+            ),
+        ),
+    )
+    streams = [
+        [
+            ResponseToolCall(
+                call_id=f"call-{index}", tool_name="calculate", arguments=arguments
+            ),
+            ResponseCompleted(response_id=f"attempt-{index}", usage={}),
+        ]
+        for index, arguments in enumerate(
+            [
+                '{"amount":"bad"}',
+                '{"amount":3}',
+                '{"amount":"bad"}',
+                '{"amount":3}',
+            ]
+        )
+    ]
+    client = _FakeResponsesClient(streams=streams)
+    committed = []
+
+    class Restart(Exception):
+        pass
+
+    async def persist(state):
+        committed.append(state)
+        if resume_between_states and len(committed) == 2:
+            raise Restart
+
+    async def consume(**kwargs):
+        return [
+            event
+            async for event in ModelToolLoop(
+                client=client,
+                tool_registry=registry,
+                progress_policy=LoopProgressPolicy(max_repeated_frontiers=3),
+            ).run(model="test", metadata={"run_id": "cycling"}, **kwargs)
+        ]
+
+    with pytest.raises(RuntimeError, match="repeated invalid tool requests"):
+        try:
+            await consume(
+                input=[{"role": "user", "content": "Calculate."}],
+                frontier_checkpoint_sink=persist,
+            )
+        except Restart:
+            state = committed[-1]
+            restored = ResponsesLoopState.model_validate_json(
+                state.loop_state.model_dump_json()
+            )
+            await consume(
+                input=state.next_input,
+                resume_state=restored.to_payload(),
+                previous_response_id=state.previous_response_id,
+                continuation_state=state.continuation_state,
+            )
+    assert len(client.create_calls) == 4
+    assert len(committed[1].loop_state.seen_frontier_fingerprints) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("progress", ["new_result", "accepted_steer"])
+async def test_new_work_or_user_steer_allows_a_legitimate_revisit(progress):
+    from vestry.runtime.loop.models import PendingTurnInput
+
+    executed = []
+
+    @_runtime_tool_handler
+    async def calculate(arguments):
+        executed.append(arguments["value"])
+        return {"result": arguments["value"]}
+
+    values = [1, 2, 1, 3 if progress == "new_result" else 2, 1]
+    streams = [
+        [
+            ResponseToolCall(
+                call_id=f"call-{index}",
+                tool_name="calculate",
+                arguments=json.dumps({"value": value}),
+            ),
+            ResponseCompleted(response_id=f"attempt-{index}", usage={}),
+        ]
+        for index, value in enumerate(values)
+    ]
+    streams.append(
+        [
+            *assistant_message_events("Completed the requested comparison."),
+            ResponseCompleted(response_id="answer", usage={}),
+        ]
+    )
+    client = _FakeResponsesClient(streams=streams)
+
+    async def pending_input_source():
+        if progress == "accepted_steer" and len(executed) == 3:
+            return (
+                PendingTurnInput(
+                    client_user_message_id="repeat-request",
+                    input=(
+                        {"type": "text", "text": "Please repeat the comparison once."},
+                    ),
+                ),
+            )
+        return ()
+
+    events = [
+        event
+        async for event in ModelToolLoop(
+            client=client,
+            tool_registry=_tool_snapshot({"calculate": calculate}),
+            progress_policy=LoopProgressPolicy(max_repeated_frontiers=3),
+        ).run(
+            model="test",
+            input=[{"role": "user", "content": "Compare."}],
+            pending_input_source=pending_input_source,
+        )
+    ]
+    assert executed == values
+    assert sum(isinstance(event, RuntimeCompleted) for event in events) == 1
+
+
+@pytest.mark.asyncio
 async def test_malformed_write_never_reaches_permission_or_business_handler() -> None:
     from unittest.mock import Mock
 
@@ -189,8 +337,10 @@ async def test_malformed_write_never_reaches_permission_or_business_handler() ->
                         permission_class="write",
                         resource_claims=(ResourceClaim("test_record", "*", "write"),),
                     ),
-                runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
-),
+                    runtime=ToolRuntimeSpec(
+                        execution_mode=ExecutionMode.EXTERNAL_WRITE
+                    ),
+                ),
             ),
         ),
         tool_policy_engine=policy,

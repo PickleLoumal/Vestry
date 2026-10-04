@@ -330,11 +330,22 @@ def _allows_web_search(tool_policy: ProviderToolPolicy) -> bool:
 def _validate_function_call_identity(
     item: Mapping[str, Any],
     *,
-    allowed_tool_names: frozenset[str],
+    tool_policy: ProviderToolPolicy,
     usage_recorded: bool = False,
 ) -> tuple[str, str]:
     name = item.get("name")
-    if not isinstance(name, str) or name not in allowed_tool_names:
+    if not isinstance(name, str) or not name.strip():
+        raise _DeepSeekStreamProtocolError(
+            "DeepSeek function call omitted its name",
+            usage_recorded=usage_recorded,
+        )
+    # Ordinary function names are resolved by the shared tool dispatcher, which
+    # returns correctable discovery/admission errors without running a handler.
+    # Explicit none/specific selection still constrains the provider response.
+    if (
+        tool_policy.selection in {"none", "specific"}
+        and name not in tool_policy.allowed_names
+    ):
         raise _DeepSeekStreamProtocolError(
             f"DeepSeek emitted undeclared function call {name!r}",
             usage_recorded=usage_recorded,
@@ -351,12 +362,12 @@ def _validate_function_call_identity(
 def _validate_function_call_item(
     item: Mapping[str, Any],
     *,
-    allowed_tool_names: frozenset[str],
+    tool_policy: ProviderToolPolicy,
     usage_recorded: bool = False,
 ) -> tuple[str, str, str]:
     call_id, name = _validate_function_call_identity(
         item,
-        allowed_tool_names=allowed_tool_names,
+        tool_policy=tool_policy,
         usage_recorded=usage_recorded,
     )
     arguments = item.get("arguments")
@@ -375,7 +386,7 @@ def _validate_function_call_item(
 def _validate_response_function_call(
     item: Mapping[str, Any],
     *,
-    allowed_tool_names: frozenset[str],
+    tool_policy: ProviderToolPolicy,
     usage_recorded: bool,
 ) -> str:
     item_id = item.get("id")
@@ -386,7 +397,7 @@ def _validate_response_function_call(
         )
     call_id, _, _ = _validate_function_call_item(
         item,
-        allowed_tool_names=allowed_tool_names,
+        tool_policy=tool_policy,
         usage_recorded=usage_recorded,
     )
     return call_id
@@ -479,7 +490,7 @@ def _validate_response_function_output(
 ) -> None:
     call_id = _validate_response_function_call(
         item,
-        allowed_tool_names=tool_policy.allowed_names,
+        tool_policy=tool_policy,
         usage_recorded=usage_recorded,
     )
     if call_id in function_call_ids:
@@ -667,7 +678,7 @@ class _DeepSeekStreamAssembler:
         if item_type == "function_call":
             call_id, name = _validate_function_call_identity(
                 item,
-                allowed_tool_names=self.tool_policy.allowed_names,
+                tool_policy=self.tool_policy,
             )
             self._claim_function_identity(item_id, call_id)
             arguments = item.get("arguments")
@@ -785,7 +796,7 @@ class _DeepSeekStreamAssembler:
                 "name": tracked.name,
                 "arguments": tracked.arguments,
             },
-            allowed_tool_names=self.tool_policy.allowed_names,
+            tool_policy=self.tool_policy,
         )
         tracked.emitted = True
         return [
@@ -887,7 +898,7 @@ class _DeepSeekStreamAssembler:
     ) -> list[ResponseStreamEvent]:
         call_id, name, arguments = _validate_function_call_item(
             item,
-            allowed_tool_names=self.tool_policy.allowed_names,
+            tool_policy=self.tool_policy,
         )
         self._claim_function_identity(item_id, call_id)
         tracked = self.tool_items.setdefault(
@@ -1044,7 +1055,7 @@ class _DeepSeekStreamAssembler:
     ) -> list[ResponseStreamEvent]:
         call_id, name, arguments = _validate_function_call_item(
             item,
-            allowed_tool_names=self.tool_policy.allowed_names,
+            tool_policy=self.tool_policy,
             usage_recorded=True,
         )
         self._claim_function_identity(item_id, call_id, usage_recorded=True)

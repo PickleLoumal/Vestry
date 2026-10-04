@@ -300,14 +300,14 @@ describe('AutomationsPage', () => {
       .find((el) => el.getAttribute('aria-expanded') != null && el.textContent?.includes('Model'))
     expect(modelNav).toBeTruthy()
     fireEvent.click(modelNav!)
-    fireEvent.click(await screen.findByRole('button', { name: 'GLM 5.1' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'DeepSeek V4.1 Flash' }))
 
     await waitFor(() => {
       expect(fetch).toHaveBeenCalledWith(
         expect.stringContaining('/automations/00000000-0000-4000-8000-000000000101'),
         expect.objectContaining({
           method: 'PATCH',
-          body: expect.stringContaining('glm-5.1'),
+          body: expect.stringContaining('deepseek-flash-effort-high'),
         })
       )
     })

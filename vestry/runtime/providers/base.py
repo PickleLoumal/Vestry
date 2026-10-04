@@ -128,9 +128,8 @@ class BaseProviderAdapter:
         return self._default_model
 
     def resolve(self, *, provider_model: str | None = None) -> ResolvedProvider:
-        if not self.client.enabled:
-            raise RuntimeError(f"Provider {self.provider.value!r} is disabled")
-
+        # Resolve metadata before an actor scope exists; create() reads that
+        # actor's credentials when the request is actually executed.
         normalized_model = normalize_optional_model(provider_model)
         model = normalized_model or self.default_model
         return ResolvedProvider(

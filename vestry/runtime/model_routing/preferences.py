@@ -78,6 +78,50 @@ class UserModelPreferences:
                 continue
             if not definition.user_configurable:
                 continue
+            # Retire saved provider choices while retaining the actor's enable flag.
+            if provider in {"xai", "gemini", "glm", "qwen"}:
+                from vestry.orchestrator.chat_model_modes import CHAT_MODEL_MODES
+
+                if (
+                    not any(
+                        profile.provider.value == provider
+                        and profile.provider_model == model
+                        for profile in CHAT_MODEL_MODES
+                    )
+                    or definition.default_provider != "deepseek"
+                ):
+                    continue
+                enabled_raw = raw_value.get("enabled")
+                overrides[slot] = SlotOverride(
+                    provider=definition.default_provider,
+                    model=definition.default_model,
+                    mode=definition.default_mode,
+                    enabled=enabled_raw if isinstance(enabled_raw, bool) else None,
+                )
+                continue
+            if provider == "deepseek" and model in {
+                "deepseek-v4-flash",
+                "deepseek-v4-flash-vision-exp",
+            }:
+                from vestry.orchestrator.chat_model_modes import (
+                    resolve_chat_model_mode_strict,
+                )
+
+                raw_value = dict(raw_value)
+                old_mode = raw_value.get("mode")
+                if isinstance(old_mode, str) and old_mode.strip():
+                    profile = resolve_chat_model_mode_strict(old_mode)
+                    if (
+                        profile.provider.value != provider
+                        or profile.provider_model != model
+                    ):
+                        raise ValueError(
+                            "Persisted model mode does not match its provider/model"
+                        )
+                    raw_value["mode"] = (
+                        f"deepseek-flash-effort-{profile.reasoning_effort}"
+                    )
+                model = "deepseek-flash"
             if option_key(provider, model) not in definition.allowed_keys:
                 continue
             if get_option(provider, model) is None:

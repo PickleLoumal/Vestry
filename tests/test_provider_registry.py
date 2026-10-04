@@ -197,13 +197,78 @@ def test_registry_injects_provider_generation_policy() -> None:
     assert qwen.generation_policy.thinking_output_token_floor == 81_920
 
 
-def test_registry_rejects_unknown_and_disabled_providers() -> None:
+def test_registry_rejects_unknown_providers() -> None:
     registry = _registry(xai=_Client("xai", enabled=False))
 
     with pytest.raises(ValueError, match="Unsupported provider"):
         registry.resolve(provider="unsupported")
-    with pytest.raises(RuntimeError, match="Provider 'xai' is disabled"):
-        registry.resolve(provider=ProviderName.XAI)
+
+
+def test_registry_resolves_metadata_before_actor_credentials_are_bound() -> None:
+    client = _Client("xai", enabled=False)
+    resolved = _registry(xai=client).resolve(provider=ProviderName.XAI)
+
+    assert resolved.client is client
+    assert resolved.model == "grok-test"
+    assert resolved.enabled is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("provider", list(ProviderName))
+async def test_resolved_client_rejects_missing_actor_credentials_before_transport(
+    provider: ProviderName,
+) -> None:
+    from vestry.runtime.provider_credentials import provider_credentials_scope
+
+    registry = ProviderRegistry()
+    try:
+        with provider_credentials_scope({}):
+            resolved = registry.resolve(provider=provider)
+            assert resolved.enabled is False
+            with pytest.raises(RuntimeError, match="not configured"):
+                await resolved.client.create(model=resolved.model, input="Test.")
+            assert resolved.client._http is None
+    finally:
+        await registry.close()
+
+
+@pytest.mark.asyncio
+async def test_shared_registry_executes_concurrent_actor_requests_with_their_own_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.infrastructure.clients.deepseek_responses import DeepSeekResponsesClient
+    from vestry.runtime.provider_credentials import provider_credentials_scope
+
+    client = DeepSeekResponsesClient(base_url="https://suggestions.invalid")
+    registry = ProviderRegistry(deepseek_factory=lambda: client)
+    observed = []
+
+    async def stream(**kwargs):
+        await asyncio.sleep(0)
+        observed.append((kwargs["metadata"]["user_id"], kwargs["credential"].api_key))
+        yield None
+
+    monkeypatch.setattr(client, "_stream_turn", stream)
+    with provider_credentials_scope({}):
+        resolved = registry.resolve(provider=ProviderName.DEEPSEEK)
+        assert resolved.enabled is False
+
+        async def execute(actor):
+            with provider_credentials_scope({"deepseek": f"test-key-{actor}"}):
+                await asyncio.sleep(0)
+                events = await resolved.client.create(
+                    model=resolved.model,
+                    input="Test.",
+                    stream=True,
+                    metadata={"user_id": actor},
+                )
+                async for _event in events:
+                    pass
+
+        await asyncio.gather(execute("alice"), execute("bob"))
+        assert resolved.enabled is False
+    assert sorted(observed) == [("alice", "test-key-alice"), ("bob", "test-key-bob")]
+    assert client._http is None
 
 
 def test_registry_uses_default_model_for_blank_override() -> None:

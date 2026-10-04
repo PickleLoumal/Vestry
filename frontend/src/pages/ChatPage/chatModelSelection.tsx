@@ -1,8 +1,7 @@
 import type { ReactNode } from 'react'
+import { LEGACY_DEEPSEEK_MODEL_PREFERENCES } from './chatModelPreferenceMigration'
 
 import deepseekIconUrl from '@/assets/icons/deepseek.svg'
-import qwenIconUrl from '@/assets/icons/qwen.svg'
-import zaiIconUrl from '@/assets/icons/zai.svg'
 
 const BrandIcon = ({ src, size = 16 }: { src: string; size?: number }) => (
   <img
@@ -36,45 +35,19 @@ export type ChatModelProvider = {
   effortModeIds: Partial<Record<ChatReasoningEffort, string>>
 }
 
-const glm52ModeIds: ChatModelProvider['effortModeIds'] = {
-  off: 'glm-5.2-effort-none',
-  high: 'glm-5.2-effort-high',
-  max: 'glm-5.2-effort-max',
-}
-
-const deepseekModeIds = (
-  model: 'deepseek-v4-flash-vision-exp' | 'deepseek-v4-pro'
-): ChatModelProvider['effortModeIds'] => ({
-  low: `${model}-effort-low`,
-  high: `${model}-effort-high`,
-  max: `${model}-effort-max`,
-})
-
-/** Models available to Chat and Automations. */
+/** Models available to Chat, Automations, and side tasks. */
 export const CHAT_MODEL_PROVIDERS: ChatModelProvider[] = [
   {
-    key: 'glm-5.2',
-    provider: 'glm',
-    label: 'GLM 5.2',
-    icon: (s) => <BrandIcon src={zaiIconUrl} size={s} />,
-    providerModel: 'glm-5.2',
-    effortModeIds: glm52ModeIds,
-  },
-  {
-    key: 'glm-5.1',
-    provider: 'glm',
-    label: 'GLM 5.1',
-    icon: (s) => <BrandIcon src={zaiIconUrl} size={s} />,
-    providerModel: 'glm-5.1',
-    effortModeIds: { off: 'glm-5.1', high: 'glm-5.1-thinking' },
-  },
-  {
-    key: 'deepseek-v4-flash-vision-exp',
+    key: 'deepseek-flash',
     provider: 'deepseek',
-    label: 'DeepSeek V4 Flash Vision',
+    label: 'DeepSeek V4.1 Flash',
     icon: (s) => <BrandIcon src={deepseekIconUrl} size={s} />,
-    providerModel: 'deepseek-v4-flash-vision-exp',
-    effortModeIds: deepseekModeIds('deepseek-v4-flash-vision-exp'),
+    providerModel: 'deepseek-flash',
+    effortModeIds: {
+      low: 'deepseek-flash-effort-low',
+      high: 'deepseek-flash-effort-high',
+      max: 'deepseek-flash-effort-max',
+    },
   },
   {
     key: 'deepseek-v4-pro',
@@ -82,43 +55,16 @@ export const CHAT_MODEL_PROVIDERS: ChatModelProvider[] = [
     label: 'DeepSeek V4 Pro',
     icon: (s) => <BrandIcon src={deepseekIconUrl} size={s} />,
     providerModel: 'deepseek-v4-pro',
-    effortModeIds: deepseekModeIds('deepseek-v4-pro'),
-  },
-  {
-    key: 'qwen3.6-27b',
-    provider: 'qwen',
-    label: 'Qwen 3.6 27B',
-    icon: (s) => <BrandIcon src={qwenIconUrl} size={s} />,
-    providerModel: 'Qwen3.6-27B',
     effortModeIds: {
-      off: 'qwen3.6-27b',
-      high: 'qwen3.6-27b-thinking',
+      low: 'deepseek-v4-pro-effort-low',
+      high: 'deepseek-v4-pro-effort-high',
+      max: 'deepseek-v4-pro-effort-max',
     },
   },
 ]
 
-/** Settings / side-task models: Chat profiles plus fast GLM 4.7 variants. */
-export const SETTINGS_MODEL_PROVIDERS: ChatModelProvider[] = [
-  ...CHAT_MODEL_PROVIDERS,
-  {
-    key: 'glm-4.7-flash',
-    provider: 'glm',
-    label: 'GLM 4.7 Flash',
-    icon: (s) => <BrandIcon src={zaiIconUrl} size={s} />,
-    providerModel: 'glm-4.7-flash',
-    effortModeIds: {},
-  },
-  {
-    key: 'glm-4.7-flashx',
-    provider: 'glm',
-    label: 'GLM 4.7 FlashX',
-    icon: (s) => <BrandIcon src={zaiIconUrl} size={s} />,
-    providerModel: 'glm-4.7-flashx',
-    effortModeIds: {},
-  },
-]
-
-export const DEFAULT_CHAT_MODEL_ID = 'glm-5.2-effort-high'
+export const SETTINGS_MODEL_PROVIDERS = CHAT_MODEL_PROVIDERS
+export const DEFAULT_CHAT_MODEL_ID = 'deepseek-flash-effort-high'
 
 function providerByKey(
   key: string,
@@ -157,11 +103,12 @@ function selectionFor(provider: ChatModelProvider, id: string): ModelSelection {
 }
 
 function resolveModel(id: string): ModelSelection {
+  id = LEGACY_DEEPSEEK_MODEL_PREFERENCES[id] ?? id
   const resolved = providerAndEffortForMode(id)
   if (resolved) {
     return selectionFor(resolved.provider, id)
   }
-  const fallback = providerByKey('glm-5.2')
+  const fallback = providerByKey('deepseek-flash')
   return selectionFor(fallback, DEFAULT_CHAT_MODEL_ID)
 }
 
@@ -182,12 +129,12 @@ export function providerForChatModel(
 }
 
 export function chatModelIsThinking(id: string): boolean {
-  const resolved = providerAndEffortForMode(id)
+  const resolved = providerAndEffortForMode(LEGACY_DEEPSEEK_MODEL_PREFERENCES[id] ?? id)
   return resolved?.effort !== null && resolved?.effort !== undefined && resolved.effort !== 'off'
 }
 
 export function chatModelReasoningEffort(id: string): ChatReasoningEffort {
-  return providerAndEffortForMode(id)?.effort ?? 'off'
+  return providerAndEffortForMode(LEGACY_DEEPSEEK_MODEL_PREFERENCES[id] ?? id)?.effort ?? 'off'
 }
 
 export function effortOptionsForProvider(provider: ChatModelProvider): ChatReasoningEffort[] {

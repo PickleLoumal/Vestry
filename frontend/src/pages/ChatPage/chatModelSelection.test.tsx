@@ -1,83 +1,63 @@
 import { describe, expect, it } from 'vitest'
-
 import {
   CHAT_MODEL_PROVIDERS,
+  SETTINGS_MODEL_PROVIDERS,
+  DEFAULT_CHAT_MODEL_ID,
   chatModelIdForEffort,
-  chatModelIsThinking,
   chatModelReasoningEffort,
   effortOptionsForProvider,
   getModelById,
   isAllowedChatModelId,
-  providerForChatModel,
 } from './chatModelSelection'
 
-describe('DeepSeek V4 chat model selection', () => {
-  it('binds the Flash profile directly to the multimodal provider model', () => {
-    const provider = CHAT_MODEL_PROVIDERS.find(
-      (item) => item.key === 'deepseek-v4-flash-vision-exp'
-    )
-    if (!provider) throw new Error('DeepSeek V4 Flash Vision is missing from the chat catalog')
-
-    const modeId = chatModelIdForEffort(provider, 'high')
-    expect(modeId).toBe('deepseek-v4-flash-vision-exp-effort-high')
-    expect(getModelById(modeId)).toEqual({
-      id: modeId,
-      provider: 'deepseek',
-      providerModel: 'deepseek-v4-flash-vision-exp',
-      label: 'DeepSeek V4 Flash Vision',
-    })
+describe('current DeepSeek model catalog', () => {
+  it('offers V4.1 Flash and Pro and binds the real API model id', () => {
+    expect(CHAT_MODEL_PROVIDERS).toHaveLength(2)
+    expect(SETTINGS_MODEL_PROVIDERS).toEqual(CHAT_MODEL_PROVIDERS)
+    const provider = CHAT_MODEL_PROVIDERS[0]
+    expect(provider.providerModel).toBe('deepseek-flash')
+    expect(effortOptionsForProvider(provider)).toEqual(['low', 'high', 'max'])
+    expect(DEFAULT_CHAT_MODEL_ID).toBe('deepseek-flash-effort-high')
+    for (const effort of ['low', 'high', 'max'] as const) {
+      const id = chatModelIdForEffort(provider, effort)
+      expect(isAllowedChatModelId(id)).toBe(true)
+      expect(getModelById(id)).toEqual({
+        id,
+        provider: 'deepseek',
+        providerModel: 'deepseek-flash',
+        label: 'DeepSeek V4.1 Flash',
+      })
+      expect(chatModelReasoningEffort(id)).toBe(effort)
+    }
   })
+  it.each(['deepseek-v4-flash-vision-exp'])(
+    'keeps the effort when displaying a saved %s selection',
+    (model) => {
+      for (const effort of ['low', 'high', 'max']) {
+        const oldId = `${model}-effort-${effort}`
+        expect(isAllowedChatModelId(oldId)).toBe(false)
+        expect(getModelById(oldId).id).toBe(`deepseek-flash-effort-${effort}`)
+        expect(chatModelReasoningEffort(oldId)).toBe(effort)
+      }
+    }
+  )
+  it('rejects removed provider options', () => {
+    for (const id of ['glm-5.2-effort-high', 'qwen3.6-27b-thinking', 'gemini', 'fast']) {
+      expect(isAllowedChatModelId(id)).toBe(false)
+      expect(getModelById(id).id).toBe(DEFAULT_CHAT_MODEL_ID)
+    }
+  })
+})
 
-  it('keeps provider, model, and effort in one canonical profile id', () => {
-    const provider = CHAT_MODEL_PROVIDERS.find((item) => item.key === 'deepseek-v4-pro')
-    if (!provider) throw new Error('DeepSeek V4 Pro is missing from the chat catalog')
-
-    const modeId = chatModelIdForEffort(provider, 'max')
-    expect(modeId).toBe('deepseek-v4-pro-effort-max')
-    expect(isAllowedChatModelId(modeId)).toBe(true)
-    expect(chatModelReasoningEffort(modeId)).toBe('max')
-    expect(providerForChatModel(modeId).key).toBe('deepseek-v4-pro')
-    expect(getModelById(modeId)).toEqual({
-      id: modeId,
+it('keeps the supported Pro model and its effort', () => {
+  for (const effort of ['low', 'high', 'max']) {
+    const id = `deepseek-v4-pro-effort-${effort}`
+    expect(isAllowedChatModelId(id)).toBe(true)
+    expect(getModelById(id)).toEqual({
+      id,
       provider: 'deepseek',
       providerModel: 'deepseek-v4-pro',
       label: 'DeepSeek V4 Pro',
     })
-    const lowModeId = chatModelIdForEffort(provider, 'low')
-    expect(lowModeId).toBe('deepseek-v4-pro-effort-low')
-    expect(chatModelReasoningEffort(lowModeId)).toBe('low')
-    expect(chatModelIsThinking(lowModeId)).toBe(true)
-    expect(effortOptionsForProvider(provider)).toEqual(['low', 'high', 'max'])
-    expect(isAllowedChatModelId('deepseek-v4-pro-effort-none')).toBe(false)
-    expect(isAllowedChatModelId('deepseek-v4-pro-effort-medium')).toBe(false)
-    expect(isAllowedChatModelId('deepseek-v4-pro-effort-xhigh')).toBe(false)
-  })
-})
-
-describe('canonical chat model ids', () => {
-  it('rejects retired GLM aliases instead of translating them at read time', () => {
-    expect(isAllowedChatModelId('glm')).toBe(false)
-    expect(isAllowedChatModelId('glm-thinking')).toBe(false)
-    expect(isAllowedChatModelId('glm-thinking-max')).toBe(false)
-  })
-})
-
-describe('Qwen 3.6 chat model selection', () => {
-  it('exposes the provider-native direct and thinking profiles', () => {
-    const provider = CHAT_MODEL_PROVIDERS.find((item) => item.key === 'qwen3.6-27b')
-    if (!provider) throw new Error('Qwen 3.6 27B is missing from the chat catalog')
-
-    expect(chatModelIdForEffort(provider, 'off')).toBe('qwen3.6-27b')
-    const thinkingMode = chatModelIdForEffort(provider, 'high')
-    expect(thinkingMode).toBe('qwen3.6-27b-thinking')
-    expect(isAllowedChatModelId(thinkingMode)).toBe(true)
-    expect(chatModelReasoningEffort(thinkingMode)).toBe('high')
-    expect(providerForChatModel(thinkingMode).key).toBe('qwen3.6-27b')
-    expect(getModelById(thinkingMode)).toEqual({
-      id: thinkingMode,
-      provider: 'qwen',
-      providerModel: 'Qwen3.6-27B',
-      label: 'Qwen 3.6 27B',
-    })
-  })
+  }
 })

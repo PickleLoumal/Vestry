@@ -105,8 +105,8 @@ def test_cached_qwen_client_resolves_the_current_actor_key() -> None:
         assert client._headers()["Authorization"] == "Bearer user-b-key"
 
 
-@pytest.mark.parametrize("provider", ["deepseek", "glm", "voyage"])
-def test_all_local_providers_accept_actor_byok_scope(provider: str) -> None:
+@pytest.mark.parametrize("provider", ["deepseek", "glm"])
+def test_metered_providers_accept_actor_byok_scope(provider: str) -> None:
     with provider_credentials_scope({provider: "legacy-user-key"}):
         credential = resolve_metered_provider_credential(
             provider,  # type: ignore[arg-type]

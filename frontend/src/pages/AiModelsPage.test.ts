@@ -31,8 +31,8 @@ describe('AI model preference contracts', () => {
   it('rejects a missing mode instead of inventing a runtime profile', () => {
     expect(() =>
       modeIdForSlot({
-        provider: 'qwen',
-        model: 'Qwen3.6-27B',
+        provider: 'deepseek',
+        model: 'deepseek-flash',
         mode: null,
       })
     ).toThrow('missing a matching runtime mode')
@@ -61,15 +61,15 @@ it('shows Quick suggestions as Jev and saves its native binding with no chat mod
     },
     {
       slot: 'csv_import',
-      provider: 'glm',
-      model: 'glm-4.7-flash',
-      mode: 'glm-4.7-flash',
+      provider: 'deepseek',
+      model: 'deepseek-flash',
+      mode: 'deepseek-flash-effort-low',
       enabled: true,
       has_enable_flag: true,
       title: 'CSV import',
       description: 'Import rows',
       group: 'Imports',
-      allowed_keys: ['glm:glm-4.7-flash'],
+      allowed_keys: ['deepseek:deepseek-flash'],
       source: 'catalog',
     },
   ]
@@ -100,9 +100,9 @@ it('shows Quick suggestions as Jev and saves its native binding with no chat mod
           },
           {
             slot: 'csv_import',
-            provider: 'glm',
-            model: 'glm-4.7-flash',
-            mode: 'glm-4.7-flash',
+            provider: 'deepseek',
+            model: 'deepseek-flash',
+            mode: 'deepseek-flash-effort-low',
             enabled: false,
           },
         ],

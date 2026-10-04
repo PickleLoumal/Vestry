@@ -19,6 +19,7 @@ import {
   getModelById,
   isAllowedChatModelId,
 } from './chatModelSelection'
+import { migrateStoredDeepSeekModelPreference } from './chatModelPreferenceMigration'
 import { type ChatPageAction, chatPageActions } from './chatPageReducer'
 import {
   MODEL_STORAGE_KEY,
@@ -195,7 +196,9 @@ export function useChatPageController({
   }, [])
 
   const [modelPreference, setModelPreference] = useState<string>(() => {
-    const stored = getStorageItem(MODEL_STORAGE_KEY)
+    const stored = migrateStoredDeepSeekModelPreference({
+      modelKey: MODEL_STORAGE_KEY, read: getStorageItem, write: setStorageItem,
+    })
     return stored && isAllowedChatModelId(stored) ? stored : DEFAULT_MODEL
   })
   const initialSessionId = useMemo(() => {

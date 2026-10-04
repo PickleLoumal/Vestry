@@ -106,6 +106,17 @@ def test_resolve_deepseek_v4_modes_and_provider_options() -> None:
         resolve_chat_model_mode("deepseek-v4-flash-effort-low")
 
 
+@pytest.mark.parametrize("effort", ("low", "high", "max"))
+def test_deepseek_v41_native_model_keeps_selected_effort(effort: str) -> None:
+    mode = resolve_chat_turn_model("deepseek-flash", effort)
+    assert mode.provider is ProviderName.DEEPSEEK
+    assert mode.provider_model == "deepseek-flash"
+    assert provider_options_for_chat_model_mode(mode.id) == {
+        "thinking": True,
+        "reasoning_effort": effort,
+    }
+
+
 def test_resolve_qwen_modes_and_official_sampling_options() -> None:
     direct = resolve_chat_model_mode("qwen3.6-27b")
     assert direct.provider is ProviderName.QWEN
@@ -312,4 +323,11 @@ def test_automation_write_rejects_malformed_binding_types(
 
 
 def test_unknown_mode_coerces_to_default() -> None:
-    assert coerce_chat_model_mode_id("not-a-mode") == "glm-5.2-effort-high"
+    assert coerce_chat_model_mode_id("not-a-mode") == "deepseek-flash-effort-high"
+
+
+def test_new_automation_uses_deepseek_without_legacy_provider_keys():
+    config = normalize_automation_model_config({})
+    assert config["provider"] == "deepseek"
+    assert config["model"] == "deepseek-flash"
+    assert config["options"]["mode"] == "deepseek-flash-effort-high"
