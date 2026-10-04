@@ -51,6 +51,11 @@ async def test_reset_removes_events_and_deliveries_only_for_target_owner(
         other_owner = "other-reset-test-user"
         for user_id in (owner, other_owner):
             with ledger_owner_scope(user_id):
+                async with memory._connection() as connection:
+                    await connection.execute(
+                        "INSERT INTO memory.chat_suggestions (user_id) VALUES ($1)",
+                        user_id,
+                    )
                 if has_automation:
                     await service.create_automation(
                         user_id=user_id,

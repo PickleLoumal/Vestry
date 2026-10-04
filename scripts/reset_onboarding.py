@@ -605,6 +605,7 @@ async def reset_rag(
                     ),
                     ("public", "chat_hardcut_archive", "user_id"),
                     ("memory", "financial_missions", "user_id"),
+                    ("memory", "chat_suggestions", "user_id"),
                     ("memory", "automations", "user_id"),
                     # Events are retained even when no Automation matches them.
                     ("memory", "automation_events", "user_id"),

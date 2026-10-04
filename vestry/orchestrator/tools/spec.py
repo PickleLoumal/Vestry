@@ -1184,8 +1184,12 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
             "Read monthly income, expense and net cash flow together in one call, "
             "including each month's evidence and the window totals. Use this for "
             "month-by-month comparisons instead of separate income/expense reads. "
+            "Also returns the user's confirmed onboarding monthly income, spending "
+            "and surplus estimates, separately from recorded transactions. "
             "Select mode=complete_months to match the DeepScan window; trailing_months "
             "includes the current month through as_of. "
+            "For an exact interval, supply start_date and end_date together; "
+            "these replace mode/months and preserve partial first and last months. "
             "Use income/expense breakdown tools only when source/category detail is needed."
         ),
         parameters={
@@ -1203,6 +1207,16 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "maximum": 36,
                     "default": 6,
                     "description": "Number of recent calendar months to include (most recent first in series).",
+                },
+                "start_date": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Inclusive interval start, YYYY-MM-DD. Supply with end_date.",
+                },
+                "end_date": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Inclusive interval end, YYYY-MM-DD, no later than as_of.",
                 },
                 "as_of": {
                     "type": "string",
@@ -1521,7 +1535,7 @@ def _custom_tool_def(
                 "goal_definition_read": "4",
                 "goal_health_series_read": "4",
                 "quant_get_balance": "4",
-                "quant_get_cashflow": "6",
+                "quant_get_cashflow": "7",
                 "quant_get_expenses": "8",
                 "quant_get_income": "7",
                 "quant_deep_scan": "8",

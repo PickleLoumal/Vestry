@@ -13,7 +13,12 @@ from vestry.domain.financial_metrics import (
     calculate_burn_statistics,
     calculate_survival_runway,
 )
-from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
+from vestry.ledger.cashflow_windows import (
+    CalendarMonthComparisonWindow,
+    CalendarMonthPeriodState,
+    CashFlowWindow,
+    CashFlowWindowMode,
+)
 from vestry.ledger.transaction_duplicates import (
     ExistingTransaction,
     detect_duplicate_review_groups,
@@ -96,7 +101,7 @@ def test_survival_runway_distinguishes_non_depleting_and_depleted_states() -> No
     assert depleted.state is RunwayState.DEPLETED
 
 
-def test_survival_runway_serializes_as_finite_json_numbers() -> None:
+def test_survival_runway_preserves_decimal_amount_in_json() -> None:
     metric = RunwayMetric(
         months=Decimal("8.5"),
         state=RunwayState.FINITE,
@@ -106,7 +111,7 @@ def test_survival_runway_serializes_as_finite_json_numbers() -> None:
     assert metric.model_dump(mode="json") == {
         "months": 8.5,
         "state": "finite",
-        "monthly_net_burn": 1000.0,
+        "monthly_net_burn": "1000",
     }
 
     with pytest.raises(ValidationError, match="finite JSON number"):

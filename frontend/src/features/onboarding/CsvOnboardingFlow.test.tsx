@@ -20,6 +20,50 @@ function render(element: ReactElement) {
 }
 
 describe('CsvOnboardingFlow', () => {
+  it('counts card debt in net cash but excludes other loans from credit utilization', () => {
+    render(
+      <CsvOnboardingFlow
+        initialSource="manual"
+        initialStep="review"
+        prefill={{
+          reportingCurrency: 'HKD',
+          averageMonthlyIncome: '0',
+          averageMonthlyExpenses: '28000.25',
+          accounts: [
+            {
+              name: 'Everyday',
+              accountType: 'asset',
+              currencyCode: 'HKD',
+              cardNetwork: 'generic',
+              openingBalance: 50000.25,
+            },
+            {
+              name: 'Visa',
+              accountType: 'credit_card',
+              currencyCode: 'HKD',
+              cardNetwork: 'visa',
+              openingBalance: -5000.25,
+              creditCard: { credit_limit: 30000 },
+            },
+            {
+              name: 'Loan',
+              accountType: 'liability',
+              currencyCode: 'HKD',
+              cardNetwork: 'generic',
+              openingBalance: -10000,
+            },
+          ],
+        }}
+      />
+    )
+    expect(screen.getByText('Net cash').nextElementSibling).toHaveTextContent('35,000.00 HKD')
+    expect(screen.getByText('Credit utilization').nextElementSibling).toHaveTextContent('16.7%')
+    expect(screen.getByText('Savings rate').nextElementSibling).toHaveTextContent('—')
+    expect(
+      within(screen.getByRole('region', { name: 'Accounts' })).getByLabelText('-5,000.25 HKD')
+    ).toBeInTheDocument()
+  })
+
   it('lets a saved duplicate-name draft be corrected before checkpointing and completing', async () => {
     const user = userEvent.setup()
     const onCheckpoint = vi.fn().mockResolvedValue(undefined)

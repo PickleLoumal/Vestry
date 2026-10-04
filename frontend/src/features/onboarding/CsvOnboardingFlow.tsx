@@ -1398,17 +1398,24 @@ function buildFinancialReviewMetrics(
   )
   const liabilityBalance = reportingAccounts.reduce(
     (total, account) =>
-      account.accountType === 'liability' ? total + Math.abs(account.balance ?? 0) : total,
+      account.accountType === 'liability' || account.accountType === 'credit_card'
+        ? total + Math.abs(account.balance ?? 0)
+        : total,
     0
   )
-  const creditLimit = reportingAccounts.reduce(
+  const creditCards = reportingAccounts.filter((account) => account.accountType === 'credit_card')
+  const cardBalance = creditCards.reduce(
+    (total, account) => total + Math.abs(account.balance ?? 0),
+    0
+  )
+  const creditLimit = creditCards.reduce(
     (total, account) => total + Math.max(0, account.creditLimit ?? 0),
     0
   )
   const income = parseReviewAmount(values.averageMonthlyIncome)
   const spending = parseReviewAmount(values.averageMonthlyExpenses)
   const surplus = income - spending
-  const utilization = creditLimit > 0 ? liabilityBalance / creditLimit : null
+  const utilization = creditLimit > 0 ? cardBalance / creditLimit : null
 
   return {
     surplus,
@@ -1568,7 +1575,7 @@ export function FinancialProfileCard({
                   'Balance unavailable'
                 ) : (
                   <MoneyParts
-                    amount={Math.abs(account.balance)}
+                    amount={account.balance}
                     currency={account.currencyCode}
                     options={currencyMoneyOptions(account.currencyCode)}
                   />

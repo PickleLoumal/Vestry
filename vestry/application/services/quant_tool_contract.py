@@ -29,7 +29,7 @@ class QuantCashFlowRow(StrictFinancialModel):
 
 
 class QuantCashFlowWindow(StrictFinancialModel):
-    mode: Literal["trailing_months", "complete_months"]
+    mode: Literal["trailing_months", "complete_months", "custom"]
     months: int = Field(ge=1)
     as_of: str
     start_date: str
@@ -68,7 +68,7 @@ class QuantBreakdownFilters(StrictFinancialModel):
     sort_by: Literal["amount", "name"]
     category_match: Literal["exact", "root"]
     category_view: Literal["root", "leaf", "full_path"]
-    exclude_from_ei: bool
+    respect_ei_exclusion: bool
 
 
 class QuantCategoryAmount(StrictFinancialModel):
@@ -250,10 +250,21 @@ class QuantIncomeResult(FinancialToolResultEnvelope):
         return self
 
 
+class QuantMonthlyEstimate(StrictFinancialModel):
+    source: Literal["user_estimate"]
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    confirmed_at: str
+    income_stability: str
+    income: FiniteNumber
+    expense: FiniteNumber
+    net: FiniteNumber
+
+
 class QuantCashFlowResult(FinancialToolResultEnvelope):
     cash_flow: list[QuantCashFlowRow]
     cash_flow_summary: QuantCashFlowSummary
     cash_flow_window: QuantCashFlowWindow
+    monthly_estimate: QuantMonthlyEstimate | None = None
 
 
 class QuantAccountSnapshotResult(FinancialToolResultEnvelope):
