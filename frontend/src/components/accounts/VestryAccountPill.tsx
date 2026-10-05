@@ -103,6 +103,40 @@ function AccountPillValue({ value, size }: { value: string; size: VestryAccountP
   )
 }
 
+export function VestryAccountLast4({
+  cardLast4,
+  size = 'sm',
+  compact = false,
+  className,
+}: {
+  cardLast4?: string | null
+  size?: VestryAccountPillSize
+  compact?: boolean
+  className?: string
+}) {
+  const maskedLast4 = formatMaskedCardLast4(cardLast4)
+  if (!maskedLast4) return null
+  const scale = VESTRY_ACCOUNT_PILL_SCALE_FROM_SM[size]
+  return (
+    <span
+      className={cn('shrink-0 text-zinc-400', className)}
+      style={{
+        // Match the transaction list's font-sans even inside an Inter composer.
+        // Own these metrics so compact chat typography cannot reset the tail.
+        fontFamily: 'var(--font-sans)',
+        fontSize: VESTRY_ACCOUNT_PILL_SM_METRICS.fontSize * scale,
+        lineHeight: `${VESTRY_ACCOUNT_PILL_SM_METRICS.lineHeight * scale}px`,
+        fontWeight: 400,
+        letterSpacing: '0.025em',
+        fontVariantNumeric: 'tabular-nums',
+        fontFeatureSettings: '"lnum", "tnum"',
+      }}
+    >
+      <AccountPillValue value={compact ? maskedLast4.slice(-4) : maskedLast4} size={size} />
+    </span>
+  )
+}
+
 export function formatAccountCardPillLabel({
   value,
   cardLast4,
@@ -201,19 +235,12 @@ export function VestryAccountPill({
             {accountLabel}
           </span>
         ) : null}
-        {maskedLast4 ? (
-          <span
-            className={cn(
-              'shrink-0 font-normal tracking-[0.025em] text-zinc-400 tabular-nums',
-              last4ClassName
-            )}
-          >
-            <AccountPillValue
-              value={compactLast4 ? maskedLast4.slice(-4) : maskedLast4}
-              size={size}
-            />
-          </span>
-        ) : null}
+        <VestryAccountLast4
+          cardLast4={cardLast4}
+          size={size}
+          compact={compactLast4}
+          className={last4ClassName}
+        />
         {trailing ? <span className="inline-flex shrink-0 items-center">{trailing}</span> : null}
       </span>
     )

@@ -1,6 +1,6 @@
 import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
 import { AccountCardDialog, type AccountCardSelection } from '@/components/accounts/AccountCardDialog'
-import { AccountMaskedLast4 } from '@/components/accounts/AccountLabelWithLast4'
+import { VestryAccountLast4 } from '@/components/accounts/VestryAccountPill'
 import { useAccountPreview } from '@/components/accounts/accountPreviewApi'
 import { cn } from '@/lib/utils'
 import { useRef, useState } from 'react'
@@ -23,7 +23,6 @@ export function AccountMentionPill({
   const label = account?.name ?? mention.label_snapshot
   const cardNetwork = account?.card_network ?? mention.card_network ?? null
   const cardLast4 = account?.card_last4 ?? mention.card_last4 ?? null
-  const last4 = cardLast4?.replace(/\D/g, '').slice(-4)
   return (
     <span className="relative inline-flex max-w-full align-middle">
       <button
@@ -75,7 +74,7 @@ export function AccountMentionPill({
           />
         </span>
         <span className="min-w-0 max-w-[16rem] truncate font-semibold">{label}</span>
-        <AccountMaskedLast4 last4={last4?.length === 4 ? last4 : null} />
+        <VestryAccountLast4 cardLast4={cardLast4} />
       </button>
       <AccountCardDialog selection={selection} onClose={() => setSelection(null)} />
     </span>

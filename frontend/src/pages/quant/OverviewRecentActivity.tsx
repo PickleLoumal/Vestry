@@ -10,6 +10,7 @@ import { VestryStatusPill } from '@/components/ui/VestryStatusPill'
 import { useCategories } from '@/features/categories/hooks'
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { cn } from '@/lib/utils'
+import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
 import { Alert02Icon, TransactionIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMemo, useState } from 'react'
@@ -89,6 +90,11 @@ function RecentActivityBody({
   compact?: boolean
 }) {
   const [editingTransaction, setEditingTransaction] = useState<TransactionResponse | null>(null)
+  const { data: accountsResponse } = useListAccountsAccountsGet()
+  const accountsById = useMemo(
+    () => new Map((accountsResponse?.data ?? []).map((account) => [account.id, account])),
+    [accountsResponse]
+  )
   const { data: categoriesData } = useCategories()
   const categoriesById = useMemo(
     () => new Map((categoriesData?.items ?? []).map((category) => [category.id, category])),
@@ -155,7 +161,7 @@ function RecentActivityBody({
         <StatementTimeline
           className={cn(compact && 'pt-1')}
           dayClassName="[&>div:last-child]:pb-4"
-          layout={compact ? 'header' : 'date-aside'}
+          layout="header"
           days={days.map((day) => ({
             key: day.date,
             dateLabel: day.dateLabel,
@@ -172,6 +178,7 @@ function RecentActivityBody({
                     )}
                     key={transaction.id}
                     transaction={transaction}
+                    accountsById={accountsById}
                     categoryColor={transaction.category_id ? categoriesById.get(transaction.category_id)?.color : undefined}
                     onEdit={setEditingTransaction}
                   />

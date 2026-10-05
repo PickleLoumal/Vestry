@@ -1,4 +1,5 @@
 import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
+import { VestryAccountLast4 } from '@/components/accounts/VestryAccountPill'
 import {
   accountPreviewQueryKey,
   fetchAccountPreview,
@@ -72,12 +73,7 @@ function accountMenuIdentity(account: AccountResponse) {
   return (
     <>
       <span className="vestry-type-normal text-zinc-900">{name}</span>
-      {last4 ? (
-        <span className="vestry-type-small ml-1.5 whitespace-nowrap text-zinc-400">
-          <span className="mr-1 tracking-[0.16em]">····</span>
-          <span className="tabular-nums">{last4}</span>
-        </span>
-      ) : null}
+      <VestryAccountLast4 cardLast4={last4} className="ml-1.5 whitespace-nowrap" />
     </>
   )
 }
