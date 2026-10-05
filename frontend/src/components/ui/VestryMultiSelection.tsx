@@ -29,6 +29,7 @@ export function VestryMultiSelection({
   searchPlaceholder,
   emptyText,
   ariaLabel,
+  ariaInvalid = false,
   loading = false,
   error = false,
   onRetry,
@@ -45,6 +46,7 @@ export function VestryMultiSelection({
   searchPlaceholder: string
   emptyText: string
   ariaLabel: string
+  ariaInvalid?: boolean
   loading?: boolean
   error?: boolean
   onRetry?: () => void
@@ -81,6 +83,7 @@ export function VestryMultiSelection({
           aria-expanded={open}
           aria-controls={contentId}
           aria-label={ariaLabel}
+          aria-invalid={ariaInvalid || undefined}
           disabled={disabled}
           className={cn(
             workspaceAccountFormSelectTriggerClassName,
