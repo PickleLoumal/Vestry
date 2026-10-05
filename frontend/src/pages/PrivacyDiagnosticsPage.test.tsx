@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -62,7 +63,7 @@ describe('PrivacyDiagnosticsPage', () => {
     await userEvent.click(screen.getByRole('switch', { name: 'Share product analytics' }))
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
 
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Privacy preferences saved'))
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Privacy preferences saved', { icon: toastIcons.save }))
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
   })
 
@@ -99,6 +100,7 @@ describe('PrivacyDiagnosticsPage', () => {
       expect(exportDataBackup).toHaveBeenCalledWith('correct horse battery staple')
     )
     expect(toast.success).toHaveBeenCalledWith('Encrypted backup exported', {
+      icon: toastIcons.download,
       description: 'Vestry-backup.vestrybackup',
     })
   })

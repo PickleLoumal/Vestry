@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { ApiError } from '@/shared/api/fetcher'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -221,7 +222,7 @@ describe('SubscriptionForm', () => {
         })
       )
       expect(subscriptionMocks.success).toHaveBeenCalledWith(
-        active ? 'Subscription paused' : 'Subscription resumed'
+        active ? 'Subscription paused' : 'Subscription resumed', { icon: active ? toastIcons.pause : toastIcons.resume }
       )
     }
   )

@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { Button } from '@/components/ui/Button'
 import {
   Dialog,
@@ -159,6 +160,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
       })
       setOpen(false)
       toast.success(receipt.state === 'queued_offline' ? 'Feedback queued' : 'Feedback sent', {
+        icon: receipt.state === 'queued_offline' ? toastIcons.queue : toastIcons.send,
         description:
           receipt.state === 'queued_offline'
             ? 'It will be sent automatically when the connection returns.'

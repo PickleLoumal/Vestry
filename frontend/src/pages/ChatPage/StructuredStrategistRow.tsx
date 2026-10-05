@@ -1,9 +1,6 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import type { ProposalCardProps } from '@/components/tool-permission/ToolPermissionCard/types'
 import { VestryLogo } from '@/components/brand/VestryLogo'
-import {
-  ThumbDownFilledWithSlit,
-  ThumbUpFilledWithSlit,
-} from '@/components/icons/feedback-thumbs-filled'
 import { IconSwapPair } from '@/components/ui/icon-swap'
 import { VestryCard } from '@/components/ui/VestryCard'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
@@ -799,7 +796,7 @@ const MessageFooterToolbar = ({
         setCopyIconState('a')
         copyRevertTimeoutRef.current = null
       }, 2000)
-      toast.success('Copied', { description: 'Response text is on the clipboard.' })
+      toast.success('Copied', { icon: toastIcons.copy })
     } catch {
       toast.error('Could not copy', { description: 'Clipboard permission may be blocked.' })
     }
@@ -864,11 +861,13 @@ const MessageFooterToolbar = ({
                   void onFeedback?.(msg.id, nextFeedback)
                 }}
               >
-                {feedback === 'up' ? (
-                  <ThumbUpFilledWithSlit className="h-3.5 w-3.5 shrink-0" />
-                ) : (
-                  <HugeiconsIcon icon={ThumbsUpIcon} size={15} strokeWidth={1.6} aria-hidden />
-                )}
+                <HugeiconsIcon
+                  icon={ThumbsUpIcon}
+                  size={15}
+                  strokeWidth={1.6}
+                  fill={feedback === 'up' ? 'currentColor' : 'none'}
+                  aria-hidden
+                />
               </button>
             </MessageFooterIconTooltip>
             <MessageFooterIconTooltip label="Bad response">
@@ -882,11 +881,13 @@ const MessageFooterToolbar = ({
                   void onFeedback?.(msg.id, nextFeedback)
                 }}
               >
-                {feedback === 'down' ? (
-                  <ThumbDownFilledWithSlit className="h-3.5 w-3.5 shrink-0" />
-                ) : (
-                  <HugeiconsIcon icon={ThumbsDownIcon} size={15} strokeWidth={1.6} aria-hidden />
-                )}
+                <HugeiconsIcon
+                  icon={ThumbsDownIcon}
+                  size={15}
+                  strokeWidth={1.6}
+                  fill={feedback === 'down' ? 'currentColor' : 'none'}
+                  aria-hidden
+                />
               </button>
             </MessageFooterIconTooltip>
           </>
@@ -1039,6 +1040,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
       setPostHocRecord(record)
       if (record.result.status === 'passed') {
         toast.success('Citations verified', {
+          icon: toastIcons.verify,
           description: `${record.result.checkedNumericEvidenceCount} cited numbers passed snapshot verification.`,
         })
       } else if (record.result.status === 'failed') {

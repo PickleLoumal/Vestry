@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { useOptionalChatStream } from '@/components/chat/ChatStreamProvider'
 import { UnreadIndicator } from '@/components/common/UnreadIndicator'
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
@@ -1023,6 +1024,7 @@ export function ChatSessionSidebar({
           onSessionArchived?.(session.id)
           let undoing = false
           const toastId = toast.success('Chat archived', {
+            icon: toastIcons.archive,
             duration: 5_000,
             action: (
               <Button
@@ -1051,7 +1053,7 @@ export function ChatSessionSidebar({
                       if (restored.is_archived) throw new Error('The chat is still archived.')
                       toast.dismiss(toastId)
                       invalidateChatSessionList()
-                      toast.success('Chat restored')
+                      toast.success('Chat restored', { icon: toastIcons.restore })
                     })
                     .catch((error) => {
                       toast.dismiss(toastId)

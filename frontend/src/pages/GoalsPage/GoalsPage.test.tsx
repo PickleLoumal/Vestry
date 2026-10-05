@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { GoalMetricTooltip } from '@/components/goals/GoalMetricChart'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
@@ -570,7 +571,7 @@ describe('Goals library', () => {
         expect.objectContaining({ goal_id: goal.id, to_state: 'paused' })
       )
     )
-    expect(toastMocks.success).toHaveBeenCalledWith('Goal paused')
+    expect(toastMocks.success).toHaveBeenCalledWith('Goal paused', { icon: toastIcons.pause })
     expect(screen.getByRole('textbox', { name: 'Goal purpose' })).toHaveValue(
       'Maintain a durable savings rate.'
     )
@@ -684,7 +685,7 @@ describe('Goals library', () => {
         expect.objectContaining({ goal_id: goal.id, to_state: 'active' })
       )
     )
-    expect(toastMocks.success).toHaveBeenCalledWith('Goal resumed')
+    expect(toastMocks.success).toHaveBeenCalledWith('Goal resumed', { icon: toastIcons.resume })
   })
 
   it('shows the persisted funding binding on the Goal page', () => {

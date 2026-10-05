@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { toast } from 'sonner'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { RootErrorBoundary, RootFatalErrorScreen } from './RootErrorBoundary'
 
 function BrokenView(): ReactNode {
@@ -9,6 +10,30 @@ function BrokenView(): ReactNode {
 }
 
 describe('RootErrorBoundary', () => {
+  const originalExecCommand = Object.getOwnPropertyDescriptor(document, 'execCommand')
+
+  beforeEach(() => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: false,
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }))
+    )
+  })
+
+  afterEach(() => {
+    toast.dismiss()
+    vi.unstubAllGlobals()
+    if (originalExecCommand) {
+      Object.defineProperty(document, 'execCommand', originalExecCommand)
+    } else {
+      Reflect.deleteProperty(document, 'execCommand')
+    }
+  })
+
   it('replaces a failed application tree with a recoverable fatal-error screen', () => {
     const onError = vi.fn()
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
@@ -85,7 +110,39 @@ describe('RootErrorBoundary', () => {
       expect.stringContaining('Caused by:\nError: Module download failed')
     )
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('main.tsx:32:10'))
-    expect(screen.getByRole('status')).toHaveTextContent('Copied')
+    expect(await screen.findByText('Copied')).toBeVisible()
+    expect(document.querySelector('[data-sonner-toast] [data-description]')).toBeNull()
+    expect(screen.getByText('Copied').closest('[data-sonner-toast]')).toBeInTheDocument()
+  })
+
+  it('automatically copies complete diagnostics when Clipboard API permission is blocked', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(
+      new DOMException('Denied', 'NotAllowedError')
+    )
+    let copiedText = ''
+    const execCommand = vi.fn(() => {
+      copiedText = (document.activeElement as HTMLTextAreaElement).value
+      return true
+    })
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand })
+    render(
+      <RootFatalErrorScreen
+        error={new ReferenceError('confirmManualAccountAndAddAnother is not defined')}
+        componentStack={'\n at CsvOnboardingFlow (CsvOnboardingFlow.tsx:354:3)'}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Copy details' }))
+
+    expect(execCommand).toHaveBeenCalledWith('copy')
+    expect(copiedText).toContain('confirmManualAccountAndAddAnother is not defined')
+    expect(copiedText).toContain('Component stack:\nat CsvOnboardingFlow')
+    expect(copiedText).toContain(`Page: ${window.location.pathname}`)
+    expect(document.querySelector('textarea')).toBeNull()
+    expect(await screen.findByText('Copied')).toBeVisible()
+    expect(document.querySelector('[data-sonner-toast] [data-description]')).toBeNull()
+    expect(screen.queryByText(/Select the text/)).not.toBeInTheDocument()
   })
 
   it('copies the component stack and keeps reload available when copying fails', async () => {
@@ -93,6 +150,10 @@ describe('RootErrorBoundary', () => {
     const writeText = vi
       .spyOn(navigator.clipboard, 'writeText')
       .mockRejectedValue(new Error('Denied'))
+    Object.defineProperty(document, 'execCommand', {
+      configurable: true,
+      value: vi.fn().mockReturnValue(false),
+    })
     const reload = vi.fn()
     render(
       <RootFatalErrorScreen
@@ -103,7 +164,11 @@ describe('RootErrorBoundary', () => {
     )
 
     await user.click(screen.getByRole('button', { name: 'Copy details' }))
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Could not copy'))
+    await waitFor(() =>
+      expect(screen.getByText('Could not copy details. Try again.')).toBeVisible()
+    )
+    expect(screen.queryByText(/Select the text/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Copied')).not.toBeInTheDocument()
     expect(writeText).toHaveBeenCalledWith(
       expect.stringContaining('Component stack:\nat CategoryProposal (category.tsx:42:5)')
     )

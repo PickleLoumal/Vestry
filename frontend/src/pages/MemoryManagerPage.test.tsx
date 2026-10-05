@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -317,7 +318,7 @@ describe('Memory settings', () => {
           <MemorySettingsPage />
         </MemoryRouter>
       )
-      if (stage === 'completed') expect(toast.success).toHaveBeenCalledWith('Memory organized')
+      if (stage === 'completed') expect(toast.success).toHaveBeenCalledWith('Memory organized', { icon: toastIcons.organize })
       else expect(toast.error).toHaveBeenCalledOnce()
       rerender(
         <MemoryRouter>

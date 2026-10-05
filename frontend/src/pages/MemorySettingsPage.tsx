@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
 import { Button } from '@/components/ui/Button'
@@ -43,7 +44,7 @@ export function MemorySettingsPage() {
     if (!organization || organization.id !== organizationId) return
     if (organization.stage === 'completed') {
       setOrganizationId(null)
-      toast.success('Memory organized')
+      toast.success('Memory organized', { icon: toastIcons.organize })
     } else if (organization.stage === 'failed' || organization.stage === 'cancelled') {
       setOrganizationId(null)
       toast.error(
@@ -147,8 +148,15 @@ export function MemorySettingsPage() {
                         edit.mutate(
                           { rebuild: true },
                           {
-                            onSuccess: (result) =>
-                              setOrganizationId((result as WikiOrganization).id),
+                            onSuccess: (result) => {
+                              setOrganizationId((result as WikiOrganization).id)
+                              if (!navigator.onLine) {
+                                toast.info('Memory organization queued', {
+                                  icon: toastIcons.queue,
+                                  description: 'It will continue when Vestry is open and online.',
+                                })
+                              }
+                            },
                             onError: () => toast.error('Could not start memory organization'),
                           }
                         )

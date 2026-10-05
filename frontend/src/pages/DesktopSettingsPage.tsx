@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
 import { GROUPED_FORM_SURFACE_CLASS } from '@/components/ui/grouped-form-surface'
@@ -40,7 +41,9 @@ export function DesktopSettingsPage() {
     try {
       const nextPreferences = await desktopApi.setMenuBarPreferences({ enabled })
       setPreferences(nextPreferences)
-      toast.success(enabled ? 'Vestry added to the menu bar' : 'Vestry removed from the menu bar')
+      toast.success(enabled ? 'Vestry added to the menu bar' : 'Vestry removed from the menu bar', {
+        icon: enabled ? toastIcons.add : toastIcons.delete,
+      })
     } catch (error) {
       toast.error('Could not update the menu bar', {
         description: error instanceof Error ? error.message : String(error),

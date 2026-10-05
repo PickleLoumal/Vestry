@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { AccountLiquidityField } from '@/components/accounts/AccountLiquidityField'
 import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import {
@@ -949,7 +950,7 @@ export function AccountDetailPage() {
         data: updatePayload,
       })
       await invalidateLedgerDerivedQueries(queryClient)
-      toast.success('Card settings updated.')
+      toast.success('Card settings updated.', { icon: toastIcons.edit })
       setSettingsEditOpen(false)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to update card settings.')
@@ -965,7 +966,7 @@ export function AccountDetailPage() {
         queryKey: getListAccountsAccountsGetQueryKey(),
       })
       await invalidateLedgerDerivedQueries(queryClient)
-      toast.success('Account deleted.', { description: account.name })
+      toast.success('Account deleted.', { icon: toastIcons.delete, description: account.name })
       setDeleteOpen(false)
       navigate('/accounts', { replace: true })
     } catch (error) {
@@ -988,7 +989,7 @@ export function AccountDetailPage() {
         queryKey: getListAccountsAccountsGetQueryKey(),
       })
       await invalidateLedgerDerivedQueries(queryClient)
-      toast.success('Account archived.', { description: account.name })
+      toast.success('Account archived.', { icon: toastIcons.archive, description: account.name })
       navigate('/accounts', { replace: true })
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to archive account.')

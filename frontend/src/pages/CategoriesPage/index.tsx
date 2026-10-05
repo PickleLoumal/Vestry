@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { Button } from '@/components/ui/Button'
 import {
@@ -146,6 +147,7 @@ export function CategoriesPage() {
       })
       let undoing = false
       const toastId = toast.success('Category removed', {
+        icon: toastIcons.delete,
         duration: 5_000,
         cancel: undoToken ? (
           <Button
@@ -159,7 +161,7 @@ export function CategoriesPage() {
                 .mutateAsync(undoToken)
                 .then(() => {
                   toast.dismiss(toastId)
-                  toast.success('Category restored')
+                  toast.success('Category restored', { icon: toastIcons.undo })
                 })
                 .catch((error) => {
                   toast.dismiss(toastId)
@@ -185,7 +187,9 @@ export function CategoriesPage() {
     try {
       const deletedCount = await bulkDeleteCategories.mutateAsync(ids)
       setSelectedIds(new Set())
-      toast.success(`${deletedCount} categor${deletedCount === 1 ? 'y' : 'ies'} deleted`)
+      toast.success(`${deletedCount} categor${deletedCount === 1 ? 'y' : 'ies'} deleted`, {
+        icon: toastIcons.delete,
+      })
     } catch (error) {
       toast.error('Could not delete selection', { description: getErrorMessage(error) })
     } finally {
@@ -217,7 +221,9 @@ export function CategoriesPage() {
         }
       })
       await reorderCategories.mutateAsync(changes)
-      toast.success(`${changes.length} categor${changes.length === 1 ? 'y' : 'ies'} moved`)
+      toast.success(`${changes.length} categor${changes.length === 1 ? 'y' : 'ies'} moved`, {
+        icon: toastIcons.move,
+      })
     } catch (error) {
       toast.error('Could not change group', { description: getErrorMessage(error) })
     } finally {
@@ -232,6 +238,7 @@ export function CategoriesPage() {
     if (typeFilter !== 'all') setTypeFilter(input.category_type)
     let undoing = false
     const toastId = toast.success(created.parent_id ? 'Subcategory created' : 'Category created', {
+      icon: toastIcons.add,
       duration: 5_000,
       cancel: (
         <Button
@@ -245,7 +252,7 @@ export function CategoriesPage() {
               .mutateAsync(created.id)
               .then(() => {
                 toast.dismiss(toastId)
-                toast.success('Category addition undone')
+                toast.success('Category addition undone', { icon: toastIcons.undo })
               })
               .catch((error) => {
                 toast.dismiss(toastId)

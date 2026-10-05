@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
 import { Button } from '@/components/ui/Button'
@@ -184,7 +185,7 @@ export function AiModelsPage() {
     mutationFn: () => saveModelPreferences(draft),
     onSuccess: (data) => {
       applyResponse(data)
-      toast.success('AI model preferences saved')
+      toast.success('AI model preferences saved', { icon: toastIcons.save })
     },
     onError: (error) => {
       toast.error('Could not save AI model preferences', {
@@ -197,7 +198,7 @@ export function AiModelsPage() {
     mutationFn: resetModelPreferences,
     onSuccess: (data) => {
       applyResponse(data)
-      toast.success('Reset to default AI models')
+      toast.success('Reset to default AI models', { icon: toastIcons.reset })
     },
     onError: (error) => {
       toast.error('Could not reset AI model preferences', {

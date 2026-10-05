@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { Button } from '@/components/ui/Button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -113,6 +114,27 @@ export function ArchivedChatsPage() {
       } finally {
         setSessionPending(session.session_id, false)
       }
+      const toastId = toast.success('Chat deleted', {
+        icon: toastIcons.delete,
+        duration: 5_000,
+        onAutoClose: commitDelete,
+        onDismiss: commitDelete,
+        cancel: (
+          <Button
+            size="xs"
+            variant="outline"
+            className="ml-auto"
+            onClick={() => {
+              if (settled) return
+              settled = true
+              putBack()
+              toast.dismiss(toastId)
+            }}
+          >
+            Undo
+          </Button>
+        ),
+      })
     },
     [setSessionPending]
   )

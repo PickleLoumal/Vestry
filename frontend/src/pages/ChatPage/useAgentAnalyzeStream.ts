@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { useChatStream } from '@/components/chat/ChatStreamProvider'
 import type { ChatTurnSendPayload } from '@/components/chat/chatTurnQueue'
 import { runAutomationNow } from '@/features/automations/api'
@@ -55,7 +56,7 @@ const queueAutomationRerun = async (automationId: string): Promise<void> => {
   try {
     await runAutomationNow(automationId)
     invalidateChatSessionList()
-    toast.success('Automation run queued')
+    toast.success('Automation run queued', { icon: toastIcons.queue })
   } catch (error) {
     toast.error('Could not queue this Automation run', {
       description: error instanceof Error ? error.message : 'Try again in a moment.',

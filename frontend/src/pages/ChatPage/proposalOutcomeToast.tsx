@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import type {
   ProposalGroupView,
   ProposalItemView,
@@ -15,13 +16,29 @@ import { toast } from 'sonner'
 
 type Navigate = (path: string) => void
 
-const SIMPLE_RESULTS: Record<string, { title: string; viewPath: string }> = {
-  budget_plan: { title: 'Budget plan saved', viewPath: '/budgeting' },
-  credit_card_payment: { title: 'Payment recorded', viewPath: '/accounts' },
-  account_reconciliation: { title: 'Account balance reconciled', viewPath: '/accounts' },
-  create_installment: { title: 'Installment plan added', viewPath: '/installments' },
-  create_subscription: { title: 'Subscription added', viewPath: '/subscriptions' },
-  subscription_change: { title: 'Subscription updated', viewPath: '/subscriptions' },
+const SIMPLE_RESULTS: Record<string, { title: string; viewPath: string; icon: ReactNode }> = {
+  budget_plan: { title: 'Budget plan saved', viewPath: '/budgeting', icon: toastIcons.save },
+  credit_card_payment: { title: 'Payment recorded', viewPath: '/accounts', icon: toastIcons.save },
+  account_reconciliation: {
+    title: 'Account balance reconciled',
+    viewPath: '/accounts',
+    icon: toastIcons.sync,
+  },
+  create_installment: {
+    title: 'Installment plan added',
+    viewPath: '/installments',
+    icon: toastIcons.add,
+  },
+  create_subscription: {
+    title: 'Subscription added',
+    viewPath: '/subscriptions',
+    icon: toastIcons.add,
+  },
+  subscription_change: {
+    title: 'Subscription updated',
+    viewPath: '/subscriptions',
+    icon: toastIcons.edit,
+  },
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -57,6 +74,12 @@ function proposalToastContent(group: ProposalGroupView): {
     return {
       title:
         action === 'create' ? 'Card added' : action === 'delete' ? 'Card removed' : 'Card updated',
+      icon:
+        action === 'create'
+          ? toastIcons.add
+          : action === 'delete'
+            ? toastIcons.delete
+            : toastIcons.edit,
       description: text(item.current_revision.details.account_name) ?? undefined,
       accountId:
         action === 'delete'
@@ -75,6 +98,12 @@ function proposalToastContent(group: ProposalGroupView): {
           : action === 'delete'
             ? 'Category removed'
             : 'Category updated',
+      icon:
+        action === 'create'
+          ? toastIcons.add
+          : action === 'delete'
+            ? toastIcons.delete
+            : toastIcons.edit,
       description: item ? (categoryPath(item) ?? undefined) : undefined,
       viewPath: '/categories',
     }
@@ -83,6 +112,7 @@ function proposalToastContent(group: ProposalGroupView): {
     const single = group.items.length === 1 ? item : null
     return {
       title: single ? 'Transaction added' : 'Transactions posted',
+      icon: toastIcons.addTransaction,
       description: single
         ? (text(single.current_revision.payload.description) ?? undefined)
         : undefined,
@@ -92,6 +122,7 @@ function proposalToastContent(group: ProposalGroupView): {
   if (group.kind === 'transaction_change') {
     return {
       title: 'Transaction updated',
+      icon: toastIcons.edit,
       description: item
         ? (text(record(item.current_revision.details.after).description) ?? undefined)
         : undefined,
@@ -106,12 +137,19 @@ function proposalToastContent(group: ProposalGroupView): {
           : item?.action_type === 'archive_goal'
             ? 'Goal archived'
             : 'Goal updated',
+      icon:
+        item?.action_type === 'create_goal'
+          ? toastIcons.add
+          : item?.action_type === 'archive_goal'
+            ? toastIcons.archive
+            : toastIcons.edit,
       viewPath: '/goals',
     }
   }
   return (
     SIMPLE_RESULTS[group.kind] ?? {
       title: 'Proposal approved',
+      icon: toastIcons.verify,
       description: text(group.title) ?? undefined,
     }
   )
@@ -224,7 +262,7 @@ export function showApprovedProposalToast(
               void invalidateLedgerDerivedQueries(queryClient).catch(() => {
                 toast.warning('Undo succeeded; reload to refresh the ledger.')
               })
-              toast.success(undo.label)
+              toast.success(undo.label, { icon: toastIcons.undo })
             })
             .catch((error) => {
               toast.dismiss(toastId)

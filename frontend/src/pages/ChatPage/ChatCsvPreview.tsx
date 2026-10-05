@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { WorkspaceFileTabs } from '@/components/chat-workspace/WorkspaceFileTabs'
 import {
   WorkspaceButton,
@@ -407,7 +408,7 @@ function ChatWorkspace({
   const copy = async (value: string) => {
     try {
       await navigator.clipboard.writeText(value)
-      toast.success('Copied')
+      toast.success('Copied', { icon: toastIcons.copy })
     } catch {
       toast.error('Could not copy. Try again.')
     }
@@ -784,7 +785,7 @@ function FilePreview({ file }: { file: ChatWorkspaceFile }) {
   const copy = async (value: string) => {
     try {
       await navigator.clipboard.writeText(value)
-      toast.success('Copied')
+      toast.success('Copied', { icon: toastIcons.copy })
     } catch {
       toast.error('Could not copy. Try again.')
     }

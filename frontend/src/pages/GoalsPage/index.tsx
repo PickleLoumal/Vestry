@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import {
   AccountIdentityPicker,
   uniqueRealAssetAccounts,
@@ -1824,7 +1825,7 @@ export function GoalCreatePage() {
                 },
         })
       }
-      toast.success('Goal created')
+      toast.success('Goal created', { icon: toastIcons.add })
       navigate(`/goals/${encodeURIComponent(goal.id)}`)
     } catch (error) {
       toast.error(goal ? 'Could not bind funding' : 'Could not create goal', {
@@ -1909,7 +1910,9 @@ export function GoalDetailPage() {
         to_state: toState,
         reason: toState === 'active' ? 'Resumed from Goal details' : 'Paused from Goal details',
       })
-      toast.success(toState === 'paused' ? 'Goal paused' : 'Goal resumed')
+      toast.success(toState === 'paused' ? 'Goal paused' : 'Goal resumed', {
+        icon: toState === 'paused' ? toastIcons.pause : toastIcons.resume,
+      })
     } catch (cause) {
       setLifecycleError(cause instanceof Error ? cause.message : 'Unable to update Goal lifecycle')
     }

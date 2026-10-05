@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import type { ChatImageAttachment } from '@/components/chat/chatTurnQueue'
 import { ArrowDown01Icon, ArrowUp01Icon } from '@/components/common/sharpArrowIcons'
 import {
@@ -148,7 +149,7 @@ function UserMessageCopyButton({ content }: { content: string }) {
         setCopyIconState('a')
         copyRevertTimeoutRef.current = null
       }, 2000)
-      toast.success('Copied', { description: 'Message is on the clipboard.' })
+      toast.success('Copied', { icon: toastIcons.copy })
     } catch {
       toast.error('Could not copy', {
         description: 'Clipboard permission may be blocked.',

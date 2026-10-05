@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import type { ProposalGroupView } from '@/components/tool-permission/proposals/types'
 import { QueryClient } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -102,7 +103,7 @@ describe('proposal outcome notification', () => {
     options.action.props.onClick()
     expect(navigate).toHaveBeenCalledWith('/categories')
     options.cancel.props.onClick()
-    await vi.waitFor(() => expect(mocks.success).toHaveBeenCalledWith('Category addition undone'))
+    await vi.waitFor(() => expect(mocks.success).toHaveBeenCalledWith('Category addition undone', { icon: toastIcons.undo }))
     expect(mocks.deleteCategory).toHaveBeenCalledWith('category-created')
     expect(mocks.invalidate).toHaveBeenCalledTimes(1)
   })
@@ -124,7 +125,7 @@ describe('proposal outcome notification', () => {
     options.action.props.onClick()
     expect(navigate).toHaveBeenCalledWith('/transactions?transaction_id=transaction-created')
     options.cancel.props.onClick()
-    await vi.waitFor(() => expect(mocks.success).toHaveBeenCalledWith('Transaction addition undone'))
+    await vi.waitFor(() => expect(mocks.success).toHaveBeenCalledWith('Transaction addition undone', { icon: toastIcons.undo }))
     expect(mocks.undoTransaction).toHaveBeenCalledWith('transaction-created', 'journal-created')
   })
 
@@ -150,7 +151,7 @@ describe('proposal outcome notification', () => {
     options.action.props.onClick()
     expect(navigate).toHaveBeenCalledWith('/transactions?transaction_id=transaction-updated')
     options.cancel.props.onClick()
-    await vi.waitFor(() => expect(mocks.success).toHaveBeenCalledWith('Transaction update undone'))
+    await vi.waitFor(() => expect(mocks.success).toHaveBeenCalledWith('Transaction update undone', { icon: toastIcons.undo }))
     expect(mocks.undoUpdate).toHaveBeenCalledWith(
       'transaction-updated',
       'journal-updated',

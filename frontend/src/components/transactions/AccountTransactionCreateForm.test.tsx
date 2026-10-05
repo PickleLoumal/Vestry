@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import type { CategoryRecord } from '@/features/categories/types'
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
@@ -427,6 +428,7 @@ describe('AccountTransactionCreateForm', () => {
     expect(payload).not.toHaveProperty('category_name')
     expect(onCreated).toHaveBeenCalledTimes(1)
     expect(toastMocks.success).toHaveBeenCalledWith('Transaction added', {
+      icon: toastIcons.addTransaction,
       description: 'Coffee with client',
       action: expect.objectContaining({ props: expect.objectContaining({ children: 'View' }) }),
       cancel: expect.objectContaining({ props: expect.objectContaining({ children: 'Undo' }) }),
@@ -491,6 +493,7 @@ describe('AccountTransactionCreateForm', () => {
     expect(transactionApiMocks.mutateAsync).not.toHaveBeenCalled()
     expect(onCreated).toHaveBeenCalledTimes(1)
     expect(toastMocks.success).toHaveBeenCalledWith('Transaction updated', {
+      icon: toastIcons.edit,
       description: 'Client coffee',
       action: expect.objectContaining({ props: expect.objectContaining({ children: 'View' }) }),
       cancel: undefined,

@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { AccountIdentityPicker } from '@/components/accounts/AccountIdentityPicker'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
@@ -237,7 +238,14 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
               ? updated.active === false
                 ? `Subscription resumes on ${schedule.subscription_date}`
                 : 'Subscription resumed'
-              : 'Subscription paused'
+              : 'Subscription paused',
+            {
+              icon: active
+                ? updated.active === false
+                  ? toastIcons.queue
+                  : toastIcons.resume
+                : toastIcons.pause,
+            }
           )
         }
       } else {

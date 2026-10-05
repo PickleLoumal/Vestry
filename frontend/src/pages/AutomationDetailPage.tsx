@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { UnreadIndicator } from '@/components/common/UnreadIndicator'
 import { Button } from '@/components/ui/Button'
@@ -164,13 +165,13 @@ export function AutomationDetailPage() {
   const triggerPreview = item.trigger_summary
   const performStatusAction = async (action: 'run' | 'pause' | 'resume') => {
     const actionMeta = {
-      run: { mutate: runNow.mutateAsync, success: 'Run queued' },
-      pause: { mutate: pause.mutateAsync, success: 'Automation paused' },
-      resume: { mutate: resume.mutateAsync, success: 'Automation resumed' },
+      run: { mutate: runNow.mutateAsync, success: 'Run queued', icon: toastIcons.queue },
+      pause: { mutate: pause.mutateAsync, success: 'Automation paused', icon: toastIcons.pause },
+      resume: { mutate: resume.mutateAsync, success: 'Automation resumed', icon: toastIcons.resume },
     }[action]
     try {
       await actionMeta.mutate(item.id)
-      toast.success(actionMeta.success)
+      toast.success(actionMeta.success, { icon: actionMeta.icon })
     } catch (error) {
       toast.error(`Could not ${action} automation`, {
         description: error instanceof Error ? error.message : 'Try again.',
@@ -711,7 +712,7 @@ export function AutomationDetailPage() {
                 onClick={async () => {
                   try {
                     await resetMemory.mutateAsync(id)
-                    toast.success('Automation memory reset')
+                    toast.success('Automation memory reset', { icon: toastIcons.reset })
                     setResetOpen(false)
                   } catch (error) {
                     toast.error('Could not reset automation memory', {

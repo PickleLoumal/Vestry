@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { Button } from '@/components/ui/Button'
 import { VestryStatusPill } from '@/components/ui/VestryStatusPill'
@@ -119,7 +120,20 @@ export function AutomationsPage() {
           : action === 'pause'
             ? 'Automation paused'
             : 'Automation resumed'
-      )
+      const icon =
+        action === 'run'
+          ? toastIcons.queue
+          : action === 'pause'
+            ? toastIcons.pause
+            : toastIcons.resume
+      if (action === 'run' && !navigator.onLine) {
+        toast.info(message, {
+          icon,
+          description: 'It will run when Vestry is open and online.',
+        })
+      } else {
+        toast.success(message, { icon })
+      }
     } catch (error) {
       toast.error(`Could not ${action === 'run' ? 'queue this run' : `${action} automation`}`, {
         description: error instanceof Error ? error.message : 'Try again in a moment.',
