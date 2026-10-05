@@ -2,17 +2,22 @@ import type { AccountResponse } from '@/shared/api'
 import { type CSSProperties, useState } from 'react'
 import { CardNetworkLogo } from './CardNetworkLogo'
 import { useAccountCardArt } from './accountCardArt'
-import { ACCOUNT_CARD_COLORS, useAccountCardColor } from './accountCardColor'
+import { ACCOUNT_CARD_COLORS, type AccountCardColor, useAccountCardColor } from './accountCardColor'
 import { cardArtworkUrl, findCardArtwork } from './card-art/catalogue'
 import { resolveCardNetwork } from './cardNetwork'
 import './account-card-face.css'
 
 /** Compact account appearance, backed by the same preferences as the full card. */
-export function AccountCardThumbnail({ account, width = 30 }: { account: Pick<AccountResponse, 'id' | 'name' | 'card_network'>; width?: number }) {
-  const artId = useAccountCardArt(account.id)
-  const [color] = useAccountCardColor(account.id)
+export function AccountCardThumbnail({ account, width = 30, artId, color }: {
+  account: Pick<AccountResponse, 'id' | 'name' | 'card_network'>
+  width?: number
+  artId?: string | null
+  color?: AccountCardColor
+}) {
+  const savedArtId = useAccountCardArt(account.id)
+  const [savedColor] = useAccountCardColor(account.id)
   const [failedArtId, setFailedArtId] = useState<string | null>(null)
-  const artwork = findCardArtwork(artId)
+  const artwork = findCardArtwork(artId === undefined ? savedArtId : artId)
   const showArtwork = artwork && artwork.id !== failedArtId
 
   return (
@@ -24,7 +29,8 @@ export function AccountCardThumbnail({ account, width = 30 }: { account: Pick<Ac
       style={
         {
           width,
-          '--card-face-color': ACCOUNT_CARD_COLORS.find((entry) => entry.id === color)?.value,
+          '--card-thumbnail-scale': width / 30,
+          '--card-face-color': ACCOUNT_CARD_COLORS.find((entry) => entry.id === (color ?? savedColor))?.value,
         } as CSSProperties
       }
     >
@@ -39,12 +45,12 @@ export function AccountCardThumbnail({ account, width = 30 }: { account: Pick<Ac
         />
       ) : (
         <>
-          <span className="absolute left-[10%] top-[18%] h-px w-2 rounded-full bg-white/60" />
-          <span className="absolute left-[10%] top-1/2 h-px w-3 rounded-full bg-white/80" />
+          <span className="absolute left-[10%] top-[18%] h-[5.3%] w-[26.7%] rounded-full bg-white/60" />
+          <span className="absolute left-[10%] top-1/2 h-[5.3%] w-[40%] rounded-full bg-white/80" />
           <CardNetworkLogo
             network={resolveCardNetwork(account.card_network, account.name)}
             surface="dark"
-            className="absolute bottom-[14%] right-[10%] h-[4px] max-w-2"
+            className="absolute bottom-[14%] right-[10%] h-[21.1%] max-w-[26.7%]"
           />
         </>
       )}
