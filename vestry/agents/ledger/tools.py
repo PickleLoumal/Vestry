@@ -295,7 +295,6 @@ def _account_change_request(action: str, fields: dict[str, Any]) -> BaseModel:
     monetary_fields = {
         "opening_balance",
         "credit_limit",
-        "minimum_payment_fixed_amount",
         "planned_monthly_payment",
         "statement_balance",
         "minimum_due",

@@ -22,11 +22,6 @@ from vestry.ledger.currencies import (
 
 CardNetwork = Literal["generic", "visa", "mastercard", "amex", "unionpay", "jcb"]
 AccountType = Literal["asset", "liability", "credit_card"]
-AutopayMode = Literal["off", "minimum_due", "statement_balance", "full_balance"]
-MinimumPaymentRule = Literal[
-    "issuer_default",
-    "fixed_amount",
-]
 PaymentMode = Literal["minimum", "full", "custom"]
 TimelineSegmentState = Literal["pending", "active", "inactive"]
 PaymentProgressKind = Literal["paid", "overpaid"]
@@ -70,11 +65,6 @@ class CreditCardProfileInput(BaseModel):
         le=31,
         description="Payment due day; required when creating a credit card.",
     )
-    autopay_mode: AutopayMode | None = Field(None)
-    minimum_payment_rule: MinimumPaymentRule | None = Field(None)
-    minimum_payment_fixed_amount: Decimal | None = Field(
-        None, ge=0, allow_inf_nan=False, strict=False
-    )
     default_funding_account_id: str | None = Field(None)
     repayment_behavior: Literal["full", "minimum", "custom"] | None = None
     apr: float | None = Field(None, ge=0, le=100)
@@ -85,7 +75,6 @@ class CreditCardProfileInput(BaseModel):
 
 class CreditCardProfileResponse(CreditCardProfileInput):
     credit_limit: float | None = Field(None, ge=0, allow_inf_nan=False)
-    minimum_payment_fixed_amount: float | None = Field(None, ge=0, allow_inf_nan=False)
     planned_monthly_payment: float | None = Field(None, gt=0, allow_inf_nan=False)
     installment_outstanding_amount: float | None = Field(
         None,
@@ -415,7 +404,6 @@ class AccountCreateRequest(BaseModel):
         if self.credit_card is not None:
             for field in (
                 "credit_limit",
-                "minimum_payment_fixed_amount",
                 "planned_monthly_payment",
             ):
                 value = getattr(self.credit_card, field)

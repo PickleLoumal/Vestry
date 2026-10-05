@@ -154,9 +154,6 @@ describe('CreateAccountMorphingForm step advance', () => {
             credit_limit: 10000,
             statement_day: 14,
             payment_due_day: 8,
-            autopay_mode: 'minimum_due',
-            minimum_payment_rule: 'fixed_amount',
-            minimum_payment_fixed_amount: 500,
           },
         }}
         onSubmit={vi.fn()}
@@ -170,6 +167,7 @@ describe('CreateAccountMorphingForm step advance', () => {
     expect(screen.getByLabelText('Credit limit')).toHaveValue(10000)
     expect(screen.getByLabelText('Statement day')).toHaveValue(14)
     expect(screen.getByLabelText('Payment due day')).toHaveValue(8)
-    expect(screen.getByLabelText('Fixed minimum payment amount')).toHaveValue(500)
+    expect(screen.queryByLabelText('Autopay')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Minimum payment rule')).not.toBeInTheDocument()
   })
 })

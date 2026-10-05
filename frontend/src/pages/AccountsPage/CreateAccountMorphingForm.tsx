@@ -73,19 +73,6 @@ export type CreateAccountCardNetwork =
   | 'unionpay'
   | 'jcb'
 
-const AUTOPAY_MODE_OPTIONS = [
-  { value: 'off', label: 'Off' },
-  { value: 'minimum_due', label: 'Minimum due' },
-  { value: 'statement_balance', label: 'Statement balance' },
-  { value: 'full_balance', label: 'Full balance' },
-] as const
-
-const MINIMUM_PAYMENT_RULE_OPTIONS = [
-  { value: 'issuer_default', label: 'From issuer statement' },
-  { value: 'fixed_amount', label: 'Fixed amount' },
-] as const
-
-type MinimumPaymentRule = 'issuer_default' | 'fixed_amount'
 type CreditCardProfilePayload = NonNullable<AccountCreateRequest['credit_card']> & {
   default_funding_account_id?: string
 }
@@ -330,7 +317,6 @@ export function CreateAccountMorphingFormSurface({
 
   const [typeMenuOpen, setTypeMenuOpen] = useState(false)
   const [brandMenuOpen, setBrandMenuOpen] = useState(false)
-  const [minimumRuleOpen, setMinimumRuleOpen] = useState(false)
   const [fundingMenuOpen, setFundingMenuOpen] = useState(false)
 
   const formRef = useRef<HTMLFormElement>(null)
@@ -891,28 +877,8 @@ export function CreateAccountMorphingFormSurface({
                     placeholder="1–31"
                   />
                 </StepField>
-                <StepField
-                  label="Autopay"
-                  className={navigationVariant === 'onboarding' ? 'col-span-2' : undefined}
-                >
-                  <VestrySearchableSelection
-                    id={id('credit-card-autopay-mode')}
-                    ariaLabel="Autopay"
-                    value={autopayMode}
-                    onValueChange={(value) =>
-                      setAutopayMode(
-                        value as 'off' | 'minimum_due' | 'statement_balance' | 'full_balance'
-                      )
-                    }
-                    options={[...AUTOPAY_MODE_OPTIONS]}
-                    placeholder="Autopay mode"
-                    searchPlaceholder="Search autopay"
-                    emptyText="No autopay mode found"
-                    triggerClassName={MORPH_SELECT_TRIGGER}
-                  />
-                </StepField>
                 {navigationVariant !== 'onboarding' ? (
-                  <StepField label="Funding account">
+                  <StepField label="Funding account" className="col-span-2">
                     <Popover open={fundingMenuOpen} onOpenChange={setFundingMenuOpen}>
                       <PopoverTrigger asChild>
                         <Button
@@ -962,62 +928,7 @@ export function CreateAccountMorphingFormSurface({
                     </Popover>
                   </StepField>
                 ) : null}
-                <StepField label="Minimum payment rule" className="col-span-2">
-                  <Popover open={minimumRuleOpen} onOpenChange={setMinimumRuleOpen}>
-                    <PopoverTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        aria-label="Minimum payment rule"
-                        className={MORPH_SELECT_TRIGGER}
-                      >
-                        <span className="min-w-0 flex-1 truncate text-left">
-                          {MINIMUM_PAYMENT_RULE_OPTIONS.find(
-                            (option) => option.value === minimumPaymentRule
-                          )?.label ?? 'Select rule'}
-                        </span>
-                        <HugeiconsIcon icon={ArrowDown01Icon} size={13} aria-hidden />
-                      </Button>
-                    </PopoverTrigger>
-                    <VestrySelectionMenuContent
-                      align="start"
-                      sideOffset={6}
-                      className="w-[var(--radix-popover-trigger-width)] py-1"
-                    >
-                      {MINIMUM_PAYMENT_RULE_OPTIONS.map((option) => (
-                        <VestrySelectionMenuOption
-                          key={option.value}
-                          label={option.label}
-                          selected={option.value === minimumPaymentRule}
-                          onSelect={() => {
-                            setMinimumPaymentRule(option.value)
-                            setMinimumRuleOpen(false)
-                          }}
-                        />
-                      ))}
-                    </VestrySelectionMenuContent>
-                  </Popover>
-                </StepField>
               </div>
-
-              {minimumPaymentRule === 'fixed_amount' ? (
-                <StepField label="Fixed minimum payment amount" error={errors.fixedMinimum}>
-                  <input
-                    aria-label="Fixed minimum payment amount"
-                    className={cn(MORPH_INPUT, 'tabular-nums')}
-                    type="number"
-                    min={moneyStep}
-                    step={moneyStep}
-                    value={minimumPaymentFixedAmount}
-                    onChange={(event) => {
-                      setMinimumPaymentFixedAmount(event.target.value)
-                      clearError('fixedMinimum')
-                    }}
-                    aria-invalid={errors.fixedMinimum ? 'true' : undefined}
-                  />
-                </StepField>
-              ) : null}
             </StepChild>
           ) : null}
 

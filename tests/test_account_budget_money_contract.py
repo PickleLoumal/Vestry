@@ -42,7 +42,6 @@ def test_account_opening_balance_uses_decimal_and_iso_precision() -> None:
                 "currency_code": "JPY",
                 "credit_card": {
                     "credit_limit": 1000.1,
-                    "minimum_payment_rule": "issuer_default",
                 },
             }
         )

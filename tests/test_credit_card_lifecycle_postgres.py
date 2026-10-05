@@ -88,8 +88,6 @@ async def card_case(monkeypatch):
                         statement_day=14,
                         payment_due_day=8,
                         credit_limit=D(10000),
-                        minimum_payment_rule="fixed_amount",
-                        minimum_payment_fixed_amount=D(100),
                         default_funding_account_id=cash.id,
                     )
                 )
@@ -159,7 +157,6 @@ async def test_http_due_day_patch_preserves_other_profile_fields(card_case):
     assert card["default_funding_account_id"] == c["cash"]
     assert card["credit_limit"] == 10000
     assert card["issuer"] == "Stress issuer"
-    assert card["minimum_payment_fixed_amount"] == 100
 
 
 async def test_http_actual_payment_date_is_persisted(card_case):
@@ -181,6 +178,42 @@ async def test_http_actual_payment_date_is_persisted(card_case):
             CurrentTransactionModel, uuid.UUID(response.json()["transaction"]["id"])
         )
         assert tx.date == date(2026, 10, 1)
+
+
+async def test_http_minimum_payment_uses_issuer_statement_after_partial_payment(
+    card_case,
+):
+    c = card_case
+    forecast = (await c["repo"].list_statements(c["card"], as_of=TODAY))[0]
+    assert forecast["minimum_payment_due"] == 0
+    statement = await c["repo"].create_confirmed_statement(
+        account_id=c["card"],
+        statement_balance=D(1000),
+        closing_date=TODAY - timedelta(days=1),
+        due_date=date(2026, 10, 8),
+        minimum_payment_due=D(75),
+    )
+    for mode, amount, expected in (("custom", "20", 20), ("minimum", None, 55)):
+        response = await c["http"].post(
+            f"/accounts/{c['card']}/statements/{statement['id']}/pay",
+            json={
+                "mode": mode,
+                "custom_amount": amount,
+                "funding_account_id": c["cash"],
+                "payment_date": TODAY.isoformat(),
+                "idempotency_key": str(uuid.uuid4()),
+            },
+        )
+        assert response.status_code == 200, response.text
+        assert D(str(response.json()["transaction"]["amount"])) == expected
+    refreshed = next(
+        row
+        for row in await c["repo"].list_statements(c["card"], as_of=TODAY)
+        if row["id"] == statement["id"]
+    )
+    assert refreshed["minimum_payment_due"] == 75
+    assert refreshed["remaining_due"] == 925
+    assert (await c["accounts"].get_account_by_id(c["cash"]))["current_balance"] == 4925
 
 
 async def test_payment_void_restores_card_cash_and_statement(card_case):

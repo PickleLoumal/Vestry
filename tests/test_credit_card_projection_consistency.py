@@ -11,7 +11,6 @@ def project(flows, *, confirmed=None, currency="HKD"):
         statement_day=14,
         payment_due_day=8,
         opening_owed=D("1000"),
-        minimum_payment_fixed_amount=None,
         as_of=date(2026, 10, 20),
         first_cycle_start=date(2026, 8, 14),
         currency=currency,

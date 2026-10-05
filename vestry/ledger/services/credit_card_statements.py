@@ -185,24 +185,6 @@ def first_statement_cycle_start(
     return _day_in_month(year, month, day)
 
 
-def compute_minimum_payment(
-    statement_balance: Decimal,
-    minimum_payment_fixed_amount: Decimal | None,
-    minimum_payment_rule: str | None = None,
-    *,
-    currency: str,
-) -> Decimal:
-    balance = max(_money(statement_balance, currency=currency), Decimal("0"))
-    if minimum_payment_rule == "fixed_amount":
-        fixed = max(
-            _money(minimum_payment_fixed_amount, currency=currency),
-            Decimal("0"),
-        )
-        return _money(min(balance, fixed), currency=currency)
-    # No issuer formula or reported minimum means no known minimum option.
-    return _money(0, currency=currency)
-
-
 def remaining_statement_due(
     *,
     statement_balance: Decimal,
@@ -338,11 +320,9 @@ def build_statement_drafts(
     statement_day: int | None,
     payment_due_day: int | None,
     opening_owed: Decimal,
-    minimum_payment_fixed_amount: Decimal | None,
     as_of: date,
     flows: list[dict[str, Any]],
     first_cycle_start: date,
-    minimum_payment_rule: str | None = None,
     confirmed_balances_by_closing_date: dict[date, Decimal] | None = None,
     confirmed_minimums_by_closing_date: dict[date, Decimal] | None = None,
     preserved_cycles: list[CardCycle] | None = None,
@@ -515,15 +495,7 @@ def build_statement_drafts(
                 statement_balance=billed,
                 minimum_payment_due=min(
                     billed,
-                    minimums.get(
-                        cycle.closing_date,
-                        compute_minimum_payment(
-                            billed,
-                            minimum_payment_fixed_amount,
-                            minimum_payment_rule,
-                            currency=currency,
-                        ),
-                    ),
+                    minimums.get(cycle.closing_date, _money(0, currency=currency)),
                 ),
                 is_open=cycle.closing_date > as_of,
                 paid_amount=paid,

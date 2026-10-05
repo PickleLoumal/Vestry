@@ -129,9 +129,6 @@ type CreditCardDetailMetrics = {
   credit_limit?: number | null
   statement_day?: number | null
   payment_due_day?: number | null
-  autopay_mode?: string | null
-  minimum_payment_rule?: string | null
-  minimum_payment_fixed_amount?: number | null
   default_funding_account_id?: string | null
   available_credit?: number | null
   utilization_pct?: number | null
@@ -1990,11 +1987,6 @@ export function AccountDetailPage() {
                           credit_limit: account.credit_card.credit_limit ?? undefined,
                           statement_day: account.credit_card.statement_day ?? undefined,
                           payment_due_day: account.credit_card.payment_due_day ?? undefined,
-                          autopay_mode: account.credit_card.autopay_mode ?? 'off',
-                          minimum_payment_rule:
-                            account.credit_card.minimum_payment_rule ?? 'issuer_default',
-                          minimum_payment_fixed_amount:
-                            account.credit_card.minimum_payment_fixed_amount ?? undefined,
                           default_funding_account_id:
                             creditCard?.default_funding_account_id ?? undefined,
                         }

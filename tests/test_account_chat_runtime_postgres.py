@@ -245,9 +245,6 @@ FIELD_CASES = [
     ("credit_card.credit_limit", "1234567890123.45"),
     ("credit_card.statement_day", 19),
     ("credit_card.payment_due_day", 20),
-    ("credit_card.autopay_mode", "minimum_due"),
-    ("credit_card.minimum_payment_rule", "issuer_default"),
-    ("credit_card.minimum_payment_fixed_amount", "50.25"),
     ("credit_card.default_funding_account_id", "funding"),
     ("credit_card.repayment_behavior", "custom"),
     ("credit_card.apr", 18.75),
@@ -279,8 +276,6 @@ async def test_runtime_updates_each_writable_field(chat_case, field, value):
                     "credit_limit": Decimal("10000"),
                     "statement_day": 14,
                     "payment_due_day": 8,
-                    "minimum_payment_rule": "fixed_amount",
-                    "minimum_payment_fixed_amount": Decimal("20"),
                 }
             }
             if kind == "credit_card"
@@ -316,7 +311,6 @@ async def test_runtime_updates_each_writable_field(chat_case, field, value):
     if field in (
         "opening_balance",
         "credit_card.credit_limit",
-        "credit_card.minimum_payment_fixed_amount",
         "credit_card.planned_monthly_payment",
         "credit_card.apr",
     ):
@@ -644,3 +638,67 @@ async def test_runtime_clears_fields_without_overwriting_omitted_values(chat_cas
     assert actual["credit_card"]["issuer"] is None
     assert actual["credit_card"]["credit_limit"] == 5000
     assert actual["credit_card"]["statement_day"] == 14
+
+
+@pytest.mark.parametrize("profile_fields", [None, {}, {"statement_day": 14}])
+async def test_read_tools_keep_accounts_with_incomplete_card_calendar(
+    chat_case, profile_fields
+):
+    from vestry.application.services.ledger_read_contract import (
+        validate_ledger_read_tool_result,
+    )
+    from vestry.application.services.ledger_reads import LedgerReadService
+
+    db, owner, _run, accounts = chat_case
+    missing = AccountModel(
+        ledger_id=UUID(await accounts.resolved_ledger_id()),
+        name="Card awaiting dates",
+        type="credit_card",
+        currency="HKD",
+        opening_balance=Decimal("-123.45"),
+        opening_balance_as_of=date(2026, 9, 1),
+    )
+    db.add(missing)
+    await db.flush()
+    if profile_fields is not None:
+        db.add(CreditCardProfileModel(account_id=missing.id, **profile_fields))
+        await db.flush()
+    reader = LedgerReadService(market_data_provider=PROVIDER, account_repo=accounts)
+    statements = CreditCardStatementRepository(owner_user_id=owner)
+    assert await statements.list_statements(str(missing.id)) == []
+    summary = await reader.accounts_summary()
+    validate_ledger_read_tool_result("ledger_accounts_read", summary)
+    assert Decimal(str(summary["accounts"][0]["current_balance"])) == Decimal("-123.45")
+    preview = await reader.card_statement_preview(account_id=str(missing.id))
+    validate_ledger_read_tool_result("ledger_card_statement_read", preview)
+    assert preview["cards"][0]["pending_statement"] is None
+    payment = await reader.credit_card_payment_options(account_id=str(missing.id))
+    validate_ledger_read_tool_result("ledger_credit_card_payment_options_read", payment)
+    assert payment["availability"]["state"] == "unavailable"
+    assert payment["cards"][0]["payable_statements"] == []
+    scheduled = await accounts.create_account(
+        name="Scheduled card",
+        account_type="credit_card",
+        currency_code="HKD",
+        opening_balance=Decimal("-456.78"),
+        opening_balance_as_of=date(2026, 9, 1),
+        credit_card={"statement_day": 14, "payment_due_day": 8},
+    )
+    scheduled_row = await db.get(AccountModel, UUID(scheduled["id"]))
+    scheduled_row.created_at = datetime(2026, 9, 1, tzinfo=UTC)
+    await db.flush()
+    upcoming = await reader.upcoming_payments(as_of=date(2026, 10, 4), horizon_days=45)
+    validate_ledger_read_tool_result("ledger_upcoming_payments_read", upcoming)
+    assert upcoming["availability"]["state"] == "partial"
+    assert upcoming["obligations"]
+    assert upcoming["availability"]["issues"][0]["source_id"] == str(missing.id)
+    assert upcoming["availability"]["issues"][0]["code"] == "missing_card_schedule"
+    assert upcoming["source_currency_totals"] == [
+        {
+            "source_type": "card_statement",
+            "payment_effect": "cash_payment",
+            "currency": "HKD",
+            "amount": 456.78,
+            "count": 1,
+        }
+    ]

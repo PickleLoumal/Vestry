@@ -10,7 +10,6 @@ from vestry.ledger.services.credit_card_statements import (
     DraftStatement,
     classify_payment,
     compute_due_date,
-    compute_minimum_payment,
     current_open_cycle,
     enumerate_closed_cycles,
     payment_progress,
@@ -77,7 +76,6 @@ def test_correction_changes_forecast_without_becoming_cash_credit_or_spend(payme
         "statement_day": 30,
         "payment_due_day": 10,
         "opening_owed": Decimal("1000"),
-        "minimum_payment_fixed_amount": None,
         "first_cycle_start": date(2026, 6, 30),
         "currency": "HKD",
     }
@@ -145,8 +143,6 @@ def test_build_statement_drafts_starts_new_schedule_after_preserved_closing() ->
         statement_day=28,
         payment_due_day=25,
         opening_owed=Decimal("400.00"),
-        minimum_payment_fixed_amount=Decimal("100.00"),
-        minimum_payment_rule="fixed_amount",
         as_of=date(2026, 7, 20),
         flows=[],
         account_id="card",
@@ -176,28 +172,24 @@ def test_enumerate_closed_cycles_returns_only_cycles_closed_on_or_before_as_of()
     assert cycles[-1].due_date == date(2026, 5, 8)
 
 
-@pytest.mark.parametrize("rule", [None, "issuer_default"])
 @pytest.mark.parametrize("balance", ["0", "300", "900"])
-def test_unknown_issuer_minimum_is_not_filled_with_full_balance(rule, balance):
-    assert (
-        compute_minimum_payment(Decimal(balance), Decimal("500"), rule, currency="HKD")
-        == 0
-    )
-
-
-def test_compute_minimum_payment_fixed_amount_caps_at_remaining() -> None:
-    assert compute_minimum_payment(
-        Decimal("900.00"),
-        Decimal("500.00"),
-        minimum_payment_rule="fixed_amount",
+@pytest.mark.parametrize("issuer_minimum", [None, Decimal("500")])
+def test_minimum_comes_from_statement_and_is_capped_by_balance(balance, issuer_minimum):
+    closing = date(2026, 9, 14)
+    statement = build_statement_drafts(
         currency="HKD",
-    ) == Decimal("500.00")
-    assert compute_minimum_payment(
-        Decimal("300.00"),
-        Decimal("500.00"),
-        minimum_payment_rule="fixed_amount",
-        currency="HKD",
-    ) == Decimal("300.00")
+        statement_day=14,
+        payment_due_day=8,
+        opening_owed=Decimal(balance),
+        as_of=date(2026, 9, 15),
+        flows=[],
+        first_cycle_start=date(2026, 8, 14),
+        confirmed_minimums_by_closing_date=(
+            {} if issuer_minimum is None else {closing: issuer_minimum}
+        ),
+    )[0]
+    expected = min(Decimal(balance), issuer_minimum or Decimal(0))
+    assert statement.minimum_payment_due == expected
 
 
 def test_resolve_payment_amount_modes() -> None:
@@ -264,8 +256,7 @@ def test_statement_draft_preserves_kwd_three_decimal_amounts() -> None:
         statement_day=14,
         payment_due_day=8,
         opening_owed=Decimal("0"),
-        minimum_payment_fixed_amount=Decimal("0.500"),
-        minimum_payment_rule="fixed_amount",
+        confirmed_minimums_by_closing_date={date(2026, 5, 14): Decimal("0.500")},
         as_of=date(2026, 5, 31),
         flows=[
             {
@@ -399,8 +390,7 @@ def test_build_statement_drafts_carries_unpaid_principal_forward() -> None:
         statement_day=16,
         payment_due_day=8,
         opening_owed=Decimal("1000.00"),
-        minimum_payment_fixed_amount=Decimal("400.00"),
-        minimum_payment_rule="fixed_amount",
+        confirmed_minimums_by_closing_date={date(2026, 2, 16): Decimal("400.00")},
         as_of=date(2026, 3, 1),
         flows=[
             {
@@ -434,7 +424,6 @@ def test_installment_reclassification_is_not_reported_as_cash_payment() -> None:
         statement_day=14,
         payment_due_day=8,
         opening_owed=Decimal("3000.00"),
-        minimum_payment_fixed_amount=Decimal("400.00"),
         as_of=date(2026, 5, 31),
         flows=[
             {
@@ -466,7 +455,6 @@ def test_build_statement_drafts_charge_in_grace_window_belongs_to_next_cycle() -
         statement_day=16,
         payment_due_day=8,
         opening_owed=Decimal("0.00"),
-        minimum_payment_fixed_amount=Decimal("400.00"),
         as_of=date(2026, 5, 31),
         flows=[
             {

@@ -139,19 +139,6 @@ function rollingMonthDates(timezone: string): { start: string; end: string } {
   return { start: formatLocalDate(addCalendarMonths(endDate, -1)), end }
 }
 
-const AUTOPAY_MODE_OPTIONS = [
-  { value: 'off', label: 'Off' },
-  { value: 'minimum_due', label: 'Minimum due' },
-  { value: 'statement_balance', label: 'Statement balance' },
-  { value: 'full_balance', label: 'Full balance' },
-] as const
-
-const MINIMUM_PAYMENT_RULE_OPTIONS = [
-  { value: 'issuer_default', label: 'From issuer statement' },
-  { value: 'fixed_amount', label: 'Fixed amount' },
-] as const
-
-type MinimumPaymentRule = 'issuer_default' | 'fixed_amount'
 type CreditCardProfilePayload = NonNullable<AccountCreateRequest['credit_card']> & {
   default_funding_account_id?: string
 }
@@ -195,10 +182,6 @@ function parseCurrencyFormAmount(
     return { value: undefined, error: currencyPrecisionError(field, currency) }
   }
   return { value: Number(wireAmount), error: null }
-}
-
-function normalizeMinimumPaymentRule(value: string | null | undefined): MinimumPaymentRule {
-  return value === 'fixed_amount' ? 'fixed_amount' : 'issuer_default'
 }
 
 export function AccountsPage() {
@@ -855,20 +838,6 @@ export function AccountForm({
   const [paymentDueDay, setPaymentDueDay] = useState(
     account?.credit_card?.payment_due_day != null ? String(account.credit_card.payment_due_day) : ''
   )
-  const [autopayMode, setAutopayMode] = useState<
-    'off' | 'minimum_due' | 'statement_balance' | 'full_balance'
-  >(account?.credit_card?.autopay_mode ?? 'off')
-  const [minimumPaymentRule, setMinimumPaymentRule] = useState<MinimumPaymentRule>(
-    normalizeMinimumPaymentRule(account?.credit_card?.minimum_payment_rule)
-  )
-  const [minimumPaymentFixedAmount, setMinimumPaymentFixedAmount] = useState(
-    account?.credit_card?.minimum_payment_fixed_amount != null
-      ? formatCurrencyAmountForWire(
-          account.credit_card.minimum_payment_fixed_amount,
-          account.currency_code
-        )
-      : ''
-  )
   const [defaultFundingAccountId, setDefaultFundingAccountId] = useState(
     (account?.credit_card as CreditCardProfileWithFunding | undefined)
       ?.default_funding_account_id ?? 'none'
@@ -880,7 +849,6 @@ export function AccountForm({
   const [moneyError, setMoneyError] = useState<string | null>(null)
   const [typeMenuOpen, setTypeMenuOpen] = useState(false)
   const [cardBrandMenuOpen, setCardBrandMenuOpen] = useState(false)
-  const [minPaymentRuleMenuOpen, setMinPaymentRuleMenuOpen] = useState(false)
   const [fundingAccountMenuOpen, setFundingAccountMenuOpen] = useState(false)
   const nameInputId = useId()
   const openingBalanceInputId = useId()
@@ -934,11 +902,6 @@ export function AccountForm({
         setMoneyError(null)
         const moneyInputs = [
           parseCurrencyFormAmount(creditLimit, currencyCode, 'Credit limit'),
-          parseCurrencyFormAmount(
-            minimumPaymentFixedAmount,
-            currencyCode,
-            'Fixed minimum payment amount'
-          ),
           parseCurrencyFormAmount(seedStatementBalance, currencyCode, 'Statement balance'),
           parseCurrencyFormAmount(seedMinimumDue, currencyCode, 'Minimum due'),
           parseCurrencyFormAmount(openingBalance, currencyCode, 'Opening balance'),
@@ -950,7 +913,6 @@ export function AccountForm({
         }
         const [
           parsedCreditLimit,
-          parsedMinimumPaymentFixedAmount,
           parsedSeedStatementBalance,
           parsedSeedMinimumDue,
           parsedOpeningBalance,
@@ -988,9 +950,6 @@ export function AccountForm({
               credit_limit: parsedCreditLimit,
               statement_day: parseOptionalNumber(statementDay),
               payment_due_day: parseOptionalNumber(paymentDueDay),
-              autopay_mode: autopayMode,
-              minimum_payment_rule: minimumPaymentRule,
-              minimum_payment_fixed_amount: parsedMinimumPaymentFixedAmount,
               default_funding_account_id:
                 defaultFundingAccountId === 'none' ? undefined : defaultFundingAccountId,
             }
@@ -1283,69 +1242,6 @@ export function AccountForm({
                 />
               </div>
               <div className="flex flex-col gap-2">
-                <Label className={workspaceFormLabelClassName}>Autopay</Label>
-                <VestrySearchableSelection
-                  id="credit-card-autopay-mode"
-                  ariaLabel="Autopay"
-                  value={autopayMode}
-                  onValueChange={(value) =>
-                    setAutopayMode(
-                      value as 'off' | 'minimum_due' | 'statement_balance' | 'full_balance'
-                    )
-                  }
-                  options={[...AUTOPAY_MODE_OPTIONS]}
-                  placeholder="Autopay mode"
-                  searchPlaceholder="Search autopay"
-                  emptyText="No autopay mode found"
-                  triggerClassName={accountFormSelectTriggerClassName}
-                />
-              </div>
-              <div className="flex flex-col gap-2">
-                <Label className={workspaceFormLabelClassName}>Minimum payment rule</Label>
-                <Popover open={minPaymentRuleMenuOpen} onOpenChange={setMinPaymentRuleMenuOpen}>
-                  <PopoverTrigger asChild>
-                    <button
-                      type="button"
-                      id="credit-card-minimum-payment-rule"
-                      aria-label="Minimum payment rule"
-                      aria-expanded={minPaymentRuleMenuOpen}
-                      className={cn('flex w-full items-center', accountFormSelectTriggerClassName)}
-                    >
-                      <span className="min-w-0 flex-1 truncate">
-                        {MINIMUM_PAYMENT_RULE_OPTIONS.find(
-                          (option) => option.value === minimumPaymentRule
-                        )?.label ?? 'Minimum payment rule'}
-                      </span>
-                      <HugeiconsIcon
-                        icon={ArrowDown01Icon}
-                        size={13}
-                        strokeWidth={1.7}
-                        className="shrink-0 text-zinc-400"
-                        aria-hidden
-                      />
-                    </button>
-                  </PopoverTrigger>
-                  <VestrySelectionMenuContent
-                    align="start"
-                    side="bottom"
-                    sideOffset={6}
-                    className="w-[var(--radix-popover-trigger-width)] pt-1 pb-1"
-                  >
-                    {MINIMUM_PAYMENT_RULE_OPTIONS.map((option) => (
-                      <VestrySelectionMenuOption
-                        key={option.value}
-                        label={option.label}
-                        selected={option.value === minimumPaymentRule}
-                        onSelect={() => {
-                          setMinimumPaymentRule(option.value)
-                          setMinPaymentRuleMenuOpen(false)
-                        }}
-                      />
-                    ))}
-                  </VestrySelectionMenuContent>
-                </Popover>
-              </div>
-              <div className="flex flex-col gap-2">
                 <Label className={workspaceFormLabelClassName}>Default funding account</Label>
                 <Popover open={fundingAccountMenuOpen} onOpenChange={setFundingAccountMenuOpen}>
                   <PopoverTrigger asChild>
@@ -1429,36 +1325,6 @@ export function AccountForm({
                   </VestrySelectionMenuContent>
                 </Popover>
               </div>
-              {minimumPaymentRule === 'fixed_amount' ? (
-                <div className="flex flex-col gap-2 sm:col-span-2">
-                  <Label
-                    htmlFor="credit-card-minimum-payment-fixed-amount"
-                    className={workspaceFormLabelClassName}
-                  >
-                    Fixed minimum payment amount
-                  </Label>
-                  <Input
-                    id="credit-card-minimum-payment-fixed-amount"
-                    value={minimumPaymentFixedAmount}
-                    onChange={(e) => {
-                      setMinimumPaymentFixedAmount(e.target.value)
-                      setMoneyError(null)
-                    }}
-                    onInvalid={() =>
-                      handleMoneyInvalid('Fixed minimum payment amount', minimumPaymentFixedAmount)
-                    }
-                    placeholder="e.g. 500"
-                    type="number"
-                    min={moneyStep}
-                    step={moneyStep}
-                    inputMode="decimal"
-                    required={minimumPaymentRule === 'fixed_amount'}
-                    autoComplete="off"
-                    className={cn(accountFormControlClassName, 'tabular-nums')}
-                  />
-                </div>
-              ) : null}
-
               {!account ? (
                 <div className="flex flex-col gap-2 sm:col-span-2">
                   <h4 className="text-sm font-medium text-zinc-950">Previous statement</h4>

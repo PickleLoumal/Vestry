@@ -101,8 +101,6 @@ async def _create_reconciliation_payment_case(
             account_id=card.id,
             statement_day=closing_date.day,
             payment_due_day=(closing_date + timedelta(days=25)).day,
-            minimum_payment_rule="fixed_amount",
-            minimum_payment_fixed_amount=statement_balance / Decimal("10"),
             default_funding_account_id=funding.id,
         )
     )
@@ -431,8 +429,6 @@ async def test_statement_payment_posts_once_through_real_journal_on_retry() -> N
                         account_id=card.id,
                         statement_day=closing_date.day,
                         payment_due_day=(closing_date + timedelta(days=25)).day,
-                        minimum_payment_rule="fixed_amount",
-                        minimum_payment_fixed_amount=Decimal("100.00"),
                         default_funding_account_id=funding.id,
                     )
                 )
@@ -1058,8 +1054,6 @@ async def test_kwd_custom_payment_persists_three_minor_units_and_remaining_due()
                         account_id=card.id,
                         statement_day=closing_date.day,
                         payment_due_day=(closing_date + timedelta(days=25)).day,
-                        minimum_payment_rule="fixed_amount",
-                        minimum_payment_fixed_amount=Decimal("0.100"),
                         default_funding_account_id=funding.id,
                     )
                 )
@@ -1186,8 +1180,6 @@ async def test_clf_confirmed_statement_persists_four_minor_units() -> None:
                         account_id=card.id,
                         statement_day=closing_date.day,
                         payment_due_day=(closing_date + timedelta(days=25)).day,
-                        minimum_payment_rule="fixed_amount",
-                        minimum_payment_fixed_amount=Decimal("1.2345"),
                     )
                 )
                 await db.flush()
@@ -1264,8 +1256,6 @@ async def test_jpy_fractional_statement_is_rejected_without_persisting_a_row() -
                         account_id=card.id,
                         statement_day=closing_date.day,
                         payment_due_day=(closing_date + timedelta(days=25)).day,
-                        minimum_payment_rule="fixed_amount",
-                        minimum_payment_fixed_amount=Decimal("100"),
                     )
                 )
                 await db.flush()
@@ -1338,8 +1328,6 @@ async def test_statement_day_change_preserves_closed_and_replaces_open() -> None
                         account_id=card.id,
                         statement_day=28,
                         payment_due_day=25,
-                        minimum_payment_rule="fixed_amount",
-                        minimum_payment_fixed_amount=Decimal("100.00"),
                     )
                 )
                 closed = CreditCardStatementModel(
@@ -1534,7 +1522,6 @@ async def test_payment_close_reopen_close_preserves_binding_and_next_cycle(
                         account_id=card.id,
                         statement_day=19,
                         payment_due_day=3,
-                        minimum_payment_rule="issuer_default",
                     )
                 )
                 card_id, funding_id = str(card.id), str(funding.id)

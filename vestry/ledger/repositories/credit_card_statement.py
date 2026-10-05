@@ -473,13 +473,9 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             opening_owed=-self._money(
                 account.opening_balance, currency=account.currency
             ),
-            minimum_payment_fixed_amount=profile.minimum_payment_fixed_amount
-            if profile
-            else None,
             as_of=as_of,
             flows=flows,
             first_cycle_start=first_cycle_start,
-            minimum_payment_rule=profile.minimum_payment_rule if profile else None,
             carry_forward_disabled_closing_dates={
                 row.closing_date for row in rows if row.carry_forward_disabled
             },

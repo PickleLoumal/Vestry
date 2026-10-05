@@ -113,15 +113,14 @@ def test_credit_card_profile_money_uses_account_currency_minor_units() -> None:
     normalized = _normalize_credit_card_payload(
         {
             "credit_limit": "10.123",
-            "minimum_payment_rule": "fixed_amount",
-            "minimum_payment_fixed_amount": "0.123",
+            "planned_monthly_payment": "0.123",
         },
         currency="KWD",
     )
 
     assert normalized is not None
     assert normalized["credit_limit"] == Decimal("10.123")
-    assert normalized["minimum_payment_fixed_amount"] == Decimal("0.123")
+    assert normalized["planned_monthly_payment"] == Decimal("0.123")
 
 
 def test_credit_card_profile_rejects_fractional_jpy_amount() -> None:
@@ -285,9 +284,6 @@ def test_account_create_request_accepts_credit_card_profile() -> None:
             "credit_limit": 50000,
             "statement_day": 12,
             "payment_due_day": 28,
-            "autopay_mode": "statement_balance",
-            "minimum_payment_rule": "fixed_amount",
-            "minimum_payment_fixed_amount": 800,
             "default_funding_account_id": str(uuid.uuid4()),
         },
     )
@@ -297,7 +293,6 @@ def test_account_create_request_accepts_credit_card_profile() -> None:
     assert request.credit_card is not None
     assert request.credit_card.credit_limit == 50000
     assert request.credit_card.statement_day == 12
-    assert request.credit_card.minimum_payment_fixed_amount == 800
     assert request.credit_card.default_funding_account_id is not None
 
 
@@ -356,34 +351,6 @@ def test_account_create_request_rejects_invalid_card_last4(card_last4: str) -> N
         )
 
 
-def test_account_create_request_rejects_removed_percentage_minimum_rule() -> None:
-    with pytest.raises(ValidationError):
-        AccountCreateRequest(
-            name="HSBC Red",
-            account_type="credit_card",
-            credit_card={
-                "statement_day": 12,
-                "payment_due_day": 28,
-                "minimum_payment_rule": "percentage_of_balance",
-            },
-        )
-
-
-@pytest.mark.parametrize("fixed_amount", [None, 0])
-def test_fixed_minimum_payment_rule_requires_positive_amount(
-    fixed_amount: float | None,
-) -> None:
-    with pytest.raises(ValidationError):
-        AccountCreateRequest(
-            name="HSBC Red",
-            account_type="credit_card",
-            credit_card={
-                "minimum_payment_rule": "fixed_amount",
-                "minimum_payment_fixed_amount": fixed_amount,
-            },
-        )
-
-
 def test_account_create_request_accepts_credit_card_seed_statement() -> None:
     request = AccountCreateRequest(
         name="HSBC Red",
@@ -393,8 +360,6 @@ def test_account_create_request_accepts_credit_card_seed_statement() -> None:
         credit_card={
             "statement_day": 16,
             "payment_due_day": 8,
-            "minimum_payment_rule": "fixed_amount",
-            "minimum_payment_fixed_amount": 500,
         },
         seed_statement={
             "statement_balance": 2000,
@@ -525,8 +490,6 @@ def test_account_repo_serializes_credit_card_metrics() -> None:
         credit_limit=Decimal("5000.00"),
         statement_day=12,
         payment_due_day=28,
-        autopay_mode="statement_balance",
-        minimum_payment_rule="issuer_default",
     )
 
     payload = LedgerAccountRepository(
@@ -807,9 +770,6 @@ def test_account_repo_serializes_credit_card_metrics_for_negative_liability_bala
         credit_limit=Decimal("10000.00"),
         statement_day=12,
         payment_due_day=28,
-        autopay_mode="statement_balance",
-        minimum_payment_rule="fixed_amount",
-        minimum_payment_fixed_amount=Decimal("500.00"),
     )
 
     payload = LedgerAccountRepository(
@@ -820,7 +780,6 @@ def test_account_repo_serializes_credit_card_metrics_for_negative_liability_bala
     )
 
     assert payload["credit_card"] is not None
-    assert payload["credit_card"]["minimum_payment_fixed_amount"] == 500.0
     assert payload["credit_card"]["available_credit"] == pytest.approx(8876.31)
     assert payload["credit_card"]["utilization_pct"] == pytest.approx(11.2369)
 
@@ -845,8 +804,6 @@ def test_account_repo_treats_positive_credit_card_balance_as_card_credit() -> No
         credit_limit=Decimal("10000.00"),
         statement_day=12,
         payment_due_day=28,
-        autopay_mode="statement_balance",
-        minimum_payment_rule="issuer_default",
     )
 
     payload = LedgerAccountRepository(
@@ -881,8 +838,6 @@ def test_account_repo_counts_remaining_installments_in_credit_exposure() -> None
         credit_limit=Decimal("10000.00"),
         statement_day=16,
         payment_due_day=8,
-        autopay_mode="statement_balance",
-        minimum_payment_rule="issuer_default",
     )
 
     payload = LedgerAccountRepository(

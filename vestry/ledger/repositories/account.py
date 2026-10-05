@@ -55,8 +55,6 @@ from vestry.market.tools import MarketDataProvider
 
 _CARD_NETWORKS = frozenset({"generic", "visa", "mastercard", "amex", "unionpay", "jcb"})
 _ACCOUNT_TYPES = frozenset({"asset", "liability", "credit_card"})
-_AUTOPAY_MODES = frozenset({"off", "minimum_due", "statement_balance", "full_balance"})
-_MINIMUM_PAYMENT_RULES = frozenset({"issuer_default", "fixed_amount"})
 _UNSET = object()
 
 
@@ -128,28 +126,6 @@ def _account_role_for_type(account_type: str) -> str:
     return "liability" if account_type == "credit_card" else account_type
 
 
-def _normalize_autopay_mode(value: str | None) -> str | None:
-    if value is None:
-        return None
-    candidate = str(value).strip().lower()
-    if candidate in {"", "none", "null"}:
-        return None
-    if candidate not in _AUTOPAY_MODES:
-        raise ValueError(f"Unsupported autopay_mode: {candidate}")
-    return candidate
-
-
-def _normalize_minimum_payment_rule(value: str | None) -> str | None:
-    if value is None:
-        return None
-    candidate = str(value).strip().lower()
-    if candidate in {"", "none", "null"}:
-        return None
-    if candidate not in _MINIMUM_PAYMENT_RULES:
-        raise ValueError(f"Unsupported minimum_payment_rule: {candidate}")
-    return candidate
-
-
 def _normalize_day_of_month(value: Any) -> int | None:
     if value is None or value == "":
         return None
@@ -182,11 +158,6 @@ def _normalize_credit_card_payload(
         "credit_limit": payload.get("credit_limit"),
         "statement_day": _normalize_day_of_month(payload.get("statement_day")),
         "payment_due_day": _normalize_day_of_month(payload.get("payment_due_day")),
-        "autopay_mode": _normalize_autopay_mode(payload.get("autopay_mode")),
-        "minimum_payment_rule": _normalize_minimum_payment_rule(
-            payload.get("minimum_payment_rule")
-        ),
-        "minimum_payment_fixed_amount": payload.get("minimum_payment_fixed_amount"),
         "default_funding_account_id": _normalize_optional_uuid(
             payload.get("default_funding_account_id")
         ),
@@ -205,23 +176,6 @@ def _normalize_credit_card_payload(
         normalized["credit_limit"] = limit
     else:
         normalized["credit_limit"] = None
-    if normalized["minimum_payment_rule"] == "fixed_amount":
-        fixed_amount = normalized["minimum_payment_fixed_amount"]
-        if fixed_amount is None or fixed_amount == "":
-            raise ValueError(
-                "minimum_payment_fixed_amount is required when "
-                "minimum_payment_rule='fixed_amount'"
-            )
-        amount = LedgerAccountRepository._validated_exact_money(
-            fixed_amount,
-            currency=currency,
-            field="minimum_payment_fixed_amount",
-        )
-        if amount <= 0:
-            raise ValueError("minimum_payment_fixed_amount must be greater than zero")
-        normalized["minimum_payment_fixed_amount"] = amount
-    else:
-        normalized["minimum_payment_fixed_amount"] = None
     if normalized["repayment_behavior"] not in {None, "full", "minimum", "custom"}:
         raise ValueError("repayment_behavior must be full, minimum, or custom")
     for field in ("apr",):
@@ -1569,13 +1523,6 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             "credit_limit": credit_limit,
             "statement_day": profile.statement_day if profile else None,
             "payment_due_day": profile.payment_due_day if profile else None,
-            "autopay_mode": profile.autopay_mode if profile else None,
-            "minimum_payment_rule": profile.minimum_payment_rule if profile else None,
-            "minimum_payment_fixed_amount": (
-                float(profile.minimum_payment_fixed_amount)
-                if profile and profile.minimum_payment_fixed_amount is not None
-                else None
-            ),
             "default_funding_account_id": (
                 self._uuid_str(profile.default_funding_account_id)
                 if profile and profile.default_funding_account_id is not None
