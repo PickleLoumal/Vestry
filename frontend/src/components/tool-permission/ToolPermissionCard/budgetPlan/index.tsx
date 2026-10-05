@@ -691,7 +691,7 @@ export const BudgetPlanDecision = ({
             type="button"
             size="sm"
             variant="ghost"
-            className="h-7 rounded-md px-2.5 text-[12px] font-medium text-zinc-500 hover:text-zinc-900"
+            className="h-7 rounded-md supports-[corner-shape:squircle]:rounded-[calc(var(--radius-md)*1.8)] px-2.5 text-[12px] font-medium text-zinc-500 hover:text-zinc-900"
             onClick={() => setOpen(false)}
           >
             Cancel
@@ -699,7 +699,7 @@ export const BudgetPlanDecision = ({
           <Button
             type="button"
             size="sm"
-            className="h-7 rounded-md px-2.5 text-[12px] font-medium"
+            className="h-7 rounded-md supports-[corner-shape:squircle]:rounded-[calc(var(--radius-md)*1.8)] px-2.5 text-[12px] font-medium"
             disabled={scope === ''}
             onClick={confirmScope}
           >

@@ -14,4 +14,17 @@ function Spinner({ className, ...props }: ComponentProps<typeof UpdateIcon>) {
   )
 }
 
-export { Spinner }
+function RunningSpinner({ className, ...props }: ComponentProps<'output'>) {
+  return (
+    <output
+      aria-label="Loading"
+      className={cn(
+        'inline-block size-3 animate-spin rounded-full border-[1.5px] border-zinc-300 border-t-zinc-600 motion-reduce:animate-none',
+        className
+      )}
+      {...props}
+    />
+  )
+}
+
+export { RunningSpinner, Spinner }

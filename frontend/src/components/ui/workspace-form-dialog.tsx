@@ -30,7 +30,7 @@ export const workspaceAccountFormControlClassName =
 
 export const workspaceAccountFormSelectTriggerClassName = cn(
   workspaceAccountFormControlClassName,
-  'flex items-center justify-between gap-2 text-left font-normal leading-5 [&_span]:leading-5'
+  'flex items-center justify-between gap-2 text-left font-normal leading-5 [&_span]:leading-5 supports-[corner-shape:squircle]:rounded-[16.2px] supports-[corner-shape:squircle]:[corner-shape:squircle]'
 )
 
 export const workspaceAccountFormStyles = {

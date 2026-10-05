@@ -1024,7 +1024,7 @@ export function CsvOnboardingFlow({
                       currencyCodes={CURRENCY_CODES}
                       userCurrencyCodes={prefill?.accountImportSession?.currencies ?? []}
                       ariaLabel="Reporting currency"
-                      triggerClassName="onboarding-detail h-10 w-full rounded-[10px] px-3"
+                      triggerClassName="onboarding-detail h-10 w-full rounded-[10px] supports-[corner-shape:squircle]:rounded-[18px] px-3"
                       contentClassName="w-[min(24rem,calc(100vw-2rem))]"
                       onValueChange={(value) => {
                         if (source !== 'csv') {
@@ -1325,7 +1325,7 @@ function StepActions({
           disabled={busy || continueDisabled}
           onClick={continueType === 'button' ? onContinue : undefined}
         >
-          {busy ? 'Saving…' : continueLabel}
+          {continueLabel}
         </Button>
       </motion.div>
     </div>

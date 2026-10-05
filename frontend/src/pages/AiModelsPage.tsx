@@ -305,7 +305,7 @@ export function AiModelsPage() {
               disabled={!canReset || busy}
               onClick={() => resetMutation.mutate()}
             >
-              {resetMutation.isPending ? 'Resetting…' : 'Reset to default'}
+              Reset to default
             </Button>
             <Button
               type="button"
@@ -313,7 +313,7 @@ export function AiModelsPage() {
               disabled={!changed || busy}
               onClick={() => mutation.mutate()}
             >
-              {mutation.isPending ? 'Saving…' : 'Save changes'}
+              Save changes
             </Button>
           </div>
         </div>

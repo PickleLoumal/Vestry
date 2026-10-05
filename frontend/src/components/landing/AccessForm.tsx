@@ -97,7 +97,7 @@ export function AccessForm({
             aria-busy={submitting}
             className="flex h-[42px] w-full items-center justify-center rounded-md bg-zinc-950 px-4 text-center text-[15px] leading-[10.8px] text-white tracking-tight transition-colors duration-300 hover:bg-zinc-800 disabled:opacity-60 md:h-[43px] lg:h-[51px] lg:px-5 lg:text-[16px]"
           >
-            {submitting ? 'Sending…' : 'Request access'}
+            Request access
           </button>
         </div>
       </div>

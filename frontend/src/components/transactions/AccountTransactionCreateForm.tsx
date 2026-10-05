@@ -1921,16 +1921,8 @@ export function AccountTransactionCreateForm({
               disabled={transactionPending || accountsLoading || accountsError || hasNoAccounts}
               aria-busy={transactionPending}
             >
-              {transactionPending ? (
-                <>
-                  <Spinner data-icon="inline-start" />
-                  {isEdit ? 'Saving…' : 'Adding…'}
-                </>
-              ) : isEdit ? (
-                'Save changes'
-              ) : (
-                'Add transaction'
-              )}
+              {transactionPending ? <Spinner data-icon="inline-start" aria-hidden /> : null}
+              {isEdit ? 'Save changes' : 'Add transaction'}
             </Button>
           </motion.div>
         </DetailsChipSlot>

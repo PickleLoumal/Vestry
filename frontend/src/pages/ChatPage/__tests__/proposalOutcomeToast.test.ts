@@ -97,7 +97,7 @@ describe('proposal outcome notification', () => {
       expect.objectContaining({ description: '购物 / 数码' })
     )
     const options = mocks.success.mock.calls[0][1]
-    expect(options.cancel.props).toMatchObject({ size: 'xs', variant: 'outline', className: 'ml-auto rounded-full' })
+    expect(options.cancel.props).toMatchObject({ size: 'xs', variant: 'outline', className: 'ml-auto' })
     expect(options.action.props).toMatchObject({ size: 'xs', children: 'View' })
     options.action.props.onClick()
     expect(navigate).toHaveBeenCalledWith('/categories')

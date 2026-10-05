@@ -1417,14 +1417,14 @@ export function CsvImportAccountsConfirm({
             <span />
           )}
           <Button type="button" disabled={pending || !canConfirm} onClick={confirmAccounts}>
-            {pending ? 'Confirming…' : 'Continue'}
+            Continue
           </Button>
         </div>
       ) : (
         <CsvImportConfirmPill
           countIcon={CheckmarkCircle01Icon}
           countLabel={csvImportCountLabel(survivorDrafts.length, 'account', 'accounts')}
-          actionLabel={pending ? 'Confirming…' : 'Confirm accounts'}
+          actionLabel="Confirm accounts"
           disabled={pending || !canConfirm}
           onAction={confirmAccounts}
         />

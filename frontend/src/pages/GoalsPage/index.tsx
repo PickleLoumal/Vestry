@@ -1277,7 +1277,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
             size="sm"
             disabled={!dirty || busy || catalogQuery.isLoading || catalogQuery.isError}
           >
-            {busy ? 'Saving…' : 'Save'}
+            Save
           </Button>
         </div>
       )}
@@ -1964,7 +1964,7 @@ export function GoalDetailPage() {
                       type="button"
                       variant="ghost"
                       size="icon-xs"
-                      className="ms-auto size-8 rounded-lg text-zinc-500"
+                      className="ms-auto size-8 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] text-zinc-500"
                       aria-label={goal.lifecycle_state === 'active' ? 'Pause goal' : 'Resume goal'}
                       title={goal.lifecycle_state === 'active' ? 'Pause goal' : 'Resume goal'}
                       disabled={lifecycleTransition.isPending}

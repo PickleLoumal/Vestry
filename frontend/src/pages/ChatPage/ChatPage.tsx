@@ -1,4 +1,5 @@
 import { AccountCardDialog } from '@/components/accounts/AccountCardDialog'
+import { RunningSpinner } from '@/components/ui/spinner'
 import type { ChatTurnSendPayload, FinancialMissionIntent } from '@/components/chat/chatTurnQueue'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import {
@@ -946,6 +947,11 @@ export default function ChatPage({
             data-testid="chat-main-surface"
             className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white"
           >
+            {isSessionHistoryLoading ? (
+              <div className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center">
+                <RunningSpinner className="size-4" />
+              </div>
+            ) : null}
             {isEmptySession ? (
               /* Suggestions sit outside the centered greeting/composer flow. */
               <div className="relative flex min-h-0 flex-1 flex-col px-5 tracking-normal md:px-10">

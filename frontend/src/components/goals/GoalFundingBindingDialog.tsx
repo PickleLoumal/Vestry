@@ -354,15 +354,11 @@ export function GoalFundingBindingDialog({
               busy || !plan || (action !== 'unbind' && fundingMode === 'existing' && !accountId)
             }
           >
-            {busy
-              ? action === 'unbind'
-                ? 'Removing…'
-                : 'Saving…'
-              : action === 'bind'
-                ? 'Bind account'
-                : action === 'rebind'
-                  ? 'Change account'
-                  : 'Remove binding'}
+            {action === 'bind'
+              ? 'Bind account'
+              : action === 'rebind'
+                ? 'Change account'
+                : 'Remove binding'}
           </Button>
         </DialogFooter>
       </DialogContent>

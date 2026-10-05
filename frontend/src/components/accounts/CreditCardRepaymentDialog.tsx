@@ -200,13 +200,7 @@ export function CreditCardRepaymentDialog({
 
   const settled = stage === 'complete'
   const editing = stage === 'payment'
-  const actionLabel = pending
-    ? previewing
-      ? 'Checking…'
-      : 'Recording…'
-    : settled
-      ? 'Done'
-      : 'Record payment'
+  const actionLabel = settled ? 'Done' : 'Record payment'
   const advance = () => {
     if (settled) onOpenChange(false)
     else void review()

@@ -161,7 +161,7 @@ export function AccountIdentityPicker({
           aria-expanded={open}
           disabled={disabled || loading}
           className={cn(
-            'h-10 w-full justify-start gap-2 rounded-lg border-zinc-200 bg-white px-3 text-[13px] font-normal shadow-none transition-[border-color,background-color,box-shadow] hover:bg-zinc-50 focus-visible:border-zinc-400 focus-visible:ring-2 focus-visible:ring-zinc-200',
+            'h-10 w-full justify-start gap-2 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] border-zinc-200 bg-white px-3 text-[13px] font-normal shadow-none transition-[border-color,background-color,box-shadow] hover:bg-zinc-50 focus-visible:border-zinc-400 focus-visible:ring-2 focus-visible:ring-zinc-200',
             className
           )}
         >
@@ -177,7 +177,7 @@ export function AccountIdentityPicker({
             </span>
           ) : (
             <span className="truncate text-zinc-400">
-              {loading ? 'Loading accounts…' : placeholder}
+              {placeholder}
             </span>
           )}
           <HugeiconsIcon

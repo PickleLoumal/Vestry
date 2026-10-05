@@ -17,6 +17,7 @@
   inset: 0;
   z-index: -1;
   border-radius: inherit;
+  corner-shape: inherit;
   pointer-events: none;
   background: radial-gradient(ellipse at 0% 78%, rgb(207 221 211 / 24%), transparent 52%),
     radial-gradient(ellipse at 100% 82%, rgb(210 204 229 / 22%), transparent 54%),
@@ -32,6 +33,7 @@
   inset: 0;
   z-index: -1;
   border-radius: inherit;
+  corner-shape: inherit;
   pointer-events: none;
   background: radial-gradient(
       ellipse 80% 20% at 50% 100%,

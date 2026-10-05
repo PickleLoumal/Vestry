@@ -60,7 +60,7 @@ export function ChatSessionHistoryPage() {
         <Button
           type="button"
           variant="outline"
-          className="h-7 gap-1.5 rounded-[7px] px-2.5 text-[12px] font-normal tracking-[-0.01em]"
+          className="h-7 gap-1.5 rounded-[7px] supports-[corner-shape:squircle]:rounded-[calc(7px*1.8)] px-2.5 text-[12px] font-normal tracking-[-0.01em]"
           aria-label="Start new chat session"
           onClick={handleNewSession}
         >

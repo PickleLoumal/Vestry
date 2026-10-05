@@ -204,7 +204,7 @@ export function PrivacyDiagnosticsPage() {
       <footer className="shrink-0 border-t border-zinc-200 bg-white px-8 py-3 lg:px-16">
         <div className="mx-auto flex w-full max-w-4xl items-center justify-end">
           <Button type="button" size="sm" disabled={!changed || saving} onClick={() => void save()}>
-            {saving ? 'Saving…' : 'Save changes'}
+            Save changes
           </Button>
         </div>
       </footer>
@@ -275,13 +275,7 @@ export function PrivacyDiagnosticsPage() {
                 Cancel
               </Button>
               <Button type="submit" disabled={backupBusy}>
-                {backupBusy
-                  ? backupMode === 'export'
-                    ? 'Exporting…'
-                    : 'Restoring…'
-                  : backupMode === 'export'
-                    ? 'Choose location'
-                    : 'Choose backup'}
+                {backupMode === 'export' ? 'Choose location' : 'Choose backup'}
               </Button>
             </DialogFooter>
           </form>

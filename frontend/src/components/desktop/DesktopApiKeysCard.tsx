@@ -389,12 +389,7 @@ export function DesktopApiKeysCard({
             >
               Set up later
             </Button>
-            <motion.div className="flex" animate={submitShake}>
-              <Button type="submit" disabled={isSaving}>
-                {isVerifying && isSaving ? 'Verifying…' : isSaving ? 'Saving…' : 'Continue'}
-              </Button>
-            </motion.div>
-          </div>
+          </motion.div>
         </div>
       ) : null}
     </form>

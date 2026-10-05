@@ -261,7 +261,7 @@ export function AutomationsPage() {
                 onClick={() => void confirmDelete()}
                 disabled={remove.isPending}
               >
-                {remove.isPending ? 'Deleting…' : 'Delete automation'}
+                Delete automation
               </Button>
             </AlertDialogAction>
           </AlertDialogFooter>

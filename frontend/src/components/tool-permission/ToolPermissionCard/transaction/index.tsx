@@ -526,7 +526,7 @@ export function TransactionProposalTable({
                           type="button"
                           variant="ghost"
                           size="icon-xs"
-                          className="size-5 shrink-0 rounded-md text-muted-foreground hover:text-foreground [&_svg]:size-2.5"
+                          className="size-5 shrink-0 rounded-md supports-[corner-shape:squircle]:rounded-[calc(var(--radius-md)*1.8)] text-muted-foreground hover:text-foreground [&_svg]:size-2.5"
                           aria-label="Edit line item"
                           onClick={() => startEdit(item)}
                         >
@@ -647,14 +647,14 @@ export function TransactionProposalTable({
                           type="button"
                           variant="default"
                           size="sm"
-                          className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
+                          className="h-7 gap-1 rounded-md supports-[corner-shape:squircle]:rounded-[calc(var(--radius-md)*1.8)] px-2.5 text-[12px] font-medium"
                           disabled={savingEdit || editingItemMissingRequiredTag}
                           aria-busy={savingEdit}
                           onClick={() => {
                             void saveEdit(item)
                           }}
                         >
-                          {savingEdit ? 'Saving…' : 'Save'}
+                          Save
                         </Button>
                       </div>
                     </div>

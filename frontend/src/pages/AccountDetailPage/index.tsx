@@ -2063,7 +2063,7 @@ export function AccountDetailPage() {
                     }}
                   >
                     <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={1.7} aria-hidden />
-                    {deleteAccount.isPending ? 'Deleting…' : 'Delete permanently'}
+                    Delete permanently
                   </Button>
                 </AlertDialogAction>
               </AlertDialogFooter>

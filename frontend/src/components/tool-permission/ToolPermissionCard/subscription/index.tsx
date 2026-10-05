@@ -765,12 +765,12 @@ export const renderSubscriptionCard = (
                 type="button"
                 variant="default"
                 size="sm"
-                className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
+                className="h-7 gap-1 rounded-md supports-[corner-shape:squircle]:rounded-[calc(var(--radius-md)*1.8)] px-2.5 text-[12px] font-medium"
                 disabled={savingEdit || missingRequiredTag}
                 aria-busy={savingEdit}
                 onClick={() => void saveEdit(item)}
               >
-                {savingEdit ? 'Saving…' : 'Save'}
+                Save
               </Button>
             </div>
           </div>
@@ -780,7 +780,7 @@ export const renderSubscriptionCard = (
               type="button"
               variant="ghost"
               size="sm"
-              className="h-7 gap-1.5 rounded-md px-2 text-[12px] font-normal text-zinc-500 hover:bg-zinc-50 hover:text-zinc-900"
+              className="h-7 gap-1.5 rounded-md supports-[corner-shape:squircle]:rounded-[calc(var(--radius-md)*1.8)] px-2 text-[12px] font-normal text-zinc-500 hover:bg-zinc-50 hover:text-zinc-900"
               aria-label="Edit subscription"
               onClick={() => startEdit(item)}
             >

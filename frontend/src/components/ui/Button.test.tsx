@@ -19,12 +19,12 @@ describe('shared action button semantics', () => {
     expect(submit).toHaveBeenCalledTimes(1)
     rerender(
       <form onSubmit={submit}>
-        <Button ref={ref} type="submit" disabled>
-          Saving…
+        <Button ref={ref} type="submit" disabled aria-busy>
+          Save
         </Button>
       </form>
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Saving…' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(submit).toHaveBeenCalledTimes(1)
   })
 

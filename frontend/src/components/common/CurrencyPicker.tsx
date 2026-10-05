@@ -207,7 +207,7 @@ export function CurrencyPicker({
             aria-expanded={open}
             disabled={disabled}
             data-currency-picker
-            className="h-16 w-full justify-between rounded-[18px] border border-zinc-100 bg-white px-4 text-left shadow-[0_18px_45px_-34px_rgba(24,24,27,0.45)] transition hover:bg-zinc-50/70 disabled:opacity-50"
+            className="h-16 w-full justify-between rounded-[18px] supports-[corner-shape:squircle]:rounded-[calc(18px*1.8)] border border-zinc-100 bg-white px-4 text-left shadow-[0_18px_45px_-34px_rgba(24,24,27,0.45)] transition hover:bg-zinc-50/70 disabled:opacity-50"
           >
             <span className="flex min-w-0 items-center gap-3 rounded-[16px] bg-zinc-50 px-3 py-2 ring-1 ring-black/[0.02]">
               <CurrencyFlag appearance="picker" key={selected?.code ?? normalizedValue} code={normalizedValue} />
@@ -299,7 +299,7 @@ export function CurrencyPicker({
             disabled={disabled}
             data-currency-picker
             className={cn(
-              'h-10 min-w-[9.25rem] shrink-0 justify-between gap-3 rounded-xl border border-zinc-200 bg-white px-3 text-left shadow-none hover:bg-zinc-50 disabled:opacity-50',
+              'h-10 min-w-[9.25rem] shrink-0 justify-between gap-3 rounded-xl supports-[corner-shape:squircle]:rounded-[calc(var(--radius-xl)*1.8)] border border-zinc-200 bg-white px-3 text-left shadow-none hover:bg-zinc-50 disabled:opacity-50',
               triggerClassName
             )}
           >

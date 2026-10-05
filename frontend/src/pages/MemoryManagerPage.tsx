@@ -525,7 +525,7 @@ export function MemoryManagerPage() {
                   Cancel
                 </Button>
                 <Button type="submit" disabled={edit.isPending}>
-                  {edit.isPending ? 'Saving…' : 'Save memory'}
+                  Save memory
                 </Button>
               </div>
             </form>
@@ -564,7 +564,7 @@ export function MemoryManagerPage() {
                 )
               }
             >
-              {edit.isPending ? 'Deleting…' : 'Delete memory'}
+              Delete memory
             </Button>
           </div>
         </DialogContent>

@@ -714,7 +714,7 @@ export function AskQuestionCard({
         <Button
           type="button"
           size="sm"
-          className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
+          className="h-7 gap-1 rounded-md supports-[corner-shape:squircle]:rounded-[calc(var(--radius-md)*1.8)] px-2.5 text-[12px] font-medium"
           disabled={blocked || !answersReady}
           onClick={() => void handleSubmit()}
         >

@@ -291,7 +291,7 @@ describe('SubscriptionForm', () => {
     })
     renderForm({ open: true, editing: buildSubscriptionFixture(), onClose: vi.fn() })
     await user.click(screen.getByRole('button', { name: 'Pause subscription' }))
-    expect(screen.getByRole('button', { name: 'Pausing…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Pause subscription' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
   })

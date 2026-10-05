@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
+import { RunningSpinner } from '@/components/ui/spinner'
 import {
   VestrySelectionMenuSeparator,
   vestrySelectionMenuOptionClassName,
@@ -594,12 +595,7 @@ function SessionStatus({ session, isRunning }: { session: SessionInfo; isRunning
               <HugeiconsIcon icon={Alert02Icon} size={13} strokeWidth={1.6} aria-hidden />
             </output>
           ) : isRunning ? (
-            <span
-              role="status"
-              aria-label="Session running"
-              title="Session running"
-              className="size-3 animate-spin rounded-full border-[1.5px] border-zinc-300 border-t-zinc-600 motion-reduce:animate-none"
-            />
+            <RunningSpinner aria-label="Session running" title="Session running" />
           ) : session.isUnread ? (
             <UnreadIndicator isUnread label="Unread session" />
           ) : (
@@ -1043,7 +1039,7 @@ export function ChatSessionSidebar({
               <Button
                 size="xs"
                 variant="outline"
-                className="ml-auto rounded-full"
+                className="ml-auto"
                 onClick={() => {
                   if (undoing) return
                   undoing = true

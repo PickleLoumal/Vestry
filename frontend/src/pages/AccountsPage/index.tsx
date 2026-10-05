@@ -27,7 +27,7 @@ import {
   useQuantOverviewPeriod,
 } from '@/components/transactions/api'
 import { addCalendarMonths, formatLocalDate } from '@/components/transactions/periodRange'
-import { Button } from '@/components/ui/Button'
+import { Button, workspaceAddButtonClassName } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import {
   AlertDialog,
@@ -303,6 +303,7 @@ export function AccountsPage() {
   return (
     <div className="vestry-compact-typography flex min-h-0 flex-1 flex-col bg-white font-sans text-foreground">
       <AccountsWorkspaceHeader
+        className="vestry-type-normal"
         breadcrumbs={[{ label: 'Accounts' }]}
         actions={
           canonicalLedger ? (
@@ -311,6 +312,7 @@ export function AccountsPage() {
                 type="button"
                 variant="ghost"
                 size="sm"
+                className="text-[12px]"
                 onClick={() => {
                   setArchivedError(null)
                   setArchivedOpen(true)
@@ -319,8 +321,20 @@ export function AccountsPage() {
                 <HugeiconsIcon icon={Archive03Icon} size={14} strokeWidth={1.7} aria-hidden />
                 Archived
               </Button>
-              <Button type="button" size="sm" onClick={() => setAccountModal('create')}>
-                <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} aria-hidden />
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className={workspaceAddButtonClassName}
+                onClick={() => setAccountModal('create')}
+              >
+                <HugeiconsIcon
+                  icon={PlusSignIcon}
+                  size={14}
+                  strokeWidth={1.8}
+                  className="shrink-0 text-zinc-500"
+                  aria-hidden
+                />
                 New account
               </Button>
             </>

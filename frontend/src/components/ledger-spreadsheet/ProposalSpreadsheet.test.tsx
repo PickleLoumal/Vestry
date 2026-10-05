@@ -240,14 +240,8 @@ describe('spreadsheet confirmation handoff', () => {
       'Autosave failed',
       expect.objectContaining({ duration: Number.POSITIVE_INFINITY })
     )
-    expect(screen.getByRole('button', { name: 'Retry' })).toHaveClass(
-      'vestry-action-button',
-      'rounded-full'
-    )
-    expect(screen.getByRole('button', { name: 'Discard' })).toHaveClass(
-      'rounded-full',
-      'border-border'
-    )
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeInTheDocument()
   })
 
   it('reports the first edit against a terminal proposal without closing the workbook', async () => {

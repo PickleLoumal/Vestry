@@ -1256,7 +1256,6 @@ export function CreateAccountMorphingFormSurface({
                 ) : null}
                 <Button
                   type="button"
-                  size={navigationVariant === 'onboarding' ? 'default' : 'sm'}
                   disabled={status !== 'idle'}
                   aria-busy={status === 'processing'}
                   onClick={handlePrimary}
@@ -1266,11 +1265,7 @@ export function CreateAccountMorphingFormSurface({
                       {!onSubmitAndAddAnother ? (
                         <HugeiconsIcon icon={LockIcon} data-icon="inline-start" aria-hidden />
                       ) : null}
-                      {status === 'processing'
-                        ? 'Saving…'
-                        : onSubmitAndAddAnother
-                          ? 'Continue'
-                          : 'Save account'}
+                      {onSubmitAndAddAnother ? 'Continue' : 'Save account'}
                     </>
                   ) : (
                     'Continue'

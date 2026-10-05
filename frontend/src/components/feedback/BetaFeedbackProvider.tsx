@@ -234,7 +234,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
               disabled={privacySaving}
               onClick={() => void acceptPrivacyNotice()}
             >
-              {privacySaving ? 'Saving…' : 'Continue'}
+              Continue
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -360,7 +360,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
               disabled={submitting || !message.trim()}
               onClick={() => void submit()}
             >
-              {submitting ? 'Sending…' : 'Send feedback'}
+              Send feedback
             </Button>
           </DialogFooter>
         </DialogContent>

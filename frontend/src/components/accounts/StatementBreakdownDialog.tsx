@@ -321,11 +321,9 @@ export function StatementBreakdownDialog({
                         data-icon="inline-start"
                         aria-hidden
                       />
-                      {carryForwardBusy
-                        ? 'Saving…'
-                        : statement.carry_forward_disabled
-                          ? 'Restore carry forward'
-                          : 'Disable carry forward'}
+                      {statement.carry_forward_disabled
+                        ? 'Restore carry forward'
+                        : 'Disable carry forward'}
                     </Button>
                   ) : null}
                   {showCloseStatement ? (

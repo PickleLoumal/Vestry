@@ -166,11 +166,7 @@ export function InstallmentDeleteDialog({
             disabled={!preview || review.isFetching || deletion.isPending}
             onClick={() => void submit()}
           >
-            {deletion.isPending
-              ? 'Deleting…'
-              : removeTransactions
-                ? 'Delete plan and transactions'
-                : 'Delete plan only'}
+            {removeTransactions ? 'Delete plan and transactions' : 'Delete plan only'}
           </Button>
         </div>
       </VestryLightDialogContent>

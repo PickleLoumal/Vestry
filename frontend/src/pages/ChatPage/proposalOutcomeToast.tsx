@@ -10,6 +10,7 @@ import {
 import { Button } from '@/components/ui/Button'
 import { deleteCategory } from '@/features/categories/api'
 import type { QueryClient } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
 import { toast } from 'sonner'
 
 type Navigate = (path: string) => void
@@ -45,6 +46,7 @@ function categoryPath(item: ProposalItemView): string | null {
 
 function proposalToastContent(group: ProposalGroupView): {
   title: string
+  icon: ReactNode
   description?: string
   viewPath?: string
   accountId?: string
@@ -184,6 +186,7 @@ export function showApprovedProposalToast(
   const hasView = Boolean(viewPath || (accountId && openAccount))
   let undoing = false
   const toastId = toast.success(content.title, {
+    icon: content.icon,
     description: content.description,
     duration: hasView || undo ? 5_000 : undefined,
     action: hasView ? (
@@ -210,7 +213,7 @@ export function showApprovedProposalToast(
       <Button
         size="xs"
         variant="outline"
-        className="ml-auto rounded-full"
+        className="ml-auto"
         onClick={() => {
           if (undoing) return
           undoing = true

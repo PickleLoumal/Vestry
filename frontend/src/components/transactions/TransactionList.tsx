@@ -1,4 +1,5 @@
 import { FlowTrendKpiCard } from '@/components/ui/FlowTrendKpiCard'
+import { Button, workspaceAddButtonClassName } from '@/components/ui/Button'
 import {
   OVERVIEW_KPI_GRID_CLASS_NAME,
   OverviewKpiCard,
@@ -812,11 +813,13 @@ export const TransactionList = memo(function TransactionList({
               </VestrySelectionMenuContent>
             </Popover>
             {onAddTransaction ? (
-              <button
+              <Button
                 type="button"
+                variant="outline"
+                size="sm"
                 aria-label="Add transaction"
                 onClick={onAddTransaction}
-                className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                className={workspaceAddButtonClassName}
               >
                 <HugeiconsIcon
                   icon={PlusSignIcon}
@@ -826,7 +829,7 @@ export const TransactionList = memo(function TransactionList({
                   aria-hidden
                 />
                 Add transaction
-              </button>
+              </Button>
             ) : null}
           </div>
         </div>
@@ -945,11 +948,13 @@ export const TransactionList = memo(function TransactionList({
               />
               <p className="text-[13px] text-zinc-500">No activity in this period.</p>
               {onAddTransaction ? (
-                <button
+                <Button
                   type="button"
+                  variant="outline"
+                  size="sm"
                   aria-label="Add transaction"
                   onClick={onAddTransaction}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                  className={workspaceAddButtonClassName}
                 >
                   <HugeiconsIcon
                     icon={PlusSignIcon}
@@ -959,7 +964,7 @@ export const TransactionList = memo(function TransactionList({
                     aria-hidden
                   />
                   Add transaction
-                </button>
+                </Button>
               ) : null}
             </div>
           ))}

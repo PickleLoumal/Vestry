@@ -316,6 +316,8 @@ export interface CsvImportCategoriesConfirmProps {
   pending: boolean
   error: string | null
   strategiesOverride?: CsvImportCategoryStrategy[]
+  initialStrategy?: CsvImportCategoryStrategy
+  onStrategySelect?: (strategy: CsvImportCategoryStrategy) => void
   strategyContext?: 'csv' | 'blank'
   strategyActionLabel?: string
   appearance?: 'workspace' | 'onboarding'
@@ -332,6 +334,8 @@ export function CsvImportCategoriesConfirm({
   pending,
   error,
   strategiesOverride,
+  initialStrategy,
+  onStrategySelect,
   strategyContext = 'csv',
   strategyActionLabel = 'Confirm categories',
   appearance = 'workspace',
@@ -343,7 +347,9 @@ export function CsvImportCategoriesConfirm({
   const csvMode = csvMatches.length > 0
 
   const [tree, setTree] = useState<EditableCategoryNode[]>(() =>
-    csvMode ? buildCsvCategoryTree(csvMatches) : []
+    csvMode
+      ? buildCsvCategoryTree(csvMatches)
+      : (initialStrategy?.tree.map(strategyNodeToEditable) ?? [])
   )
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [strategies, setStrategies] = useState<CsvImportCategoryStrategy[] | null>(
@@ -351,7 +357,13 @@ export function CsvImportCategoriesConfirm({
   )
   const [strategiesError, setStrategiesError] = useState<string | null>(null)
   const [expandedStrategyId, setExpandedStrategyId] = useState<string | null>(null)
-  const [selectedStrategyId, setSelectedStrategyId] = useState<string | null>(null)
+  const [selectedStrategyId, setSelectedStrategyId] = useState<string | null>(
+    csvMode ? null : (initialStrategy?.id ?? null)
+  )
+  const [hoveredStrategyId, setHoveredStrategyId] = useState<string | null>(null)
+  const [focusedStrategyId, setFocusedStrategyId] = useState<string | null>(null)
+  const previewStrategyId = hoveredStrategyId ?? focusedStrategyId ?? selectedStrategyId
+  const previewStrategy = strategies?.find((strategy) => strategy.id === previewStrategyId)
 
   useEffect(() => {
     if (csvMode) return
@@ -472,6 +484,7 @@ export function CsvImportCategoriesConfirm({
     setSelectedStrategyId(strategy.id)
     setTree(strategy.tree.map(strategyNodeToEditable))
     setSelectedIds(new Set())
+    onStrategySelect?.(strategy)
   }
 
   const canConfirm = csvMode
@@ -548,8 +561,12 @@ export function CsvImportCategoriesConfirm({
                     disabled={pending}
                     aria-pressed={selected}
                     onClick={() => handleSelectStrategy(strategy)}
+                    onMouseEnter={() => setHoveredStrategyId(strategy.id)}
+                    onMouseLeave={() => setHoveredStrategyId(null)}
+                    onFocus={() => setFocusedStrategyId(strategy.id)}
+                    onBlur={() => setFocusedStrategyId(null)}
                     className={cn(
-                      'flex min-h-14 w-full items-center gap-3 rounded-[12px] border border-zinc-300 bg-white px-3 py-2.5 text-left outline-none transition-[background-color,transform] hover:bg-zinc-50 active:scale-[0.99] focus-visible:bg-zinc-50',
+                      'flex min-h-14 w-full items-center gap-3 rounded-[12px] border border-zinc-200/60 bg-white px-3 py-2.5 text-left outline-none transition-[background-color,transform] hover:bg-zinc-50 active:scale-[0.99] focus-visible:bg-zinc-50',
                       selected && 'bg-zinc-50'
                     )}
                   >
@@ -587,25 +604,23 @@ export function CsvImportCategoriesConfirm({
               <span />
             )}
             <Button type="button" disabled={pending || !canConfirm} onClick={handleConfirm}>
-              {pending ? 'Confirming…' : strategyActionLabel}
+              {strategyActionLabel}
             </Button>
           </div>
         </div>
-        {!csvMode && selectedStrategyId && tree.length > 0 ? (
+        {!csvMode && previewStrategy ? (
           <aside
             aria-label="Template preview"
             className="mx-auto w-full min-w-0 max-w-sm lg:col-start-3 lg:row-start-1 lg:ml-[26%] lg:mr-0 lg:max-h-[calc(100dvh-14rem)] lg:w-[68%] lg:max-w-[22rem] lg:overflow-y-auto"
           >
             <motion.div
-              key={selectedStrategyId}
+              key={previewStrategy.id}
               initial={reduceMotion ? false : { opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: reduceMotion ? 0 : 0.32, ease: [0.22, 1, 0.36, 1] }}
             >
-              <h3 className="onboarding-label mb-5 text-zinc-900">
-                {strategies?.find((strategy) => strategy.id === selectedStrategyId)?.name}
-              </h3>
-              <StrategyPreviewTree nodes={tree.map(editableNodeToStrategy)} onboarding />
+              <h3 className="onboarding-label mb-5 text-zinc-900">{previewStrategy.name}</h3>
+              <StrategyPreviewTree nodes={previewStrategy.tree} onboarding />
             </motion.div>
           </aside>
         ) : null}
@@ -620,9 +635,7 @@ export function CsvImportCategoriesConfirm({
           <p className="onboarding-detail text-zinc-500">Step 2 of 2 · Categories</p>
           {csvMode ? (
             <>
-              <h2 className="onboarding-title mt-1 text-zinc-950">
-                Confirm your category tree
-              </h2>
+              <h2 className="onboarding-title mt-1 text-zinc-950">Confirm your category tree</h2>
               <p className="onboarding-copy mt-2 text-zinc-500">
                 This tree was read from the category column in your file. Rename, recolor, or
                 regroup anything before it is created in your ledger.
@@ -733,7 +746,7 @@ export function CsvImportCategoriesConfirm({
           'category',
           'categories'
         )}
-        actionLabel={pending ? 'Confirming…' : strategyActionLabel}
+        actionLabel={strategyActionLabel}
         disabled={pending || !canConfirm}
         onAction={handleConfirm}
         secondaryAction={

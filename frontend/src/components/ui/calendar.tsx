@@ -277,7 +277,7 @@ function CalendarDayButton({
         data-day-tile
         data-selected-single={isSelected || undefined}
         className={cn(
-          'relative flex h-full w-full flex-col justify-between gap-1 rounded-[14px] border-0 bg-zinc-50 px-1 py-2 text-foreground hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-primary/50',
+          'relative flex h-full w-full flex-col justify-between gap-1 rounded-[14px] supports-[corner-shape:squircle]:rounded-[calc(14px*1.8)] border-0 bg-zinc-50 px-1 py-2 text-foreground hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-primary/50',
           modifiers.outside && 'bg-transparent text-zinc-300 hover:bg-transparent',
           className
         )}

@@ -343,7 +343,7 @@ function ClarificationPanel({
           disabled={pending || actionable.some((question) => !answers[question.id])}
           onClick={onSubmit}
         >
-          {pending ? 'Reanalyzing…' : 'Apply answers and reanalyze'}
+          Apply answers and reanalyze
         </Button>
       ) : null}
     </section>

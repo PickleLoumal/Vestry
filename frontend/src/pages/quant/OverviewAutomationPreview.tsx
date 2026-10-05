@@ -39,6 +39,8 @@ import { getCurrentBudgetMonthValue } from './overviewBudgetPeriod'
 import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from './overviewCardSurface'
 
 const EXPERT_CARD_WIDTH_CLASS = 'w-[85%] sm:w-[calc((100%-0.75rem)/2)] xl:w-[calc((100%-1.5rem)/3)]'
+const EXPERT_SURFACE_RADIUS_CLASS =
+  'rounded-[18px] supports-[corner-shape:squircle]:rounded-[32.4px] supports-[corner-shape:squircle]:[corner-shape:squircle]'
 const EXPERT_TEAM_BACKGROUNDS = [
   expertBackgroundSage,
   expertBackgroundBlue,

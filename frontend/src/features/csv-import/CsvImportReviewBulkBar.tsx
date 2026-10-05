@@ -223,13 +223,9 @@ export function CsvImportReviewBulkBar({
         ) : (
           <HugeiconsIcon icon={KeyframesMultipleAddIcon} size={12} strokeWidth={1.6} aria-hidden />
         )}
-        {busy
-          ? 'Working…'
-          : resolverStatus === 'queued' || resolverStatus === 'working'
-            ? 'Resolving…'
-            : resolverStatus === 'ready'
-              ? `Apply ${actionableRowCount.toLocaleString()} ${actionableRowCount === 1 ? 'row' : 'rows'}`
-              : 'Intelligence Resolve'}
+        {resolverStatus === 'ready'
+          ? `Apply ${actionableRowCount.toLocaleString()} ${actionableRowCount === 1 ? 'row' : 'rows'}`
+          : 'Intelligence Resolve'}
       </Button>
 
       <Button
@@ -237,7 +233,7 @@ export function CsvImportReviewBulkBar({
         variant="outline"
         size="sm"
         disabled={busy}
-        aria-label={busy ? 'Working…' : 'Actions'}
+        aria-label="Actions"
         onClick={() => handleOpenChange(true)}
         className="size-7 rounded-full border-[0.5px] border-black/[0.08] bg-white p-0 text-zinc-700 shadow-none"
       >

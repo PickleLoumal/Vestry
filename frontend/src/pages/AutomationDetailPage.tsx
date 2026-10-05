@@ -262,7 +262,7 @@ export function AutomationDetailPage() {
                       type="button"
                       variant="ghost"
                       size="icon-xs"
-                      className="size-8 rounded-lg text-zinc-500"
+                      className="size-8 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] text-zinc-500"
                       aria-label={`Actions for ${item.name}`}
                     >
                       <HugeiconsIcon icon={MoreHorizontalIcon} size={16} strokeWidth={1.7} />
@@ -313,7 +313,7 @@ export function AutomationDetailPage() {
                   onClick={() =>
                     void performStatusAction(item.status === 'paused' ? 'resume' : 'pause')
                   }
-                  className="size-8 rounded-lg text-zinc-500"
+                  className="size-8 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] text-zinc-500"
                   aria-label={item.status === 'paused' ? 'Resume' : 'Pause'}
                 >
                   <HugeiconsIcon
@@ -327,7 +327,7 @@ export function AutomationDetailPage() {
                   variant="ghost"
                   size="icon-xs"
                   onClick={() => navigate('/automations')}
-                  className="size-8 rounded-lg text-zinc-500"
+                  className="size-8 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] text-zinc-500"
                   aria-label="Close automation details"
                 >
                   <HugeiconsIcon icon={Cancel01Icon} size={15} strokeWidth={1.7} />
@@ -390,7 +390,7 @@ export function AutomationDetailPage() {
                   size="sm"
                   onClick={() => setResetOpen(true)}
                   disabled={resetMemory.isPending}
-                  className="h-7 rounded-lg px-2 text-[11px] font-normal text-zinc-400 hover:text-zinc-900"
+                  className="h-7 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] px-2 text-[11px] font-normal text-zinc-400 hover:text-zinc-900"
                 >
                   <HugeiconsIcon icon={RefreshIcon} size={12} strokeWidth={1.7} />
                   Reset

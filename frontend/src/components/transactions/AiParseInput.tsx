@@ -105,7 +105,7 @@ export function AiParseInput({
                   <Button
                     size="xs"
                     variant="outline"
-                    className="ml-auto rounded-full"
+                    className="ml-auto"
                     onClick={() => {
                       if (undoing) return
                       undoing = true

@@ -103,7 +103,7 @@ function AutomationActions({
           type="button"
           variant="ghost"
           size="icon-xs"
-          className="absolute right-2.5 top-3 size-7 rounded-lg text-zinc-400 opacity-0 hover:bg-white hover:text-zinc-900 group-hover:opacity-100 data-[state=open]:bg-white data-[state=open]:opacity-100"
+          className="absolute right-2.5 top-3 size-7 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] text-zinc-400 opacity-0 hover:bg-white hover:text-zinc-900 group-hover:opacity-100 data-[state=open]:bg-white data-[state=open]:opacity-100"
           aria-label={`Actions for ${automation.name}`}
         >
           <HugeiconsIcon icon={MoreHorizontalIcon} size={15} strokeWidth={1.7} />

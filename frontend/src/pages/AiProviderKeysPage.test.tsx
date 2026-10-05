@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -25,39 +25,51 @@ describe('AiProviderKeysPage', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'AI provider keys' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Provider credentials' })).toBeInTheDocument()
     expect(screen.queryByText(/Bring your own keys/)).not.toBeInTheDocument()
-    expect(screen.getByLabelText('xAI API key')).toBeInTheDocument()
-    expect(screen.getByLabelText('GLM API key')).toBeInTheDocument()
+    expect(screen.getByLabelText('TypeSafe API key (Jev)')).toBeInTheDocument()
     expect(screen.getByLabelText('DeepSeek API key')).toBeInTheDocument()
-    expect(screen.getByLabelText('Voyage API key')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
   })
 
   it('saves all changed keys once from the shared page footer', async () => {
+    let finishSave!: (value: { configured: Record<string, boolean> }) => void
+    api.put.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishSave = resolve
+        })
+    )
     render(<AiProviderKeysPage />)
 
-    await userEvent.type(screen.getByLabelText('xAI API key'), 'xai-secret')
-    await userEvent.type(screen.getByLabelText('Google Gemini API key'), 'gemini-secret')
+    await userEvent.type(screen.getByLabelText('TypeSafe API key (Jev)'), 'typesafe-secret')
+    await userEvent.type(screen.getByLabelText('DeepSeek API key'), 'deepseek-secret')
     const saveButton = screen.getByRole('button', { name: 'Save changes' })
     expect(saveButton).toBeEnabled()
 
     await userEvent.click(saveButton)
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    expect(saveButton).toHaveAttribute('aria-busy', 'true')
+    await userEvent.click(saveButton)
+    expect(api.put).toHaveBeenCalledTimes(1)
+    await act(async () => finishSave({ configured: { typesafe: true } }))
 
     await waitFor(() => {
       expect(api.put).toHaveBeenCalledTimes(2)
     })
-    expect(api.put).toHaveBeenNthCalledWith(1, '/provider-credentials/xai', {
-      apiKey: 'xai-secret',
+    expect(api.put).toHaveBeenNthCalledWith(1, '/provider-credentials/typesafe', {
+      apiKey: 'typesafe-secret',
     })
-    expect(api.put).toHaveBeenNthCalledWith(2, '/provider-credentials/gemini', {
-      apiKey: 'gemini-secret',
+    expect(api.put).toHaveBeenNthCalledWith(2, '/provider-credentials/deepseek', {
+      apiKey: 'deepseek-secret',
     })
+    await waitFor(() => expect(saveButton).toHaveAttribute('aria-busy', 'false'))
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBe(saveButton)
   })
 
   it('renders the same user-scoped editor outside the desktop app', () => {
     render(<AiProviderKeysPage />)
 
-    expect(screen.getByLabelText('xAI API key')).toBeInTheDocument()
+    expect(screen.getByLabelText('TypeSafe API key (Jev)')).toBeInTheDocument()
     expect(screen.queryByText('Available in the desktop app')).not.toBeInTheDocument()
   })
 })

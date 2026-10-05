@@ -1024,7 +1024,7 @@ export function ToolPlaygroundPage() {
                         ) : (
                           <HugeiconsIcon icon={PlayIcon} size={14} strokeWidth={1.9} aria-hidden />
                         )}
-                        {executeMutation.isPending ? 'Running…' : 'Run'}
+                        Run
                         <span
                           className="ml-1 hidden text-[10px] font-normal text-white/55 sm:inline"
                           aria-hidden
