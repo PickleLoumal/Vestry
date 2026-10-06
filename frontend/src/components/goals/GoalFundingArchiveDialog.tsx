@@ -22,6 +22,8 @@ import { goalCurrencyFractionDigits, goalMoneyOptions } from '@/components/goals
 import { useAccountsForType } from '@/components/transactions/api'
 import type { AccountOption } from '@/components/transactions/types'
 import { Button } from '@/components/ui/Button'
+import { toastIcons } from '@/components/ui/toast-icons'
+import { toast } from 'sonner'
 import {
   Dialog,
   DialogContent,
@@ -316,7 +318,15 @@ export function GoalFundingArchiveDialog({
         idempotency_key: currentArchiveCommandKey(),
         write_payload: quote.write_payload,
       },
-      { onSuccess: onClose }
+      {
+        onSuccess: () => {
+          toast.success('Goal archived', { icon: toastIcons.archive })
+          onClose()
+        },
+        onError: (error) => {
+          toast.error('Could not archive goal', { description: errorMessage(error) ?? undefined })
+        },
+      }
     )
   }
 
@@ -409,7 +419,7 @@ export function GoalFundingArchiveDialog({
 
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
           {isVirtual ? (
-            <div className="flex items-baseline justify-between gap-4 border-y border-zinc-100 py-4">
+            <div className="flex items-baseline justify-between gap-4 py-4">
               <span className="text-[13px] text-zinc-500">Funds to return</span>
               <MoneyParts
                 amount={goal.funding.current_amount}

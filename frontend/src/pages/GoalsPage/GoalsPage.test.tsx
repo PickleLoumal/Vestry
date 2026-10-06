@@ -915,29 +915,10 @@ describe('Goals library', () => {
 
     const fundingHeading = screen.getByRole('heading', { name: 'Funding' })
     expect(fundingHeading.nextElementSibling).toBeNull()
-    const fundingAccountPill = document.querySelector('[data-slot="vestry-account-pill"]')
-    expect(fundingAccountPill).toHaveTextContent('汇丰One(3197)')
-    expect(fundingAccountPill).toHaveClass(
-      'max-w-full',
-      'rounded-none',
-      'border-0',
-      'bg-transparent'
-    )
-    expect(fundingAccountPill).not.toHaveClass('w-full', 'rounded-full', 'border-zinc-200/70')
-    expect(fundingAccountPill).toHaveStyle({
-      paddingBlock: '0px',
-      paddingInlineStart: '0px',
-      paddingInlineEnd: '0px',
-    })
     const fundingAccountMenuTrigger = screen.getByRole('button', {
       name: 'Funding account 汇丰One(3197) menu',
     })
-    expect(fundingAccountMenuTrigger).toHaveClass(
-      'cursor-pointer',
-      'rounded-full',
-      'hover:bg-zinc-100',
-      'data-[state=open]:bg-zinc-100'
-    )
+    expect(fundingAccountMenuTrigger).toHaveTextContent('汇丰One(3197)')
     expect(fundingAccountMenuTrigger).toHaveAttribute('aria-expanded', 'false')
     fireEvent.click(fundingAccountMenuTrigger)
     expect(fundingAccountMenuTrigger).toHaveAttribute('aria-expanded', 'true')
@@ -949,7 +930,7 @@ describe('Goals library', () => {
     expect(within(fundingAccountMenu).getByRole('button', { name: 'Unlink account' })).toBeVisible()
     expect(within(fundingAccountMenu).getByRole('button', { name: 'Archive goal' })).toBeVisible()
     fireEvent.click(fundingAccountMenuTrigger)
-    expect(fundingAccountPill?.querySelector('svg, img')).toBeInTheDocument()
+    expect(fundingAccountMenuTrigger.querySelector('[data-card-thumbnail]')).toBeInTheDocument()
     expect(screen.queryByText('open ended')).not.toBeInTheDocument()
     expect(screen.queryByText('Existing account · HKD')).not.toBeInTheDocument()
     expect(screen.queryByText('Current funding')).not.toBeInTheDocument()

@@ -36,7 +36,7 @@ def allowed_goal_lifecycle_targets(
         "draft": ("active", "archived"),
         "active": ("paused", "archived"),
         "paused": ("active", "archived"),
-        "archived": (),
+        "archived": ("active",),
     }.get(current_state)
     if targets is None:
         raise ValueError(f"Unknown Goal lifecycle state: {current_state}")

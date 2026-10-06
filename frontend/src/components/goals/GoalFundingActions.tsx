@@ -207,7 +207,7 @@ export function GoalFundingActions({
           type="button"
           size="sm"
           variant="default"
-          className="rounded-full"
+          className="vestry-type-small"
           onClick={() => openTransfer('contribution')}
         >
           <HugeiconsIcon
@@ -223,7 +223,7 @@ export function GoalFundingActions({
           type="button"
           size="sm"
           variant="ghost"
-          className="rounded-full"
+          className="vestry-type-small"
           onClick={() => openTransfer('release')}
         >
           <HugeiconsIcon
