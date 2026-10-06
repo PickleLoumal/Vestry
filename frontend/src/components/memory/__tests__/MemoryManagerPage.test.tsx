@@ -1,3 +1,4 @@
+import { focusManager } from '@tanstack/react-query'
 import { UserAuthProvider } from '@/contexts/UserAuthContext'
 import { MemoryManagerPage } from '@/pages/MemoryManagerPage'
 import { MemorySettingsPage } from '@/pages/MemorySettingsPage'
@@ -36,6 +37,8 @@ function renderPage() {
 describe('MemoryManagerPage', () => {
   afterEach(() => {
     globalThis.fetch = ORIGINAL_FETCH
+    focusManager.setFocused(undefined)
+    vi.useRealTimers()
     vi.restoreAllMocks()
   })
 
@@ -113,13 +116,17 @@ describe('MemoryManagerPage', () => {
         </UserAuthProvider>
       </MemoryRouter>
     )
-    fireEvent.click(await screen.findByRole('button', { name: 'Organize memory' }))
+    focusManager.setFocused(true)
+    const organize = await screen.findByRole('button', { name: 'Organize memory' })
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    fireEvent.click(organize)
     await waitFor(() =>
       expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '25')
     )
     expect(success).not.toHaveBeenCalled()
 
     organization = { id: 'organization-run', progress: 50, stage: 'reviewing' }
+    await act(() => vi.advanceTimersByTimeAsync(2000))
     await waitFor(
       () => expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50'),
       { timeout: 4000 }
@@ -128,7 +135,8 @@ describe('MemoryManagerPage', () => {
 
     organization = { id: 'organization-run', progress: 100, stage: 'completed' }
     state = 'ready'
-    await waitFor(() => expect(success).toHaveBeenCalledExactlyOnceWith('Memory organized'), {
+    await act(() => vi.advanceTimersByTimeAsync(2000))
+    await waitFor(() => expect(success).toHaveBeenCalledExactlyOnceWith('Memory organized', expect.objectContaining({ icon: expect.anything() })), {
       timeout: 4000,
     })
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()

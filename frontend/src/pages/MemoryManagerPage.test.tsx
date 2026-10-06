@@ -239,7 +239,7 @@ describe('Memory settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Organize memory' }))
     expect(state.mutate.mock.calls[0][0]).toEqual({ rebuild: true })
   })
-  it('keeps the action label stable while reporting progress through request and background work', () => {
+  it('shows the current stage and percentage through request and background work', () => {
     state.data.organization = {
       id: 'previous',
       stage: 'completed',
@@ -261,9 +261,8 @@ describe('Memory settings', () => {
     const progress = screen.getByRole('progressbar', { name: 'Memory organization' })
     expect(progress.closest('button')).toBeDisabled()
     expect(progress.closest('button')).toHaveAttribute('aria-busy', 'true')
-    expect(screen.getByRole('button', { name: 'Organize memory' })).toHaveTextContent('Organize memory')
+    expect(progress.closest('button')).toHaveTextContent('Waiting… 0%')
     expect(progress).toHaveAttribute('aria-valuenow', '0')
-    expect(screen.getByTitle('Requesting memory organization')).toBeInTheDocument()
     expect(screen.queryByText(/20 model responses/)).not.toBeInTheDocument()
     state.pending = false
     state.data.state = 'updating'
@@ -280,8 +279,7 @@ describe('Memory settings', () => {
       'aria-valuenow',
       '50'
     )
-    expect(screen.getByText('Reviewing sources… 50%').closest('button')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Organize memory' })).toHaveTextContent('Organize memory')
+    expect(screen.getByText('Reviewing sources… 50%').closest('button')).toBeDisabled()
     state.data.state = 'ready'
     rerender(
       <MemoryRouter>
