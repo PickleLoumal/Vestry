@@ -3,11 +3,19 @@ import { AutomationDetailPage } from '@/pages/AutomationDetailPage'
 import { AutomationFormPage } from '@/pages/AutomationFormPage'
 import { AutomationsPage } from '@/pages/AutomationsPage'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { automationKeys } from './hooks'
 import { AutomationUpdatesBridge } from './AutomationUpdatesBridge'
+
+const toastMocks = vi.hoisted(() => ({
+  success: vi.fn(),
+  error: vi.fn(),
+  info: vi.fn(),
+  dismiss: vi.fn(),
+}))
+vi.mock('sonner', () => ({ toast: toastMocks }))
 
 vi.mock('@/contexts/UserAuthContext', () => ({
   useUserAuth: () => ({ me: { id: 'user-1' }, status: 'authed' }),
@@ -146,6 +154,7 @@ function renderDetailPage({ seedList = false }: { seedList?: boolean } = {}) {
 
 describe('AutomationsPage', () => {
   beforeEach(() => {
+    Object.values(toastMocks).forEach((mock) => mock.mockClear())
     currentAutomationStatus = 'active'
     currentReadSeq = 0
     runsUnavailable = false
@@ -518,12 +527,37 @@ describe('AutomationsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Monday cash-flow brief' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Delete Monday cash-flow brief' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Delete automation' }))
+    const deletion = toastMocks.success.mock.calls.find(
+      ([message]) => message === 'Automation deleted'
+    )?.[1]
+    expect(deletion.cancel.props.children).toBe('Undo')
+    act(() => deletion.onAutoClose())
     await waitFor(() => {
       expect(fetch).toHaveBeenCalledWith(
         expect.stringContaining('/automations/00000000-0000-4000-8000-000000000101'),
         expect.objectContaining({ method: 'DELETE' })
       )
     })
+  })
+
+  it('undo keeps the original automation without deleting or recreating it', async () => {
+    renderPage()
+    await screen.findByTestId('automation-card-00000000-0000-4000-8000-000000000101')
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Monday cash-flow brief' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Monday cash-flow brief' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete automation' }))
+    expect(
+      screen.queryByTestId('automation-card-00000000-0000-4000-8000-000000000101')
+    ).not.toBeInTheDocument()
+    const options = toastMocks.success.mock.calls.find(
+      ([message]) => message === 'Automation deleted'
+    )?.[1]
+    act(() => options.cancel.props.onClick())
+    act(() => options.onAutoClose())
+    expect(
+      screen.getByTestId('automation-card-00000000-0000-4000-8000-000000000101')
+    ).toBeInTheDocument()
+    expect(vi.mocked(fetch).mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false)
   })
 
   it('uses capability selection as the access decision when creating an automation', async () => {

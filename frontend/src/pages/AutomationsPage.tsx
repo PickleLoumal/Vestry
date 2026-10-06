@@ -98,7 +98,8 @@ export function AutomationsPage() {
   const [deleteTarget, setDeleteTarget] = useState<Automation | null>(null)
   const [busyAction, setBusyAction] = useState<string | null>(null)
 
-  const items = automations.data ?? []
+  const [pendingDeleteIds, setPendingDeleteIds] = useState<Set<string>>(() => new Set())
+  const items = (automations.data ?? []).filter((item) => !pendingDeleteIds.has(item.id))
 
   const openCreate = () => navigate('/automations/new')
 
@@ -143,20 +144,52 @@ export function AutomationsPage() {
     }
   }
 
-  const confirmDelete = async () => {
+  const confirmDelete = () => {
     if (!deleteTarget) return
-    setBusyAction(`${deleteTarget.id}:delete`)
-    try {
-      await remove.mutateAsync(deleteTarget.id)
-      toast.success('Automation deleted')
-      setDeleteTarget(null)
-    } catch (error) {
-      toast.error('Could not delete automation', {
-        description: error instanceof Error ? error.message : 'Try again in a moment.',
+    const automation = deleteTarget
+    setDeleteTarget(null)
+    setPendingDeleteIds((current) => new Set(current).add(automation.id))
+    const clearPending = () => {
+      setPendingDeleteIds((current) => {
+        const next = new Set(current)
+        next.delete(automation.id)
+        return next
       })
-    } finally {
-      setBusyAction(null)
     }
+    let settled = false
+    const commitDelete = () => {
+      if (settled) return
+      settled = true
+      void remove
+        .mutateAsync(automation.id)
+        .catch((error) => {
+          toast.error('Could not delete automation', {
+            description: error instanceof Error ? error.message : 'Try again in a moment.',
+          })
+        })
+        .finally(clearPending)
+    }
+    const toastId = toast.success('Automation deleted', {
+      icon: toastIcons.delete,
+      duration: 5_000,
+      onAutoClose: commitDelete,
+      onDismiss: commitDelete,
+      cancel: (
+        <Button
+          size="xs"
+          variant="outline"
+          className="ml-auto"
+          onClick={() => {
+            if (settled) return
+            settled = true
+            clearPending()
+            toast.dismiss(toastId)
+          }}
+        >
+          Undo
+        </Button>
+      ),
+    })
   }
 
   return (
