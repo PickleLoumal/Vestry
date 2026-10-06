@@ -2,7 +2,7 @@ import { confirmCsvImportCategories, uploadCsvImport } from '@/features/csv-impo
 import { makeSession } from '@/features/csv-import/storyMocks'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useEffect, useState } from 'react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { OnboardingPage } from './OnboardingPage'
 import { onboardingApi } from './api'
@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   updateState: vi.fn(),
   updateProfile: vi.fn(),
   uploadAvatar: vi.fn(),
+  logout: vi.fn(),
   flowMounts: 0,
 }))
 
@@ -52,6 +53,7 @@ vi.mock('@/contexts/UserAuthContext', () => ({
     },
     updateProfile: mocks.updateProfile,
     uploadAvatar: mocks.uploadAvatar,
+    logout: mocks.logout,
   }),
 }))
 vi.mock('./api', () => ({
@@ -62,6 +64,12 @@ vi.mock('@/features/csv-import/api', () => ({
   confirmCsvImportCategories: vi.fn(),
   getCsvImport: vi.fn(),
   uploadCsvImport: vi.fn(),
+}))
+vi.mock('@/features/csv-import/CsvImportReviewWorkspace', () => ({
+  CsvImportReviewWorkspace: () => null,
+}))
+vi.mock('@/features/csv-import/CsvImportWorkspace', () => ({
+  CsvImportWorkspace: () => null,
 }))
 vi.mock('./CsvOnboardingFlow', () => ({
   CsvOnboardingFlow: (props: {
@@ -80,6 +88,7 @@ vi.mock('./CsvOnboardingFlow', () => ({
     }) => Promise<unknown>
     onComplete: (values: Record<string, unknown>) => Promise<void>
     onEnterApp: () => void
+    onLogout: () => Promise<void>
   }) => {
     const [analyzedPrefill, setAnalyzedPrefill] = useState<Record<string, unknown> | null>(null)
     useEffect(() => {
@@ -88,6 +97,9 @@ vi.mock('./CsvOnboardingFlow', () => ({
 
     return (
       <div>
+        <button type="button" onClick={() => void props.onLogout()}>
+          log out
+        </button>
         <span data-testid="initial-step">{props.initialStep}</span>
         <span data-testid="preferred-name">{props.prefill.preferredName}</span>
         <span data-testid="analyzed-prefill">{JSON.stringify(analyzedPrefill)}</span>
@@ -246,6 +258,32 @@ describe('OnboardingPage', () => {
     expect(window.localStorage.getItem('vestry:account-card-art:onboarding:user-1:Cash')).toBe(
       'cardentify:487:1040'
     )
+  })
+
+  it('waits for the shared logout before returning to login without completing onboarding', async () => {
+    let finishLogout!: () => void
+    mocks.logout.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishLogout = resolve
+        })
+    )
+    render(
+      <MemoryRouter initialEntries={['/onboarding']}>
+        <Routes>
+          <Route path="/onboarding" element={<OnboardingPage />} />
+          <Route path="/login" element={<p>Login page</p>} />
+        </Routes>
+      </MemoryRouter>
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'log out' }))
+    expect(mocks.logout).toHaveBeenCalledOnce()
+    expect(screen.queryByText('Login page')).not.toBeInTheDocument()
+    expect(onboardingApi.saveDraft).not.toHaveBeenCalled()
+    expect(onboardingApi.complete).not.toHaveBeenCalled()
+    finishLogout()
+    expect(await screen.findByText('Login page')).toBeVisible()
   })
 
   it('keeps the production flow mounted when an uploaded CSV session arrives', async () => {

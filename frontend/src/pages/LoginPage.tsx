@@ -13,7 +13,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Link, Navigate, useLocation, useNavigate } from 'react-router'
+import { Navigate, useLocation, useNavigate } from 'react-router'
 
 type Step = 'methods' | 'email' | 'password'
 
@@ -152,22 +152,6 @@ export function LoginPage() {
                   Welcome to Vestry
                 </h1>
                 <PillButton onClick={() => goTo('email')}>Continue with email</PillButton>
-                <p className="mt-6 text-center text-[13px] tracking-tight text-zinc-500">
-                  Don&apos;t have an account?{' '}
-                  <Link
-                    to="/"
-                    className="font-medium text-zinc-900 transition-colors hover:text-zinc-700"
-                  >
-                    Sign up
-                  </Link>{' '}
-                  or{' '}
-                  <Link
-                    to="/"
-                    className="font-medium text-zinc-900 transition-colors hover:text-zinc-700"
-                  >
-                    learn more
-                  </Link>
-                </p>
               </motion.div>
             ) : null}
 
