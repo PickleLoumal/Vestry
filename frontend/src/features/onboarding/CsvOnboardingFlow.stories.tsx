@@ -275,16 +275,6 @@ function StoryLogin({ onSignedIn }: { onSignedIn: (email: string) => void }) {
                 <StoryLoginPill onClick={() => setStep('email')}>
                   Continue with email
                 </StoryLoginPill>
-                <p className="mt-6 text-center text-[13px] tracking-tight text-zinc-500">
-                  Don&apos;t have an account?{' '}
-                  <button type="button" className="font-medium text-zinc-900 hover:text-zinc-700">
-                    Sign up
-                  </button>{' '}
-                  or{' '}
-                  <button type="button" className="font-medium text-zinc-900 hover:text-zinc-700">
-                    learn more
-                  </button>
-                </p>
               </motion.div>
             ) : null}
 
