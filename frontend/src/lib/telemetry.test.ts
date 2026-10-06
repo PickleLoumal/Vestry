@@ -257,6 +257,38 @@ describe('desktop telemetry', () => {
     )
   })
 
+  it('makes API endpoint and backend state searchable without dropping diagnostic context', async () => {
+    const telemetry = await import('./telemetry')
+    await telemetry.setTelemetryPreferences({
+      productAnalytics: false,
+      crashReports: true,
+      includeDiagnosticsByDefault: false,
+    })
+    const error = new TypeError('Failed to fetch')
+    const context = {
+      request_id: 'renderer-18-request',
+      endpoint: '/provider-credentials',
+      method: 'GET',
+      stage: 'transport',
+      backend_state: 'failed',
+      backend: { state: 'failed', pid: 123, lastError: 'sidecar exited' },
+    }
+    telemetry.captureTelemetryError(error, 'api_request_failed', context)
+    expect(sentryMock.captureException).toHaveBeenLastCalledWith(error, {
+      captureContext: {
+        tags: {
+          error_code: 'api_request_failed',
+          request_id: context.request_id,
+          endpoint: context.endpoint,
+          method: context.method,
+          stage: context.stage,
+          backend_state: context.backend_state,
+        },
+        contexts: { operation: context },
+      },
+    })
+  })
+
   it('preserves structured logs and drops them after diagnostic consent is revoked', async () => {
     const telemetry = await import('./telemetry')
     await telemetry.setTelemetryPreferences({
