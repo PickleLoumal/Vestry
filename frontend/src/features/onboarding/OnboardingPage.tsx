@@ -143,7 +143,7 @@ function categoryNames(nodes: CsvImportCategoryTreeNode[]): string[] {
 
 export function OnboardingPage() {
   const { state, updateState } = useOnboarding()
-  const { me, updateProfile, uploadAvatar } = useUserAuth()
+  const { me, logout, updateProfile, uploadAvatar } = useUserAuth()
   const navigate = useNavigate()
   const stateRef = useRef(state)
   const uploadedAvatarFileRef = useRef<File | null>(null)
@@ -241,6 +241,10 @@ export function OnboardingPage() {
       <CsvOnboardingFlow
         includeProfileSetup
         accountEmail={me?.username}
+        onLogout={async () => {
+          await logout()
+          navigate('/login', { replace: true })
+        }}
         initialSource={state.draft.source}
         initialStep={
           me && state.status === 'completed' && hasPendingOnboardingCompletion(me.id)

@@ -37,6 +37,7 @@ import type {
   CsvImportSession,
 } from '../csv-import/types'
 import { NEW_USER_CHECKLIST_L2_BLUE_BACKGROUND } from '../guidance/checklistVisuals'
+import { OnboardingAccountMenu } from './OnboardingAccountMenu'
 import { OnboardingCompletionInsights } from './OnboardingCompletionInsights'
 import sourceBlankIllustration from './assets/source-blank.png'
 import sourceImportIllustration from './assets/source-import.png'
@@ -124,6 +125,7 @@ export type CsvOnboardingFlowProps = {
   ) => void | Promise<void>
   onComplete?: (values: CsvOnboardingValues) => void | Promise<void>
   onEnterApp?: () => void
+  onLogout?: () => void | Promise<void>
 }
 
 export type CsvOnboardingCategoryConfirmation = {
@@ -446,6 +448,7 @@ export function CsvOnboardingFlow({
   onCheckpoint,
   onComplete,
   onEnterApp,
+  onLogout,
 }: CsvOnboardingFlowProps) {
   const reduceMotion = useReducedMotion()
   const finishShake = useAnimationControls()
@@ -676,7 +679,9 @@ export function CsvOnboardingFlow({
       <header className="electron-drag-region fixed inset-x-0 top-0 z-30 flex h-20 items-center justify-between gap-6 bg-[#FBFBFC] px-6 sm:px-10">
         <VestryLogo className="electron-no-drag size-8" shape="rounded" />
         <div className="flex min-w-0 items-center gap-5">
-          {values.preferredName.trim() || accountEmail ? (
+          {accountEmail && onLogout ? (
+            <OnboardingAccountMenu email={accountEmail} onLogout={onLogout} />
+          ) : values.preferredName.trim() || accountEmail ? (
             <p className="electron-no-drag onboarding-detail max-w-56 truncate text-zinc-500">
               {values.preferredName.trim() || accountEmail}
             </p>
