@@ -287,7 +287,7 @@ export function StatementBreakdownDialog({
                   ) : null}
                   {statement.manually_closed ? (
                     <div className="flex items-baseline justify-between gap-4">
-                      <span className="text-zinc-500">Reminders ended</span>
+                      <span className="text-zinc-500">Manually closed</span>
                       <span className="font-medium tabular-nums text-zinc-800">
                         {statement.manual_close_date
                           ? formatManualCloseDate(statement.manual_close_date)
@@ -342,7 +342,7 @@ export function StatementBreakdownDialog({
                         data-icon="inline-start"
                         aria-hidden
                       />
-                      {manualCloseBusy ? 'Closing...' : 'End reminders'}
+                      Close statement
                     </Button>
                   ) : null}
                   {showReopenStatement ? (
@@ -361,7 +361,7 @@ export function StatementBreakdownDialog({
                         data-icon="inline-start"
                         aria-hidden
                       />
-                      {manualCloseBusy ? 'Reopening...' : 'Restore reminders'}
+                      Reopen statement
                     </Button>
                   ) : null}
                 </div>
