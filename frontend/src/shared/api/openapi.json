@@ -1729,7 +1729,100 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/WikiDeletion"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/knowledge-restore": {
+      "post": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Restore Memory Page",
+        "operationId": "restore_memory_page_memory_knowledge_restore_post",
+        "parameters": [
+          {
+            "name": "X-Vestry-User",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-User"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WikiRestore-Input"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiPage"
+                }
               }
             }
           },
@@ -4621,6 +4714,90 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/TransactionCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionCreateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/transactions/{transaction_id}/restore": {
+      "post": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "Restore Transaction",
+        "operationId": "restore_transaction_transactions__transaction_id__restore_post",
+        "parameters": [
+          {
+            "name": "transaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Transaction Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransactionRestoreRequest"
               }
             }
           }
@@ -19175,90 +19352,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AccessRequestListResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/transactions/{transaction_id}/restore": {
-      "post": {
-        "tags": [
-          "Transactions"
-        ],
-        "summary": "Restore Transaction",
-        "operationId": "restore_transaction_transactions__transaction_id__restore_post",
-        "parameters": [
-          {
-            "name": "transaction_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Transaction Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TransactionRestoreRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TransactionCreateResponse"
                 }
               }
             }
@@ -35902,6 +35995,47 @@
               }
             ],
             "title": "Target Amount"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date",
+            "description": "Start of the contribution plan; this does not schedule transfers."
+          },
+          "target_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Date",
+            "description": "Deadline for the funding target."
+          },
+          "monthly_contribution": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                "decimal_places": 4,
+                "gt": 0,
+                "max_digits": 24
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Contribution"
           }
         },
         "additionalProperties": false,
@@ -49906,6 +50040,22 @@
         "title": "TransactionResponse",
         "description": "Response schema for a single transaction."
       },
+      "TransactionRestoreRequest": {
+        "properties": {
+          "expected_journal_entry_id": {
+            "type": "string",
+            "maxLength": 36,
+            "minLength": 36,
+            "title": "Expected Journal Entry Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expected_journal_entry_id"
+        ],
+        "title": "TransactionRestoreRequest",
+        "description": "Identity of the deleted revision to restore, never replacement economics."
+      },
       "TransactionSummaryFlowBucket": {
         "properties": {
           "period": {
@@ -50666,21 +50816,39 @@
         ],
         "title": "WikiCatalog"
       },
+      "WikiDeletion": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "deleted",
+            "title": "Status",
+            "default": "deleted"
+          },
+          "undo": {
+            "$ref": "#/components/schemas/WikiRestore-Output"
+          }
+        },
+        "type": "object",
+        "required": [
+          "undo"
+        ],
+        "title": "WikiDeletion"
+      },
       "WikiOrganization": {
         "properties": {
           "id": {
-            "title": "Id",
-            "type": "string"
+            "type": "string",
+            "title": "Id"
           },
           "progress": {
-            "default": 0,
-            "maximum": 100,
-            "minimum": 0,
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
             "title": "Progress",
-            "type": "integer"
+            "default": 0
           },
           "stage": {
-            "default": "queued",
+            "type": "string",
             "enum": [
               "queued",
               "preparing",
@@ -50692,7 +50860,7 @@
               "cancelled"
             ],
             "title": "Stage",
-            "type": "string"
+            "default": "queued"
           },
           "detail": {
             "anyOf": [
@@ -50703,7 +50871,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Detail"
           },
           "started_at": {
@@ -50715,7 +50882,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Started At"
           },
           "updated_at": {
@@ -50727,27 +50893,26 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Updated At"
           },
           "model_responses": {
-            "default": 0,
-            "minimum": 0,
+            "type": "integer",
+            "minimum": 0.0,
             "title": "Model Responses",
-            "type": "integer"
+            "default": 0
           },
           "tool_calls": {
-            "default": 0,
-            "minimum": 0,
+            "type": "integer",
+            "minimum": 0.0,
             "title": "Tool Calls",
-            "type": "integer"
+            "default": 0
           }
         },
+        "type": "object",
         "required": [
           "id"
         ],
-        "title": "WikiOrganization",
-        "type": "object"
+        "title": "WikiOrganization"
       },
       "WikiPage": {
         "properties": {
@@ -50837,6 +51002,64 @@
         ],
         "title": "WikiPreferences"
       },
+      "WikiRestore-Input": {
+        "properties": {
+          "page": {
+            "$ref": "#/components/schemas/WikiPage"
+          },
+          "references": {
+            "additionalProperties": {
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "object",
+            "title": "References"
+          }
+        },
+        "type": "object",
+        "required": [
+          "page"
+        ],
+        "title": "WikiRestore"
+      },
+      "WikiRestore-Output": {
+        "properties": {
+          "page": {
+            "$ref": "#/components/schemas/WikiPage"
+          },
+          "references": {
+            "additionalProperties": {
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array",
+              "maxItems": 2,
+              "minItems": 2
+            },
+            "type": "object",
+            "title": "References"
+          }
+        },
+        "type": "object",
+        "required": [
+          "page"
+        ],
+        "title": "WikiRestore"
+      },
       "WikiSource": {
         "properties": {
           "path": {
@@ -50913,22 +51136,6 @@
           "body"
         ],
         "title": "WikiWrite"
-      },
-      "TransactionRestoreRequest": {
-        "properties": {
-          "expected_journal_entry_id": {
-            "type": "string",
-            "maxLength": 36,
-            "minLength": 36,
-            "title": "Expected Journal Entry Id"
-          }
-        },
-        "type": "object",
-        "required": [
-          "expected_journal_entry_id"
-        ],
-        "title": "TransactionRestoreRequest",
-        "description": "Identity of the deleted revision to restore, never replacement economics."
       }
     }
   }

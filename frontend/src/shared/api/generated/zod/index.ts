@@ -1302,9 +1302,6 @@ export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneProgressMin
 export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneProgressMax = 100
 
 export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneStageDefault = `queued`
-export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneDetailDefault = null
-export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneStartedAtDefault = null
-export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneUpdatedAtDefault = null
 export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneModelResponsesDefault = 0
 export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneModelResponsesMin = 0
 
@@ -1373,15 +1370,9 @@ export const MemoryKnowledgeMemoryKnowledgeGetResponse = zod.object({
             'cancelled',
           ])
           .default(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneStageDefault),
-        detail: zod
-          .union([zod.string(), zod.null()])
-          .default(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneDetailDefault),
-        started_at: zod
-          .union([zod.number(), zod.null()])
-          .default(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneStartedAtDefault),
-        updated_at: zod
-          .union([zod.number(), zod.null()])
-          .default(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneUpdatedAtDefault),
+        detail: zod.union([zod.string(), zod.null()]).optional(),
+        started_at: zod.union([zod.number(), zod.null()]).optional(),
+        updated_at: zod.union([zod.number(), zod.null()]).optional(),
         model_responses: zod
           .number()
           .min(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneModelResponsesMin)
@@ -1498,9 +1489,6 @@ export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseProgressMin
 export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseProgressMax = 100
 
 export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseStageDefault = `queued`
-export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseDetailDefault = null
-export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseStartedAtDefault = null
-export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseUpdatedAtDefault = null
 export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseModelResponsesDefault = 0
 export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseModelResponsesMin = 0
 
@@ -1526,15 +1514,9 @@ export const RebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponse = zod.obje
       'cancelled',
     ])
     .default(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseStageDefault),
-  detail: zod
-    .union([zod.string(), zod.null()])
-    .default(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseDetailDefault),
-  started_at: zod
-    .union([zod.number(), zod.null()])
-    .default(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseStartedAtDefault),
-  updated_at: zod
-    .union([zod.number(), zod.null()])
-    .default(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseUpdatedAtDefault),
+  detail: zod.union([zod.string(), zod.null()]).optional(),
+  started_at: zod.union([zod.number(), zod.null()]).optional(),
+  updated_at: zod.union([zod.number(), zod.null()]).optional(),
   model_responses: zod
     .number()
     .min(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseModelResponsesMin)
@@ -1632,7 +1614,154 @@ export const DeleteMemoryPageMemoryKnowledgePageIdDeleteHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const DeleteMemoryPageMemoryKnowledgePageIdDeleteResponse = zod.unknown()
+export const deleteMemoryPageMemoryKnowledgePageIdDeleteResponseStatusDefault = `deleted`
+export const deleteMemoryPageMemoryKnowledgePageIdDeleteResponseUndoPageIdRegExp = new RegExp(
+  '^[a-z0-9][a-z0-9-]{0,39}/[a-z0-9][a-z0-9-]{0,79}$'
+)
+export const deleteMemoryPageMemoryKnowledgePageIdDeleteResponseUndoPageTitleMax = 120
+
+export const deleteMemoryPageMemoryKnowledgePageIdDeleteResponseUndoPageSummaryMax = 300
+
+export const deleteMemoryPageMemoryKnowledgePageIdDeleteResponseUndoPageAliasesMax = 20
+
+export const deleteMemoryPageMemoryKnowledgePageIdDeleteResponseUndoPageSourcesItemLabelMax = 200
+
+export const deleteMemoryPageMemoryKnowledgePageIdDeleteResponseUndoPageSourcesMax = 100
+
+export const DeleteMemoryPageMemoryKnowledgePageIdDeleteResponse = zod.object({
+  status: zod
+    .literal('deleted')
+    .default(deleteMemoryPageMemoryKnowledgePageIdDeleteResponseStatusDefault),
+  undo: zod.object({
+    page: zod.object({
+      id: zod.string().regex(deleteMemoryPageMemoryKnowledgePageIdDeleteResponseUndoPageIdRegExp),
+      title: zod
+        .string()
+        .min(1)
+        .max(deleteMemoryPageMemoryKnowledgePageIdDeleteResponseUndoPageTitleMax),
+      summary: zod
+        .string()
+        .min(1)
+        .max(deleteMemoryPageMemoryKnowledgePageIdDeleteResponseUndoPageSummaryMax),
+      aliases: zod
+        .array(zod.string())
+        .max(deleteMemoryPageMemoryKnowledgePageIdDeleteResponseUndoPageAliasesMax)
+        .optional(),
+      sources: zod
+        .array(
+          zod.object({
+            path: zod.string(),
+            line_start: zod.number().min(1),
+            line_end: zod.number().min(1),
+            label: zod
+              .string()
+              .min(1)
+              .max(deleteMemoryPageMemoryKnowledgePageIdDeleteResponseUndoPageSourcesItemLabelMax),
+          })
+        )
+        .max(deleteMemoryPageMemoryKnowledgePageIdDeleteResponseUndoPageSourcesMax)
+        .optional(),
+      body: zod.string(),
+      updated_at: zod.string(),
+      links: zod.array(zod.string()).optional(),
+      backlinks: zod.array(zod.string()).optional(),
+    }),
+    references: zod.record(zod.string(), zod.tuple([zod.string(), zod.string()])).optional(),
+  }),
+})
+
+/**
+ * @summary Restore Memory Page
+ */
+export const RestoreMemoryPageMemoryKnowledgeRestorePostHeader = zod.object({
+  'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const restoreMemoryPageMemoryKnowledgeRestorePostBodyPageIdRegExp = new RegExp(
+  '^[a-z0-9][a-z0-9-]{0,39}/[a-z0-9][a-z0-9-]{0,79}$'
+)
+export const restoreMemoryPageMemoryKnowledgeRestorePostBodyPageTitleMax = 120
+
+export const restoreMemoryPageMemoryKnowledgeRestorePostBodyPageSummaryMax = 300
+
+export const restoreMemoryPageMemoryKnowledgeRestorePostBodyPageAliasesMax = 20
+
+export const restoreMemoryPageMemoryKnowledgeRestorePostBodyPageSourcesItemLabelMax = 200
+
+export const restoreMemoryPageMemoryKnowledgeRestorePostBodyPageSourcesMax = 100
+
+export const RestoreMemoryPageMemoryKnowledgeRestorePostBody = zod.object({
+  page: zod.object({
+    id: zod.string().regex(restoreMemoryPageMemoryKnowledgeRestorePostBodyPageIdRegExp),
+    title: zod.string().min(1).max(restoreMemoryPageMemoryKnowledgeRestorePostBodyPageTitleMax),
+    summary: zod.string().min(1).max(restoreMemoryPageMemoryKnowledgeRestorePostBodyPageSummaryMax),
+    aliases: zod
+      .array(zod.string())
+      .max(restoreMemoryPageMemoryKnowledgeRestorePostBodyPageAliasesMax)
+      .optional(),
+    sources: zod
+      .array(
+        zod.object({
+          path: zod.string(),
+          line_start: zod.number().min(1),
+          line_end: zod.number().min(1),
+          label: zod
+            .string()
+            .min(1)
+            .max(restoreMemoryPageMemoryKnowledgeRestorePostBodyPageSourcesItemLabelMax),
+        })
+      )
+      .max(restoreMemoryPageMemoryKnowledgeRestorePostBodyPageSourcesMax)
+      .optional(),
+    body: zod.string(),
+    updated_at: zod.string(),
+    links: zod.array(zod.string()).optional(),
+    backlinks: zod.array(zod.string()).optional(),
+  }),
+  references: zod.record(zod.string(), zod.tuple([zod.string(), zod.string()])).optional(),
+})
+
+export const restoreMemoryPageMemoryKnowledgeRestorePostResponseIdRegExp = new RegExp(
+  '^[a-z0-9][a-z0-9-]{0,39}/[a-z0-9][a-z0-9-]{0,79}$'
+)
+export const restoreMemoryPageMemoryKnowledgeRestorePostResponseTitleMax = 120
+
+export const restoreMemoryPageMemoryKnowledgeRestorePostResponseSummaryMax = 300
+
+export const restoreMemoryPageMemoryKnowledgeRestorePostResponseAliasesMax = 20
+
+export const restoreMemoryPageMemoryKnowledgeRestorePostResponseSourcesItemLabelMax = 200
+
+export const restoreMemoryPageMemoryKnowledgeRestorePostResponseSourcesMax = 100
+
+export const RestoreMemoryPageMemoryKnowledgeRestorePostResponse = zod.object({
+  id: zod.string().regex(restoreMemoryPageMemoryKnowledgeRestorePostResponseIdRegExp),
+  title: zod.string().min(1).max(restoreMemoryPageMemoryKnowledgeRestorePostResponseTitleMax),
+  summary: zod.string().min(1).max(restoreMemoryPageMemoryKnowledgeRestorePostResponseSummaryMax),
+  aliases: zod
+    .array(zod.string())
+    .max(restoreMemoryPageMemoryKnowledgeRestorePostResponseAliasesMax)
+    .optional(),
+  sources: zod
+    .array(
+      zod.object({
+        path: zod.string(),
+        line_start: zod.number().min(1),
+        line_end: zod.number().min(1),
+        label: zod
+          .string()
+          .min(1)
+          .max(restoreMemoryPageMemoryKnowledgeRestorePostResponseSourcesItemLabelMax),
+      })
+    )
+    .max(restoreMemoryPageMemoryKnowledgeRestorePostResponseSourcesMax)
+    .optional(),
+  body: zod.string(),
+  updated_at: zod.string(),
+  links: zod.array(zod.string()).optional(),
+  backlinks: zod.array(zod.string()).optional(),
+})
 
 /**
  * @summary List Memory Files
@@ -9169,6 +9298,8 @@ export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemDefinitionFunding
 
 export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemDefinitionFundingPlanOneTargetAmountOneRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemDefinitionFundingPlanOneMonthlyContributionOneRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemAssessmentOneScopePayloadFactorRulesItemHealthyBoundaryRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemAssessmentOneScopePayloadFactorRulesItemCriticalBoundaryRegExp =
@@ -9297,6 +9428,24 @@ export const GetGoalPortfolioGoalsPortfolioGetResponse = zod.object({
                       .string()
                       .regex(
                         getGoalPortfolioGoalsPortfolioGetResponseGoalsItemDefinitionFundingPlanOneTargetAmountOneRegExp
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                start_date: zod
+                  .union([zod.string().date(), zod.null()])
+                  .optional()
+                  .describe('Start of the contribution plan; this does not schedule transfers.'),
+                target_date: zod
+                  .union([zod.string().date(), zod.null()])
+                  .optional()
+                  .describe('Deadline for the funding target.'),
+                monthly_contribution: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        getGoalPortfolioGoalsPortfolioGetResponseGoalsItemDefinitionFundingPlanOneMonthlyContributionOneRegExp
                       ),
                     zod.null(),
                   ])
@@ -10183,6 +10332,8 @@ export const getGoalGoalsGoalIdGetResponseDefinitionFundingPlanOneCurrencyMax = 
 
 export const getGoalGoalsGoalIdGetResponseDefinitionFundingPlanOneTargetAmountOneRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalGoalsGoalIdGetResponseDefinitionFundingPlanOneMonthlyContributionOneRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const getGoalGoalsGoalIdGetResponseAssessmentOneScopePayloadFactorRulesItemHealthyBoundaryRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const getGoalGoalsGoalIdGetResponseAssessmentOneScopePayloadFactorRulesItemCriticalBoundaryRegExp =
@@ -10286,6 +10437,24 @@ export const GetGoalGoalsGoalIdGetResponse = zod.object({
                   .string()
                   .regex(
                     getGoalGoalsGoalIdGetResponseDefinitionFundingPlanOneTargetAmountOneRegExp
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+            start_date: zod
+              .union([zod.string().date(), zod.null()])
+              .optional()
+              .describe('Start of the contribution plan; this does not schedule transfers.'),
+            target_date: zod
+              .union([zod.string().date(), zod.null()])
+              .optional()
+              .describe('Deadline for the funding target.'),
+            monthly_contribution: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    getGoalGoalsGoalIdGetResponseDefinitionFundingPlanOneMonthlyContributionOneRegExp
                   ),
                 zod.null(),
               ])
@@ -10660,6 +10829,8 @@ export const createGoalGoalsPostBodyDefinitionFundingPlanOneCurrencyMax = 3
 export const createGoalGoalsPostBodyDefinitionFundingPlanOneTargetAmountOneRegExp = new RegExp(
   '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$'
 )
+export const createGoalGoalsPostBodyDefinitionFundingPlanOneMonthlyContributionOneRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 
 export const CreateGoalGoalsPostBody = zod.object({
   idempotency_key: zod
@@ -10737,6 +10908,24 @@ export const CreateGoalGoalsPostBody = zod.object({
                 zod.null(),
               ])
               .optional(),
+            start_date: zod
+              .union([zod.string().date(), zod.null()])
+              .optional()
+              .describe('Start of the contribution plan; this does not schedule transfers.'),
+            target_date: zod
+              .union([zod.string().date(), zod.null()])
+              .optional()
+              .describe('Deadline for the funding target.'),
+            monthly_contribution: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    createGoalGoalsPostBodyDefinitionFundingPlanOneMonthlyContributionOneRegExp
+                  ),
+                zod.null(),
+              ])
+              .optional(),
           })
           .describe('Revisioned funding intent; account binding is an operational command.'),
         zod.null(),
@@ -10762,6 +10951,8 @@ export const createGoalGoalsPostResponseGoalDefinitionFundingPlanOneCurrencyMin 
 export const createGoalGoalsPostResponseGoalDefinitionFundingPlanOneCurrencyMax = 3
 
 export const createGoalGoalsPostResponseGoalDefinitionFundingPlanOneTargetAmountOneRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalGoalsPostResponseGoalDefinitionFundingPlanOneMonthlyContributionOneRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const createGoalGoalsPostResponseGoalAssessmentOneScopePayloadFactorRulesItemHealthyBoundaryRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
@@ -10867,6 +11058,24 @@ export const CreateGoalGoalsPostResponse = zod.object({
                     .string()
                     .regex(
                       createGoalGoalsPostResponseGoalDefinitionFundingPlanOneTargetAmountOneRegExp
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              start_date: zod
+                .union([zod.string().date(), zod.null()])
+                .optional()
+                .describe('Start of the contribution plan; this does not schedule transfers.'),
+              target_date: zod
+                .union([zod.string().date(), zod.null()])
+                .optional()
+                .describe('Deadline for the funding target.'),
+              monthly_contribution: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      createGoalGoalsPostResponseGoalDefinitionFundingPlanOneMonthlyContributionOneRegExp
                     ),
                   zod.null(),
                 ])
@@ -11222,6 +11431,8 @@ export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalDefinition
 
 export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalDefinitionFundingPlanOneTargetAmountOneRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalDefinitionFundingPlanOneMonthlyContributionOneRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalAssessmentOneScopePayloadFactorRulesItemHealthyBoundaryRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalAssessmentOneScopePayloadFactorRulesItemCriticalBoundaryRegExp =
@@ -11343,6 +11554,24 @@ export const BindGoalFundingGoalsGoalIdFundingBindingsPostResponse = zod.object(
                     .string()
                     .regex(
                       bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalDefinitionFundingPlanOneTargetAmountOneRegExp
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              start_date: zod
+                .union([zod.string().date(), zod.null()])
+                .optional()
+                .describe('Start of the contribution plan; this does not schedule transfers.'),
+              target_date: zod
+                .union([zod.string().date(), zod.null()])
+                .optional()
+                .describe('Deadline for the funding target.'),
+              monthly_contribution: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalDefinitionFundingPlanOneMonthlyContributionOneRegExp
                     ),
                   zod.null(),
                 ])
@@ -11788,6 +12017,8 @@ export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalDe
 
 export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalDefinitionFundingPlanOneTargetAmountOneRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalDefinitionFundingPlanOneMonthlyContributionOneRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalAssessmentOneScopePayloadFactorRulesItemHealthyBoundaryRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalAssessmentOneScopePayloadFactorRulesItemCriticalBoundaryRegExp =
@@ -11909,6 +12140,24 @@ export const RebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponse = zod
                     .string()
                     .regex(
                       rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalDefinitionFundingPlanOneTargetAmountOneRegExp
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              start_date: zod
+                .union([zod.string().date(), zod.null()])
+                .optional()
+                .describe('Start of the contribution plan; this does not schedule transfers.'),
+              target_date: zod
+                .union([zod.string().date(), zod.null()])
+                .optional()
+                .describe('Deadline for the funding target.'),
+              monthly_contribution: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalDefinitionFundingPlanOneMonthlyContributionOneRegExp
                     ),
                   zod.null(),
                 ])
@@ -12268,6 +12517,8 @@ export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceIncl
 
 export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalDefinitionFundingPlanOneTargetAmountOneRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalDefinitionFundingPlanOneMonthlyContributionOneRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalAssessmentOneScopePayloadFactorRulesItemHealthyBoundaryRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalAssessmentOneScopePayloadFactorRulesItemCriticalBoundaryRegExp =
@@ -12390,6 +12641,24 @@ export const SetGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceIncl
                       .string()
                       .regex(
                         setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalDefinitionFundingPlanOneTargetAmountOneRegExp
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                start_date: zod
+                  .union([zod.string().date(), zod.null()])
+                  .optional()
+                  .describe('Start of the contribution plan; this does not schedule transfers.'),
+                target_date: zod
+                  .union([zod.string().date(), zod.null()])
+                  .optional()
+                  .describe('Deadline for the funding target.'),
+                monthly_contribution: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalDefinitionFundingPlanOneMonthlyContributionOneRegExp
                       ),
                     zod.null(),
                   ])
@@ -12749,6 +13018,8 @@ export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalDe
 
 export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalDefinitionFundingPlanOneTargetAmountOneRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalDefinitionFundingPlanOneMonthlyContributionOneRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalAssessmentOneScopePayloadFactorRulesItemHealthyBoundaryRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalAssessmentOneScopePayloadFactorRulesItemCriticalBoundaryRegExp =
@@ -12870,6 +13141,24 @@ export const UnbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponse = zod
                     .string()
                     .regex(
                       unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalDefinitionFundingPlanOneTargetAmountOneRegExp
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              start_date: zod
+                .union([zod.string().date(), zod.null()])
+                .optional()
+                .describe('Start of the contribution plan; this does not schedule transfers.'),
+              target_date: zod
+                .union([zod.string().date(), zod.null()])
+                .optional()
+                .describe('Deadline for the funding target.'),
+              monthly_contribution: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalDefinitionFundingPlanOneMonthlyContributionOneRegExp
                     ),
                   zod.null(),
                 ])
@@ -13640,6 +13929,8 @@ export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalDefinitionF
 
 export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalDefinitionFundingPlanOneTargetAmountOneRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalDefinitionFundingPlanOneMonthlyContributionOneRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalAssessmentOneScopePayloadFactorRulesItemHealthyBoundaryRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalAssessmentOneScopePayloadFactorRulesItemCriticalBoundaryRegExp =
@@ -13761,6 +14052,24 @@ export const ContributeToGoalGoalsGoalIdContributionsPostResponse = zod.object({
                     .string()
                     .regex(
                       contributeToGoalGoalsGoalIdContributionsPostResponseGoalDefinitionFundingPlanOneTargetAmountOneRegExp
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              start_date: zod
+                .union([zod.string().date(), zod.null()])
+                .optional()
+                .describe('Start of the contribution plan; this does not schedule transfers.'),
+              target_date: zod
+                .union([zod.string().date(), zod.null()])
+                .optional()
+                .describe('Deadline for the funding target.'),
+              monthly_contribution: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      contributeToGoalGoalsGoalIdContributionsPostResponseGoalDefinitionFundingPlanOneMonthlyContributionOneRegExp
                     ),
                   zod.null(),
                 ])
@@ -14480,6 +14789,8 @@ export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalDefinitionFunding
 
 export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalDefinitionFundingPlanOneTargetAmountOneRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalDefinitionFundingPlanOneMonthlyContributionOneRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalAssessmentOneScopePayloadFactorRulesItemHealthyBoundaryRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalAssessmentOneScopePayloadFactorRulesItemCriticalBoundaryRegExp =
@@ -14601,6 +14912,24 @@ export const ReleaseFromGoalGoalsGoalIdReleasesPostResponse = zod.object({
                     .string()
                     .regex(
                       releaseFromGoalGoalsGoalIdReleasesPostResponseGoalDefinitionFundingPlanOneTargetAmountOneRegExp
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              start_date: zod
+                .union([zod.string().date(), zod.null()])
+                .optional()
+                .describe('Start of the contribution plan; this does not schedule transfers.'),
+              target_date: zod
+                .union([zod.string().date(), zod.null()])
+                .optional()
+                .describe('Deadline for the funding target.'),
+              monthly_contribution: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      releaseFromGoalGoalsGoalIdReleasesPostResponseGoalDefinitionFundingPlanOneMonthlyContributionOneRegExp
                     ),
                   zod.null(),
                 ])
@@ -15265,6 +15594,8 @@ export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalDefinitionFundin
 
 export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalDefinitionFundingPlanOneTargetAmountOneRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalDefinitionFundingPlanOneMonthlyContributionOneRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalAssessmentOneScopePayloadFactorRulesItemHealthyBoundaryRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalAssessmentOneScopePayloadFactorRulesItemCriticalBoundaryRegExp =
@@ -15386,6 +15717,24 @@ export const ArchiveFundedGoalGoalsGoalIdArchivePostResponse = zod.object({
                     .string()
                     .regex(
                       archiveFundedGoalGoalsGoalIdArchivePostResponseGoalDefinitionFundingPlanOneTargetAmountOneRegExp
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              start_date: zod
+                .union([zod.string().date(), zod.null()])
+                .optional()
+                .describe('Start of the contribution plan; this does not schedule transfers.'),
+              target_date: zod
+                .union([zod.string().date(), zod.null()])
+                .optional()
+                .describe('Deadline for the funding target.'),
+              monthly_contribution: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      archiveFundedGoalGoalsGoalIdArchivePostResponseGoalDefinitionFundingPlanOneMonthlyContributionOneRegExp
                     ),
                   zod.null(),
                 ])
@@ -15730,6 +16079,8 @@ export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyD
 
 export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionFundingPlanOneTargetAmountOneRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionFundingPlanOneMonthlyContributionOneRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 
 export const CreateGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBody = zod.object({
   idempotency_key: zod
@@ -15848,6 +16199,24 @@ export const CreateGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBody 
                 zod.null(),
               ])
               .optional(),
+            start_date: zod
+              .union([zod.string().date(), zod.null()])
+              .optional()
+              .describe('Start of the contribution plan; this does not schedule transfers.'),
+            target_date: zod
+              .union([zod.string().date(), zod.null()])
+              .optional()
+              .describe('Deadline for the funding target.'),
+            monthly_contribution: zod
+              .union([
+                zod
+                  .string()
+                  .regex(
+                    createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostBodyDefinitionFundingPlanOneMonthlyContributionOneRegExp
+                  ),
+                zod.null(),
+              ])
+              .optional(),
           })
           .describe('Revisioned funding intent; account binding is an operational command.'),
         zod.null(),
@@ -15872,6 +16241,8 @@ export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostRespo
 export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalDefinitionFundingPlanOneCurrencyMax = 3
 
 export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalDefinitionFundingPlanOneTargetAmountOneRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalDefinitionFundingPlanOneMonthlyContributionOneRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalAssessmentOneScopePayloadFactorRulesItemHealthyBoundaryRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
@@ -15994,6 +16365,24 @@ export const CreateGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostRespo
                     .string()
                     .regex(
                       createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalDefinitionFundingPlanOneTargetAmountOneRegExp
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              start_date: zod
+                .union([zod.string().date(), zod.null()])
+                .optional()
+                .describe('Start of the contribution plan; this does not schedule transfers.'),
+              target_date: zod
+                .union([zod.string().date(), zod.null()])
+                .optional()
+                .describe('Deadline for the funding target.'),
+              monthly_contribution: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalDefinitionFundingPlanOneMonthlyContributionOneRegExp
                     ),
                   zod.null(),
                 ])
@@ -16354,6 +16743,8 @@ export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseG
 
 export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalDefinitionFundingPlanOneTargetAmountOneRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalDefinitionFundingPlanOneMonthlyContributionOneRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalAssessmentOneScopePayloadFactorRulesItemHealthyBoundaryRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalAssessmentOneScopePayloadFactorRulesItemCriticalBoundaryRegExp =
@@ -16475,6 +16866,24 @@ export const TransitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponse 
                     .string()
                     .regex(
                       transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalDefinitionFundingPlanOneTargetAmountOneRegExp
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+              start_date: zod
+                .union([zod.string().date(), zod.null()])
+                .optional()
+                .describe('Start of the contribution plan; this does not schedule transfers.'),
+              target_date: zod
+                .union([zod.string().date(), zod.null()])
+                .optional()
+                .describe('Deadline for the funding target.'),
+              monthly_contribution: zod
+                .union([
+                  zod
+                    .string()
+                    .regex(
+                      transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalDefinitionFundingPlanOneMonthlyContributionOneRegExp
                     ),
                   zod.null(),
                 ])

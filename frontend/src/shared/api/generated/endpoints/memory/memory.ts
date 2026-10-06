@@ -40,9 +40,11 @@ import type {
   ResetMemoriesMemoryResetPost200,
   SetMemoryModeMemoryThreadsThreadIdModePut200,
   WikiCatalog,
+  WikiDeletion,
   WikiOrganization,
   WikiPage,
   WikiPreferences,
+  WikiRestoreInput,
   WikiWrite,
 } from '../../model'
 
@@ -538,8 +540,8 @@ export const getDeleteMemoryPageMemoryKnowledgePageIdDeleteUrl = (pageId: string
 export const deleteMemoryPageMemoryKnowledgePageIdDelete = async (
   pageId: string,
   options?: RequestInit
-): Promise<unknown> => {
-  return customFetch<unknown>(getDeleteMemoryPageMemoryKnowledgePageIdDeleteUrl(pageId), {
+): Promise<WikiDeletion> => {
+  return customFetch<WikiDeletion>(getDeleteMemoryPageMemoryKnowledgePageIdDeleteUrl(pageId), {
     ...options,
     method: 'DELETE',
   })
@@ -610,6 +612,93 @@ export const useDeleteMemoryPageMemoryKnowledgePageIdDelete = <
 > => {
   return useMutation(
     getDeleteMemoryPageMemoryKnowledgePageIdDeleteMutationOptions(options),
+    queryClient
+  )
+}
+export const getRestoreMemoryPageMemoryKnowledgeRestorePostUrl = () => {
+  return `/memory/knowledge-restore`
+}
+
+/**
+ * @summary Restore Memory Page
+ */
+export const restoreMemoryPageMemoryKnowledgeRestorePost = async (
+  wikiRestoreInput: WikiRestoreInput,
+  options?: RequestInit
+): Promise<WikiPage> => {
+  return customFetch<WikiPage>(getRestoreMemoryPageMemoryKnowledgeRestorePostUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(wikiRestoreInput),
+  })
+}
+
+export const getRestoreMemoryPageMemoryKnowledgeRestorePostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof restoreMemoryPageMemoryKnowledgeRestorePost>>,
+    TError,
+    { data: WikiRestoreInput },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof restoreMemoryPageMemoryKnowledgeRestorePost>>,
+  TError,
+  { data: WikiRestoreInput },
+  TContext
+> => {
+  const mutationKey = ['restoreMemoryPageMemoryKnowledgeRestorePost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof restoreMemoryPageMemoryKnowledgeRestorePost>>,
+    { data: WikiRestoreInput }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return restoreMemoryPageMemoryKnowledgeRestorePost(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type RestoreMemoryPageMemoryKnowledgeRestorePostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof restoreMemoryPageMemoryKnowledgeRestorePost>>
+>
+export type RestoreMemoryPageMemoryKnowledgeRestorePostMutationBody = WikiRestoreInput
+export type RestoreMemoryPageMemoryKnowledgeRestorePostMutationError = HTTPValidationError
+
+/**
+ * @summary Restore Memory Page
+ */
+export const useRestoreMemoryPageMemoryKnowledgeRestorePost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof restoreMemoryPageMemoryKnowledgeRestorePost>>,
+      TError,
+      { data: WikiRestoreInput },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof restoreMemoryPageMemoryKnowledgeRestorePost>>,
+  TError,
+  { data: WikiRestoreInput },
+  TContext
+> => {
+  return useMutation(
+    getRestoreMemoryPageMemoryKnowledgeRestorePostMutationOptions(options),
     queryClient
   )
 }
