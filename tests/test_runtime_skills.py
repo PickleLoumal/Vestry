@@ -313,7 +313,7 @@ def test_domain_skills_delegate_to_the_single_evidence_authoring_contract(
 @pytest.mark.parametrize(
     ("skill_id", "expected_version"),
     [
-        ("fact-citation", "41"),
+        ("fact-citation", "43"),
         ("goal-builder", "8"),
         ("mkt-market-data", "8"),
         ("chain-of-thought", "3"),
