@@ -59,13 +59,19 @@ def account_lifetime_visible_as_of(
     *,
     as_of: date | None,
 ) -> bool:
-    """Apply account lifetime boundaries in the active ledger timezone."""
+    """Apply known business-date boundaries in the active ledger timezone."""
 
     if account.is_system and account.system_purpose != "goal_funding":
         return False
     if as_of is None:
         return account.archived_at is None
-    if ledger_business_date(account.created_at) > as_of:
+    start_date = ledger_business_date(account.created_at)
+    # A user account may be imported after its opening balance's business date.
+    # Recording time must not hide that known historical position. Goal-owned
+    # accounts still begin at creation, when their managed lifecycle starts.
+    if not account.is_system and account.opening_balance_as_of is not None:
+        start_date = min(start_date, account.opening_balance_as_of)
+    if start_date > as_of:
         return False
     return (
         account.archived_at is None or ledger_business_date(account.archived_at) > as_of

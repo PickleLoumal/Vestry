@@ -161,6 +161,70 @@ def test_account_lifetime_uses_ledger_business_date() -> None:
     assert account_lifetime_visible_as_of(account, as_of=date(2026, 8, 1)) is True
 
 
+@pytest.mark.parametrize("account_type", ["asset", "liability", "credit_card"])
+def test_imported_user_account_is_visible_from_its_opening_business_date(
+    account_type: str,
+) -> None:
+    account = AccountModel(
+        id=uuid.uuid4(),
+        ledger_id=uuid.uuid4(),
+        name="Imported account",
+        type=account_type,
+        currency="HKD",
+        opening_balance=Decimal("100"),
+        opening_balance_as_of=date(2025, 11, 1),
+        created_at=datetime(2026, 10, 6, tzinfo=UTC),
+        is_system=False,
+    )
+
+    assert not account_lifetime_visible_as_of(account, as_of=date(2025, 10, 31))
+    assert account_lifetime_visible_as_of(account, as_of=date(2025, 11, 1))
+    assert account_lifetime_visible_as_of(account, as_of=date(2026, 7, 21))
+
+    account.archived_at = datetime(2026, 8, 1, 16, 30, tzinfo=UTC)
+    assert account_lifetime_visible_as_of(account, as_of=date(2026, 8, 1))
+    assert not account_lifetime_visible_as_of(account, as_of=date(2026, 8, 2))
+    assert not account_lifetime_visible_as_of(account, as_of=None)
+
+
+@pytest.mark.parametrize("is_system", [False, True])
+def test_opening_anchor_does_not_move_existing_account_creation_forward(
+    is_system: bool,
+) -> None:
+    account = AccountModel(
+        id=uuid.uuid4(),
+        ledger_id=uuid.uuid4(),
+        name="Existing account",
+        type="asset",
+        currency="HKD",
+        opening_balance=Decimal("100"),
+        opening_balance_as_of=date(2026, 8, 1),
+        created_at=datetime(2026, 7, 1, tzinfo=UTC),
+        is_system=is_system,
+        system_purpose="goal_funding" if is_system else None,
+    )
+
+    assert account_lifetime_visible_as_of(account, as_of=date(2026, 7, 1))
+
+
+def test_backdated_anchor_cannot_create_goal_account_before_managed_lifecycle() -> None:
+    account = AccountModel(
+        id=uuid.uuid4(),
+        ledger_id=uuid.uuid4(),
+        name="Goal account",
+        type="asset",
+        currency="HKD",
+        opening_balance=Decimal("100"),
+        opening_balance_as_of=date(2026, 7, 1),
+        created_at=datetime(2026, 8, 1, 16, 30, tzinfo=UTC),
+        is_system=True,
+        system_purpose="goal_funding",
+    )
+
+    assert not account_lifetime_visible_as_of(account, as_of=date(2026, 8, 1))
+    assert account_lifetime_visible_as_of(account, as_of=date(2026, 8, 2))
+
+
 @pytest.mark.asyncio
 async def test_generic_account_pickers_request_real_accounts_only(monkeypatch) -> None:
     repo = LedgerAccountRepository(
