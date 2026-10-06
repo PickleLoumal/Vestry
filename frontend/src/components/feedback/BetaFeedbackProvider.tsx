@@ -24,6 +24,7 @@ import {
 } from '@/lib/betaFeedback'
 import {
   captureTelemetryEvent,
+  DEFAULT_TELEMETRY_CHOICES,
   getTelemetryPreferences,
   hasTelemetryConsent,
   setTelemetryPreferences,
@@ -73,7 +74,9 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
   const [diagnosticPreview, setDiagnosticPreview] = useState<Record<string, unknown> | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [privacyOpen, setPrivacyOpen] = useState(false)
-  const [privacyPreferences, setPrivacyPreferences] = useState(getTelemetryPreferences)
+  const [privacyPreferences, setPrivacyPreferences] = useState(() =>
+    hasTelemetryConsent() ? getTelemetryPreferences() : { ...DEFAULT_TELEMETRY_CHOICES }
+  )
   const [privacySaving, setPrivacySaving] = useState(false)
 
   useEffect(() => {
@@ -208,7 +211,7 @@ export function BetaFeedbackProvider({ children }: { children: ReactNode }) {
               <DialogDescription className="mt-2 leading-6">
                 Your ledger is stored on this Mac. When you use AI, search, or market-data features,
                 Vestry sends the prompt and context needed for that request to your selected
-                provider. The two optional diagnostics below start off.
+                provider. Product analytics and crash reports are selected by default. You can turn either off before continuing; collection starts after you save these choices.
               </DialogDescription>
             </DialogHeader>
             <div className="mt-6">

@@ -9,6 +9,7 @@ const authState = vi.hoisted(() => ({ status: 'unauthed' }))
 
 vi.mock('@/lib/telemetry', () => ({
   captureTelemetryEvent: vi.fn(),
+  DEFAULT_TELEMETRY_CHOICES: { productAnalytics: true, crashReports: true, includeDiagnosticsByDefault: false },
   getTelemetryPreferences: () => ({
     productAnalytics: false,
     crashReports: false,
@@ -69,8 +70,8 @@ describe('BetaFeedbackProvider privacy notice', () => {
     )
 
     expect(await screen.findByRole('heading', { name: 'Privacy and diagnostics' })).toBeVisible()
-    expect(screen.getByRole('switch', { name: 'Share product analytics' })).not.toBeChecked()
-    expect(screen.getByRole('switch', { name: 'Send crash reports' })).not.toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Share product analytics' })).toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Send crash reports' })).toBeChecked()
     expect(screen.getByText(/sends the prompt and context needed for that request/i)).toBeVisible()
     expect(
       screen.queryByText(/Optional pseudonymous analytics are processed/)
@@ -86,6 +87,18 @@ describe('BetaFeedbackProvider privacy notice', () => {
     expect(
       screen.queryByRole('heading', { name: 'Privacy and diagnostics' })
     ).not.toBeInTheDocument()
+  })
+
+  it('persists the selected defaults and allows either purpose to be disabled', async () => {
+    authState.status = 'authed'
+    setTelemetryPreferences.mockResolvedValueOnce(undefined)
+    render(<BetaFeedbackProvider><div>App content</div></BetaFeedbackProvider>)
+    expect(setTelemetryPreferences).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('switch', { name: 'Send crash reports' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    await waitFor(() => expect(setTelemetryPreferences).toHaveBeenCalledWith({
+      productAnalytics: true, crashReports: false, includeDiagnosticsByDefault: false,
+    }))
   })
 
   it('does not dismiss consent until Electron persistence succeeds', async () => {

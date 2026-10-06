@@ -58,9 +58,9 @@ function WelcomePresentation({
         <div className="siri-welcome__disclosure" aria-hidden={!isPrivacy} inert={!isPrivacy}>
           <div className="siri-welcome__disclosure-inner">
             <p className="siri-welcome__privacy-note vestry-type-normal">
-              Your financial data is stored on your Mac by default. When you use AI or other
+              Your ledger is stored on this Mac. When you use AI or other
               connected features, only the context needed for your request is sent to the relevant
-              service providers. Product analytics and crash diagnostics are off by default; you can
+              service providers. Product analytics and crash diagnostics are selected by default in the privacy notice; you can
               change these choices in Settings. Vestry does not sell your personal data or use it
               for targeted advertising.{' '}
               <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer">

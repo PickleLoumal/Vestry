@@ -33,7 +33,7 @@ export function PrivacyNoticePage() {
 
       <LegalSection title="Diagnostics and product analytics">
         <p>
-          Product analytics and crash reporting are separate, optional controls and start disabled.
+          Product analytics and crash reporting are separate, optional controls, selected by default in the first privacy notice. You can turn either off before continuing. Collection begins only after you save your choices; previous choices are preserved.
           You can change either choice at any time in{' '}
           <strong>Settings → Privacy and diagnostics</strong>.
         </p>
