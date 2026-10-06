@@ -139,6 +139,88 @@ async def _propose(handlers, name, arguments):
     return result["proposal_group"]
 
 
+@pytest.mark.parametrize("tool_name", ["propose_transaction", "propose_transactions"])
+@pytest.mark.parametrize("transaction_type", ["expense", "income", "transfer"])
+@pytest.mark.parametrize("decision", ["approve", "reject"])
+async def test_transaction_memo_ablation_preserves_edit_and_decision(
+    proposal_runtime, tool_name, transaction_type, decision
+):
+    service, handlers, state = proposal_runtime
+    observations = []
+    for memo in ["Routine booking; confirm the receipt.", None]:
+        transaction = _transaction(type=transaction_type, currency="HKD")
+        if transaction_type == "transfer":
+            transaction["destination_account_id"] = INSTALLMENT_ACCOUNT_ID
+            transaction.pop("tags")
+        else:
+            transaction["category_id"] = CATEGORY_ID
+        rows = [transaction, {**transaction, "description": "Second booking"}]
+        arguments = (
+            {"items": rows} if tool_name == "propose_transactions" else transaction
+        )
+        if memo is not None:
+            arguments["memo"] = memo
+        group = await _propose(handlers, tool_name, arguments)
+        assert group["summary"] == ""
+        doc = await service.get_group_document(group["group_id"], actor="owner")
+        assert doc is not None
+        # Proposing and editing never post a ledger write.
+        assert not state.transactions
+        original = doc.require_current_revision(doc.items[0])
+        assert original.summary == transaction["description"]
+        changed = await service.edit_item(
+            doc.group_id,
+            doc.items[0].item_id,
+            actor="owner",
+            expected_version=doc.version,
+            patch={"amount": 25, "description": "Edited booking"},
+        )
+        assert not state.transactions
+        frozen = [
+            changed.require_current_revision(item).payload for item in changed.items
+        ]
+        assert frozen[0]["amount"] == 25
+        assert frozen[0]["description"] == "Edited booking"
+        assert all("memo" not in payload for payload in frozen)
+        if decision == "approve":
+            result = await service.approve_all(
+                changed.group_id, actor="owner", expected_version=changed.version
+            )
+            retry = await service.approve_all(
+                changed.group_id, actor="owner", expected_version=changed.version
+            )
+            assert retry == result
+            assert state.transactions == frozen
+        else:
+            result = await service.reject_all(
+                changed.group_id, actor="owner", expected_version=changed.version
+            )
+            assert not state.transactions
+        replayed = await service.get_group_document(result.group_id, actor="owner")
+        assert replayed == result
+        observations.append(
+            (
+                result.status,
+                [
+                    (
+                        revision.summary,
+                        revision.details,
+                        revision.impact_snapshot,
+                        {
+                            k: v
+                            for k, v in revision.payload.items()
+                            if k != "idempotency_key"
+                        },
+                    )
+                    for item in result.items
+                    for revision in [result.require_current_revision(item)]
+                ],
+            )
+        )
+        state.transactions.clear()
+    assert observations[0] == observations[1]
+
+
 @pytest.mark.parametrize("transaction_type", ["expense", "income"])
 @pytest.mark.parametrize("explicit_settlement", [False, True])
 @pytest.mark.parametrize("approval", ["all", "item"])
