@@ -26,28 +26,25 @@ function WelcomePresentation({
   return (
     <div className="siri-welcome__content" data-view={view}>
       <div className="siri-welcome__art" aria-hidden="true">
-        {!isPrivacy && <WebGLHero fill />}
+        {!isPrivacy && <WebGLHero fill wordmarkOffset={24} />}
       </div>
 
       <div className="siri-welcome__body">
-        <div className="siri-welcome__heading">
-          <Dialog.Title className="vestry-type-display">
-            Leviathanvestry<sup className="siri-welcome__edition">1</sup>
-          </Dialog.Title>
-        </div>
+        <Dialog.Title className="sr-only">Welcome to Vestry</Dialog.Title>
         <Dialog.Description className="siri-welcome__subtitle vestry-type-normal">
           {isPrivacy
             ? 'Your money is personal. Your data stays in your control.'
-            : 'All your finances, thoughtfully connected.'}
+            : 'Bridging generative AI with your living financial context.'}
         </Dialog.Description>
         <div className="siri-welcome__details" aria-hidden={isPrivacy} inert={isPrivacy}>
           <div className="siri-welcome__details-inner">
             <p className="siri-welcome__description vestry-type-normal">
-              Bring your accounts, transactions, and goals into one clear picture. Make everyday
-              decisions with a longer view.
+              Bring your accounts, income, expenses, budgets, and financial goals into one unified
+              view. Understand your financial position, monitor your progress, and make informed
+              decisions with a long-term perspective.
             </p>
             <p className="siri-welcome__note vestry-type-small">
-              Your email address and account information are used to verify invited access and keep
+              Your account information is used to verify invited access and keep
               your account secure.{' '}
               <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer">
                 Privacy Policy

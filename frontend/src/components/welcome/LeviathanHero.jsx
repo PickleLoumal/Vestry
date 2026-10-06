@@ -166,6 +166,7 @@ export function WebGLHero({
   label = 'Leviathanvestry',
   fill = false,
   blue = false,
+  wordmarkOffset = 0,
 }) {
   const rootRef = useRef(null)
   const canvasRef = useRef(null)
@@ -251,7 +252,7 @@ export function WebGLHero({
       const drawWidth = Math.min(WORDMARK_WIDTH, cssWidth * WORDMARK_WIDTH_RATIO) * dpr
       const drawHeight = drawWidth / WORDMARK_ASPECT
       const x = (textureCanvas.width - drawWidth) / 2
-      const y = ((fill ? textureCanvas.width / HERO_ASPECT : textureCanvas.height) - drawHeight) / 2
+      const y = ((fill ? textureCanvas.width / HERO_ASPECT : textureCanvas.height) - drawHeight) / 2 + wordmarkOffset * dpr
       textureContext.drawImage(wordmark, x, y, drawWidth, drawHeight)
       gl.activeTexture(gl.TEXTURE0)
       gl.bindTexture(gl.TEXTURE_2D, texture)
@@ -343,7 +344,7 @@ export function WebGLHero({
       gl.deleteShader(vertexShader)
       gl.deleteShader(fragmentShader)
     }
-  }, [fill, blue])
+  }, [fill, blue, wordmarkOffset])
 
   return (
     <div
