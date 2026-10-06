@@ -221,6 +221,57 @@ describe('Memory settings', () => {
         <MemorySettingsPage />
       </MemoryRouter>
     )
+  it('shows real activity and elapsed time while stage progress stays fixed', () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date('2026-10-05T10:00:00Z'))
+      state.data.state = 'updating'
+      state.data.organization = {
+        id: 'active',
+        stage: 'organizing',
+        progress: 25,
+        detail: 'Reading and updating memory files',
+        model_responses: 12,
+        tool_calls: 18,
+        started_at: Date.now() / 1000 - 120,
+        updated_at: Date.now() / 1000,
+      }
+      mountSettings()
+      const activity = screen.getByTitle(/Reading and updating memory files/)
+      expect(activity.title).toContain('18 tool calls · 2m 0s elapsed')
+      expect(screen.queryByText(/12 model responses/)).not.toBeInTheDocument()
+      act(() => vi.advanceTimersByTime(20000))
+      expect(activity.title).toContain('2m 20s elapsed · Last activity 20s ago')
+      expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '25')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it('notifies completion once after opening settings during an active run', () => {
+    state.data.state = 'updating'
+    state.data.organization = { id: 'active', stage: 'organizing', progress: 25 }
+    const { rerender } = mountSettings()
+    state.data.organization = { id: 'resumed', stage: 'organizing', progress: 25 }
+    const page = () => (
+      <MemoryRouter>
+        <MemorySettingsPage />
+      </MemoryRouter>
+    )
+    rerender(page())
+    state.data.state = 'ready'
+    state.data.organization = { id: 'resumed', stage: 'completed', progress: 100 }
+    rerender(page())
+    rerender(page())
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith('Memory organized', { icon: toastIcons.organize })
+  })
+  it('does not label running work as waiting when detailed progress is unavailable', () => {
+    state.data.state = 'updating'
+    mountSettings()
+    const progress = screen.getByRole('progressbar')
+    expect(progress).toHaveAttribute('aria-valuetext', 'Organizing')
+    expect(progress).not.toHaveAttribute('aria-valuenow')
+    expect(progress).not.toHaveTextContent('Waiting')
+  })
   it('controls learning independently from using memory', () => {
     mountSettings()
     fireEvent.click(screen.getByLabelText('Learn from conversations'))
@@ -261,7 +312,8 @@ describe('Memory settings', () => {
     const progress = screen.getByRole('progressbar', { name: 'Memory organization' })
     expect(progress.closest('button')).toBeDisabled()
     expect(progress.closest('button')).toHaveAttribute('aria-busy', 'true')
-    expect(progress.closest('button')).toHaveTextContent('Waiting… 0%')
+    expect(screen.getByText('Waiting… 0%')).toBeInTheDocument()
+    expect(progress.closest('button')).toHaveTextContent('Organize memory')
     expect(progress).toHaveAttribute('aria-valuenow', '0')
     expect(screen.queryByText(/20 model responses/)).not.toBeInTheDocument()
     state.pending = false
@@ -279,7 +331,7 @@ describe('Memory settings', () => {
       'aria-valuenow',
       '50'
     )
-    expect(screen.getByText('Reviewing sources… 50%').closest('button')).toBeDisabled()
+    expect(screen.getByText('Reviewing sources… 50%')).toBeInTheDocument()
     state.data.state = 'ready'
     rerender(
       <MemoryRouter>

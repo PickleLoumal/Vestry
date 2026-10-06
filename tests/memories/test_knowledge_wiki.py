@@ -44,6 +44,18 @@ def test_many_independent_subjects_and_bidirectional_links(tmp_path):
     validate_artifacts(tmp_path)
 
 
+def test_index_links_can_be_read_without_search_or_path_translation(tmp_path):
+    import re
+
+    ensure_layout(tmp_path)
+    topic = write(tmp_path, "Settlement terms", "projects", "Payment on the 25th.")
+    index = (tmp_path / "memory_summary.md").read_text()
+    (path,) = re.findall(r"\]\((knowledge/[^)]+)\)", index)
+    result = LocalMemories(tmp_path).read(ReadArguments(path=path))
+    assert result["path"] == f"knowledge/{topic.id}.md"
+    assert topic.body in result["content"]
+
+
 def test_topic_edit_and_forget_need_no_hash_or_revision_handshake(tmp_path):
     ensure_layout(tmp_path)
     original = write(tmp_path, "Test project", "projects", "Old marker")
@@ -247,6 +259,9 @@ async def test_semantic_review_rejects_unsupported_changed_knowledge(tmp_path):
 
     ensure_layout(tmp_path)
     saved = write(tmp_path, "A topic")
+    organization = wiki.WikiOrganization(
+        id="review-test", stage="reviewing", progress=50
+    )
 
     class Client:
         async def create(self, **_kwargs):
@@ -263,8 +278,15 @@ async def test_semantic_review_rejects_unsupported_changed_knowledge(tmp_path):
 
     with pytest.raises(ValueError, match="contradicts"):
         await verify_knowledge(
-            root=tmp_path, pages=[saved], client=Client(), model="test"
+            root=tmp_path,
+            pages=[saved],
+            client=Client(),
+            model="test",
+            organization=organization,
         )
+    assert organization.model_responses == 1
+    assert organization.updated_at is not None
+    assert organization.progress == 50
 
 
 def test_memory_git_preserves_revisions_instead_of_resetting_history(tmp_path):
@@ -322,11 +344,11 @@ async def test_organization_returns_accepted_and_shutdown_cancels_owned_work(
             "/memory/knowledge/rebuild", headers={"x-vestry-user": "1"}
         )
     assert response.status_code == 202
-    assert response.json() == {
-        "id": service.organization("alice").id,
-        "progress": 0,
-        "stage": "queued",
-    }
+    assert response.json() == service.organization("alice").model_dump()
+    assert response.json()["stage"] == "queued"
+    assert response.json()["progress"] == 0
+    assert response.json()["model_responses"] == 0
+    assert response.json()["started_at"] is None
     assert repeated.json()["id"] == response.json()["id"]
     assert catalog["state"] == "updating"
     assert catalog["organization"] == response.json()
@@ -334,3 +356,26 @@ async def test_organization_returns_accepted_and_shutdown_cancels_owned_work(
     await service.close()
     assert stopped.is_set()
     assert service.organization("alice").stage == "cancelled"
+
+
+@pytest.mark.asyncio
+async def test_organization_startup_failure_does_not_leave_waiting(
+    tmp_path, monkeypatch
+):
+    service = Memories(
+        root=tmp_path, runtime=None, control=None, providers=None, config=MemoryConfig()
+    )
+
+    async def unavailable(*_args, **_kwargs):
+        raise RuntimeError("Runtime unavailable before the lease was claimed")
+
+    monkeypatch.setattr(service, "consolidate", unavailable)
+    organization = service.schedule_consolidation("alice")
+    task = service._tasks[("alice", "knowledge-organization")]
+    with pytest.raises(RuntimeError, match="Runtime unavailable"):
+        await task
+    assert organization.stage == "failed"
+    assert organization.detail == "Could not start the memory update"
+    assert organization.started_at is None
+    assert organization.updated_at is not None
+    assert not service._tasks

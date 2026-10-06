@@ -6,10 +6,89 @@ import asyncio
 import shlex
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from vestry.memories.worker import ConsolidationCommands
+
+
+@pytest.mark.asyncio
+async def test_model_activity_is_visible_before_consolidation_finishes(
+    tmp_path, monkeypatch
+):
+    from vestry.memories import worker
+    from vestry.memories.wiki import WikiOrganization
+    from vestry.orchestrator.tool_outcome import (
+        ToolHandlerExecutionState,
+        ToolOutcome,
+        ToolOutcomeKind,
+        ToolResponseAction,
+        ToolSideEffectState,
+    )
+    from vestry.runtime.loop.model_loop import (
+        RuntimeCompleted,
+        RuntimeContextWindowUsage,
+        RuntimeReasoningWindowStarted,
+        RuntimeToolEnd,
+        RuntimeToolStart,
+    )
+
+    organization = WikiOrganization(id="activity-test", stage="organizing", progress=25)
+    outcome = ToolOutcome(
+        tool_name="exec_command",
+        kind=ToolOutcomeKind.SUCCEEDED,
+        execution_state=ToolHandlerExecutionState.COMPLETED,
+        side_effect_state=ToolSideEffectState.POSSIBLE,
+        response_action=ToolResponseAction.CONTINUE,
+        summary="Command returned",
+        canonical_output={"exit_code": 1},
+    )
+
+    class Loop:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def run(self, **_kwargs):
+            yield RuntimeReasoningWindowStarted("window", 0, "medium", "medium")
+            assert organization.detail == "Generating and updating topics"
+            yield RuntimeContextWindowUsage(
+                active_context_tokens=800, provider_model="test"
+            )
+            assert organization.model_responses == 1
+            yield RuntimeToolStart(
+                "call", "exec_command", False, {"cmd": "private source content"}
+            )
+            assert organization.detail == "Reading and updating memory files"
+            assert "private source content" not in organization.model_dump_json()
+            yield RuntimeToolEnd(
+                "call",
+                "exec_command",
+                False,
+                "Command returned",
+                {"exit_code": 1},
+                outcome,
+                10,
+            )
+            assert organization.tool_calls == 1
+            assert organization.updated_at is not None
+            assert organization.progress == 25
+            yield RuntimeCompleted("response", {})
+
+    monkeypatch.setattr(worker, "ModelToolLoop", Loop)
+    await worker.consolidate(
+        root=tmp_path,
+        client=None,
+        model="test",
+        prompt="Organize",
+        parent_policy="disabled",
+        organization=organization,
+        model_info=SimpleNamespace(
+            effective_context_window=lambda: 10000,
+            auto_compact_token_limit=lambda: 8000,
+        ),
+    )
+    assert organization.stage == "organizing"
 
 
 def _background_command(*, keep_leader: bool, inherit_output: bool) -> str:
@@ -90,9 +169,7 @@ async def test_cancelled_owner_stops_running_command_and_background_writes(
         try:
             await commands.exec(
                 {
-                    "cmd": _background_command(
-                        keep_leader=True, inherit_output=False
-                    ),
+                    "cmd": _background_command(keep_leader=True, inherit_output=False),
                     "shell": "/bin/sh",
                     "login": False,
                     "tty": tty,
