@@ -124,34 +124,11 @@ async def test_starter_experts_copy_proven_production_configs_idempotently() -> 
         timezone_name="Asia/Hong_Kong",
     )
 
-    assert len(store.automations) == len(STARTER_EXPERTS) == 2
+    assert len(store.automations) == len(STARTER_EXPERTS) == 1
     assert [item.id for item in first] == [item.id for item in second]
 
-    dream, cfo = first
-    assert dream.name == "Dream profile consolidation"
-    assert dream.triggers["root"]["schedule"] == {
-        "kind": "cron",
-        "expression": "0 8 * * *",
-        "timezone": "Asia/Hong_Kong",
-    }
-    assert dream.execution_config == {
-        "provider": "deepseek",
-        "model": "deepseek-flash",
-        "options": {"mode": "deepseek-flash-effort-high"},
-        "skill_ids": ["dream-profile"],
-        "web_search": False,
-        "enabled_tool_names": [
-            "dream_profile_commit",
-            "dream_profile_snapshot_read",
-        ],
-    }
-    assert dream.grants == (
-        {
-            "tool_name": "dream_profile_commit",
-            "actions": ["invoke"],
-            "scope": {"user_id": "new-user"},
-        },
-    )
+    (cfo,) = first
+    assert all(item.name != "Dream profile consolidation" for item in store.automations.values())
 
     assert cfo.name == "CFO 每周财务监控"
     assert cfo.triggers["root"]["schedule"] == {
