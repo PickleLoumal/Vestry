@@ -1,8 +1,7 @@
 import { Button } from '@/components/ui/Button'
 import * as Dialog from '@radix-ui/react-dialog'
 import { useState } from 'react'
-import brandBackgroundUrl from './assets/leviathanvestry-orange-sail.png'
-import workspacePreviewUrl from './assets/vestry-workspace.png'
+import { WebGLHero } from './LeviathanHero'
 import './siri-welcome.css'
 
 export interface SiriWelcomeDialogProps {
@@ -20,25 +19,21 @@ function WelcomePresentation({
   onGetStarted,
   buttonStyle,
 }: Pick<SiriWelcomeDialogProps, 'onOpenChange' | 'onGetStarted' | 'buttonStyle'>) {
-  const [view, setView] = useState<'intro' | 'workspace' | 'privacy'>('intro')
+  const [view, setView] = useState<'intro' | 'privacy'>('intro')
   const isPrivacy = view === 'privacy'
   const actionClassName = `siri-welcome__action ${buttonStyle === 'transparent' ? 'vestry-fluid-label relative' : ''}`
 
   return (
     <div className="siri-welcome__content" data-view={view}>
       <div className="siri-welcome__art" aria-hidden="true">
-        <div className="siri-welcome__scene siri-welcome__scene--brand">
-          <img className="siri-welcome__brand-background" src={brandBackgroundUrl} alt="" />
-        </div>
-        <div className="siri-welcome__scene siri-welcome__scene--workspace">
-          <img className="siri-welcome__workspace" src={workspacePreviewUrl} alt="" />
-        </div>
+        {!isPrivacy && <WebGLHero fill />}
       </div>
 
       <div className="siri-welcome__body">
         <div className="siri-welcome__heading">
-          <Dialog.Title className="vestry-type-display">Leviathanvestry</Dialog.Title>
-          <span className="siri-welcome__badge vestry-type-xs">Beta</span>
+          <Dialog.Title className="vestry-type-display">
+            Leviathanvestry<sup className="siri-welcome__edition">1</sup>
+          </Dialog.Title>
         </div>
         <Dialog.Description className="siri-welcome__subtitle vestry-type-normal">
           {isPrivacy
@@ -79,28 +74,22 @@ function WelcomePresentation({
       <div className="siri-welcome__actions">
         {isPrivacy && (
           <Button
-            actionMotion
             tone="dark"
             variant={buttonStyle === 'transparent' ? 'ghost' : 'default'}
             data-welcome-button={buttonStyle}
             className={actionClassName}
-            onClick={() => setView('workspace')}
+            onClick={() => setView('intro')}
           >
             Cancel
           </Button>
         )}
         <Button
-          actionMotion
           tone="dark"
           variant={buttonStyle === 'transparent' ? 'ghost' : 'default'}
           data-welcome-button={buttonStyle}
           className={actionClassName}
           onClick={() => {
             if (view === 'intro') {
-              setView('workspace')
-              return
-            }
-            if (view === 'workspace') {
               setView('privacy')
               return
             }
@@ -127,7 +116,11 @@ export function SiriWelcomeDialog({
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="siri-welcome-overlay" data-backdrop={backdrop} />
-        <Dialog.Content className="siri-welcome vestry-type-normal electron-no-drag">
+        <Dialog.Content
+          className="siri-welcome vestry-type-normal electron-no-drag"
+          onInteractOutside={(event) => event.preventDefault()}
+          onEscapeKeyDown={(event) => event.preventDefault()}
+        >
           {open && (
             <WelcomePresentation
               onOpenChange={onOpenChange}
