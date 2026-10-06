@@ -166,8 +166,44 @@ class _GoalDefinitionProposalArguments(_GoalProposalArguments):
     definition: GoalDefinitionInput
 
 
+class GoalCreationExistingFundingBinding(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    funding_mode: Literal["existing"]
+    existing_account_id: StrictStr = Field(min_length=1, max_length=128)
+    include_account_balance: bool
+
+
+class GoalCreationVirtualFundingBinding(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    funding_mode: Literal["virtual"]
+
+
+class GoalCreationFundingBinding(
+    RootModel[
+        Annotated[
+            GoalCreationExistingFundingBinding | GoalCreationVirtualFundingBinding,
+            Field(discriminator="funding_mode"),
+        ]
+    ]
+):
+    """Funding binding included in the same Goal creation approval."""
+
+
 class GoalDefinitionCreateProposalArguments(_GoalDefinitionProposalArguments):
     action: Literal["create"]
+    funding_binding: GoalCreationFundingBinding | None = Field(
+        default=None,
+        description=(
+            "Include the chosen funding account in this creation proposal. "
+            "One approval creates and binds atomically; it does not transfer money."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _require_funding_plan(self):
+        if self.funding_binding is not None and self.definition.funding_plan is None:
+            raise ValueError("A funding binding requires a funding plan")
+        return self
 
 
 class GoalDefinitionReviseProposalArguments(_GoalDefinitionProposalArguments):

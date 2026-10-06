@@ -714,75 +714,24 @@ async def test_goal_archive_reuses_shared_preview_and_frozen_command(
 
 
 @pytest.mark.asyncio
-async def test_definition_proposal_rejects_same_band_observation_drift(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_creation_keeps_review_snapshot_without_hashing_live_observations(
+    monkeypatch,
+):
     from vestry.domain.goals import GOAL_FACTOR_CATALOG_VERSION
 
-    baseline = {
-        "health": "healthy",
-        "completeness": "complete",
-        "availability": "available",
-        "data_as_of": "2026-08-07",
-        "evaluator_version": "goal-assessment@2",
-        "scope_payload": {"goal_id": "preview"},
-        "scope_fingerprint": "a" * 64,
-        "factors": [
-            {
-                "factor_rule_id": "factor-1",
-                "metric_key": "monthly_income",
-                "health": "healthy",
-                "signed_gap": "1000",
-                "normalized_margin": "0.2",
-                "observation": {
-                    "source_record_key": "income-2026-08",
-                    "source_revision": "income@1",
-                    "scope_fingerprint": "b" * 64,
-                    "availability": "available",
-                    "canonical_value": "11000",
-                    "special_state": None,
-                    "value_kind": "current_period_run_rate",
-                    "period_state": "current_partial",
-                    "window_start": "2026-08-01",
-                    "window_end": "2026-08-07",
-                    "evaluator_version": "goal-assessment@2",
-                },
-            }
-        ],
-    }
-    changed = {
-        **baseline,
-        "factors": [
-            {
-                **baseline["factors"][0],
-                "signed_gap": "2000",
-                "observation": {
-                    **baseline["factors"][0]["observation"],
-                    "source_revision": "income@2",
-                    "canonical_value": "12000",
-                },
-            }
-        ],
-    }
-    monkeypatch.setattr(
-        ledger_tools,
-        "_goal_metric_snapshot",
-        lambda _payload, **_kwargs: _async_value(changed),
+    calls = []
+
+    async def snapshot(payload, **kwargs):
+        calls.append(payload)
+        return {"health": "healthy", "factors": [], "captured_at": "2026-10-06"}
+
+    monkeypatch.setattr(ledger_tools, "_goal_metric_snapshot", snapshot)
+    payload = {"definition": {"title": "Savings", "priority": "low", "factors": []}}
+    details = await ledger_tools._goal_details_with_snapshot(
+        payload, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
     )
-    payload = {
-        "definition": {"factors": [{"metric_key": "monthly_income"}]},
-        "_base_factor_catalog_version": GOAL_FACTOR_CATALOG_VERSION,
-        "_base_factor_actionability_fingerprint": (
-            ledger_tools._goal_factor_actionability_fingerprint(baseline)
-        ),
-    }
-
-    with pytest.raises(ValueError, match="factor observations changed"):
-        await ledger_tools._assert_goal_definition_proposal_fresh(
-            payload,
-            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
-        )
-
-
-async def _async_value(value: Any) -> Any:
-    return value
+    assert details["metric_snapshot"]["health"] == "healthy"
+    assert "_base_factor_actionability_fingerprint" not in payload
+    assert payload["_base_factor_catalog_version"] == GOAL_FACTOR_CATALOG_VERSION
+    ledger_tools._validate_goal_definition_catalog(payload)
+    assert len(calls) == 1
