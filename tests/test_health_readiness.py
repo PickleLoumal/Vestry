@@ -36,17 +36,13 @@ def test_readiness_requires_ledger_rag_schema_and_runtime_resources(
         assert unavailable.json()["status"] == "unavailable"
 
 
-def test_desktop_route_hash_generates_the_full_application_openapi() -> None:
+def test_full_application_openapi_remains_valid_without_a_route_hash() -> None:
     from vestry.presentation.app import app
 
     app.openapi_schema = None
-    app.state.api_route_hash = None
-
-    route_hash = health.api_route_hash(app)
     schemas = app.openapi()["components"]["schemas"]
     runway_state = schemas["RunwayState"]
 
-    assert len(route_hash) == 64
     assert runway_state["type"] == "string"
     assert runway_state["title"] == "RunwayState"
     assert runway_state["enum"] == [

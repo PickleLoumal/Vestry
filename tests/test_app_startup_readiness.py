@@ -22,6 +22,9 @@ class _IdleLedgerMissionInvalidationProjector:
 
 
 class _ReadyAutomationUpdateBus:
+    def online_user_ids(self):
+        return ()
+
     async def verify_transport(self) -> None:
         return None
 
@@ -35,6 +38,9 @@ class _ReadyAnalysisWorkspaceService:
 
 
 class _BlockingRecoverySessionManager:
+    def set_background_availability(self, _online_users):
+        pass
+
     def __init__(self) -> None:
         self.recovery_started = asyncio.Event()
         self.release_recovery = asyncio.Event()
@@ -212,7 +218,6 @@ async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
         "get_turn_coordinator",
         lambda: type("TurnCoordinatorProbe", (), {})(),
     )
-    monkeypatch.setattr(app_module.health, "api_route_hash", lambda _app: "hash")
 
     application = app_module.create_app()
     startup = application.router.on_startup[-1]
