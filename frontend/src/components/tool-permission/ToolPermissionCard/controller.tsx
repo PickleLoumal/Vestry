@@ -621,12 +621,13 @@ export function useProposalGroupController({
 
   const proposalLedgerDraftCtx = useMemo(
     (): ProposalLedgerDraftCtx => ({
+      timezone: profileTimezone,
       transactionType: draftTxnType,
       accountsData,
       categoryOptions,
       tagOptions,
     }),
-    [draftTxnType, accountsData, categoryOptions, tagOptions]
+    [profileTimezone, draftTxnType, accountsData, categoryOptions, tagOptions]
   )
 
   // Drop account IDs that are invalid for the loaded `/accounts/for-type?transaction_type=` payload.

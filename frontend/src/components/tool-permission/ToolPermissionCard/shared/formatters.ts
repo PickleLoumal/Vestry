@@ -1,4 +1,6 @@
 import { daysUntil } from '@/components/subscriptions/utils'
+import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { getActiveProfileTimezone } from '@/shared/profileTimezone'
 import type { ProposalItemView } from '../../proposals/types'
 
 export const humanizeKey = (key: string): string =>
@@ -58,8 +60,12 @@ export const itemAmountSummary = (item: ProposalItemView): string | null => {
 }
 
 /** Human relative label for a due date (e.g. "Today", "In 5 days", "2 weeks ago"). */
-export const formatRelativeDueDate = (iso: string): string => {
-  const days = daysUntil(iso.slice(0, 10))
+export const formatRelativeDueDate = (
+  iso: string,
+  timezone: string = getActiveProfileTimezone()
+): string => {
+  const today = dateFromLocalDateKey(getLocalDateKey(new Date(), timezone))
+  const days = daysUntil(iso.slice(0, 10), today)
   if (days === 0) return 'Today'
   if (days === 1) return 'Tomorrow'
   if (days === -1) return 'Yesterday'

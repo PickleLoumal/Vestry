@@ -46,6 +46,7 @@ vi.mock('@/contexts/UserAuthContext', () => ({
     me: {
       id: 'user-1',
       username: 'ada@example.com',
+      displayName: 'Ada',
       avatarUrl: null,
       timezone: 'Asia/Hong_Kong',
     },
@@ -72,7 +73,7 @@ vi.mock('@/features/csv-import/CsvImportWorkspace', () => ({
 vi.mock('./CsvOnboardingFlow', () => ({
   CsvOnboardingFlow: (props: {
     initialStep: string
-    prefill: { preferredName?: string }
+    prefill: { preferredName?: string; timezone?: string }
     onCheckpoint: (
       step: string,
       values: Record<string, unknown>,
@@ -100,6 +101,7 @@ vi.mock('./CsvOnboardingFlow', () => ({
         </button>
         <span data-testid="initial-step">{props.initialStep}</span>
         <span data-testid="preferred-name">{props.prefill.preferredName}</span>
+        <span data-testid="timezone">{props.prefill.timezone}</span>
         <span data-testid="analyzed-prefill">{JSON.stringify(analyzedPrefill)}</span>
         <button
           type="button"
@@ -119,6 +121,7 @@ vi.mock('./CsvOnboardingFlow', () => ({
             void props.onCheckpoint('manual-account', {
               source: 'manual',
               preferredName: 'Ada',
+              timezone: 'America/New_York',
               reportingCurrency: 'HKD',
               averageMonthlyIncome: '50,000',
               averageMonthlyExpenses: '28,000',
@@ -150,6 +153,7 @@ vi.mock('./CsvOnboardingFlow', () => ({
                 {
                   source: 'csv',
                   preferredName: 'Ada',
+                  timezone: props.prefill.timezone,
                   reportingCurrency: 'HKD',
                   averageMonthlyIncome: '',
                   averageMonthlyExpenses: '',
@@ -171,6 +175,7 @@ vi.mock('./CsvOnboardingFlow', () => ({
             void props.onComplete({
               source: 'manual',
               preferredName: 'Ada',
+              timezone: 'America/New_York',
               profilePhoto: null,
               reportingCurrency: 'HKD',
               averageMonthlyIncome: '50000',
@@ -233,6 +238,7 @@ describe('OnboardingPage', () => {
 
     expect(screen.getByTestId('initial-step')).toHaveTextContent('manual-account')
     expect(screen.getByTestId('preferred-name')).toHaveTextContent('Ada')
+    expect(screen.getByTestId('timezone')).toHaveTextContent('Asia/Hong_Kong')
     fireEvent.click(screen.getByRole('button', { name: 'checkpoint' }))
 
     await waitFor(() =>
@@ -247,6 +253,15 @@ describe('OnboardingPage', () => {
       )
     )
     expect(mocks.updateState).toHaveBeenCalled()
+    expect(mocks.updateProfile).toHaveBeenCalledWith({
+      username: 'ada@example.com',
+      displayName: 'Ada',
+      avatarUrl: null,
+      timezone: 'America/New_York',
+    })
+    expect(mocks.updateProfile.mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(onboardingApi.saveDraft).mock.invocationCallOrder[0]
+    )
     expect(window.localStorage.getItem('vestry:account-card-art:onboarding:user-1:Cash')).toBe(
       'cardentify:487:1040'
     )
@@ -402,6 +417,9 @@ describe('OnboardingPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'complete onboarding' }))
 
     await waitFor(() => expect(onboardingApi.complete).toHaveBeenCalledWith(1))
+    expect(mocks.updateProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ timezone: 'America/New_York' })
+    )
     await waitFor(() => expect(mocks.updateState).toHaveBeenCalledWith(completedState))
     expect(window.localStorage.getItem('vestry:account-card-color:created-cash')).toBe('pine')
     expect(window.localStorage.getItem('vestry:account-card-art:created-cash')).toBe(

@@ -309,7 +309,10 @@ const buildSubscriptionChangedRows = (item: ProposalItemView): SubscriptionDiffR
 }
 
 /** Combined frequency, next due date, and unchanged metadata. */
-const buildSubscriptionDiffRows = (item: ProposalItemView): SubscriptionDiffRow[] => {
+const buildSubscriptionDiffRows = (
+  item: ProposalItemView,
+  timezone: string | undefined
+): SubscriptionDiffRow[] => {
   const details = asRecord(item.current_revision.details)
   const before = asRecord(details.before)
   const after = asRecord(details.after)
@@ -346,7 +349,7 @@ const buildSubscriptionDiffRows = (item: ProposalItemView): SubscriptionDiffRow[
           key: 'next_due_date',
           label: 'Next due',
           before: null,
-          after: formatRelativeDueDate(dueRaw),
+          after: formatRelativeDueDate(dueRaw, timezone),
         })
       }
     }
@@ -434,7 +437,7 @@ export const renderSubscriptionCard = (
   }
   const bottomRows = [
     ...buildSubscriptionChangedRows(item),
-    ...buildSubscriptionDiffRows(item),
+    ...buildSubscriptionDiffRows(item, ledger.timezone),
   ].sort((a, b) => (bottomRowOrder[a.key] ?? 5) - (bottomRowOrder[b.key] ?? 5))
   const guardrail = subscriptionGuardrailNote(item)
   const editableFieldByKey = new Map(editableFields.map((field) => [field.key, field]))
