@@ -1809,280 +1809,276 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     ]
   ),
   release(
-    '0.1.53',
-    'Jul 25, 2026',
-    ['Architecture', 'Strategist', 'Frontend', 'LLM'],
-    'Resumable Chat, connected evidence, and secure desktop updates',
-    'Long financial questions often cross several tools, permissions, and calculations. Chat now keeps that work attached to one durable run, while the evidence system carries figures and formulas from their source through verification and the final answer. Desktop updates add recovery points and clearer failure states around the same workspace.',
+    "0.1.53",
+    "Jul 25, 2026",
+    ["Architecture", "Strategist", "Frontend", "LLM"],
+    "Resumable Chat, connected evidence, and secure desktop updates",
+    "Long financial questions often cross several tools, permissions, and calculations. Chat now keeps that work attached to one durable run, while the evidence system carries figures and formulas from their source through verification and the final answer. Desktop updates add recovery points and clearer failure states around the same workspace.",
     [
-      group('Highlights', [
+      group("Highlights", [
         item(
-          'Resumable long-running Chat',
-          'Chat keeps durable progress through tool use, permissions, reconnects, and longer objectives. If the connection is interrupted, Vestry resumes the active work instead of starting a second copy, and publishes one final answer when the run is complete.'
+          "Resumable long-running Chat",
+          "Chat keeps durable progress through tool use, permissions, reconnects, and longer objectives. If the connection is interrupted, Vestry resumes the active work instead of starting a second copy, and publishes one final answer when the run is complete."
         ),
         item(
-          'Connected evidence from calculation to answer',
-          'Claims, quantities, formulas, tool results, financial scopes, and sources now share stable references. That lets a restored answer show the same evidence as the live answer and prevents a repeated amount from being attached to the wrong fact.'
+          "Connected evidence from calculation to answer",
+          "Claims, quantities, formulas, tool results, financial scopes, and sources now share stable references. That lets a restored answer show the same evidence as the live answer and prevents a repeated amount from being attached to the wrong fact."
         ),
         item(
-          'Secure desktop updates and data controls',
-          'The desktop app gained signed updates, startup and migration snapshots, native history controls, privacy disclosures, and recovery-aware update states.'
+          "Secure desktop updates and data controls",
+          "The desktop app gained signed updates, startup and migration snapshots, native history controls, privacy disclosures, and recovery-aware update states."
         ),
         item(
-          'One native Vestry Loop owns every Chat run',
-          'A typed runtime now owns context, model turns, tools, permissions, evidence, final verification, persistence, and completion as one durable intent instead of handing work between parallel graph and fallback pipelines.'
+          "One native Vestry Loop owns every Chat run",
+          "A typed runtime now owns context, model turns, tools, permissions, evidence, final verification, persistence, and completion as one durable intent instead of handing work between parallel graph and fallback pipelines."
         ),
         item(
-          'Evidence can be inspected without rewriting the answer',
-          'Sentence citations, canonical values, source details, formulas, confidence, and post-hoc checks render in place on the answer that was actually delivered.'
-        ),
-      ]),
-      group('Added', [
-        item(
-          'Explicit financial analysis scopes',
-          'Quant and ledger reads name date, currency, account, and availability boundaries so runway, savings, obligations, and comparisons cannot silently change scope.'
-        ),
-        item(
-          'Canonical AnswerDocument and evidence graph',
-          'Every completed response carries typed document blocks, claims, sources, quantities, derivations, evidence edges, and assessments under one deterministic answer contract.'
-        ),
-        item(
-          'Scoped financial diagnostics',
-          'Quant publishes typed liquidity, runway, duplicate-review, expense-spike, and category-summary diagnostics with explicit availability and replayable scope metadata.'
-        ),
-        item(
-          'Duplicate review groups',
-          'Possible duplicate transactions are organized into stable ledger-scoped review groups rather than loose pairwise matches, making one suspected economic event reviewable as a whole.'
-        ),
-        item(
-          'Qwen and DeepSeek models',
-          'Qwen and DeepSeek profiles are available in product selectors with provider-native streaming, reasoning, tool use, and usage accounting.'
-        ),
-        item(
-          'Verified answer hydration',
-          'Restored conversations can hydrate the same evidence and verification state shown when the answer was first produced.'
-        ),
-        item(
-          'Sentence-level evidence details',
-          'Attributed answers can show grouped citations, canonical value formatting, source and method properties, aggregate inputs, and confidence for the sentence being inspected.'
-        ),
-        item(
-          'In-place source verification',
-          'A completed interaction can run deterministic post-hoc checks against its captured source snapshot and display the result without asking the model to rewrite the answer.'
-        ),
-        item(
-          'Auditable Dream revisions',
-          'Dream consolidations preserve structured evidence, merge details, and revision history that users can inspect.'
-        ),
-        item(
-          'Dream update, no-change, and blocked outcomes',
-          'Profile consolidation records whether it committed an atomic update, found no material change, or was blocked by conflicts, with hashed block operations and evidence retained for each outcome.'
-        ),
-        item(
-          'Unseen Dream revision attention',
-          'The app shell can surface a newly committed profile revision without confusing an auditable no-change evaluation for new Dream content.'
-        ),
-        item(
-          'Trigger evidence for Automations',
-          'Automation attempts snapshot their trigger evidence, business time, and verified outcome context.'
-        ),
-        item(
-          'Statement reminder lifecycle',
-          'Statement reminders preserve whether they are pending, handled, dismissed, or superseded. Dismissing a reminder remains auditable, and neither carry-forward nor manual close is mistaken for a card payment.'
-        ),
-        item(
-          'Business time across financial workflows',
-          'The profile time zone supplies one business date to transactions, statements, Quant, and Automations so overnight work does not cross dates differently between tools.'
-        ),
-        item(
-          'Inline CSV row classification',
-          'Import rows can be edited and classified directly inside the review table while keeping the original source and current decision visible together.'
-        ),
-        item(
-          'Live intent progress',
-          'Long Chat runs expose resumable progress for the active objective, allowing the interface to show what Vestry is working toward rather than only a sequence of raw tool calls.'
-        ),
-        item(
-          'Replayable tool evidence',
-          'Tool results are captured with the query, scope, and source identity needed to verify or restore the answer later.'
-        ),
-        item(
-          'Verifiable transaction queries',
-          'Transaction reads retain their filters, date range, account scope, result boundaries, and stable record identity so figures cited in an answer can be traced back to the exact ledger rows queried.'
-        ),
-        item(
-          'Explicit payment obligations',
-          'Credit-card statements, installments, and other commitments expose the amount, due state, and account identity through a shared obligation model.'
-        ),
-        item(
-          'AI usage by credential source',
-          'Usage history shows GLM, DeepSeek, and Voyage credit totals, shadow cost, request type, billing scope, and provider request identity. It also distinguishes calls made with user-provided credentials from model access supplied by Vestry.'
-        ),
-        item(
-          'Native desktop history controls',
-          'Desktop back and forward navigation, menu preferences, and live workspace context are available from the native menu bar.'
-        ),
-        item(
-          'Native menu bar preference',
-          'A Desktop-only setting enables or disables the macOS menu bar integration, with the preference stored in the protected local application directory.'
-        ),
-        item(
-          'Encrypted backup export and restore',
-          'Privacy & diagnostics can create and restore portable encrypted workspace backups through the trusted Desktop bridge.'
-        ),
-        item(
-          'Public product learning guides',
-          'A navigable documentation shell now covers onboarding, accounts, categories, budgeting, imports, commitments, transactions, Chat sessions, and evidence workflows.'
+          "Evidence can be inspected without rewriting the answer",
+          "Sentence citations, canonical values, source details, formulas, confidence, and post-hoc checks render in place on the answer that was actually delivered."
         ),
       ]),
-      group('Changed', [
+      group("Added", [
         item(
-          'One product surface system',
-          'Financial headers, KPIs, trends, compact forms, account identity, selections, filters, settings, proposals, Memory, and Automation states use the same interaction patterns and meanings.'
+          "Explicit financial analysis scopes",
+          "Quant and ledger reads name date, currency, account, and availability boundaries so runway, savings, obligations, and comparisons cannot silently change scope."
         ),
         item(
-          'One terminal answer replaces parallel fallbacks',
-          'Preview text remains transient, while persistence, branching, permission continuation, history, and reconnects converge on one validated AnswerDocument and attribution graph.'
+          "Canonical AnswerDocument and evidence graph",
+          "Every completed response carries typed document blocks, claims, sources, quantities, derivations, evidence edges, and assessments under one deterministic answer contract."
         ),
         item(
-          'Native context assembly replaces graph state',
-          'Turn context, Memory retrieval, evidence prefetch, compaction, provider input, and post-turn extraction are explicit services with source provenance rather than hidden graph-node state.'
+          "Scoped financial diagnostics",
+          "Quant publishes typed liquidity, runway, duplicate-review, expense-spike, and category-summary diagnostics with explicit availability and replayable scope metadata."
         ),
         item(
-          'SessionActor remains the single run owner',
-          'Turn coordination, durable tool intents, permission continuation, usage accounting, interruption, and terminal barriers remain under one resident session owner through restart and replay.'
+          "Duplicate review groups",
+          "Possible duplicate transactions are organized into stable ledger-scoped review groups rather than loose pairwise matches, making one suspected economic event reviewable as a whole."
         ),
         item(
-          'Tool owners decide the model projection',
-          'Each capability supplies the compact, evidence-aware view the model needs while the complete source snapshot stays available for verification and inspection.'
+          "Qwen and DeepSeek models",
+          "Qwen and DeepSeek profiles are available in product selectors with provider-native streaming, reasoning, tool use, and usage accounting."
         ),
         item(
-          'Primary credit-card identity',
-          'Credit cards use a first-class account type, normalized network marks, explicit payment obligations, and consistent account previews.'
+          "Verified answer hydration",
+          "Restored conversations can hydrate the same evidence and verification state shown when the answer was first produced."
         ),
         item(
-          'Faster route and Chat rendering',
-          'Pages open on demand, typing remains responsive, model setup happens outside the critical path, and transcript scrolling stays stable.'
+          "Sentence-level evidence details",
+          "Attributed answers can show grouped citations, canonical value formatting, source and method properties, aggregate inputs, and confidence for the sentence being inspected."
         ),
         item(
-          'Routes load on demand',
-          'Retired dashboard and console pages are removed, and active workspaces split into lazy route bundles so opening one area does not initialize the entire product.'
+          "In-place source verification",
+          "A completed interaction can run deterministic post-hoc checks against its captured source snapshot and display the result without asking the model to rewrite the answer."
         ),
         item(
-          'Composer and answer preview update independently',
-          'Typing, live preview, transcript scrolling, and settled messages have separate render ownership, keeping the composer responsive during a long streamed answer.'
+          "Auditable Dream revisions",
+          "Dream consolidations preserve structured evidence, merge details, and revision history that users can inspect."
         ),
         item(
-          'Availability-aware financial metrics',
-          'Runway, savings, budget plans, and account positions now distinguish an unavailable result from a real zero, avoiding confident conclusions from missing data.'
+          "Dream update, no-change, and blocked outcomes",
+          "Profile consolidation records whether it committed an atomic update, found no material change, or was blocked by conflicts, with hashed block operations and evidence retained for each outcome."
         ),
         item(
-          'Consistent decisions across proposals',
-          'Permission cards and ledger proposals share item-level approve, reject, status, and identity presentation across transactions, subscriptions, installments, and budgets.'
+          "Unseen Dream revision attention",
+          "The app shell can surface a newly committed profile revision without confusing an auditable no-change evaluation for new Dream content."
         ),
         item(
-          'One runtime event language reaches the client',
-          'Chat projects work activity, reasoning windows, previews, final answers, provider attempts, and cursor replay without exposing obsolete graph node or phase fields.'
+          "Trigger evidence for Automations",
+          "Automation attempts snapshot their trigger evidence, business time, and verified outcome context."
         ),
         item(
-          'Provider-funded and user-funded models stay distinct',
-          'AI settings and usage separate Vestry-funded GLM, DeepSeek, and Voyage accounting from credentials the user supplies directly for other providers.'
-        ),
-      ]),
-      group('Fixed', [
-        item(
-          'Durable recovery without duplicate work',
-          'Interrupted work resumes from the correct objective, reconnects restore the right activity, and completed actions are not repeated.'
+          "Statement reminder lifecycle",
+          "Statement reminders preserve whether they are pending, handled, dismissed, or superseded. Dismissing a reminder remains auditable, and neither carry-forward nor manual close is mistaken for a card payment."
         ),
         item(
-          'Checkpoints stay bound to their run',
-          'A recovered provider or permission frontier cannot attach to another interaction in the same session, and exactly-once write journals prevent completed mutations from repeating.'
+          "Business time across financial workflows",
+          "The profile time zone supplies one business date to transactions, statements, Quant, and Automations so overnight work does not cross dates differently between tools."
         ),
         item(
-          'Frozen runtime state restores as ordinary JSON',
-          'Nested Automation metadata, provider options, account mentions, Dream identities, and committed continuation state are thawed before event construction and provider dispatch.'
+          "Inline CSV row classification",
+          "Import rows can be edited and classified directly inside the review table while keeping the original source and current decision visible together."
         ),
         item(
-          'Evidence verifies against its original tool call',
-          'Cross-turn proof resolution follows the evidence item’s origin run and call instead of assuming every cited fact was produced by the current answer interaction.'
+          "Live intent progress",
+          "Long Chat runs expose resumable progress for the active objective, allowing the interface to show what Vestry is working toward rather than only a sequence of raw tool calls."
         ),
         item(
-          'Deterministic quantity binding',
-          'Repeated amounts, formula arguments, explicit failed markers, and provider-written quantities bind to the correct fact instead of a textually similar value.'
+          "Replayable tool evidence",
+          "Tool results are captured with the query, scope, and source identity needed to verify or restore the answer later."
         ),
         item(
-          'Recoverable product startup',
-          'Render failures, desktop startup problems, update backups, and workspace loading now lead to explicit recovery states instead of a blank or frozen app.'
+          "Verifiable transaction queries",
+          "Transaction reads retain their filters, date range, account scope, result boundaries, and stable record identity so figures cited in an answer can be traced back to the exact ledger rows queried."
         ),
         item(
-          'Root render failures expose recovery',
-          'An application-level render error reaches the canonical recovery surface and shared controls instead of leaving the entire renderer blank.'
+          "Explicit payment obligations",
+          "Credit-card statements, installments, and other commitments expose the amount, due state, and account identity through a shared obligation model."
         ),
         item(
-          'Chat scroll has one owner',
-          'Composer growth, streamed previews, activity rows, and user navigation no longer compete to reposition the transcript or steal the current reading position.'
+          "AI usage by credential source",
+          "Usage history shows GLM, DeepSeek, and Voyage credit totals, shadow cost, request type, billing scope, and provider request identity. It also distinguishes calls made with user-provided credentials from model access supplied by Vestry."
         ),
         item(
-          'Formula inputs keep their exact identity',
-          'A value used inside a formula remains linked to that formula argument through persistence and restoration instead of being rebound to a similar number elsewhere.'
+          "Native desktop history controls",
+          "Desktop back and forward navigation, menu preferences, and live workspace context are available from the native menu bar."
         ),
         item(
-          'GLM modes recover consistently',
-          'GLM model names, reasoning modes, and stream continuation use the same profile across clients, preventing a reconnect from changing the selected behavior.'
+          "Native menu bar preference",
+          "A Desktop-only setting enables or disables the macOS menu bar integration, with the preference stored in the protected local application directory."
         ),
         item(
-          'CSV row numbers reject boolean values',
-          'Import review no longer treats true or false as numeric row identifiers, which could attach a decision to the wrong row.'
-        ),
-        item(
-          'Category colors validate before save',
-          'Malformed color values are rejected rather than leaving category icons unreadable or breaking their presentation.'
-        ),
-        item(
-          'Installment FX is explicit',
-          'Installment conversion rules and displayed foreign-currency amounts agree from schedule creation through payment.'
-        ),
-        item(
-          'Transaction queries replay the same source frontier',
-          'Filters, text match, account scope, stable cursor, result count, subscription cadence totals, and source locators remain attached to the immutable query that produced the answer.'
-        ),
-        item(
-          'Runway and savings never disguise missing inputs',
-          'Non-depleting, already depleted, and missing-baseline states are represented explicitly instead of sentinel month counts or confident metrics derived from unavailable data.'
+          "Encrypted backup export and restore",
+          "Privacy & diagnostics can create and restore portable encrypted workspace backups through the trusted Desktop bridge."
         ),
       ]),
-      group('Security', [
+      group("Changed", [
         item(
-          'Consented desktop telemetry',
-          'Renderer metrics and diagnostic events follow the disclosed opt-in boundary and omit private financial content.'
+          "One product surface system",
+          "Financial headers, KPIs, trends, compact forms, account identity, selections, filters, settings, proposals, Memory, and Automation states use the same interaction patterns and meanings."
         ),
         item(
-          'Desktop permissions deny by default',
-          'Every IPC sender is validated, Chromium permissions are denied unless explicitly required, and navigation is limited to the exact renderer and local API origins.'
+          "One terminal answer replaces parallel fallbacks",
+          "Preview text remains transient, while persistence, branching, permission continuation, history, and reconnects converge on one validated AnswerDocument and attribution graph."
         ),
         item(
-          'Updates never install silently',
-          'Beta and stable channels check explicitly and do not download or install on quit without the user-visible update flow.'
+          "Native context assembly replaces graph state",
+          "Turn context, Memory retrieval, evidence prefetch, compaction, provider input, and post-turn extraction are explicit services with source provenance rather than hidden graph-node state."
         ),
         item(
-          'Provider data use is disclosed by purpose',
-          'Privacy surfaces describe what each external provider receives, why it is processed, region and retention expectations, and deletion controls instead of making an absolute local-only claim.'
+          "SessionActor remains the single run owner",
+          "Turn coordination, durable tool intents, permission continuation, usage accounting, interruption, and terminal barriers remain under one resident session owner through restart and replay."
         ),
         item(
-          'Signed updates with recoverable snapshots',
-          'Desktop updates verify the published release and create startup and migration recovery points before changing the installed workspace.'
+          "Tool owners decide the model projection",
+          "Each capability supplies the compact, evidence-aware view the model needs while the complete source snapshot stays available for verification and inspection."
         ),
         item(
-          'Exact local trust origins',
-          'The desktop renderer accepts local service communication only from the intended origins rather than trusting an arbitrary local web page.'
+          "Primary credit-card identity",
+          "Credit cards use a first-class account type, normalized network marks, explicit payment obligations, and consistent account previews."
         ),
         item(
-          'Bounded evidence persistence',
-          'Verification snapshots retain the proof needed for an answer while placing limits on persisted payloads and preserving the original query scope.'
+          "Faster route and Chat rendering",
+          "Pages open on demand, typing remains responsive, model setup happens outside the critical path, and transcript scrolling stays stable."
         ),
         item(
-          'Provider usage receipts are idempotent and tenant-scoped',
-          'GLM and Voyage accounting stores fixed-point pricing facts, provider request identity, billing scope, and immutable receipts before a billed result is returned.'
+          "Routes load on demand",
+          "Retired dashboard and console pages are removed, and active workspaces split into lazy route bundles so opening one area does not initialize the entire product."
+        ),
+        item(
+          "Composer and answer preview update independently",
+          "Typing, live preview, transcript scrolling, and settled messages have separate render ownership, keeping the composer responsive during a long streamed answer."
+        ),
+        item(
+          "Availability-aware financial metrics",
+          "Runway, savings, budget plans, and account positions now distinguish an unavailable result from a real zero, avoiding confident conclusions from missing data."
+        ),
+        item(
+          "Consistent decisions across proposals",
+          "Permission cards and ledger proposals share item-level approve, reject, status, and identity presentation across transactions, subscriptions, installments, and budgets."
+        ),
+        item(
+          "One runtime event language reaches the client",
+          "Chat projects work activity, reasoning windows, previews, final answers, provider attempts, and cursor replay without exposing obsolete graph node or phase fields."
+        ),
+        item(
+          "Provider-funded and user-funded models stay distinct",
+          "AI settings and usage separate Vestry-funded GLM, DeepSeek, and Voyage accounting from credentials the user supplies directly for other providers."
+        ),
+      ]),
+      group("Fixed", [
+        item(
+          "Durable recovery without duplicate work",
+          "Interrupted work resumes from the correct objective, reconnects restore the right activity, and completed actions are not repeated."
+        ),
+        item(
+          "Checkpoints stay bound to their run",
+          "A recovered provider or permission frontier cannot attach to another interaction in the same session, and exactly-once write journals prevent completed mutations from repeating."
+        ),
+        item(
+          "Frozen runtime state restores as ordinary JSON",
+          "Nested Automation metadata, provider options, account mentions, Dream identities, and committed continuation state are thawed before event construction and provider dispatch."
+        ),
+        item(
+          "Evidence verifies against its original tool call",
+          "Cross-turn proof resolution follows the evidence item’s origin run and call instead of assuming every cited fact was produced by the current answer interaction."
+        ),
+        item(
+          "Deterministic quantity binding",
+          "Repeated amounts, formula arguments, explicit failed markers, and provider-written quantities bind to the correct fact instead of a textually similar value."
+        ),
+        item(
+          "Recoverable product startup",
+          "Render failures, desktop startup problems, update backups, and workspace loading now lead to explicit recovery states instead of a blank or frozen app."
+        ),
+        item(
+          "Root render failures expose recovery",
+          "An application-level render error reaches the canonical recovery surface and shared controls instead of leaving the entire renderer blank."
+        ),
+        item(
+          "Chat scroll has one owner",
+          "Composer growth, streamed previews, activity rows, and user navigation no longer compete to reposition the transcript or steal the current reading position."
+        ),
+        item(
+          "Formula inputs keep their exact identity",
+          "A value used inside a formula remains linked to that formula argument through persistence and restoration instead of being rebound to a similar number elsewhere."
+        ),
+        item(
+          "GLM modes recover consistently",
+          "GLM model names, reasoning modes, and stream continuation use the same profile across clients, preventing a reconnect from changing the selected behavior."
+        ),
+        item(
+          "CSV row numbers reject boolean values",
+          "Import review no longer treats true or false as numeric row identifiers, which could attach a decision to the wrong row."
+        ),
+        item(
+          "Category colors validate before save",
+          "Malformed color values are rejected rather than leaving category icons unreadable or breaking their presentation."
+        ),
+        item(
+          "Installment FX is explicit",
+          "Installment conversion rules and displayed foreign-currency amounts agree from schedule creation through payment."
+        ),
+        item(
+          "Transaction queries replay the same source frontier",
+          "Filters, text match, account scope, stable cursor, result count, subscription cadence totals, and source locators remain attached to the immutable query that produced the answer."
+        ),
+        item(
+          "Runway and savings never disguise missing inputs",
+          "Non-depleting, already depleted, and missing-baseline states are represented explicitly instead of sentinel month counts or confident metrics derived from unavailable data."
+        ),
+      ]),
+      group("Security", [
+        item(
+          "Consented desktop telemetry",
+          "Renderer metrics and diagnostic events follow the disclosed opt-in boundary and omit private financial content."
+        ),
+        item(
+          "Desktop permissions deny by default",
+          "Every IPC sender is validated, Chromium permissions are denied unless explicitly required, and navigation is limited to the exact renderer and local API origins."
+        ),
+        item(
+          "Updates never install silently",
+          "Beta and stable channels check explicitly and do not download or install on quit without the user-visible update flow."
+        ),
+        item(
+          "Provider data use is disclosed by purpose",
+          "Privacy surfaces describe what each external provider receives, why it is processed, region and retention expectations, and deletion controls instead of making an absolute local-only claim."
+        ),
+        item(
+          "Signed updates with recoverable snapshots",
+          "Desktop updates verify the published release and create startup and migration recovery points before changing the installed workspace."
+        ),
+        item(
+          "Exact local trust origins",
+          "The desktop renderer accepts local service communication only from the intended origins rather than trusting an arbitrary local web page."
+        ),
+        item(
+          "Bounded evidence persistence",
+          "Verification snapshots retain the proof needed for an answer while placing limits on persisted payloads and preserving the original query scope."
+        ),
+        item(
+          "Provider usage receipts are idempotent and tenant-scoped",
+          "GLM and Voyage accounting stores fixed-point pricing facts, provider request identity, billing scope, and immutable receipts before a billed result is returned."
         ),
       ]),
     ]
@@ -4115,196 +4111,192 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     ]
   ),
   release(
-    '0.2.3',
-    'Aug 09, 2026',
-    ['Chat UI', 'Goals', 'Transactions', 'Desktop'],
-    'Canonical conversations, factor goals, and ledger-safe actions',
-    'Financial work loses trust when a live conversation, a Goal definition, or a proposed ledger action can be reconstructed differently after a refresh, retry, or concurrent change. Conversations now persist through one canonical lifecycle, Goals combine measurable factor health with real account funding, and reconciliation and selected CSV fixes move through revision-locked, recoverable actions. Cross-window follow-ups, manual desktop update checks, and safer sidecar recovery extend that continuity beyond a single screen.',
+    "0.2.3",
+    "Aug 09, 2026",
+    ["Chat UI", "Goals", "Transactions", "Desktop"],
+    "Canonical conversations, factor goals, and ledger-safe actions",
+    "Financial work loses trust when a live conversation, a Goal definition, or a proposed ledger action can be reconstructed differently after a refresh, retry, or concurrent change. Conversations now persist through one canonical lifecycle, Goals combine measurable factor health with real account funding, and reconciliation and selected CSV fixes move through revision-locked, recoverable actions. Cross-window follow-ups, manual desktop update checks, and safer sidecar recovery extend that continuity beyond a single screen.",
     [
-      group('Highlights', [
+      group("Highlights", [
         item(
-          'One measurable Goal portfolio',
-          'Goals now combine factor definitions, health boundaries, lifecycle state, and optional funding in one portfolio. A full-width indexed chart compares every enabled factor against its own Critical-to-Healthy range while the complete Goal list remains available below it.'
+          "One measurable Goal portfolio",
+          "Goals now combine factor definitions, health boundaries, lifecycle state, and optional funding in one portfolio. A full-width indexed chart compares every enabled factor against its own Critical-to-Healthy range while the complete Goal list remains available below it."
         ),
         item(
-          'One canonical conversation record',
-          'Live turns, reconnect replay, interruption, queued follow-ups, steering, and forks now use the same durable conversation records. What appears after a refresh follows the same lifecycle that produced the live transcript instead of being reconstructed by a second history path.'
+          "One canonical conversation record",
+          "Live turns, reconnect replay, interruption, queued follow-ups, steering, and forks now use the same durable conversation records. What appears after a refresh follows the same lifecycle that produced the live transcript instead of being reconstructed by a second history path."
         ),
         item(
-          'Approval-gated balance reconciliation',
-          'Ask Vestry to align an account with a statement balance or start from Account detail. The proposal freezes the account, currency, ledger scope, current balance, target balance, and source revision before any reconciliation entry can be posted.'
+          "Approval-gated balance reconciliation",
+          "Ask Vestry to align an account with a statement balance or start from Account detail. The proposal freezes the account, currency, ledger scope, current balance, target balance, and source revision before any reconciliation entry can be posted."
         ),
         item(
-          'Batch application for selected CSV fixes',
-          'Selected AI suggestions can be applied together. Vestry records one durable result for every independent row or atomic transfer group, so a retry returns the same outcomes without replaying changes that already succeeded.'
+          "Batch application for selected CSV fixes",
+          "Selected AI suggestions can be applied together. Vestry records one durable result for every independent row or atomic transfer group, so a retry returns the same outcomes without replaying changes that already succeeded."
         ),
         item(
-          'Canonical transaction ownership',
-          'Transactions, journal entries, and postings now form one authoritative aggregate. Accounts, budgets, analytics, schedules, imports, reconciliation, and maintenance reads consume the same posted financial flows.'
-        ),
-      ]),
-      group('Added', [
-        item(
-          'Factor-driven Goal definitions',
-          'A Goal can track required or supporting factors such as savings rate and liquidity coverage, with explicit healthy and critical boundaries, measurement windows, completeness, and current health.'
-        ),
-        item(
-          'Goal lifecycle actions',
-          'Create, revise, activate, archive, and inspect Goals through revisioned definitions instead of the former savings-only record. Stale actions are rejected when the underlying Goal definition has changed.'
-        ),
-        item(
-          'Real Goal funding',
-          'Funding targets can bind to an account and use explicit transfer actions. Funding progress remains distinct from factor health, so a financially funded Goal cannot be mistaken for one whose operating factors are healthy.'
-        ),
-        item(
-          'Goal analysis in Chat',
-          'Typed Goal reads expose the portfolio, factor history, funding state, lifecycle, and source identity to Chat. Goal changes arrive as server-owned proposal groups with the same stale-snapshot protections as other financial writes.'
-        ),
-        item(
-          'Indexed Goal baseline chart',
-          'Every visible series is named after its factor and normalized to a shared attainment index where Critical is 0 and Healthy is 100. Tooltips retain the raw value, unit, Goal owner, and threshold context.'
-        ),
-        item(
-          'Persistent queued follow-ups',
-          'Follow-up messages waiting behind an active turn persist in IndexedDB, synchronize across Vestry windows, and keep one transport owner. Refreshing or opening another window no longer creates a second queue authority.'
-        ),
-        item(
-          'Queue editing and steering controls',
-          'Queued follow-ups can be reordered, edited, deleted, retried, paused, resumed, or steered into the active turn. Accepted steers leave the queue immediately and reconcile with the canonical user item when it arrives.'
-        ),
-        item(
-          'Durable unread conversation state',
-          'Unread attention is tracked as a per-user cursor over canonical conversation records. Progress noise does not mark a session unread, while completed turns and permission requests do.'
-        ),
-        item(
-          'Manual desktop update checks',
-          'The packaged macOS app includes a Check for updates action after updater setup. It reports when no update is available and surfaces update-check failures without changing the configured downgrade policy.'
-        ),
-        item(
-          'Product release history',
-          'The Changelog workspace now presents the user-visible product history as structured releases with narrative highlights, detailed additions, changes, fixes, and security notes.'
+          "Canonical transaction ownership",
+          "Transactions, journal entries, and postings now form one authoritative aggregate. Accounts, budgets, analytics, schedules, imports, reconciliation, and maintenance reads consume the same posted financial flows."
         ),
       ]),
-      group('Changed', [
+      group("Added", [
         item(
-          'Transaction writes use one aggregate',
-          'Creating or changing a financial event now validates Transaction, JournalEntry, and Posting ownership together. Reconciliation no longer maintains a separate legacy write model beside the journal.'
+          "Factor-driven Goal definitions",
+          "A Goal can track required or supporting factors such as savings rate and liquidity coverage, with explicit healthy and critical boundaries, measurement windows, completeness, and current health."
         ),
         item(
-          'Ledger consumers read posted flows',
-          'Account balances, budget calculations, analytics, subscriptions, installments, imports, CLI operations, and administrative maintenance follow canonical postings and tenant-safe transaction identity.'
+          "Goal lifecycle actions",
+          "Create, revise, activate, archive, and inspect Goals through revisioned definitions instead of the former savings-only record. Stale actions are rejected when the underlying Goal definition has changed."
         ),
         item(
-          'Proposal approval is revision-locked',
-          'Proposal groups validate append-only group, item, and revision ownership before mutation. Approvals execute in one locked unit of work so concurrency or a failed item cannot leave a partially applied group.'
+          "Real Goal funding",
+          "Funding targets can bind to an account and use explicit transfer actions. Funding progress remains distinct from factor health, so a financially funded Goal cannot be mistaken for one whose operating factors are healthy."
         ),
         item(
-          'Conversation live and replay paths are identical',
-          'Turn, item, delta, error, permission, and Vestry sidecar records are decoded through one WebSocket protocol. The retired generic runtime-event transcript and Chat SSE paths are no longer alternate sources of truth.'
+          "Goal analysis in Chat",
+          "Typed Goal reads expose the portfolio, factor history, funding state, lifecycle, and source identity to Chat. Goal changes arrive as server-owned proposal groups with the same stale-snapshot protections as other financial writes."
         ),
         item(
-          'Forks own immutable snapshots',
-          'Forking a conversation copies the selected boundary into a child-owned snapshot. The source turn may continue, while the child cannot absorb later source updates or share mutable turn references.'
+          "Indexed Goal baseline chart",
+          "Every visible series is named after its factor and normalized to a shared attainment index where Critical is 0 and Healthy is 100. Tooltips retain the raw value, unit, Goal owner, and threshold context."
         ),
         item(
-          'Prompt history follows canonical records',
-          'Model context is rebuilt from thread-owned turn and item records. Interrupted reasoning and completed tool work remain available without synthesizing a cancelled message or reading transient answer previews.'
+          "Persistent queued follow-ups",
+          "Follow-up messages waiting behind an active turn persist in IndexedDB, synchronize across Vestry windows, and keep one transport owner. Refreshing or opening another window no longer creates a second queue authority."
         ),
         item(
-          'Interrupts wait for a durable safe point',
-          'Cancellation is bound to one exact run and completes at a tool-safe termination point. The interrupt response is serialized before the interrupted terminal notification, preventing later output from reviving the stopped turn.'
+          "Queue editing and steering controls",
+          "Queued follow-ups can be reordered, edited, deleted, retried, paused, resumed, or steered into the active turn. Accepted steers leave the queue immediately and reconcile with the canonical user item when it arrives."
         ),
         item(
-          'Financial approvals use proposal-group resources',
-          'Chat no longer carries a second single-proposal approval channel. Permission resumes, proposal hydration, approval, rejection, conflict recovery, and history replay all use the server-owned proposal group.'
+          "Durable unread conversation state",
+          "Unread attention is tracked as a per-user cursor over canonical conversation records. Progress noise does not mark a session unread, while completed turns and permission requests do."
         ),
         item(
-          'Goal numbers use consistent financial typography',
-          'Displayed Goal figures round to two decimal places, and monetary values use the shared MoneyParts presentation in lists, funding summaries, proposal cards, and chart tooltips.'
+          "Manual desktop update checks",
+          "The packaged macOS app includes a Check for updates action after updater setup. It reports when no update is available and surfaces update-check failures without changing the configured downgrade policy."
         ),
         item(
-          'CSV batch outcomes stay attached to their actions',
-          'Each applied review capability persists its own accepted, rejected, blocked, or needs-user receipt. Mapping barriers and atomic transfer groups retain their original authority across retries.'
-        ),
-        item(
-          'Current product documentation',
-          'The documentation site now reflects the current Ledger, Goals, CSV review, subscriptions, accounts, Automations, Evidence, Chat sessions, AI usage, and recovery journeys.'
+          "Product release history",
+          "The Changelog workspace now presents the user-visible product history as structured releases with narrative highlights, detailed additions, changes, fixes, and security notes."
         ),
       ]),
-      group('Fixed', [
+      group("Changed", [
         item(
-          'Commentary stays in authored order',
-          'Provider commentary, reasoning, work, tool activity, and final messages preserve their canonical sequence instead of being reclassified independently by each model adapter.'
+          "Transaction writes use one aggregate",
+          "Creating or changing a financial event now validates Transaction, JournalEntry, and Posting ownership together. Reconciliation no longer maintains a separate legacy write model beside the journal."
         ),
         item(
-          'Working duration remains accurate',
-          'Active and completed Working time is derived from the canonical turn lifecycle, avoiding stalled timers and cancelled labels after an interruption or steer.'
+          "Ledger consumers read posted flows",
+          "Account balances, budget calculations, analytics, subscriptions, installments, imports, CLI operations, and administrative maintenance follow canonical postings and tenant-safe transaction identity."
         ),
         item(
-          'Steers do not duplicate queued messages',
-          'Accepted steer rows disappear immediately but keep their replay identity until the committed user item arrives. Stale active-turn identities recover without submitting the same follow-up twice.'
+          "Proposal approval is revision-locked",
+          "Proposal groups validate append-only group, item, and revision ownership before mutation. Approvals execute in one locked unit of work so concurrency or a failed item cannot leave a partially applied group."
         ),
         item(
-          'Committed turns survive terminal-tail failures',
-          'A failure while writing the final tail of a turn no longer removes already committed conversation records. Deferred submissions resume against the canonical active tip.'
+          "Conversation live and replay paths are identical",
+          "Turn, item, delta, error, permission, and Vestry sidecar records are decoded through one WebSocket protocol. The retired generic runtime-event transcript and Chat SSE paths are no longer alternate sources of truth."
         ),
         item(
-          'Goal factor windows stay canonical',
-          'Measurement windows are normalized before identity, validation, and persistence, preventing equivalent factors from producing mismatched definitions or provider tool schemas.'
+          "Forks own immutable snapshots",
+          "Forking a conversation copies the selected boundary into a child-owned snapshot. The source turn may continue, while the child cannot absorb later source updates or share mutable turn references."
         ),
         item(
-          'Goal tools remain provider-safe',
-          'Goal tool schemas preserve real business fields such as title while removing only incompatible JSON Schema annotations. Expired evaluation timestamps refresh without changing factor identity.'
+          "Prompt history follows canonical records",
+          "Model context is rebuilt from thread-owned turn and item records. Interrupted reasoning and completed tool work remain available without synthesizing a cancelled message or reading transient answer previews."
         ),
         item(
-          'Reconciliation proposals match Account detail',
-          'Chat renders the same reconciliation panel and money treatment as Account detail, and its approval strip stays directly above the composer with the frozen adjustment visible.'
+          "Interrupts wait for a durable safe point",
+          "Cancellation is bound to one exact run and completes at a tool-safe termination point. The interrupt response is serialized before the interrupted terminal notification, preventing later output from reviving the stopped turn."
         ),
         item(
-          'Account transaction headers remain attached',
-          'Recent transaction column headings and rows now share one semantic table with a single sticky header group, preventing the header from drifting away from the table body.'
+          "Financial approvals use proposal-group resources",
+          "Chat no longer carries a second single-proposal approval channel. Permission resumes, proposal hydration, approval, rejection, conflict recovery, and history replay all use the server-owned proposal group."
         ),
         item(
-          'Canonical ledger recovery is explicit',
-          'The Accounts workspace no longer imports a removed ledger-creation mutation. If the server-owned canonical ledger is unavailable, the interface presents a recovery state instead of calling an obsolete endpoint.'
+          "Goal numbers use consistent financial typography",
+          "Displayed Goal figures round to two decimal places, and monetary values use the shared MoneyParts presentation in lists, funding summaries, proposal cards, and chart tooltips."
         ),
         item(
-          'Desktop sidecar discovery preserves unknown processes',
-          'When the preferred local port belongs to a process Vestry cannot identify, startup fails closed and leaves that listener untouched. Only a recognized stale Vestry sidecar may be terminated.'
-        ),
-        item(
-          'Narrow desktop windows keep financial totals visible',
-          'The app toolbar now collapses its flexible drag gap before compressing the spend summary, keeping the complete financial toolbar available at tighter widths.'
-        ),
-        item(
-          'Incomplete CSV units remain selected',
-          'After a batch apply, completed units clear from the selection while blocked or incomplete units remain selected with the next required review explained.'
+          "CSV batch outcomes stay attached to their actions",
+          "Each applied review capability persists its own accepted, rejected, blocked, or needs-user receipt. Mapping barriers and atomic transfer groups retain their original authority across retries."
         ),
       ]),
-      group('Security', [
+      group("Fixed", [
         item(
-          'Legacy Chat migration fails closed',
-          'Desktop and cloud migration require a complete, attributable conversion into canonical turns before legacy tables and columns are removed. A partially materialized store is preserved for recovery instead of being guessed through.'
+          "Commentary stays in authored order",
+          "Provider commentary, reasoning, work, tool activity, and final messages preserve their canonical sequence instead of being reclassified independently by each model adapter."
         ),
         item(
-          'Tenant-safe transaction persistence',
-          'Canonical transaction, journal, posting, reconciliation, and maintenance paths validate ledger and owner boundaries before reading or changing financial records.'
+          "Working duration remains accurate",
+          "Active and completed Working time is derived from the canonical turn lifecycle, avoiding stalled timers and cancelled labels after an interruption or steer."
         ),
         item(
-          'Stale balance snapshots cannot post',
-          'A reconciliation proposal is rejected if the account balance, ledger source revision, currency, or frozen proposal version no longer matches the current server state.'
+          "Steers do not duplicate queued messages",
+          "Accepted steer rows disappear immediately but keep their replay identity until the committed user item arrives. Stale active-turn identities recover without submitting the same follow-up twice."
         ),
         item(
-          'Unknown local listeners are never killed',
-          'Desktop recovery identifies a stale Vestry sidecar before termination and preserves every listener whose ownership cannot be proven.'
+          "Committed turns survive terminal-tail failures",
+          "A failure while writing the final tail of a turn no longer removes already committed conversation records. Deferred submissions resume against the canonical active tip."
         ),
         item(
-          'YAML processing avoids quadratic ordered-map work',
-          'The packaged desktop dependency graph now uses the patched js-yaml resolver, preventing a crafted ordered-map document from forcing quadratic synchronous CPU work in an affected parser.'
+          "Goal factor windows stay canonical",
+          "Measurement windows are normalized before identity, validation, and persistence, preventing equivalent factors from producing mismatched definitions or provider tool schemas."
         ),
         item(
-          'ID generation rejects the affected negative-size loop',
-          'Frontend runtime and PostCSS tooling now resolve to patched Nano ID releases, removing the non-secure generator path that could loop indefinitely when given a negative size.'
+          "Goal tools remain provider-safe",
+          "Goal tool schemas preserve real business fields such as title while removing only incompatible JSON Schema annotations. Expired evaluation timestamps refresh without changing factor identity."
+        ),
+        item(
+          "Reconciliation proposals match Account detail",
+          "Chat renders the same reconciliation panel and money treatment as Account detail, and its approval strip stays directly above the composer with the frozen adjustment visible."
+        ),
+        item(
+          "Account transaction headers remain attached",
+          "Recent transaction column headings and rows now share one semantic table with a single sticky header group, preventing the header from drifting away from the table body."
+        ),
+        item(
+          "Canonical ledger recovery is explicit",
+          "The Accounts workspace no longer imports a removed ledger-creation mutation. If the server-owned canonical ledger is unavailable, the interface presents a recovery state instead of calling an obsolete endpoint."
+        ),
+        item(
+          "Desktop sidecar discovery preserves unknown processes",
+          "When the preferred local port belongs to a process Vestry cannot identify, startup fails closed and leaves that listener untouched. Only a recognized stale Vestry sidecar may be terminated."
+        ),
+        item(
+          "Narrow desktop windows keep financial totals visible",
+          "The app toolbar now collapses its flexible drag gap before compressing the spend summary, keeping the complete financial toolbar available at tighter widths."
+        ),
+        item(
+          "Incomplete CSV units remain selected",
+          "After a batch apply, completed units clear from the selection while blocked or incomplete units remain selected with the next required review explained."
+        ),
+      ]),
+      group("Security", [
+        item(
+          "Legacy Chat migration fails closed",
+          "Desktop and cloud migration require a complete, attributable conversion into canonical turns before legacy tables and columns are removed. A partially materialized store is preserved for recovery instead of being guessed through."
+        ),
+        item(
+          "Tenant-safe transaction persistence",
+          "Canonical transaction, journal, posting, reconciliation, and maintenance paths validate ledger and owner boundaries before reading or changing financial records."
+        ),
+        item(
+          "Stale balance snapshots cannot post",
+          "A reconciliation proposal is rejected if the account balance, ledger source revision, currency, or frozen proposal version no longer matches the current server state."
+        ),
+        item(
+          "Unknown local listeners are never killed",
+          "Desktop recovery identifies a stale Vestry sidecar before termination and preserves every listener whose ownership cannot be proven."
+        ),
+        item(
+          "YAML processing avoids quadratic ordered-map work",
+          "The packaged desktop dependency graph now uses the patched js-yaml resolver, preventing a crafted ordered-map document from forcing quadratic synchronous CPU work in an affected parser."
+        ),
+        item(
+          "ID generation rejects the affected negative-size loop",
+          "Frontend runtime and PostCSS tooling now resolve to patched Nano ID releases, removing the non-secure generator path that could loop indefinitely when given a negative size."
         ),
       ]),
     ]
@@ -4433,232 +4425,220 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     ]
   ),
   release(
-    '0.2.5',
-    'Aug 21, 2026',
-    ['Chat', 'Finance', 'Goals', 'Automations', 'Desktop', 'Reliability'],
-    'Verified answers, durable financial evidence, and one coherent workspace',
-    'Vestry 0.2.5 makes the path from a financial fact to a visible answer substantially more explicit. Chat now carries one assistant response through provider continuation, tool execution, verification, persistence, replay, and reveal; financial tools share typed scope and evidence contracts; Goal funding, credit-card payments, Dream profiles, and Automations preserve the revisions they actually used. The release also brings account activity, trends, navigation, settings, plugins, onboarding, and the native iOS prototype into the same product language while strengthening the packaged Desktop runtime around PostgreSQL, pgcrypto, migration recovery, privacy, and release provenance.',
+    "0.2.5",
+    "Aug 21, 2026",
+    ["Chat", "Finance", "Goals", "Automations", "Desktop", "Reliability"],
+    "Verified answers, durable financial evidence, and one coherent workspace",
+    "Vestry 0.2.5 makes the path from a financial fact to a visible answer substantially more explicit. Chat now carries one assistant response through provider continuation, tool execution, verification, persistence, replay, and reveal; financial tools share typed scope and evidence contracts; Goal funding, credit-card payments, Dream profiles, and Automations preserve the revisions they actually used. The release also brings account activity, trends, navigation, settings, plugins, onboarding, and the native iOS prototype into the same product language while strengthening the packaged Desktop runtime around PostgreSQL, pgcrypto, migration recovery, privacy, and release provenance.",
     [
-      group('Highlights', [
+      group("Highlights", [
         item(
-          'One verified answer from generation through replay',
-          'Chat preserves a single assistant identity while providers stream, tools run, evidence is checked, and the final answer is published. Reconnects and imported history reveal that same canonical answer instead of rebuilding a competing response from partial events.'
+          "One verified answer from generation through replay",
+          "Chat preserves a single assistant identity while providers stream, tools run, evidence is checked, and the final answer is published. Reconnects and imported history reveal that same canonical answer instead of rebuilding a competing response from partial events."
         ),
         item(
-          'Financial evidence has explicit meaning',
-          'Ledger, Goal, Quant, and formula results carry record kind, source identity, semantic role, scope, time, availability, and quantity provenance. Formula evaluation consumes evidence references, so a displayed number can be traced to the exact records and operations that produced it.'
+          "Financial evidence has explicit meaning",
+          "Ledger, Goal, Quant, and formula results carry record kind, source identity, semantic role, scope, time, availability, and quantity provenance. Formula evaluation consumes evidence references, so a displayed number can be traced to the exact records and operations that produced it."
         ),
         item(
-          'Goal funding remains understandable after change',
-          'Funding occurrences preserve their source revision and balance attribution when a Goal definition or linked account changes. Goal history and transaction views can explain what funded the Goal without duplicating the ledger or rewriting past ownership.'
+          "Goal funding remains understandable after change",
+          "Funding occurrences preserve their source revision and balance attribution when a Goal definition or linked account changes. Goal history and transaction views can explain what funded the Goal without duplicating the ledger or rewriting past ownership."
         ),
         item(
-          'Automations publish durable realtime results',
-          'Completed runs store canonical titles, summaries, availability, and verification state, then notify the workspace through a dedicated realtime bridge. Reruns create a new server-owned attempt without forking the associated Chat history.'
+          "Automations publish durable realtime results",
+          "Completed runs store canonical titles, summaries, availability, and verification state, then notify the workspace through a dedicated realtime bridge. Reruns create a new server-owned attempt without forking the associated Chat history."
         ),
         item(
-          'Desktop proves the runtime it ships',
-          'The packaged application builds pg_trgm and pgcrypto against its embedded PostgreSQL tree, verifies the OpenSSL closure and extension behavior before signing, and keeps release recovery bound to the exact source commit and channel.'
-        ),
-      ]),
-      group('Added', [
-        item(
-          'Skills load supporting guidance on demand',
-          'A skill can list and read companion Markdown resources when the task needs them. Reads are restricted to validated relative resources in that skill, keeping detailed Goal-building guidance available without inserting every companion into each conversation.'
-        ),
-        item(
-          'Four focused Getting Started actions',
-          'The setup card groups onboarding into four compact actions with progress feedback, reversible checkmarks, dismissal, and reduced-motion behavior. Completing the flow clears its visible state; cross-session persistence arrives in 0.2.8.'
-        ),
-        item(
-          'Persistent workspace tabs',
-          'Routes and Chat sessions can remain open as closeable desktop tabs. Sidebar collapse, hover peek, resizing, titlebar geometry, and session previews share one workspace model instead of resetting the active context during navigation.'
-        ),
-        item(
-          'Built-in Goal and Budget plugins',
-          'A searchable plugin catalog explains each built-in capability, its skills and prompts, and the product surfaces it opens. Chat can mention Goal and Budget plugins with typed identity that survives serialization and replay.'
-        ),
-        item(
-          'Financial-profile CSV onboarding',
-          'A guided setup flow combines upload review, grouped balances, account confirmation, category strategy, and completion. Incomplete units remain selected with the next required decision visible.'
-        ),
-        item(
-          'Account flow trends',
-          'Transactions and Quant Overview share reporting-currency income and expense trends with daily and monthly granularity. The browser renders server-owned buckets instead of reconstructing cash flow from a partial transaction list.'
-        ),
-        item(
-          'Adjacent-period AI usage comparisons',
-          'Usage metrics compare the selected window with the immediately preceding equal-length period, including zero-safe direction for requests, tokens, credits, and cost.'
-        ),
-        item(
-          'Issued Dream evidence snapshots',
-          'Dream profile writes reference an immutable issued snapshot with evidence identities and a consistent ledger read scope. Readiness diagnostics distinguish missing, truncated, stale, and internally inconsistent evidence.'
-        ),
-        item(
-          'Native local-first iOS prototype',
-          'The iOS workspace includes capture, ledger, profile, and transaction editing flows backed by SwiftData, Keychain credentials, Face ID, background refresh, and synchronization through Vestry APIs.'
-        ),
-        item(
-          'VFAS financial conformance profile',
-          'A deterministic benchmark freezes quality gates for financial correctness, execution, evidence, context, and responsiveness, with a scorer and example observation for repeatable evaluation.'
+          "Desktop proves the runtime it ships",
+          "The packaged application builds pg_trgm and pgcrypto against its embedded PostgreSQL tree, verifies the OpenSSL closure and extension behavior before signing, and keeps release recovery bound to the exact source commit and channel."
         ),
       ]),
-      group('Changed', [
+      group("Added", [
         item(
-          'Bookkeeping defaults come from ranked workspace candidates',
-          'Account, category, and match suggestions share one strict server-owned response. Model enrichment can choose only among those candidates, fallback evidence remains available, and a failed suggestion leaves the transaction form usable with an explicit retry.'
+          "Skills load supporting guidance on demand",
+          "A skill can list and read companion Markdown resources when the task needs them. Reads are restricted to validated relative resources in that skill, keeping detailed Goal-building guidance available without inserting every companion into each conversation."
         ),
         item(
-          'Goal proposals expose the funding decision before approval',
-          'Goal and account-reconciliation proposals reuse the shared Chat decision bar. Factor health, fixed two-decimal values, and the different funding-account choices appear in the proposal card before the user accepts a change.'
+          "Four focused Getting Started actions",
+          "The setup card groups onboarding into four compact actions with progress feedback, reversible checkmarks, dismissal, and reduced-motion behavior. Completing the flow clears its visible state; cross-session persistence arrives in 0.2.8."
         ),
         item(
-          'Automation model settings survive the provider upgrade',
-          'Provider, model, mode, and reasoning effort are normalized both when saving an Automation and when dispatching its run. Existing definitions migrate to the same supported settings, and unsupported DeepSeek reasoning-off requests use the provider minimum.'
+          "Persistent workspace tabs",
+          "Routes and Chat sessions can remain open as closeable desktop tabs. Sidebar collapse, hover peek, resizing, titlebar geometry, and session previews share one workspace model instead of resetting the active context during navigation."
         ),
         item(
-          'Chat answers preserve the user voice',
-          'Answer guidance keeps the requested factual coverage and voice while reducing template phrases. Comparable records use valid Markdown tables, and financial tool and evidence requirements continue to govern the content.'
+          "Built-in Goal and Budget plugins",
+          "A searchable plugin catalog explains each built-in capability, its skills and prompts, and the product surfaces it opens. Chat can mention Goal and Budget plugins with typed identity that survives serialization and replay."
         ),
         item(
-          'Account menus make ownership easier to distinguish',
-          'Floating command and account menus share selected-row styling while showing the account name, last four digits, balance, and Goal ownership. Keyboard navigation and pointer selection retain composer focus.'
+          "Financial-profile CSV onboarding",
+          "A guided setup flow combines upload review, grouped balances, account confirmation, category strategy, and completion. Incomplete units remain selected with the next required decision visible."
         ),
         item(
-          'Account activity keeps selection and amount semantics',
-          'Recent activity uses the shared table density while preserving row activation, adjacent selection, reconciliation, and signed amounts. Account detail remains responsive, and Goal-managed account restrictions still apply.'
+          "Account flow trends",
+          "Transactions and Quant Overview share reporting-currency income and expense trends with daily and monthly granularity. The browser renders server-owned buckets instead of reconstructing cash flow from a partial transaction list."
         ),
         item(
-          'Budget pace retains its financial scope',
-          'Monthly pace and budget scope rows share the finance workspace hierarchy, responsive tables, and semantic pace indicators. Overview removes its redundant quick-actions surface without introducing a second financial calculation path.'
+          "Adjacent-period AI usage comparisons",
+          "Usage metrics compare the selected window with the immediately preceding equal-length period, including zero-safe direction for requests, tokens, credits, and cost."
         ),
         item(
-          'Recent AI requests use the shared result table',
-          'The recent-request list uses the same table shell as user-facing tool results, alongside backend-calculated adjacent-period comparisons for requests, tokens, credits, and cost.'
-        ),
-        item(
-          'Quant carries historical scope and installment commitments',
-          'The consolidated cash-flow, liquidity, risk, valuation, and market engines retain installment exposure and historical read boundaries. Current-date macro observations do not imply unavailable historical provider coverage, and missing values remain explicitly unavailable.'
-        ),
-        item(
-          'Goal documentation follows the complete user journey',
-          'The guides cover factors, funding, lifecycle, health, and workspaces, including virtual accounts, funding provenance, archiving, foreign exchange, and Quant evaluation. Chat history, navigation, and troubleshooting follow the same behavior.'
-        ),
-        item(
-          'Tool execution uses an immutable run snapshot',
-          'Declarations, handlers, capabilities, display metadata, and evidence rules are compiled once and carried through model loops, permissions, resumes, persistence, and audit. Provider schemas and runtime execution can no longer drift within one run.'
-        ),
-        item(
-          'Providers use canonical Responses continuation',
-          'DeepSeek and adjacent adapters preserve response items, reasoning, usage, tool calls, continuation state, and terminal failures through the shared Responses lifecycle. Unsupported reasoning-off requests map to the provider minimum rather than silently changing mode.'
-        ),
-        item(
-          'Tool results use one typed outcome contract',
-          'Execution, durable resume, model projection, answer publication, and audit share one outcome shape with explicit availability, retryability, evidence, and failure semantics. Compaction preserves active requests, tool pairs, checkpoints, and output reserve.'
-        ),
-        item(
-          'Quant engines share scope and availability',
-          'Cash flow, liquidity, risk, valuation, market data, and historical analysis publish self-contained structures tied to one as-of date. Missing observations remain typed empty results instead of becoming fabricated zeroes.'
-        ),
-        item(
-          'Finance surfaces share one hierarchy',
-          'Accounts, Budgeting, Goals, Installments, Subscriptions, Overview, and AI usage reuse compact KPI cards, stat rails, progress, activity tables, and money formatting while preserving their domain-specific actions.'
-        ),
-        item(
-          'Settings use consistent grouped surfaces',
-          'Model, Desktop, privacy, profile, and CSV settings now share the same quiet border, radius, and divider language without changing their workflows or error states.'
-        ),
-        item(
-          'Answer and Dream typography share presentation tokens',
-          'Verified answers, Dream editing and preview, landing examples, and permission stories use the same content scale and spacing. Static examples keep immediate source presentation without pretending to stream a live reveal.'
-        ),
-        item(
-          'Beta feedback is stored in Vestry PostgreSQL',
-          'Authenticated FastAPI routes persist feedback, diagnostics, and a leased Slack outbox atomically. Desktop configuration, privacy inventory, Railway deployment, and observability now describe the same provider-bound data flow.'
+          "Issued Dream evidence snapshots",
+          "Dream profile writes reference an immutable issued snapshot with evidence identities and a consistent ledger read scope. Readiness diagnostics distinguish missing, truncated, stale, and internally inconsistent evidence."
         ),
       ]),
-      group('Fixed', [
+      group("Changed", [
         item(
-          'Managed Goal decisions stay bound to durable evidence',
-          'Goal management reuses the evidence and ledger revision behind the decision instead of treating a fresh display or repeated read as independent proof. Funding previews and later writes retain the same ownership boundary.'
+          "Bookkeeping defaults come from ranked workspace candidates",
+          "Account, category, and match suggestions share one strict server-owned response. Model enrichment can choose only among those candidates, fallback evidence remains available, and a failed suggestion leaves the transaction form usable with an explicit retry."
         ),
         item(
-          'Transaction freshness follows the journal revision',
-          'Transaction read frontiers use the canonical Journal revision, so downstream Goal and financial checks detect committed ledger changes rather than relying on a separate transaction counter.'
+          "Goal proposals expose the funding decision before approval",
+          "Goal and account-reconciliation proposals reuse the shared Chat decision bar. Factor health, fixed two-decimal values, and the different funding-account choices appear in the proposal card before the user accepts a change."
         ),
         item(
-          'Payment retries preserve attribution and reconciliation',
-          'A durable payment-action identity prevents duplicate payment writes, while FIFO statement attribution and account corrections use the same locked balance view. Conflicting payments or reconciliation requests fail before a partial journal change.'
+          "Automation model settings survive the provider upgrade",
+          "Provider, model, mode, and reasoning effort are normalized both when saving an Automation and when dispatching its run. Existing definitions migrate to the same supported settings, and unsupported DeepSeek reasoning-off requests use the provider minimum."
         ),
         item(
-          'Financial-profile setup includes its background artwork',
-          'The teal artwork referenced by the CSV financial-profile flow now ships with the interface, preventing a missing asset during guided setup.'
+          "Chat answers preserve the user voice",
+          "Answer guidance keeps the requested factual coverage and voice while reducing template phrases. Comparable records use valid Markdown tables, and financial tool and evidence requirements continue to govern the content."
         ),
         item(
-          'Recovered releases leave draft state correctly',
-          'Resuming an accepted notarization submission explicitly publishes an existing draft release and verifies the final tag and assets. Release-note rendering reads static changelog data without frontend dependencies and rejects executable expressions.'
+          "Account menus make ownership easier to distinguish",
+          "Floating command and account menus share selected-row styling while showing the account name, last four digits, balance, and Goal ownership. Keyboard navigation and pointer selection retain composer focus."
         ),
         item(
-          'Read cursors wait for server acknowledgement',
-          'Chat retains a pending cursor until the server acknowledges the same or a later durable position, preventing optimistic local state from losing unread synchronization during reconnects.'
+          "Account activity keeps selection and amount semantics",
+          "Recent activity uses the shared table density while preserving row activation, adjacent selection, reconciliation, and signed amounts. Account detail remains responsive, and Goal-managed account restrictions still apply."
         ),
         item(
-          'Replay preserves the authoritative active turn',
-          'Replay-built state is reconciled against the server-owned active turn. Completed tails settle without duplicating Working rows, while active and imported replicas retain the correct lifecycle.'
+          "Budget pace retains its financial scope",
+          "Monthly pace and budget scope rows share the finance workspace hierarchy, responsive tables, and semantic pace indicators. Overview removes its redundant quick-actions surface without introducing a second financial calculation path."
         ),
         item(
-          'Working disclosures merge by tool-call identity',
-          'Live and replayed outcomes, commentary, stages, tools, and user-facing results merge into stable disclosures with consistent animation and scrolling instead of exposing raw invocation payloads or duplicate rows.'
+          "Recent AI requests use the shared result table",
+          "The recent-request list uses the same table shell as user-facing tool results, alongside backend-calculated adjacent-period comparisons for requests, tokens, credits, and cost."
         ),
         item(
-          'Malformed provider calls never leak early',
-          'Native and DSML tool calls remain buffered until the provider response is terminal and valid. Partial streams, mirrored blocks, malformed envelopes, and unsupported addressing fail before runtime admission.'
+          "Quant carries historical scope and installment commitments",
+          "The consolidated cash-flow, liquidity, risk, valuation, and market engines retain installment exposure and historical read boundaries. Current-date macro observations do not imply unavailable historical provider coverage, and missing values remain explicitly unavailable."
         ),
         item(
-          'Automation edits reject stale definitions',
-          'Every definition write is bound to the version the caller read. A conflict preserves the newer definition and its queued runs instead of allowing a stale editor to overwrite them.'
+          "Tool execution uses an immutable run snapshot",
+          "Declarations, handlers, capabilities, display metadata, and evidence rules are compiled once and carried through model loops, permissions, resumes, persistence, and audit. Provider schemas and runtime execution can no longer drift within one run."
         ),
         item(
-          'Dream edits separate revision conflicts from evidence freshness',
-          'Profile concurrency is decided by the active base revision, while financial evidence freshness is evaluated through the issued snapshot. Volatile capture timestamps no longer create false semantic revisions.'
+          "Providers use canonical Responses continuation",
+          "DeepSeek and adjacent adapters preserve response items, reasoning, usage, tool calls, continuation state, and terminal failures through the shared Responses lifecycle. Unsupported reasoning-off requests map to the provider minimum rather than silently changing mode."
         ),
         item(
-          'Credit-card payments serialize balance decisions',
-          'Posted balance, statement attribution, and installment exposure are read through one account view and revalidated under an account-scoped write lock. Stale requests fail before a partial write, while durable action identity keeps retries idempotent.'
+          "Tool results use one typed outcome contract",
+          "Execution, durable resume, model projection, answer publication, and audit share one outcome shape with explicit availability, retryability, evidence, and failure semantics. Compaction preserves active requests, tool pairs, checkpoints, and output reserve."
         ),
         item(
-          'Curated memory rejects superseded edits',
-          'Only the active leaf of a revision chain can be superseded. Stale or missing targets return a stable API failure while explicit confidence values remain intact.'
+          "Quant engines share scope and availability",
+          "Cash flow, liquidity, risk, valuation, market data, and historical analysis publish self-contained structures tied to one as-of date. Missing observations remain typed empty results instead of becoming fabricated zeroes."
         ),
         item(
-          'Goal analytics scales to real money ranges',
-          'Chart domains and ticks follow the visible series and format compact currency values, avoiding fixed bounds that flattened small goals or clipped larger ones.'
+          "Finance surfaces share one hierarchy",
+          "Accounts, Budgeting, Goals, Installments, Subscriptions, Overview, and AI usage reuse compact KPI cards, stat rails, progress, activity tables, and money formatting while preserving their domain-specific actions."
         ),
         item(
-          'Canonical account and transaction contracts stay typed',
-          'Account collections, activity rows, funding ownership, credit-card snapshots, evidence roles, and flow buckets now use generated response models throughout the frontend. Superseded wrapper aliases have been removed rather than retained as compatibility debt.'
+          "Settings use consistent grouped surfaces",
+          "Model, Desktop, privacy, profile, and CSV settings now share the same quiet border, radius, and divider language without changing their workflows or error states."
+        ),
+        item(
+          "Answer and Dream typography share presentation tokens",
+          "Verified answers, Dream editing and preview, and financial permission cards use the same content scale and spacing. Source presentation remains readable without changing the evidence or approval contract."
+        ),
+        item(
+          "Beta feedback is stored in Vestry PostgreSQL",
+          "Authenticated FastAPI routes persist feedback, diagnostics, and a leased Slack outbox atomically. Desktop configuration, privacy inventory, Railway deployment, and observability now describe the same provider-bound data flow."
         ),
       ]),
-      group('Security', [
+      group("Fixed", [
         item(
-          'Evidence publication fails closed',
-          'Attribution materializes atomically and accepts only exact canonical quantity replay. Unrelated records, invalid semantic roles, inconsistent snapshots, and unresolved formula references cannot be published as verified support.'
+          "Managed Goal decisions stay bound to durable evidence",
+          "Goal management reuses the evidence and ledger revision behind the decision instead of treating a fresh display or repeated read as independent proof. Funding previews and later writes retain the same ownership boundary."
         ),
         item(
-          'Desktop startup uses an install-bound secret',
+          "Transaction freshness follows the journal revision",
+          "Transaction read frontiers use the canonical Journal revision, so downstream Goal and financial checks detect committed ledger changes rather than relying on a separate transaction counter."
+        ),
+        item(
+          "Payment retries preserve attribution and reconciliation",
+          "A durable payment-action identity prevents duplicate payment writes, while FIFO statement attribution and account corrections use the same locked balance view. Conflicting payments or reconciliation requests fail before a partial journal change."
+        ),
+        item(
+          "Financial-profile setup includes its background artwork",
+          "The teal artwork referenced by the CSV financial-profile flow now ships with the interface, preventing a missing asset during guided setup."
+        ),
+        item(
+          "Recovered releases leave draft state correctly",
+          "Resuming an accepted notarization submission explicitly publishes an existing draft release and verifies the final tag and assets. Release-note rendering reads static changelog data without frontend dependencies and rejects executable expressions."
+        ),
+        item(
+          "Read cursors wait for server acknowledgement",
+          "Chat retains a pending cursor until the server acknowledges the same or a later durable position, preventing optimistic local state from losing unread synchronization during reconnects."
+        ),
+        item(
+          "Replay preserves the authoritative active turn",
+          "Replay-built state is reconciled against the server-owned active turn. Completed tails settle without duplicating Working rows, while active and imported replicas retain the correct lifecycle."
+        ),
+        item(
+          "Working disclosures merge by tool-call identity",
+          "Live and replayed outcomes, commentary, stages, tools, and user-facing results merge into stable disclosures with consistent animation and scrolling instead of exposing raw invocation payloads or duplicate rows."
+        ),
+        item(
+          "Malformed provider calls never leak early",
+          "Native and DSML tool calls remain buffered until the provider response is terminal and valid. Partial streams, mirrored blocks, malformed envelopes, and unsupported addressing fail before runtime admission."
+        ),
+        item(
+          "Automation edits reject stale definitions",
+          "Every definition write is bound to the version the caller read. A conflict preserves the newer definition and its queued runs instead of allowing a stale editor to overwrite them."
+        ),
+        item(
+          "Dream edits separate revision conflicts from evidence freshness",
+          "Profile concurrency is decided by the active base revision, while financial evidence freshness is evaluated through the issued snapshot. Volatile capture timestamps no longer create false semantic revisions."
+        ),
+        item(
+          "Credit-card payments serialize balance decisions",
+          "Posted balance, statement attribution, and installment exposure are read through one account view and revalidated under an account-scoped write lock. Stale requests fail before a partial write, while durable action identity keeps retries idempotent."
+        ),
+        item(
+          "Curated memory rejects superseded edits",
+          "Only the active leaf of a revision chain can be superseded. Stale or missing targets return a stable API failure while explicit confidence values remain intact."
+        ),
+        item(
+          "Goal analytics scales to real money ranges",
+          "Chart domains and ticks follow the visible series and format compact currency values, avoiding fixed bounds that flattened small goals or clipped larger ones."
+        ),
+        item(
+          "Canonical account and transaction contracts stay typed",
+          "Account collections, activity rows, funding ownership, credit-card snapshots, evidence roles, and flow buckets now use generated response models throughout the frontend. Superseded wrapper aliases have been removed rather than retained as compatibility debt."
+        ),
+      ]),
+      group("Security", [
+        item(
+          "Evidence publication fails closed",
+          "Attribution materializes atomically and accepts only exact canonical quantity replay. Unrelated records, invalid semantic roles, inconsistent snapshots, and unresolved formula references cannot be published as verified support."
+        ),
+        item(
+          "Desktop startup uses an install-bound secret",
           "The Electron process and local sidecar exchange a per-install startup token through a protected cookie boundary. Headless release probes use an isolated data home and never touch the user's real Vestry application data."
         ),
         item(
-          'Embedded PostgreSQL requires pgcrypto',
-          'Desktop bootstrap and RAG storage require pgcrypto-backed archive manifests, owner-scoped row security, and a verified digest implementation. Missing extension support is a fatal startup error rather than a degraded integrity mode.'
+          "Embedded PostgreSQL requires pgcrypto",
+          "Desktop bootstrap and RAG storage require pgcrypto-backed archive manifests, owner-scoped row security, and a verified digest implementation. Missing extension support is a fatal startup error rather than a degraded integrity mode."
         ),
         item(
-          'Release recovery is source-bound and resumable',
-          'An interrupted Apple submission keeps its exact signed App archive, SHA-256, submission ID, source commit, and channel outside the checkout. Recovery resumes that submission and refuses a rebuild or duplicate upload when accepted state already exists.'
+          "Release recovery is source-bound and resumable",
+          "An interrupted Apple submission keeps its exact signed App archive, SHA-256, submission ID, source commit, and channel outside the checkout. Recovery resumes that submission and refuses a rebuild or duplicate upload when accepted state already exists."
         ),
         item(
-          'Desktop telemetry remains consent-bound',
-          'Optional analytics and crash reporting default to off, native payloads that cannot be scrubbed are disabled, and preference changes take effect without restarting the financial sidecar.'
+          "Desktop telemetry remains consent-bound",
+          "Optional analytics and crash reporting default to off, native payloads that cannot be scrubbed are disabled, and preference changes take effect without restarting the financial sidecar."
         ),
       ]),
     ]
@@ -4693,128 +4673,120 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     ]
   ),
   release(
-    '0.2.7',
-    'Aug 27, 2026',
-    ['Chat', 'Goals', 'Transactions', 'Subscriptions', 'Overview', 'Desktop', 'Privacy'],
-    'Faster financial workflows with clearer state and safer recovery',
-    'Vestry 0.2.7 makes everyday work feel more immediate without weakening the accounting and recovery boundaries behind it. Transaction suggestions arrive from deterministic workspace context before optional model enrichment; Goal funding stays bound to the balance attributed to that Goal; Chat preserves branch lineage, code, tool activity, and row actions across replay and interaction. Overview, subscriptions, transaction marks, and public privacy documentation now share a more coherent presentation, while Desktop reaches the usable workspace before durable background recovery and still retains canonical records, shutdown safety, and backup compatibility.',
+    "0.2.7",
+    "Aug 27, 2026",
+    ["Chat", "Goals", "Transactions", "Subscriptions", "Overview", "Desktop", "Privacy"],
+    "Faster financial workflows with clearer state and safer recovery",
+    "Vestry 0.2.7 makes everyday work feel more immediate without weakening the accounting and recovery boundaries behind it. Transaction suggestions arrive from deterministic workspace context before optional model enrichment; Goal funding stays bound to the balance attributed to that Goal; Chat preserves branch lineage, code, tool activity, and row actions across replay and interaction. Overview, subscriptions, transaction marks, and public privacy documentation now share a more coherent presentation, while Desktop reaches the usable workspace before durable background recovery and still retains canonical records, shutdown safety, and backup compatibility.",
     [
-      group('Highlights', [
+      group("Highlights", [
         item(
-          'Quick suggestions are useful immediately',
-          'The transaction form returns deterministic account, category, tag, and title candidates from the current workspace without waiting for a model. Optional enrichment is capped at three seconds, stale requests are canceled, and automatic retries cannot turn a convenience into a blocked entry flow.'
+          "Quick suggestions are useful immediately",
+          "The transaction form returns deterministic account, category, tag, and title candidates from the current workspace without waiting for a model. Optional enrichment is capped at three seconds, stale requests are canceled, and automatic retries cannot turn a convenience into a blocked entry flow."
         ),
         item(
-          'Goal funding respects ownership',
-          'Contribution and release quotes use only the account balance attributed to the active Goal. A stale quote is revalidated against the same ownership policy, so another Goal cannot accidentally lend its reserved funds to the current action.'
+          "Goal funding respects ownership",
+          "Contribution and release quotes use only the account balance attributed to the active Goal. A stale quote is revalidated against the same ownership policy, so another Goal cannot accidentally lend its reserved funds to the current action."
         ),
         item(
-          'Chat state survives branching and replay',
-          'Regenerating or editing from an earlier prompt creates a canonical branch with its own lineage, while validated evidence is rebound only within the permitted session. Replayed Markdown preserves inline code, backtick runs, fenced blocks, and code spans inside GFM tables.'
+          "Chat state survives branching and replay",
+          "Regenerating or editing from an earlier prompt creates a canonical branch with its own lineage, while validated evidence is rebound only within the permitted session. Replayed Markdown preserves inline code, backtick runs, fenced blocks, and code spans inside GFM tables."
         ),
         item(
-          'Financial surfaces speak one visual language',
-          'Subscription previews, recurring status, native-app artwork, transaction category marks, Overview KPIs, and the Monthly budget hover card now use aligned money, percentage, spacing, progress, and icon presentation.'
+          "Financial surfaces speak one visual language",
+          "Subscription previews, recurring status, native-app artwork, transaction category marks, Overview KPIs, and the Monthly budget hover card now use aligned money, percentage, spacing, progress, and icon presentation."
         ),
         item(
-          'Desktop becomes usable before background recovery finishes',
-          'Required ledger and Chat storage still gate readiness, but durable Chat recovery and automation backlog work continue after the local application can open. Shutdown cancels that work cleanly, and snapshot compression remains compatible with existing backups.'
-        ),
-      ]),
-      group('Added', [
-        item(
-          'Structured DeepSeek web search results',
-          'Current-information requests receive official result titles, dates, sources, URLs, and citations through the shared evidence path. Scout remains focused on market and macro analysis instead of maintaining a second general-search implementation.'
-        ),
-        item(
-          'Richer Monthly budget context',
-          'Hovering the toolbar budget scale now compares budget utilization with the current-month savings rate and shows Actual, Expected, and Projected positions on the existing dense scale without replacing its strip geometry.'
-        ),
-        item(
-          'Formal public privacy documentation',
-          'The invitation and privacy materials now describe the current product, provider-bound cloud features, optional telemetry, and user choices in a stable public route with direct-load documentation navigation.'
+          "Desktop becomes usable before background recovery finishes",
+          "Required ledger and Chat storage still gate readiness, but durable Chat recovery and automation backlog work continue after the local application can open. Shutdown cancels that work cleanly, and snapshot compression remains compatible with existing backups."
         ),
       ]),
-      group('Changed', [
+      group("Added", [
         item(
-          'Overview shows ten recent transactions',
-          'Recent activity expands to ten rows. Period presets prefetch one at a time during idle work, and KPI trajectories reveal alongside richer spending-pace details.'
+          "Structured DeepSeek web search results",
+          "Current-information requests receive official result titles, dates, sources, URLs, and citations through the shared evidence path. Scout remains focused on market and macro analysis instead of maintaining a second general-search implementation."
         ),
         item(
-          'Budget details stay open across the hover gap',
-          'The Monthly budget trigger and card share hover intent, allowing the pointer to cross the gap without prematurely closing the disclosure. Utilization and current-month savings rate retain the compact dual-metric hierarchy.'
-        ),
-        item(
-          'Subscription previews explain recurring counts and posting',
-          'Previews combine KPI-style amounts, recurring counts, compact billing rows, and concise Auto-post status. Native artwork, including Spotify, has an explicit presentation mode rather than being guessed from the SVG contents.'
-        ),
-        item(
-          'Transaction marks cover more than categories',
-          'Category, transfer, reconciliation, and installment marks share consistent geometry and restrained semantic colors across transaction and subscription surfaces. Brand logos remain contained while native app artwork fills its tile.'
-        ),
-        item(
-          'Search retires the parallel legacy providers',
-          'General web research uses structured DeepSeek results through the shared permission, prompt, runtime, and Automation contracts. Legacy X Search and the separate Scout general-search implementations are removed; Scout keeps its market and macro role.'
-        ),
-        item(
-          'Working activity uses one disclosure model',
-          'Permissions, tool outcomes, result tables, streaming Thinking, and completed tool groups share one structured activity system. Placeholder narration is removed while useful outcome data remains available on demand.'
-        ),
-        item(
-          'Subscription editing separates identity from accounting',
-          'Posted subscriptions can update safe presentation metadata such as category and identity while locked accounting fields remain protected. Canonically unchanged values are removed before proposal review.'
-        ),
-        item(
-          'Overview responds to usable workspace width',
-          'KPI trajectories, recent activity, period prefetching, and wide or narrow layout respond to the page container rather than the outer window, keeping the dashboard coherent beside navigation and auxiliary panels.'
-        ),
-        item(
-          'Tool schemas remain canonical until provider projection',
-          'Goal, Remember, subscription, bookkeeping, and question-result contracts preserve nullable unions and structured tables in the registry. Provider-specific schema restrictions are applied only at the Gemini boundary.'
+          "Richer Monthly budget context",
+          "Hovering the toolbar budget scale now compares budget utilization with the current-month savings rate and shows Actual, Expected, and Projected positions on the existing dense scale without replacing its strip geometry."
         ),
       ]),
-      group('Fixed', [
+      group("Changed", [
         item(
-          'Regenerated conversation lists show the latest branch leaf',
-          'Editing an earlier prompt forks from its original turn and preserves lineage. The session list displays the latest leaf of each regenerate branch, avoiding a collection of superseded sibling entries.'
+          "Overview shows ten recent transactions",
+          "Recent activity expands to ten rows. Period presets prefetch one at a time during idle work, and KPI trajectories reveal alongside richer spending-pace details."
         ),
         item(
-          'Thinking expansion survives activity updates',
-          'Streaming activity changes preserve the expanded Thinking disclosure. Completed tool groups collapse consistently, and permissions and result tables retain their structured outcome instead of placeholder sentences.'
+          "Budget details stay open across the hover gap",
+          "The Monthly budget trigger and card share hover intent, allowing the pointer to cross the gap without prematurely closing the disclosure. Utilization and current-month savings rate retain the compact dual-metric hierarchy."
         ),
         item(
-          'Documentation contents update after direct navigation',
-          'The shared table of contents observes streamed heading changes and refreshes after route content commits. Directly opening a documentation page no longer leaves the heading list stale.'
+          "Subscription previews explain recurring counts and posting",
+          "Previews combine KPI-style amounts, recurring counts, compact billing rows, and concise Auto-post status. Native artwork, including Spotify, has an explicit presentation mode rather than being guessed from the SVG contents."
         ),
         item(
-          'Startup recovery avoids an Automation backlog burst',
-          'Desktop dispatches pending Automation recovery at a bounded pace after readiness and cancels recovery when shutting down. New PostgreSQL snapshots avoid double compression while older backups remain restorable.'
+          "Transaction marks cover more than categories",
+          "Category, transfer, reconciliation, and installment marks share consistent geometry and restrained semantic colors across transaction and subscription surfaces. Brand logos remain contained while native app artwork fills its tile."
         ),
         item(
-          'Dream completion reflects the durable profile result',
-          'Profile update and no-change commits are terminal typed outcomes rather than triggers for a second finalizer. Blocked recovery, issued evidence, and replay idempotency remain intact.'
+          "Search retires the parallel legacy providers",
+          "General web research uses structured DeepSeek results through the shared permission, prompt, runtime, and Automation contracts. Legacy X Search and the separate Scout general-search implementations are removed; Scout keeps its market and macro role."
         ),
         item(
-          'Profile saves reject late refreshes',
-          'Successful profile and avatar mutations advance the authentication epoch, keeping the saved timezone authoritative when an earlier refresh completes after the write.'
+          "Working activity uses one disclosure model",
+          "Permissions, tool outcomes, result tables, streaming Thinking, and completed tool groups share one structured activity system. Placeholder narration is removed while useful outcome data remains available on demand."
         ),
         item(
-          'Sidebar actions no longer cover session titles',
-          'Hover and keyboard focus reveal row actions over an active-aware gradient mask while preserving title geometry, the Automation marker, and accessible pin controls.'
+          "Subscription editing separates identity from accounting",
+          "Posted subscriptions can update safe presentation metadata such as category and identity while locked accounting fields remain protected. Canonically unchanged values are removed before proposal review."
+        ),
+        item(
+          "Overview responds to usable workspace width",
+          "KPI trajectories, recent activity, period prefetching, and wide or narrow layout respond to the page container rather than the outer window, keeping the dashboard coherent beside navigation and auxiliary panels."
+        ),
+        item(
+          "Tool schemas remain canonical until provider projection",
+          "Goal, Remember, subscription, bookkeeping, and question-result contracts preserve nullable unions and structured tables in the registry. Provider-specific schema restrictions are applied only at the Gemini boundary."
         ),
       ]),
-      group('Security', [
+      group("Fixed", [
         item(
-          'Release signing cleans up its isolated keychain',
-          'Certificate-import and keychain passwords stay on separate command boundaries. Signing uses the prepared keychain, restores the runner search list, and removes signing material on success or failure. Packaged-runtime checks also stop importing the retired Scout memory implementation while retaining Quant, currency, database, and migration checks.'
+          "Regenerated conversation lists show the latest branch leaf",
+          "Editing an earlier prompt forks from its original turn and preserves lineage. The session list displays the latest leaf of each regenerate branch, avoiding a collection of superseded sibling entries."
         ),
         item(
-          'Retired Goal automation contracts are removed',
-          'Persisted definitions and pending snapshots migrate to the supported Goal portfolio capability during bootstrap and upgrade. Removed aliases stay unavailable instead of silently resolving to legacy behavior.'
+          "Thinking expansion survives activity updates",
+          "Streaming activity changes preserve the expanded Thinking disclosure. Completed tool groups collapse consistently, and permissions and result tables retain their structured outcome instead of placeholder sentences."
         ),
         item(
-          'Cross-session evidence imports remain forbidden',
-          'Branch regeneration can carry validated evidence to its target session, but unvalidated evidence from another session is rejected rather than entering a new answer lineage.'
+          "Startup recovery avoids an Automation backlog burst",
+          "Desktop dispatches pending Automation recovery at a bounded pace after readiness and cancels recovery when shutting down. New PostgreSQL snapshots avoid double compression while older backups remain restorable."
+        ),
+        item(
+          "Dream completion reflects the durable profile result",
+          "Profile update and no-change commits are terminal typed outcomes rather than triggers for a second finalizer. Blocked recovery, issued evidence, and replay idempotency remain intact."
+        ),
+        item(
+          "Profile saves reject late refreshes",
+          "Successful profile and avatar mutations advance the authentication epoch, keeping the saved timezone authoritative when an earlier refresh completes after the write."
+        ),
+        item(
+          "Sidebar actions no longer cover session titles",
+          "Hover and keyboard focus reveal row actions over an active-aware gradient mask while preserving title geometry, the Automation marker, and accessible pin controls."
+        ),
+      ]),
+      group("Security", [
+        item(
+          "Release signing cleans up its isolated keychain",
+          "Certificate-import and keychain passwords stay on separate command boundaries. Signing uses the prepared keychain, restores the runner search list, and removes signing material on success or failure. Packaged-runtime checks also stop importing the retired Scout memory implementation while retaining Quant, currency, database, and migration checks."
+        ),
+        item(
+          "Retired Goal automation contracts are removed",
+          "Persisted definitions and pending snapshots migrate to the supported Goal portfolio capability during bootstrap and upgrade. Removed aliases stay unavailable instead of silently resolving to legacy behavior."
+        ),
+        item(
+          "Cross-session evidence imports remain forbidden",
+          "Branch regeneration can carry validated evidence to its target session, but unvalidated evidence from another session is rejected rather than entering a new answer lineage."
         ),
       ]),
     ]
@@ -5023,364 +4995,366 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     ]
   ),
   release(
-    '0.2.9',
-    'Sep 6, 2026',
-    ['Onboarding', 'Accounts', 'Goals', 'Chat', 'Desktop'],
-    'A clearer path from setup to everyday money decisions',
-    'Vestry 0.2.9 brings recoverable setup forms, account and card insights, reviewed statement payments, and a dedicated Goal creation journey into the same workspace. Chat gains direct image drops and a reusable attachment menu, Automation history gains bulk read controls, and subscriptions follow one effective-date schedule. Mobile capture and pairing remain an engineering preview alongside this macOS beta.',
+    "0.2.9",
+    "Sep 6, 2026",
+    ["Onboarding", "Accounts", "Goals", "Chat", "Desktop"],
+    "A clearer path from setup to everyday money decisions",
+    "Vestry 0.2.9 brings recoverable setup forms, account and card insights, reviewed statement payments, and a dedicated Goal creation journey into the same workspace. Chat gains direct image drops and a reusable attachment menu, Automation history gains bulk read controls, and subscriptions follow one effective-date schedule. Mobile capture and pairing remain an engineering preview alongside this macOS beta.",
     [
-      group('Highlights', [
+      group("Highlights", [
         item(
-          'Set up a ledger through recoverable forms',
-          'Choose CSV import or manual setup, review the account and category information, and continue from the saved draft. Completing setup enters the workspace through a welcome flow whose progress belongs to the signed-in user.'
+          "Set up a ledger through recoverable forms",
+          "Choose CSV import or manual setup, review the account and category information, and continue from the saved draft. Completing setup enters the workspace through a welcome flow whose progress belongs to the signed-in user."
         ),
         item(
-          'Review account balances and card payments in one journey',
-          'Accounts show balance changes and frequently used cards. Statement repayment moves through account selection, amount entry, review and confirmation, including the actual funding amount when currencies differ.'
+          "Review account balances and card payments in one journey",
+          "Accounts show balance changes and frequently used cards. Statement repayment moves through account selection, amount entry, review and confirmation, including the actual funding amount when currencies differ."
         ),
         item(
-          'Create and fund Goals without losing progress',
-          'Goal creation has its own page. If funding needs another attempt, the created Goal remains available; the funding panel separates deposits, withdrawals, account management and deposit history.'
+          "Create and fund Goals without losing progress",
+          "Goal creation has its own page. If funding needs another attempt, the created Goal remains available; the funding panel separates deposits, withdrawals, account management and deposit history."
         ),
         item(
-          'Attach images directly to Chat',
-          'Drop supported images anywhere on the composer or use the attachment menu, preview the accepted files, and send them through the existing image-aware conversation flow. The plus button can open and close the same menu.'
-        ),
-      ]),
-      group('Added', [
-        item(
-          'Cash-flow guidance from imported history',
-          'CSV setup summarizes complete calendar months, converts amounts using transaction-date exchange rates, and reports average income and spending alongside period, stability and availability. Missing conversion data stays visible rather than becoming invented income.'
-        ),
-        item(
-          'Account balance changes and recent activity',
-          'Account rows can sort by balance changes derived from account snapshots. Frequently used cards follow recorded purchases, and card details filter recent transactions to the selected account before pagination.'
-        ),
-        item(
-          'Read all previous Automation runs',
-          'Mark the complete history of one Automation as read. Already-read runs are skipped, successful updates remain visible when another request fails, and Chat unread indicators refresh from the resulting state.'
-        ),
-        item(
-          'Inspect installment plans before editing',
-          'Open a saved installment plan to review its contract, fees, final payment and billing progress. Editing is explicit, and a successful save refreshes the details with the server response.'
-        ),
-        item(
-          'Mobile pairing and capture engineering preview',
-          'The source includes an iPhone Ledger workspace, independent capture, QR pairing to a running Desktop, pinned TLS and revision-aware synchronization. It also includes a separate AI HTTP service for text and screenshot drafts. This macOS release does not distribute an iOS app or deploy that AI service.'
+          "Attach images directly to Chat",
+          "Drop supported images anywhere on the composer or use the attachment menu, preview the accepted files, and send them through the existing image-aware conversation flow. The plus button can open and close the same menu."
         ),
       ]),
-      group('Changed', [
+      group("Added", [
         item(
-          'Subscription dates follow the effective date',
-          'Monthly, quarterly and yearly schedules use their effective date as the shared anchor. Editing, CSV import and command-line contracts follow that rule, with month-end clamping retained.'
+          "Cash-flow guidance from imported history",
+          "CSV setup summarizes complete calendar months, converts amounts using transaction-date exchange rates, and reports average income and spending alongside period, stability and availability. Missing conversion data stays visible rather than becoming invented income."
         ),
         item(
-          'Amounts retain precision across entry styles',
-          'Large payment forms share animated amount entry and currency attributes; compact settings fields retain native text entry. Raw decimal precision, focus, blur, required fields and invalid states remain available to the owning form.'
+          "Account balance changes and recent activity",
+          "Account rows can sort by balance changes derived from account snapshots. Frequently used cards follow recorded purchases, and card details filter recent transactions to the selected account before pagination."
         ),
         item(
-          'Account identity is consistent across forms',
-          'Account selectors, transaction forms, CSV review and demonstrations share network marks and card endings. Missing accounts, categories or tags remain explicit field errors.'
+          "Read all previous Automation runs",
+          "Mark the complete history of one Automation as read. Already-read runs are skipped, successful updates remain visible when another request fails, and Chat unread indicators refresh from the resulting state."
         ),
         item(
-          'Card details keep management and privacy together',
-          'Card details support balance privacy, front and back presentation, color choices, archive and restore, and recent activity. Loading and failure states stay associated with the selected account.'
-        ),
-        item(
-          'Goal funding actions have clearer priorities',
-          'The current funding amount leads the panel, with target and completion alongside it. Deposit and Withdraw remain direct actions, while changing or unlinking an account and archiving stay in management controls.'
-        ),
-        item(
-          'Budget pace shows reserve and deficit',
-          'The monthly budget disclosure compares actual, expected and projected spending using the budget pace result. Reserve and deficit replace the unrelated savings-rate display.'
-        ),
-        item(
-          'Shared form and action feedback',
-          'Settings, imports, budgeting and Automation use shared grouped forms. Primary actions share pointer, keyboard, disabled and reduced-motion behavior, and money privacy transitions use the same presentation primitives.'
-        ),
-        item(
-          'Guides follow the current setup and ledger workflows',
-          'Public guides now cover form setup, images, Missions, plugins, funding, subscription dates and mobile previews. Historical product notes from 0.2.4 through 0.2.8 also receive missing explanations.'
+          "Inspect installment plans before editing",
+          "Open a saved installment plan to review its contract, fees, final payment and billing progress. Editing is explicit, and a successful save refreshes the details with the server response."
         ),
       ]),
-      group('Fixed', [
+      group("Changed", [
         item(
-          'Mission conflicts preserve accepted state',
-          'Version conflicts produce recoverable outcomes, terminal archival requires the accepted version, and repeated ledger invalidations do not advance an unchanged Mission.'
+          "Subscription dates follow the effective date",
+          "Monthly, quarterly and yearly schedules use their effective date as the shared anchor. Editing, CSV import and command-line contracts follow that rule, with month-end clamping retained."
         ),
         item(
-          'Incompatible interrupted conversations retire cleanly',
-          'Startup and migration retire old conversation checkpoints that cannot continue with the current runtime. Pending permissions and active projections reach a terminal state, while supported admission checkpoints remain restartable.'
+          "Amounts retain precision across entry styles",
+          "Large payment forms share animated amount entry and currency attributes; compact settings fields retain native text entry. Raw decimal precision, focus, blur, required fields and invalid states remain available to the owning form."
         ),
         item(
-          'Mention deletion respects the caret boundary',
-          'Backspace and Delete act only on the adjacent mention, preserving surrounding whitespace and selection behavior. Account and plugin mentions align with the text, and collapsed message fades match their actual background.'
+          "Account identity is consistent across forms",
+          "Account selectors, transaction forms, CSV review and demonstrations share network marks and card endings. Missing accounts, categories or tags remain explicit field errors."
         ),
         item(
-          'Attachment failures do not discard readable images',
-          'File selection and dropping retain successfully read images when another file fails. Text drags are ignored, folders are rejected, and the drop hint clears when the drag leaves or ends.'
+          "Card details keep management and privacy together",
+          "Card details support balance privacy, front and back presentation, color choices, archive and restore, and recent activity. Loading and failure states stay associated with the selected account."
         ),
         item(
-          'Public proposal demos work before sign-in',
-          'Transaction, installment, subscription, Goal and budget demonstrations carry their own offline data and timezone. They render without fetching a signed-in profile; live proposal cards still require the user context.'
+          "Goal funding actions have clearer priorities",
+          "The current funding amount leads the panel, with target and completion alongside it. Deposit and Withdraw remain direct actions, while changing or unlinking an account and archiving stay in management controls."
         ),
         item(
-          'Unchanged statements keep their timestamps',
-          'Rebuilding a credit-card statement projection with identical values no longer advances its modification time.'
+          "Budget pace shows reserve and deficit",
+          "The monthly budget disclosure compares actual, expected and projected spending using the budget pace result. Reserve and deficit replace the unrelated savings-rate display."
         ),
         item(
-          'Password checks keep the service responsive',
-          'Account creation and authentication run password work outside the main event loop. Creation finishes hashing before taking a database connection, while unavailable users retain the existing verification behavior.'
+          "Shared form and action feedback",
+          "Settings, imports, budgeting and Automation use shared grouped forms. Primary actions share pointer, keyboard, disabled and reduced-motion behavior, and money privacy transitions use the same presentation primitives."
+        ),
+      ]),
+      group("Fixed", [
+        item(
+          "Mission conflicts preserve accepted state",
+          "Version conflicts produce recoverable outcomes, terminal archival requires the accepted version, and repeated ledger invalidations do not advance an unchanged Mission."
         ),
         item(
-          'Avatar replacements receive unique cache versions',
-          'Each successful local avatar replacement gets a distinct cache key, including repeated uploads.'
+          "Incompatible interrupted conversations retire cleanly",
+          "Startup and migration retire old conversation checkpoints that cannot continue with the current runtime. Pending permissions and active projections reach a terminal state, while supported admission checkpoints remain restartable."
         ),
         item(
-          'Desktop logs survive a detached development session',
-          'A detached backend owns its log file and can continue writing after Electron exits. Readiness follows the current start rather than replaying an old log line.'
+          "Mention deletion respects the caret boundary",
+          "Backspace and Delete act only on the adjacent mention, preserving surrounding whitespace and selection behavior. Account and plugin mentions align with the text, and collapsed message fades match their actual background."
         ),
         item(
-          'Empty and compact views stay useful',
-          'An Automation with no history offers a run action, Overview expert covers fill responsive cards, and the payment calendar separates weekday headings from dates.'
+          "Attachment failures do not discard readable images",
+          "File selection and dropping retain successfully read images when another file fails. Text drags are ignored, folders are rejected, and the drop hint clears when the drag leaves or ends."
+        ),
+        item(
+          "Unchanged statements keep their timestamps",
+          "Rebuilding a credit-card statement projection with identical values no longer advances its modification time."
+        ),
+        item(
+          "Password checks keep the service responsive",
+          "Account creation and authentication run password work outside the main event loop. Creation finishes hashing before taking a database connection, while unavailable users retain the existing verification behavior."
+        ),
+        item(
+          "Avatar replacements receive unique cache versions",
+          "Each successful local avatar replacement gets a distinct cache key, including repeated uploads."
+        ),
+        item(
+          "Desktop logs survive a detached development session",
+          "A detached backend owns its log file and can continue writing after Electron exits. Readiness follows the current start rather than replaying an old log line."
+        ),
+        item(
+          "Empty and compact views stay useful",
+          "An Automation with no history offers a run action, Overview expert covers fill responsive cards, and the payment calendar separates weekday headings from dates."
+        ),
+      ]),
+      group("Security", [
+        item(
+          "Patched API client generation",
+          "The API client generator is updated to a patched release addressing code-injection advisories in generation. This changes the build toolchain rather than adding a new financial-data permission."
         ),
       ]),
     ]
   ),
   release(
-    '0.2.91',
-    'Sep 11, 2026',
-    ['Subscriptions', 'Installments', 'Chat', 'Accounts', 'Desktop'],
-    'Plan recurring payments and keep the conversation connected',
-    'Vestry 0.2.91 makes recurring commitments easier to see, adjust and review. Follow subscriptions through a shared billing calendar, compare installment plans in one table, and preview future payment changes before saving. Bookkeeping suggestions arrive as you work, while Chat keeps images, sources and financial calculations connected across follow-up questions. Desktop startup and recovery also become more dependable.',
+    "0.2.91",
+    "Sep 11, 2026",
+    ["Subscriptions", "Installments", "Chat", "Accounts", "Desktop"],
+    "Plan recurring payments and keep the conversation connected",
+    "Vestry 0.2.91 makes recurring commitments easier to see, adjust and review. Follow subscriptions through a shared billing calendar, compare installment plans in one table, and preview future payment changes before saving. Bookkeeping suggestions arrive as you work, while Chat keeps images, sources and financial calculations connected across follow-up questions. Desktop startup and recovery also become more dependable.",
     [
-      group('Highlights', [
+      group("Highlights", [
         item(
-          'See your recurring payments together',
-          'The subscription workspace and Overview share a billing calendar. Select a date to see its charges, recognize services by their icons, and move between the calendar and a subscription table with account, frequency, status and amount details.'
+          "See your recurring payments together",
+          "The subscription workspace and Overview share a billing calendar. Select a date to see its charges, recognize services by their icons, and move between the calendar and a subscription table with account, frequency, status and amount details."
         ),
         item(
-          'Adjust commitments without rewriting paid history',
-          'Pause or resume subscriptions and review changes to their dates, amounts and accounts. For active installment plans, preview how revised terms affect future payments before confirming; payments already recorded keep their original allocation.'
+          "Adjust commitments without rewriting paid history",
+          "Pause or resume subscriptions and review changes to their dates, amounts and accounts. For active installment plans, preview how revised terms affect future payments before confirming; payments already recorded keep their original allocation."
         ),
         item(
-          'Keep follow-up answers connected to their evidence',
-          'Continue a financial discussion or revisit a previous answer with its supporting sources and figures preserved. References remain available when the conversation grows longer or resumes after an approval.'
+          "Keep follow-up answers connected to their evidence",
+          "Continue a financial discussion or revisit a previous answer with its supporting sources and figures preserved. References remain available when the conversation grows longer or resumes after an approval."
         ),
         item(
-          'Get bookkeeping help while you fill in the form',
-          'Account, category, tag and title suggestions appear progressively. You can keep editing while they arrive, and a later suggestion does not overwrite a choice you have already made.'
-        ),
-      ]),
-      group('Added', [
-        item(
-          'Compare installment plans in one table',
-          'Scan payment frequency, funding account, recorded progress, next payment, paid amount and remaining commitment in one place. Filter or sort the plans and open a row to inspect its details.'
-        ),
-        item(
-          'Preview changes to an active installment plan',
-          'Review changes to the amount, fees, number of installments, cadence and future funding account before saving. Once payments exist, their currency and recorded progress cannot be rewritten through a contract edit.'
-        ),
-        item(
-          'Pause and resume from subscription details',
-          'Open an existing subscription to pause or resume it directly. A successful action updates its status and closes the form, without also saving unrelated field edits that you have not submitted.'
-        ),
-        item(
-          'Drop images anywhere in the Chat window',
-          'While the Chat composer is open, drag supported images over the message area or sidebar as well as the input. The drop hint remains stable as you move around the window and clears when the drag ends.'
-        ),
-        item(
-          'Inspect an image before sending it',
-          'Open a draft attachment thumbnail in the image viewer, then close the viewer and continue writing with the attachment still in place. Previewing, removing and sending remain separate actions.'
+          "Get bookkeeping help while you fill in the form",
+          "Account, category, tag and title suggestions appear progressively. You can keep editing while they arrive, and a later suggestion does not overwrite a choice you have already made."
         ),
       ]),
-      group('Changed', [
+      group("Added", [
         item(
-          'Subscription changes stay together',
-          'A subscription uses its chosen date and frequency to determine future charges. When a reviewed change includes schedule, account, description or active status, those changes apply together; an outdated edit cannot silently replace a newer one.'
+          "Compare installment plans in one table",
+          "Scan payment frequency, funding account, recorded progress, next payment, paid amount and remaining commitment in one place. Filter or sort the plans and open a row to inspect its details."
         ),
         item(
-          'Active services have a browsable visual overview',
-          'An animated row of service icons sits above the subscription calendar and excludes paused subscriptions. Hover to pause and inspect the collection, then move away to continue the animation.'
+          "Preview changes to an active installment plan",
+          "Review changes to the amount, fees, number of installments, cadence and future funding account before saving. Once payments exist, their currency and recorded progress cannot be rewritten through a contract edit."
         ),
         item(
-          'Amounts stay readable while exchange rates load',
-          'Subscription and installment summaries retain a dated reference conversion while a live rate is unavailable, or show the original currency when no conversion exists. Live quotes replace estimates when they arrive; display estimates do not determine accounting entries.'
+          "Pause and resume from subscription details",
+          "Open an existing subscription to pause or resume it directly. A successful action updates its status and closes the form, without also saving unrelated field edits that you have not submitted."
         ),
         item(
-          'Account cards open into steadier details',
-          'Frequently used cards show the signed account balance and reserve space for recent transactions while loading. View detail takes you to the full account page, and horizontal card lists fade naturally at their edges.'
+          "Drop images anywhere in the Chat window",
+          "While the Chat composer is open, drag supported images over the message area or sidebar as well as the input. The drop hint remains stable as you move around the window and clears when the drag ends."
         ),
         item(
-          'A more polished welcome and everyday workspace',
-          'The first-entry welcome introduces Vestry with an animated wordmark and a glass-like backdrop. Buttons, account actions, Overview figures and budget details receive more consistent materials, spacing and feedback, with reduced-motion preferences respected where supported.'
-        ),
-      ]),
-      group('Fixed', [
-        item(
-          'Welcome content no longer blanks the desktop',
-          'Opening the welcome experience loads the intended content instead of returning the main application inside it. Missing documents fail clearly instead of recursively opening the workspace.'
-        ),
-        item(
-          'Upgrades remember the existing desktop workspace',
-          'The desktop keeps its local application address across upgrades, preventing address changes from making saved browser state appear new and repeatedly showing Get started. Conflicting local services produce a startup error instead of being replaced.'
-        ),
-        item(
-          'Reload remains available after a page failure',
-          'If a page crashes while a dialog was open, the recovery screen still accepts clicks. You can use Reload Vestry to return to the application.'
-        ),
-        item(
-          'Automation updates can reconnect after a failure',
-          'A failed update connection now closes so the normal reconnect flow can restore live Automation updates instead of leaving the view attached to a broken connection.'
-        ),
-        item(
-          'Completed DeepSeek answers finish without an extra rewrite',
-          'Complete answers in Chat and CSV review can finish directly. Empty or malformed responses still use bounded recovery, and provider control text is kept out of the final answer.'
-        ),
-        item(
-          'Recoverable calculation mistakes get a correction attempt',
-          'Malformed tool requests can be corrected within the current response. Financial calculations keep currency, period and percentage meanings consistent, and genuinely incompatible inputs remain explicit failures rather than becoming plausible-looking numbers.'
-        ),
-        item(
-          'Credit-card payment reviews show both amounts',
-          'Payment proposals display valid decimal amounts for both the card balance being repaid and the funding account being charged. Missing or invalid values remain unavailable instead of appearing as zero.'
+          "Inspect an image before sending it",
+          "Open a draft attachment thumbnail in the image viewer, then close the viewer and continue writing with the attachment still in place. Previewing, removing and sending remain separate actions."
         ),
       ]),
-      group('Security', [
+      group("Changed", [
         item(
-          'Backup verification covers nested files',
-          'Files named manifest.json inside backed-up folders now receive the same integrity verification as other files, so their contents cannot change unnoticed during backup validation.'
+          "Subscription changes stay together",
+          "A subscription uses its chosen date and frequency to determine future charges. When a reviewed change includes schedule, account, description or active status, those changes apply together; an outdated edit cannot silently replace a newer one."
         ),
         item(
-          'Safer update checks',
-          'Update information is read with an updated parser that limits excessive processing of specially crafted content.'
+          "Active services have a browsable visual overview",
+          "An animated row of service icons sits above the subscription calendar and excludes paused subscriptions. Hover to pause and inspect the collection, then move away to continue the animation."
+        ),
+        item(
+          "Amounts stay readable while exchange rates load",
+          "Subscription and installment summaries retain a dated reference conversion while a live rate is unavailable, or show the original currency when no conversion exists. Live quotes replace estimates when they arrive; display estimates do not determine accounting entries."
+        ),
+        item(
+          "Account cards open into steadier details",
+          "Frequently used cards show the signed account balance and reserve space for recent transactions while loading. View detail takes you to the full account page, and horizontal card lists fade naturally at their edges."
+        ),
+        item(
+          "A more polished welcome and everyday workspace",
+          "The first-entry welcome introduces Vestry with an animated wordmark and a glass-like backdrop. Buttons, account actions, Overview figures and budget details receive more consistent materials, spacing and feedback, with reduced-motion preferences respected where supported."
+        ),
+      ]),
+      group("Fixed", [
+        item(
+          "Welcome content no longer blanks the desktop",
+          "Opening the welcome experience loads the intended content instead of returning the main application inside it. Missing documents fail clearly instead of recursively opening the workspace."
+        ),
+        item(
+          "Upgrades remember the existing desktop workspace",
+          "The desktop keeps its local application address across upgrades, preventing address changes from making saved browser state appear new and repeatedly showing Get started. Conflicting local services produce a startup error instead of being replaced."
+        ),
+        item(
+          "Reload remains available after a page failure",
+          "If a page crashes while a dialog was open, the recovery screen still accepts clicks. You can use Reload Vestry to return to the application."
+        ),
+        item(
+          "Automation updates can reconnect after a failure",
+          "A failed update connection now closes so the normal reconnect flow can restore live Automation updates instead of leaving the view attached to a broken connection."
+        ),
+        item(
+          "Completed DeepSeek answers finish without an extra rewrite",
+          "Complete answers in Chat and CSV review can finish directly. Empty or malformed responses still use bounded recovery, and provider control text is kept out of the final answer."
+        ),
+        item(
+          "Recoverable calculation mistakes get a correction attempt",
+          "Malformed tool requests can be corrected within the current response. Financial calculations keep currency, period and percentage meanings consistent, and genuinely incompatible inputs remain explicit failures rather than becoming plausible-looking numbers."
+        ),
+        item(
+          "Credit-card payment reviews show both amounts",
+          "Payment proposals display valid decimal amounts for both the card balance being repaid and the funding account being charged. Missing or invalid values remain unavailable instead of appearing as zero."
+        ),
+        item(
+          "Consistent identities for financial formulas",
+          "Financial calculations normalize named formula identities and report repairable formula failures to the conversation. A correction can reuse the authored evidence instead of treating the same formula as a different calculation."
+        ),
+      ]),
+      group("Security", [
+        item(
+          "Backup verification covers nested files",
+          "Files named manifest.json inside backed-up folders now receive the same integrity verification as other files, so their contents cannot change unnoticed during backup validation."
+        ),
+        item(
+          "Safer update checks",
+          "Update information is read with an updated parser that limits excessive processing of specially crafted content."
         ),
       ]),
     ]
   ),
   release(
-    '0.2.92',
-    'Sep 16, 2026',
-    ['Onboarding', 'Accounts', 'Credit Cards', 'Chat', 'Diagnostics'],
-    'Set up with confidence and continue from what is already done',
-    'Vestry 0.2.92 connects a more recoverable setup experience with more dependable financial work. Verify your provider keys, preview category templates and create accounts with live card previews. Continue Chat after a clarification or approval without repeating completed writes, keep unread activity consistent, and reconcile an open credit-card cycle without freezing later charges. Financial answers preserve explicit figures and source context, while improved diagnostics make beta failures easier to investigate.',
+    "0.2.92",
+    "Sep 16, 2026",
+    ["Onboarding", "Accounts", "Credit Cards", "Chat", "Diagnostics"],
+    "Set up with confidence and continue from what is already done",
+    "Vestry 0.2.92 connects a more recoverable setup experience with more dependable financial work. Verify your provider keys, preview category templates and create accounts with live card previews. Continue Chat after a clarification or approval without repeating completed writes, keep unread activity consistent, and reconcile an open credit-card cycle without freezing later charges. Financial answers preserve explicit figures and source context, while improved diagnostics make beta failures easier to investigate.",
     [
-      group('Highlights', [
+      group("Highlights", [
         item(
-          'Resume setup where you left off',
-          'Move through your profile, provider keys, category choices and account setup with saved progress. A failed key check or account correction stays available for repair instead of restarting the whole journey.'
+          "Resume setup where you left off",
+          "Move through your profile, provider keys, category choices and account setup with saved progress. A failed key check or account correction stays available for repair instead of restarting the whole journey."
         ),
         item(
-          'Verify provider keys before saving',
-          'Settings and onboarding share the same key verification. Invalid keys receive an actionable result, failed replacements preserve an existing saved key, and retrying an incomplete setup does not resave keys that already succeeded.'
+          "Verify provider keys before saving",
+          "Settings and onboarding share the same key verification. Invalid keys receive an actionable result, failed replacements preserve an existing saved key, and retrying an incomplete setup does not resave keys that already succeeded."
         ),
         item(
-          'Continue from completed financial actions',
-          'After answering a clarification, approving a proposal or reconnecting, Chat resumes unfinished work from the recorded result. Already completed writes and their review cards are restored without applying the same action again.'
+          "Continue from completed financial actions",
+          "After answering a clarification, approving a proposal or reconnecting, Chat resumes unfinished work from the recorded result. Already completed writes and their review cards are restored without applying the same action again."
         ),
         item(
-          'Reconcile an open card cycle and keep using the card',
-          'Record a payment and balance correction together, then continue adding charges. The open statement refreshes from the journal and carries the remaining amount into the next cycle without freezing the statement prematurely.'
-        ),
-      ]),
-      group('Added', [
-        item(
-          'Preview a complete category template',
-          'Choosing a category template shows its full tree beside the selector. Change the selection to compare structures before confirmation, with a stacked layout on narrower windows.'
-        ),
-        item(
-          'Create accounts with live card previews',
-          'Account creation and details share interactive card previews, card colors and changing balance displays. Your selected color follows the account after creation.'
-        ),
-        item(
-          'Create another account without losing the first',
-          'Continue adding accounts during manual setup or skip an unfinished extra account. Previously created accounts stay saved, and corrected review drafts are checkpointed before setup finishes.'
-        ),
-        item(
-          'A welcome you advance yourself',
-          'Continue moves through the brand background, workspace preview and privacy explanation. The first two views keep the same introduction, and welcome completes only when you choose Get Started.'
+          "Reconcile an open card cycle and keep using the card",
+          "Record a payment and balance correction together, then continue adding charges. The open statement refreshes from the journal and carries the remaining amount into the next cycle without freezing the statement prematurely."
         ),
       ]),
-      group('Changed', [
+      group("Added", [
         item(
-          'Two clear liquidity choices',
-          'Accounts use Liquid or Non-liquid. Existing unclassified accounts and setup drafts become Liquid during this update; explicit Non-liquid choices stay unchanged. New accounts start as Liquid, and changing a name never changes the classification used by Quant and Goal analysis.'
+          "Preview a complete category template",
+          "Choosing a category template shows its full tree beside the selector. Change the selection to compare structures before confirmation, with a stacked layout on narrower windows."
         ),
         item(
-          'One read position for Chat and Automation',
-          'History, badges and unread counts use the same saved conversation position. Only displayed events are acknowledged, so opening a view before it finishes loading does not silently mark unseen work as read.'
+          "Create accounts with live card previews",
+          "Account creation and details share interactive card previews, card colors and changing balance displays. Your selected color follows the account after creation."
         ),
         item(
-          'Financial references keep their authored meaning',
-          'Visible numbers remain attached to the evidence explicitly selected for them, including after streaming and replay. Similar amounts are no longer guessed to refer to the same fact.'
+          "Create another account without losing the first",
+          "Continue adding accounts during manual setup or skip an unfinished extra account. Previously created accounts stay saved, and corrected review drafts are checkpointed before setup finishes."
         ),
         item(
-          'Combine compatible sources within one ledger',
-          'Financial answers can compose authenticated source scopes from the same ledger while preserving the original query, time period and typed calculation inputs.'
-        ),
-        item(
-          'See what the evidence check covered',
-          'Chat reports checked numeric references and citation groups, or clearly identifies an empty check scope. This description does not claim that a financial action was executed.'
-        ),
-        item(
-          'Sign in with another account on the same Mac',
-          'A local installation can serve more than one authenticated account. Profiles, ledgers and paired-device grants remain owned by their account, and deployment environment keys are no longer copied into a user profile.'
-        ),
-        item(
-          'More consistent setup and account controls',
-          'Profile, account and category setup share the established typography. Category name inputs use the available column, and guidance previews use more restrained corner shapes.'
+          "A welcome you advance yourself",
+          "Continue moves through the brand background, workspace preview and privacy explanation. The first two views keep the same introduction, and welcome completes only when you choose Get Started."
         ),
       ]),
-      group('Fixed', [
+      group("Changed", [
         item(
-          'Stop survives ownership recovery',
-          'Stopping Chat remains effective when a run is waiting for permission or recovering an expired worker lease. Restarting or reconnecting cannot silently revive the stopped work.'
+          "Two clear liquidity choices",
+          "Accounts use Liquid or Non-liquid. Existing unclassified accounts and setup drafts become Liquid during this update; explicit Non-liquid choices stay unchanged. New accounts start as Liquid, and changing a name never changes the classification used by Quant and Goal analysis."
         ),
         item(
-          'Clarifications leave actionable repair details',
-          'Malformed clarification fields and recoverable tool inputs retain structured repair information. Answering a question can continue the requested action instead of leaving tools disabled for the rest of the conversation.'
+          "One read position for Chat and Automation",
+          "History, badges and unread counts use the same saved conversation position. Only displayed events are acknowledged, so opening a view before it finishes loading does not silently mark unseen work as read."
         ),
         item(
-          'Remove a balance correction deliberately',
-          'Correction records can be deleted from transaction cards and account activity through their accounting boundary. Their matching journal is voided while direct amount editing remains unavailable.'
+          "Financial references keep their authored meaning",
+          "Visible numbers remain attached to the evidence explicitly selected for them, including after streaming and replay. Similar amounts are no longer guessed to refer to the same fact."
         ),
         item(
-          'Delete a posted subscription charge without recreating it',
-          'A posted subscription transaction can be deleted while its occurrence identity stays recorded, preventing a later scheduler retry from adding the same charge again.'
+          "Combine compatible sources within one ledger",
+          "Financial answers can compose authenticated source scopes from the same ledger while preserving the original query, time period and typed calculation inputs."
         ),
         item(
-          'Depleted assets take precedence in runway',
-          'Zero or negative available assets report depletion and zero runway consistently in projections, stress scenarios and spending simulations, including when the income branch would otherwise appear stable.'
+          "See what the evidence check covered",
+          "Chat reports checked numeric references and citation groups, or clearly identifies an empty check scope. This description does not claim that a financial action was executed."
         ),
         item(
-          'Provider startup failures stay isolated',
-          'A provider that cannot initialize its client no longer prevents other configured providers from warming up. The original error remains available and cancellation still propagates.'
+          "Sign in with another account on the same Mac",
+          "A local installation can serve more than one authenticated account. Profiles, ledgers and paired-device grants remain owned by their account, and deployment environment keys are no longer copied into a user profile."
         ),
         item(
-          'Reported usage survives a failed attempt',
-          'Authoritative provider usage is counted even when an attempt later fails or is cancelled. Missing usage is not estimated into existence, and failed benchmark attempts do not become successful samples.'
+          "More consistent setup and account controls",
+          "Profile, account and category setup share the established typography. Category name inputs use the available column, and guidance previews use more restrained corner shapes."
         ),
         item(
-          'xAI continuations retain the complete response',
-          'Encrypted and unencrypted reasoning fields survive streamed completion and a resumed adapter, preserving the provider context needed to continue the same conversation.'
-        ),
-        item(
-          'Unusually nested CSV metadata does not abort an import',
-          'Metadata that exceeds the decoder depth is treated as invalid metadata. The original external identifier and transaction amount remain available to the normal import path.'
-        ),
-        item(
-          'Category failures are diagnosable',
-          'A failed category request returns a stable error response while the diagnostic event retains its exception chain, rather than exposing raw internal error text in the interface.'
-        ),
-        item(
-          'Local reset removes dependent state consistently',
-          'Resetting a local test workspace clears goal revision references and orphaned Automation events within the owning transaction while preserving other accounts. The development reset entry remains restricted to its designated local test account.'
+          "More room for category names",
+          "Inline category-name editing expands within the available column, making longer names easier to review without changing category identity or hierarchy."
         ),
       ]),
-      group('Security', [
+      group("Fixed", [
         item(
-          'Useful diagnostics with less duplicated filtering',
-          'Opt-in error diagnostics retain provider status, error causes, canonical request routes and source locations through one reporting boundary per runtime. Raw credentials, prompts, request bodies, SQL values and local variables remain excluded.'
+          "Stop survives ownership recovery",
+          "Stopping Chat remains effective when a run is waiting for permission or recovering an expired worker lease. Restarting or reconnecting cannot silently revive the stopped work."
+        ),
+        item(
+          "Clarifications leave actionable repair details",
+          "Malformed clarification fields and recoverable tool inputs retain structured repair information. Answering a question can continue the requested action instead of leaving tools disabled for the rest of the conversation."
+        ),
+        item(
+          "Remove a balance correction deliberately",
+          "Correction records can be deleted from transaction cards and account activity through their accounting boundary. Their matching journal is voided while direct amount editing remains unavailable."
+        ),
+        item(
+          "Delete a posted subscription charge without recreating it",
+          "A posted subscription transaction can be deleted while its occurrence identity stays recorded, preventing a later scheduler retry from adding the same charge again."
+        ),
+        item(
+          "Depleted assets take precedence in runway",
+          "Zero or negative available assets report depletion and zero runway consistently in projections, stress scenarios and spending simulations, including when the income branch would otherwise appear stable."
+        ),
+        item(
+          "Provider startup failures stay isolated",
+          "A provider that cannot initialize its client no longer prevents other configured providers from warming up. The original error remains available and cancellation still propagates."
+        ),
+        item(
+          "Reported usage survives a failed attempt",
+          "Authoritative provider usage is counted even when an attempt later fails or is cancelled. Missing usage is not estimated into existence, and failed benchmark attempts do not become successful samples."
+        ),
+        item(
+          "xAI continuations retain the complete response",
+          "Encrypted and unencrypted reasoning fields survive streamed completion and a resumed adapter, preserving the provider context needed to continue the same conversation."
+        ),
+        item(
+          "Unusually nested CSV metadata does not abort an import",
+          "Metadata that exceeds the decoder depth is treated as invalid metadata. The original external identifier and transaction amount remain available to the normal import path."
+        ),
+        item(
+          "Category failures are diagnosable",
+          "A failed category request returns a stable error response while the diagnostic event retains its exception chain, rather than exposing raw internal error text in the interface."
+        ),
+        item(
+          "Local reset removes dependent state consistently",
+          "Resetting a local test workspace clears goal revision references and orphaned Automation events within the owning transaction while preserving other accounts. The development reset entry remains restricted to its designated local test account."
+        ),
+      ]),
+      group("Security", [
+        item(
+          "Useful diagnostics with less duplicated filtering",
+          "Opt-in error diagnostics retain provider status, error causes, canonical request routes and source locations through one reporting boundary per runtime. Raw credentials, prompts, request bodies, SQL values and local variables remain excluded."
         ),
       ]),
     ]
@@ -5425,13 +5399,13 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     ]
   ),
   release(
-    '0.2.94',
-    'September 26, 2026',
-    ['Chat', 'Accounts', 'Imports', 'Analysis'],
-    'Review your finances in one connected workspace',
-    'Work through financial proposals in a shared workbook, resolve imported rows against their source evidence, and recognize accounts by their chosen card faces. Analysis files, review decisions and supported undo actions stay connected to the records they belong to.',
+    "0.2.94",
+    "September 26, 2026",
+    ["Chat", "Accounts", "Imports", "Analysis"],
+    "Review your finances in one connected workspace",
+    "Work through financial proposals in a shared workbook, resolve imported rows against their source evidence, and recognize accounts by their chosen card faces. Analysis files, review decisions and supported undo actions stay connected to the records they belong to.",
     [
-      group('Highlights', [
+      group("Highlights", [
         item(
           "Review proposals together in one workbook",
           "A Chat reply can collect related financial proposals into one editable workbook. Change supported fields, review the current version, and save before approval or export; partial retries retain rows that were already acknowledged."
@@ -5449,7 +5423,7 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
           "Chat can work with attached files and session-scoped analysis outputs, run cancellable commands, and return inspectable artifacts. Saved tool outcomes and evidence identities carry through continuation and replay."
         ),
       ]),
-      group('Added', [
+      group("Added", [
         item(
           "Review changes to posted transactions",
           "Chat proposals show before-and-after transaction values and bind approval to the reviewed journal revision and FX quote. Stale or unavailable records require renewed review instead of overwriting newer changes."
@@ -5487,7 +5461,7 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
           "Generative UI is available behind a setting that starts off. When enabled, supported pie and Goal line charts bind to answer evidence and retain their context across saved conversations."
         ),
       ]),
-      group('Changed', [
+      group("Changed", [
         item(
           "Quick bookkeeping uses bounded suggestions",
           "Quick suggestions use configured Jev credentials and model choices, with typed candidate decisions feeding the existing review flow."
@@ -5508,8 +5482,16 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
           "More responsive streamed answers",
           "Answer reveal advances while new deltas arrive, buffered prefixes appear coherently, and offscreen transcript rendering does less work. Thinking and context indicators use a simpler presentation."
         ),
+        item(
+          "CSV Resolve uses bounded candidate decisions",
+          "Intelligence Resolve presents supported row and review choices to Jev through a typed, bounded decision contract. Its accepted selections return to the existing review workspace; model confidence alone does not approve or post an import."
+        ),
+        item(
+          "Import confirmation follows setup typography",
+          "Account and category confirmation surfaces use the onboarding typography and spacing, making imported structure easier to review alongside manual setup. This visual alignment does not change when structure or transactions are saved."
+        ),
       ]),
-      group('Fixed', [
+      group("Fixed", [
         item(
           "Card payments survive closing and reopening statements",
           "Targeted cash payments keep their statement identity, and only the outstanding balance carries forward. Reopened projections refresh while confirmed history is preserved."
@@ -5546,8 +5528,16 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
           "Fit subscription artwork to its visible content",
           "Subscription tiles account for transparent artwork margins while retaining normal rendering when image pixels cannot be read."
         ),
+        item(
+          "A clearer failed-key verification indicator",
+          "The failed provider-key check uses a distinct filled error mark with a contrasting cross. The change makes verification feedback easier to identify while preserving the existing saved key and retry workflow."
+        ),
+        item(
+          "Generated charts run in the packaged desktop app",
+          "The chart worker can be bundled into the desktop runtime without the unsupported top-level-await failure. It retains evaluator exchanges, completion and disconnect handling; chart generation still requires the existing opt-in setting."
+        ),
       ]),
-      group('Security', [
+      group("Security", [
         item(
           "Update a vulnerable identifier dependency",
           "The spreadsheet dependency tree moves Nano ID to a patched compatible version, addressing the non-secure generator negative-length infinite loop."
@@ -5556,49 +5546,137 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     ]
   ),
   release(
-    '0.2.95',
-    'Oct 02, 2026',
-    ['Memory', 'Chat', 'Analysis', 'Ledger', 'Workspace'],
-    'Personal context you can inspect, financial work you can resume',
-    'Vestry connects file-based personal memory with recoverable conversations, source-bound analysis and clearer financial actions. You can inspect the context behind a suggestion, continue after an interrupted turn, and review card payments or imported rows against the same ledger facts that power your financial workspace.',
+    "0.2.95",
+    "Oct 02, 2026",
+    ["Memory", "Chat", "Analysis", "Ledger", "Workspace"],
+    "Personal context you can inspect, financial work you can resume",
+    "Vestry connects file-based personal memory with recoverable conversations, source-bound analysis and clearer financial actions. You can inspect the context behind a suggestion, continue after an interrupted turn, and review card payments or imported rows against the same ledger facts that power your financial workspace.",
     [
-      group('Highlights', [
-        item('Inspect and edit personal memory', 'Memory is now a collection of private files with source links, an inspectable summary and explicit editing. Dream remains a separate profile, while current financial balances continue to come from the ledger.'),
-        item('Resume work after a failed turn', 'Submitted inputs and completed tool steps survive failed or interrupted conversations. Reconnects and retries retain the committed execution boundary rather than silently discarding useful work.'),
-        item('Review a card payment before recording it', 'Choose a funding account and payment amount, inspect the server preview, and confirm the payment. Statement dues, credits and account history follow one ledger projection.'),
-        item('Discover worthwhile questions from your own sources', 'Chat suggestions use recent conversations, memory and available financial evidence. Everyday-life and professional research remain independent, with selected facts supporting the final question.'),
+      group("Highlights", [
+        item(
+          "Inspect and edit personal memory",
+          "Memory is now a collection of private files with source links, an inspectable summary and explicit editing. Dream remains a separate profile, while current financial balances continue to come from the ledger."
+        ),
+        item(
+          "Resume work after a failed turn",
+          "Submitted inputs and completed tool steps survive failed or interrupted conversations. Reconnects and retries retain the committed execution boundary rather than silently discarding useful work."
+        ),
+        item(
+          "Review a card payment before recording it",
+          "Choose a funding account and payment amount, inspect the server preview, and confirm the payment. Statement dues, credits and account history follow one ledger projection."
+        ),
+        item(
+          "Discover worthwhile questions from your own sources",
+          "Chat suggestions use recent conversations, memory and available financial evidence. Everyday-life and professional research remain independent, with selected facts supporting the final question."
+        ),
       ]),
-      group('Added', [
-        item('A source-linked memory workspace', 'Open memory files, inspect their origins, review the current processing state and maintain explicit notes. The memory view and Dream profile keep their own navigation and purpose.'),
-        item('Background memory organization', 'Useful context is extracted and organized through actor-isolated background work. Explicit notes can request organization; interrupted leases can be reclaimed without mixing users.'),
-        item('Evidence-bound analysis commands', 'Analysis commands carry their input evidence into the sandboxed workspace. Interactive processes and generated calculations retain the inputs and derivations needed to inspect their results.'),
-        item('Separate card balance reconciliation', 'Compare the recorded card balance with the bank balance and review the difference independently of a repayment. A payment no longer silently doubles as a balance correction.'),
-        item('Explicit installment progress in transactions', 'Journal rows expose installment identity, payment number and total from source metadata. Editing a description does not erase or invent installment progress.'),
-        item('Daily personalized Chat suggestions', 'A successful suggestion batch remains visible while a refresh is pending or unavailable. Suggestions can be consumed as prompts without losing the source-grounded research boundary.'),
-        item('Focused category creation and color selection', 'Create a category through a dedicated dialog and choose its color through the shared picker. Tree editing retains group identity, selection and contextual actions.'),
-        item('Persistent navigation preferences', 'Sidebar preferences persist, workspace tabs support switching and closing, and keyboard interactions follow the same navigation state.'),
+      group("Added", [
+        item(
+          "A source-linked memory workspace",
+          "Open memory files, inspect their origins, review the current processing state and maintain explicit notes. The memory view and Dream profile keep their own navigation and purpose."
+        ),
+        item(
+          "Background memory organization",
+          "Useful context is extracted and organized through actor-isolated background work. Explicit notes can request organization, completed source work is retained, and interrupted leases can be reclaimed. Source updates, user instructions, and processing status remain distinct; a current account balance is still read from the ledger rather than assumed from an old memory."
+        ),
+        item(
+          "Evidence-bound analysis commands",
+          "Analysis commands bind named input files and their source evidence to a persistent sandboxed workspace. Interactive processes, generated calculations, and returned artifacts retain inputs and derivations for inspection. Execution proof and financial-source proof remain distinct, and unsupported derivations are reported rather than replaced by an inferred citation."
+        ),
+        item(
+          "Separate card balance reconciliation",
+          "Compare the recorded card balance with the bank balance and review the difference independently of a repayment. A payment no longer silently doubles as a balance correction."
+        ),
+        item(
+          "Explicit installment progress in transactions",
+          "Journal rows expose installment identity, payment number and total from source metadata. Editing a description does not erase or invent installment progress."
+        ),
+        item(
+          "Daily personalized Chat suggestions",
+          "Suggestion batches follow the profile-local day and the available source context. Everyday-life discovery and professional research are separate inputs, and selected source facts support the final questions. A successful batch stays visible while a refresh is pending or unavailable; using a suggestion starts a prompt, not a financial action."
+        ),
+        item(
+          "Focused category creation and color selection",
+          "Create a category through a dedicated dialog and choose its color through the shared picker. Tree editing retains group identity, selection and contextual actions."
+        ),
+        item(
+          "Persistent navigation preferences",
+          "Sidebar preferences persist, workspace tabs support switching and closing with coordinated motion, and keyboard interactions follow the same active navigation state. These presentation choices do not alter conversation ownership or ledger records."
+        ),
+        item(
+          "Everyday-life research from explicit context",
+          "A Life patterns skill explores activities, occasions, gifts, and experiences using stated interests and supporting records. It distinguishes payments from activities and encounters: a merchant, membership charge, or single purchase does not by itself establish companions, attendance, or a lasting preference."
+        ),
       ]),
-      group('Changed', [
-        item('One quantity and citation presentation', 'Answers, source details, streaming and copied text use the same exact-value presentation. Currency, dimension and financial scope remain part of the evidence instead of being inferred from a matching number.'),
-        item('History-preserving conversation compaction', 'Local summaries retain original tool evidence and structured history, so a shorter context does not replace the identity of the underlying facts.'),
-        item('Financial Missions complete with the conversation', 'Mission progress follows the canonical Chat result. A transient preview or intermediate step cannot independently mark the mission complete.'),
-        item('Wealth advice begins with your purpose', 'Financial skills organize recommendations around the user goal and available evidence, keeping assumptions and missing information visible.'),
-        item('Consistent transaction reporting currency', 'Primary transaction amounts use the ledger reporting currency. When the original currency differs, its amount is available from the currency marker without crowding the journal row.'),
-        item('Shared money and selection surfaces', 'Proposal cards use the shared amount-first formatting and ISO currency precision. Account previews and currency pickers share the same selection surfaces.'),
-        item('CSV actions follow actionable rows', 'Bulk progress and unresolved states reflect the rows that can actually be processed. Opening row details does not automatically select the row for a bulk action.'),
-        item('Clearer workspace headings and account loading', 'Settings and ledger pages use simpler headings, while account surfaces distinguish loading from a ready empty result.'),
+      group("Changed", [
+        item(
+          "One quantity and citation presentation",
+          "Answers, source details, streaming, and copied text share exact-value formatting and authored quantity identity. Currency, dimension, financial period, and source scope remain part of the evidence; an equal-looking number is not sufficient to bind a fact. Formula provenance survives display formatting and conversation replay."
+        ),
+        item(
+          "History-preserving conversation compaction",
+          "Local summaries keep original source history, tool evidence, and structured continuation outside the shortened model context. Follow-up work retains the identity of earlier facts; compaction does not mean saved conversations or source files have been deleted."
+        ),
+        item(
+          "Financial Missions complete with the conversation",
+          "Mission progress is reconciled with its owning canonical Chat result, including interruption and failure. A transient answer preview or intermediate step cannot independently mark the Mission complete, and step labels do not grant extra tool permissions."
+        ),
+        item(
+          "Wealth advice begins with your purpose",
+          "Financial skills organize recommendations around the user goal and available evidence, keeping assumptions and missing information visible."
+        ),
+        item(
+          "Consistent transaction reporting currency",
+          "Primary transaction amounts use the ledger reporting currency. When the original currency differs, its amount is available from the currency marker without crowding the journal row."
+        ),
+        item(
+          "Shared money and selection surfaces",
+          "Proposal cards use the shared amount-first formatting and ISO currency precision. Account previews and currency pickers share the same selection surfaces."
+        ),
+        item(
+          "CSV actions follow actionable rows",
+          "Bulk progress and unresolved states reflect the rows that can actually be processed. Opening row details does not automatically select the row for a bulk action."
+        ),
+        item(
+          "Clearer workspace headings and account loading",
+          "Settings and ledger pages use simpler headings, while account surfaces distinguish loading from a ready empty result."
+        ),
       ]),
-      group('Fixed', [
-        item('Keep CSV acceptance tied to its source snapshot', 'Date normalization and joint category resolution retain the accepted source snapshot, preventing display changes from changing the record being approved.'),
-        item('Preserve provider budgets and admission failures', 'Provider output budgets and structured tool arguments remain explicit. Invalid model configuration, skill admission errors and malformed arguments no longer silently change the intended execution.'),
-        item('Coalesce desktop backend recovery', 'Concurrent recovery requests share one backend restart and wait for actual readiness. Failed starts can retry without accepting a foreign listener or spawning duplicate children.'),
-        item('Correlate consent-controlled diagnostics', 'Runtime and tool diagnostics retain the correct user, session and call identity under concurrent work. Optional telemetry still follows the saved consent settings and redacts credentials.'),
-        item('Finish shared market requests after cancellation', 'A shared market-history producer completes its cache and inflight cleanup even if every waiting caller cancels, preventing finished tasks from remaining stuck.'),
-        item('Keep cloud parsing independent of the desktop composition root', 'Requests carrying device context do not load the Chat composition root. Desktop account context is resolved only when that local context is needed.'),
-        item('Preserve financial scope in ledger and Quant reads', 'Financial observations retain their account, period, reporting currency and payment-calendar meaning through downstream analysis.'),
+      group("Fixed", [
+        item(
+          "Keep CSV acceptance tied to its source snapshot",
+          "CSV dates are normalized from source values, including supported source-type aliases, and joint category resolution retains the accepted review snapshot. Imported original and settled money remain distinct; display formatting or a later refresh must not silently change the source record being approved."
+        ),
+        item(
+          "Preserve provider budgets and admission failures",
+          "Provider output budgets, structured tool arguments, and the selected model configuration stay explicit across adapters. Invalid model configuration, skill-admission errors, and malformed arguments produce actionable failures rather than silently changing the intended model, permissions, or execution."
+        ),
+        item(
+          "Coalesce desktop backend recovery",
+          "Concurrent recovery requests share one backend restart and wait for actual readiness. Failed starts can retry without accepting a foreign listener or spawning duplicate children."
+        ),
+        item(
+          "Correlate consent-controlled diagnostics",
+          "Runtime and tool diagnostics retain the correct user, session and call identity under concurrent work. Optional telemetry still follows the saved consent settings and redacts credentials."
+        ),
+        item(
+          "Finish shared market requests after cancellation",
+          "A shared market-history producer completes its cache and inflight cleanup even if every waiting caller cancels, preventing finished tasks from remaining stuck."
+        ),
+        item(
+          "Keep cloud parsing independent of the desktop composition root",
+          "Requests carrying device context do not load the Chat composition root. Desktop account context is resolved only when that local context is needed."
+        ),
+        item(
+          "Preserve financial scope in ledger and Quant reads",
+          "Financial observations retain their account, period, reporting currency and payment-calendar meaning through downstream analysis."
+        ),
       ]),
-      group('Security', [
-        item('Update a vulnerable networking dependency', 'The spreadsheet dependency tree uses a patched compatible gRPC version, correcting how certificate authorization is reported without changing the spreadsheet workflow.'),
+      group("Security", [
+        item(
+          "Update a vulnerable networking dependency",
+          "The spreadsheet dependency tree uses a patched compatible gRPC version, correcting how certificate authorization is reported without changing the spreadsheet workflow."
+        ),
       ]),
     ]
   ),
@@ -5607,7 +5685,7 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
   release(
     '0.2.96',
     'October 6, 2026',
-    ['Memory', 'Chat', 'Analysis', 'Ledger', 'Accounts'],
+    ['Memory', 'Chat', 'Analysis', 'Ledger', 'Accounts', 'Goals', 'Onboarding'],
     'Current knowledge and recoverable financial work',
     "Vestry connects a source-backed knowledge wiki with guided account setup, reviewable financial changes, and actions you can recover. Resume unfinished setup, inspect the sources behind Chat, undo supported deletions, and distinguish recorded balances, planned charges, and actual cash payments.",
     [
@@ -5627,12 +5705,20 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
       group('Added', [
         item(
+          "Choose your setup timezone",
+          "Set your timezone with the shared map picker during profile setup. The selection is saved to your profile, retained in setup checkpoints, and used when creating accounts."
+        ),
+        item(
+          "Restore archived Goals",
+          "Archived Goals show Unarchive goal and can return to the active state. Archiving a funded Goal opens the funding-return review, and archive, unarchive, and failure results provide notification feedback."
+        ),
+        item(
           "Resume unfinished account setup",
-          "Account drafts survive refresh and can be reopened and edited before completion. Manual setup and CSV initialization share the confirmed account data while keeping the import extraction step recoverable."
+          "Account drafts survive refresh and can be reopened and edited before completion. Completion follows valid account fields, so changing artwork on a complete account does not make it a draft again. Switching or deleting an account preserves the remaining entries and their correct count. Manual setup and CSV initialization share the confirmed account data while keeping the import extraction step recoverable."
         ),
         item(
           "Undo supported deletions",
-          "Undo a deleted transaction using its server-issued deletion receipt. Archived chats and Automations also provide a short recovery window, keeping their authoritative state visible after reconnect."
+          "Undo a deleted transaction using its server-issued deletion receipt. Memory topics offer a ten-second Undo that restores the original content, sources, and unchanged incoming links without overwriting later edits. Archived chats and Automations also provide a short recovery window, keeping their authoritative state visible after reconnect."
         ),
         item(
           "A combined payment calendar",
@@ -5672,6 +5758,30 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
         ),
       ]),
       group('Changed', [
+        item(
+          "Start with a blank ledger",
+          "The first-run flow defaults to manual setup and skips the upload-or-blank selection page. Existing CSV initialization remains available through its import flow."
+        ),
+        item(
+          "A calmer account setup",
+          "Setup uses compact dark blue-black primary buttons, clearer spacing, and a quieter profile avatar with an Upload your own action. Provider logos appear above the key fields, and account cards animate when added, removed, or switched without their dashed selection outlines changing the layout."
+        ),
+        item(
+          "Preview category templates before choosing",
+          "Hover or focus a template to inspect its category tree before selecting it. The preview retains its vertical transition, while confirming the same template keeps the current tree in place rather than replaying its entrance."
+        ),
+        item(
+          "Clearer Goal proposals in Chat",
+          "Goal descriptions use the available card width, long titles truncate, and approval or rejection status appears inside the upper-right corner. Funding accounts use the shared card mention; an unlinked account shows a muted No account placeholder. Increased internal and surrounding spacing separates the content, while redundant status, schedule, and explanatory lines are removed."
+        ),
+        item(
+          "Shared card-payment controls",
+          "Card repayment uses the shared date picker with a latest allowed date, account mentions, and consistent amount and completion typography. Funding-account choices include a card thumbnail."
+        ),
+        item(
+          "Explicit diagnostic choices at first welcome",
+          "Product analytics and crash reports are selected initially in the privacy notice and can be switched off before continuing. Collection starts only after those choices are saved; previously saved preferences are retained."
+        ),
         item(
           "Background work follows your connection",
           "Memory organization and scheduled Automations pause while the account is offline. Reconnection resumes durable jobs and combines missed schedule occurrences without consuming a retry for the time spent disconnected."
@@ -5720,12 +5830,20 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
           "Issuer-owned minimum card payments",
           "Account creation, editing, and Chat proposals no longer save account-level automatic-payment or fixed minimum-payment preferences. Minimum due comes from confirmed issuer statements; an unknown minimum is not replaced with the full balance."
         ),
-        item(
-          "Private beta invitation schedule",
-          "Invitation pages include the eight-week beta calendar, interview dates, recipient-specific letters, and the latest public Apple Silicon download. Website deployment remains a separate operation."
-        ),
       ]),
       group('Fixed', [
+        item(
+          "Historical opening balances use their business date",
+          "Imported opening balances retain their business date and remain visible in historical account views even when the account was recorded later. Goal-owned funding accounts begin at creation, preserving their separate lifecycle."
+        ),
+        item(
+          "Distinguish cash, debt, and scheduled obligations",
+          "Ledger reads distinguish recorded balances, scheduled obligations, actual cash payments, and new credit-card debt. Installment results retain remaining principal, fees, and payment counts; incomplete coverage is identified rather than treated as zero or a complete total."
+        ),
+        item(
+          "Remove the desktop setup reset control",
+          "The test-only Reset onboarding action is removed from the desktop workspace, keeping data-clearing controls out of ordinary onboarding navigation."
+        ),
         item(
           "Table links no longer blank Chat",
           "Internal citation links are normalized before final publication. Historical unsupported links display their label safely, preserving the rest of the conversation and its valid evidence controls."
@@ -5789,6 +5907,12 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
         item(
           "Opt-in diagnostic delivery and retry",
           "When crash reporting is enabled, diagnostics retain the original exception chain, request and response context, input attachments, and desktop backend logs. Offline delivery can retry later; diagnostic content may include raw headers, bodies, and uploaded data."
+        ),
+      ]),
+      group('Security', [
+        item(
+          "Update the proxy-address dependency",
+          "The dependency tree uses the patched compatible proxy-addr release without changing the application request workflow."
         ),
       ]),
     ],
