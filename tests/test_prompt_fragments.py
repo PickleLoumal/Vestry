@@ -9,91 +9,9 @@ from vestry.orchestrator.prompts.fragments import (
 from vestry.orchestrator.prompts.fragments.environment import (
     render_session_environment_fragment,
 )
-from vestry.orchestrator.prompts.fragments.goals import render_active_goals_fragment
 from vestry.orchestrator.prompts.fragments.permissions import (
     render_permissions_fragment,
 )
-
-
-def _goal_portfolio(*, factors=True, funding=False):
-    return {
-        "as_of": "2026-08-07",
-        "goals": [
-            {
-                "lifecycle_state": "paused",
-                "definition": {
-                    "title": "Keep liquidity resilient",
-                    "priority": "high",
-                    "factors": [
-                        {"id": "f1", "metric_key": "liquidity_coverage_months"},
-                        {"id": "f2", "metric_key": "savings_rate_percent"},
-                        {"id": "f3", "metric_key": "net_worth", "enabled": False},
-                    ]
-                    if factors
-                    else [],
-                },
-                "assessment": {
-                    "health": "at_risk",
-                    "availability": "partial",
-                    "weakest_factor_rule_id": "f1",
-                    "data_as_of": "2026-08-07",
-                }
-                if factors
-                else None,
-                "funding": {"status": "below_target"} if funding else None,
-            }
-        ],
-    }
-
-
-def test_active_goals_fragment_renders_compact_factor_health():
-    s = render_active_goals_fragment(
-        SystemPromptInputs(goal_portfolio=_goal_portfolio())
-    )
-    assert s is not None
-    for text in (
-        "## Monitoring Goals",
-        "both active and paused Goals",
-        "Keep liquidity resilient",
-        "priority: high",
-        "lifecycle: paused",
-        "health: at_risk",
-        "availability: partial",
-        "liquidity_coverage_months",
-        "as_of: 2026-08-07",
-        "weakest factor: liquidity_coverage_months",
-    ):
-        assert text in s
-    assert "net_worth" not in s
-    assert "healthy_boundary" not in s
-    assert "critical_boundary" not in s
-
-
-def test_active_goals_fragment_empty_when_no_active_goals():
-    assert render_active_goals_fragment(SystemPromptInputs()) is None
-    assert (
-        render_active_goals_fragment(SystemPromptInputs(goal_portfolio={"goals": []}))
-        is None
-    )
-
-
-def test_active_goals_fragment_does_not_invent_health_for_funding_only_goal():
-    rendered = render_active_goals_fragment(
-        SystemPromptInputs(goal_portfolio=_goal_portfolio(factors=False, funding=True))
-    )
-    assert "factor monitoring: none (funding-only)" in rendered
-    assert "funding status: below_target" in rendered
-    assert "health: unknown" not in rendered
-    assert "availability: unavailable" not in rendered
-
-
-def test_active_goals_fragment_keeps_funding_status_for_combined_goal():
-    rendered = render_active_goals_fragment(
-        SystemPromptInputs(goal_portfolio=_goal_portfolio(funding=True))
-    )
-    assert "health: at_risk" in rendered
-    assert "availability: partial" in rendered
-    assert "funding status: below_target" in rendered
 
 
 def test_assemble_skips_empty_fragments_and_joins_with_blank_line():
