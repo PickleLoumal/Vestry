@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 import base64
 import hashlib
 import json
@@ -388,6 +387,7 @@ def _materialize_analysis_value(
         if result.get("currency") not in {None, currency}:
             raise ValueError("analysis currency and unit declare different currencies")
         result["currency"] = currency
+        result.setdefault("per_unit", None)
         result.pop("unit")
     elif unit == "currency" and result.get("currency"):
         result.pop("unit")
@@ -408,23 +408,12 @@ def _materialize_analysis_value(
             # Bind authored identifiers before parsing arithmetic. An input such
             # as 'raise' is a source name, not a Python control-flow keyword.
             variables = expression_variables(expression)
-            literal = None
-            if not variables:
-                try:
-                    literal = ast.parse(expression, mode="eval").body
-                except SyntaxError as exc:
-                    raise ValueError("invalid expression syntax") from exc
-                if isinstance(literal, ast.UnaryOp) and isinstance(
-                    literal.op, (ast.UAdd, ast.USub)
-                ):
-                    literal = literal.operand
             if (
-                isinstance(literal, ast.Constant)
-                and type(literal.value) in {int, float}
+                not variables
                 and not raw_derivation.get("inputs")
                 and result.get("kind", "derived") in {"derived", "simulation"}
             ):
-                # Naming a numeric literal does not turn it into source-backed
+                # Constant arithmetic does not turn assumptions into source-backed
                 # arithmetic. Reuse the existing parameter representation;
                 # dependent results already preserve its simulation identity.
                 value, _, _ = evaluate_decimal_expression(expression, ())
@@ -440,7 +429,8 @@ def _materialize_analysis_value(
                 raise ValueError(
                     "The expression contains only numbers and no source references. "
                     "Use the returned vN references for actual source amounts. "
-                    "An assumed parameter uses kind=simulation and value; marking "
+                    "An assumed parameter uses kind=simulation and a literal "
+                    "expression; marking "
                     "copied ledger amounts as simulation does not bind those sources."
                 )
             scalar_paths = {
@@ -534,37 +524,28 @@ def _materialize_analysis_value(
         output_currency=result.get("currency"),
         output_per_unit=result.get("per_unit"),
     )
-    try:
-        signature = infer_formula_quantity_signature(
-            derivation.expression,
-            signatures,
-            simulation_literals=result.get("kind") == "simulation",
-            output_per_unit=result.get("per_unit"),
-            output_signature=(
-                declared_quantity_signature(
-                    unit=result.get("unit") or "currency",
-                    currency=result.get("currency"),
-                    per_unit=result.get("per_unit"),
-                )
-                # Currency names the numerator, not a missing time denominator.
-                # Omitted cadence inherits the formula. Only an explicit cadence
-                # (including null for a total) can type a standalone time factor.
-                if result.get("unit")
-                or (result.get("currency") and "per_unit" in result)
-                else None
-            ),
-        )
-    except ValueError as exc:
-        identities = [
-            {"input": ref.name, **quantity_signature_payload(signature)}
-            for ref, signature in zip(derivation.inputs, signatures, strict=True)
-        ]
-        raise ValueError(
-            f"{exc}; source operand identities: {json.dumps(identities)}"
-        ) from exc
+    signature = infer_formula_quantity_signature(
+        derivation.expression,
+        signatures,
+        simulation_literals=result.get("kind") == "simulation",
+        output_per_unit=result.get("per_unit"),
+        output_signature=(
+            declared_quantity_signature(
+                unit=result.get("unit") or "currency",
+                currency=result.get("currency"),
+                per_unit=result.get("per_unit"),
+            )
+            # Currency names the numerator, not a missing time denominator.
+            # Omitted cadence inherits the formula. Only an explicit cadence
+            # (including null for a total) can type a standalone time factor.
+            if result.get("unit") or (result.get("currency") and "per_unit" in result)
+            else None
+        ),
+    )
     expected = declared_quantity_signature(
         unit=result.get("unit") or ("currency" if result.get("currency") else "scalar"),
-        currency=result.get("currency"), per_unit=result.get("per_unit"),
+        currency=result.get("currency"),
+        per_unit=result.get("per_unit"),
     )
     actual = quantity_signature_payload(signature)
     declared = {
@@ -572,11 +553,20 @@ def _materialize_analysis_value(
         **({"currency": expected[2]} if result.get("currency") else {}),
         **({"per_unit": expected[3]} if "per_unit" in result else {}),
     }
+    # Scalar/1 names the same unscaled unit as a dimensionless ratio.
+    # Keep the inferred ratio identity; percentages and time units remain distinct.
+    if declared.get("unit") == "1" and signature[:4] == ("ratio", "ratio", None, None):
+        declared["unit"] = "ratio"
     if any(actual[field] != identity for field, identity in declared.items()):
         raise ValueError(
             "Declared output identity conflicts with source arithmetic: "
-            + json.dumps({"declared": declared, "inferred": actual,
-                "operands": [quantity_signature_payload(s) for s in signatures]})
+            + json.dumps(
+                {
+                    "declared": declared,
+                    "inferred": actual,
+                    "operands": [quantity_signature_payload(s) for s in signatures],
+                }
+            )
             + ". Raw text without a unit or cadence is untyped. Bind source-derived "
             "amounts/rates with their interpreted currency and cadence in the same "
             "batch before dividing them; cash / monthly expense has month units, "
@@ -616,6 +606,8 @@ def materialize_analysis_values(
         if not re.fullmatch(ANALYSIS_VARIABLE_PATTERN, value["key"]):
             raise ValueError("analysis value keys must be expression identifiers")
         if value["key"] in indices:
+            if values[indices[value["key"]]] == value:
+                continue
             raise ValueError("analysis value keys must be unique")
         indices[value["key"]] = index
     active: set[str] = set()
@@ -675,6 +667,14 @@ def materialize_analysis_values(
                         else "current_run_derivation"
                     ),
                     "analysis_value_kind": value.kind,
+                    **(
+                        {"source_text_locator": inputs[0]["source_text_locator"]}
+                        if value.derivation is not None
+                        and value.derivation.expression.strip() == "x0"
+                        and len(inputs) == 1
+                        and inputs[0].get("source_text_locator")
+                        else {}
+                    ),
                     **(
                         {"is_partial": True}
                         if any(

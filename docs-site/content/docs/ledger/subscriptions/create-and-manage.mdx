@@ -41,18 +41,9 @@ Do not move the anchor merely to hide an overdue occurrence. First determine whe
 
 ### Choose the schedule rule
 
-The saved schedule is typed rather than reduced to one generic anchor:
+Use **Subscription date** as the single date anchor, with weekly, monthly, quarterly, or yearly frequency. There are no separate weekday, quarter-month, year-month, or end-of-month inputs in this form.
 
-- **Weekly** keeps the selected weekday;
-- **Monthly** derives its day from the effective date;
-- **Quarterly** combines the selected month within the quarter with the effective-date day;
-- **Yearly** combines the selected month of year with the effective-date day.
-
-The current form uses **Effective from** to establish the day anchor instead of a separate day-of-month picker. Check the projected occurrence dates when editing an older subscription; the current input contract no longer has separate day-of-month or end-of-month fields.
-
-Each rule has an effective date and uses the profile timezone. A day-31 rule uses the last valid day in a shorter month without permanently changing its intent. A February 29 yearly rule remains yearly across non-leap years rather than drifting to a different permanent anniversary.
-
-Vestry materializes dated occurrences from the applicable schedule revision. Each occurrence retains the subscription, revision, due date, amount, currency, and a **Posted**, **Overdue**, **Due**, or **Upcoming** state. The calendar, selected-day detail, subscription card, Overview obligations, global search, payment planning, ledger reads, proposals, and auto-post use these canonical occurrence identities instead of calculating separate timelines.
+Short months use the last valid day without permanently changing the original day intent. Schedule revisions preserve dated occurrences and their identity across calendar, obligations, proposals, and auto-post. Profile timezone governs the schedule.
 
 ## Select the charged account
 
@@ -62,13 +53,11 @@ The subscription billing currency and account currency can differ. When auto-pos
 
 ## Assign category and tags
 
-Choose an expense category and the tags that should accompany future auto-posted charges.
-
-The resulting transaction inherits this classification. Category and tags therefore affect downstream spending analysis and can affect budget reporting. Update the subscription definition before the next occurrence if its classification has changed.
+Choose an optional expense category or **No category**. The current form has no tags input. Historical transaction tags remain transaction metadata and can affect reporting, but should not be described as a subscription creation field.
 
 ## Choose posting behavior
 
-Enable **Auto-post** when due occurrences should become ledger transactions automatically.
+The new-subscription form enables **Automatic posting** by default. Check it before saving: eligible unpaid due occurrences can post after creation. Turn it off when you only want schedule tracking.
 
 Leave it disabled when you only want Vestry to track the schedule and you intend to record charges through another supported workflow.
 
@@ -87,18 +76,18 @@ After saving, confirm:
 - frequency, effective date, and projected occurrence dates;
 - next charge;
 - charged account;
-- category and tags;
+- category;
 - active and auto-post states.
 
 ## Edit a subscription
 
-Open the subscription and select **Edit**. You can change its identity, source link, amount, currency, frequency, billing anchor, account, category, tags, and posting behavior.
+Select a subscription row or calendar occurrence to open its edit form. A separate subscription detail route can be reached from supported detail links; the main row does not open charge history. You can change its identity, source link, amount, currency, frequency, billing anchor, account, category and posting behavior.
 
 Changing the name or source link can refresh the displayed brand identity. Changing amount, cadence, anchor, or account affects future schedule interpretation and future auto-posted charges. Historical ledger transactions remain unchanged.
 
 Vestry records schedule changes as revisions rather than reinterpreting one timeless rule. Each save uses the version you opened. If another edit, pause, resume, proposal, or posting operation changed the subscription first, Vestry rejects the stale write so you can refresh and review the newer schedule.
 
-An effective-dated schedule change closes the earlier revision for future projection without rewriting occurrences or transactions that belong to the earlier rule. Ordinary metadata edits—such as name, source URL, category, or account—and lifecycle actions—schedule change, pause, or resume—remain separate requests so the resulting change is inspectable.
+An effective-dated schedule change closes the earlier revision for future projection without rewriting occurrences or transactions that belong to the earlier rule. A form submission can include metadata, schedule changes, and active-state changes together. Pause/Resume also submits the current unsaved form values, so review the whole draft before choosing either action. Version checks still protect the combined update.
 
 When Vestry Intelligence prepares a subscription change, the permission card distinguishes metadata from cadence changes and shows the typed schedule and canonical next due date. The later proposal carries the source version and business date you reviewed. Approval rechecks that version; it does not silently overwrite a newer edit.
 
@@ -129,3 +118,9 @@ Deletion removes the subscription plan but does not remove its historical transa
 - [Understand billing schedules and auto-post](/docs/ledger/subscriptions/billing-and-auto-post)
 - [Review charges and cost analysis](/docs/ledger/subscriptions/charges-and-cost-analysis)
 - [Prepare changes with Vestry Intelligence](/docs/ledger/subscriptions/vestry-intelligence)
+
+## Resume-date behavior
+
+Resuming without an explicit schedule change uses the resume business date as the new subscription-date anchor. Earlier unposted occurrences, including overdue dates before the pause, do not automatically catch up under that resumed projection. Existing posted transactions and bindings remain.
+
+To use another anchor, explicitly edit the schedule before submitting and inspect its projected dates. Pausing in Vestry does not cancel provider billing.

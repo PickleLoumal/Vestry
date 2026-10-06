@@ -29,6 +29,7 @@ import {
 } from '@/components/transactions/review-detail'
 import type { TransactionResponse, TransactionType } from '@/components/transactions/types'
 import { isBalanceReconciliationTransaction } from '@/components/transactions/types'
+import { Button } from '@/components/ui/Button'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import {
   VestrySelectionMenuContent,
@@ -567,30 +568,6 @@ export function AccountTransactionDetailSidebar({
             (readOnly ? 'Balance reconciliation' : 'Untitled transaction')}
         </h2>
       }
-      headerEnd={
-        readOnly || transaction.subscription_id ? (
-          <button
-            type="button"
-            aria-label="Delete transaction"
-            title="Delete transaction"
-            disabled={pending}
-            className="inline-flex size-6 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-40"
-            onClick={async () => {
-              if (!confirm('Delete this transaction?')) return
-              try {
-                await deleteTransaction.mutateAsync(transaction.id)
-                toast.success('Transaction deleted.')
-              } catch (error) {
-                toast.error(
-                  error instanceof Error ? error.message : 'Could not delete transaction.'
-                )
-              }
-            }}
-          >
-            <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={1.7} aria-hidden />
-          </button>
-        ) : null
-      }
     >
       <ReviewDetailSection id="account-tx-properties-title" title="Properties">
         <dl className="space-y-0.5">
@@ -797,6 +774,29 @@ export function AccountTransactionDetailSidebar({
           )}
         </ReviewDetailSection>
       ) : null}
+      <div className="mt-8">
+        <Button
+          type="button"
+          variant="destructive"
+          size="sm"
+          className="rounded-full"
+          disabled={pending}
+          aria-busy={deleteTransaction.isPending}
+          onClick={async () => {
+            if (!confirm('Delete this transaction?')) return
+            try {
+              await deleteTransaction.mutateAsync(transaction)
+            } catch (error) {
+              toast.error(
+                error instanceof Error ? error.message : 'Could not delete transaction.'
+              )
+            }
+          }}
+        >
+          <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={1.7} aria-hidden />
+          Delete transaction
+        </Button>
+      </div>
     </TransactionReviewDetailShell>
   )
 }

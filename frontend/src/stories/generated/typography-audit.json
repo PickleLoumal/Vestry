@@ -4105,7 +4105,7 @@
     "signature": "font-weight: 400",
     "kind": "css",
     "scope": "Core application",
-    "count": 12,
+    "count": 11,
     "sources": [
       {
         "source": "src/components/accounts/credit-card-payment.css",
@@ -4123,12 +4123,6 @@
         "source": "src/components/ui/holdings-table.css",
         "lines": [
           62
-        ]
-      },
-      {
-        "source": "src/features/onboarding/onboarding-age-range.css",
-        "lines": [
-          25
         ]
       },
       {

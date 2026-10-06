@@ -38,13 +38,13 @@ The page prefers direct market conversion and can use an HKD conversion path whe
 
 - a complete set produces a complete total;
 - a partially converted set displays the converted amount with `+`;
-- a set with no usable conversions displays **FX pending**.
+- a set with no usable conversions displays **—**.
 
 Open the individual subscription when the total is partial. Its periodic amount remains visible in the original billing currency.
 
 ## Matched charge history
 
-Vestry relates ledger transactions to subscriptions using explicit subscription identity where available. Older subscription-charge entries can fall back to account, entry type, and name matching.
+Charge history uses explicit subscription identity. There is no name/account fallback for older unrelated transactions; missing identity requires separate ledger inspection.
 
 The matched history supports:
 
@@ -121,3 +121,9 @@ Two records are considered candidates only when they share:
 The result is a review prompt, not a deletion decision. Family plans, separate accounts, multiple service tiers, and intentionally duplicated memberships can satisfy similar patterns.
 
 Continue to [Subscriptions with Vestry Intelligence](/docs/ledger/subscriptions/vestry-intelligence) for analysis and approval-gated changes.
+
+## Missing history and comparable amounts
+
+The history read can display **No recent charges** after a failed request, so that message alone does not prove nothing was paid. Reopen the detail and inspect Transactions before drawing a conclusion.
+
+A comparable paid amount should come from the transaction's original, settled, or transaction money in subscription currency. When none is available, the current calculation can substitute the expected subscription price. Treat that total or drift as unsupported until checked against the actual charge; an expected price is not actual payment evidence.

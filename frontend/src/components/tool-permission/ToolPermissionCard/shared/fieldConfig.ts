@@ -16,11 +16,10 @@ export const TRANSACTION_FIELDS: readonly ProposalFieldConfig[] = [
 ]
 
 export const INSTALLMENT_DISPLAY_FIELDS: readonly ProposalFieldConfig[] = [
+  { key: 'frequency', label: 'Frequency', kind: 'text' },
   { key: 'installments_total', label: 'Installments', kind: 'number' },
   { key: 'installments_paid', label: 'Already Paid', kind: 'number' },
   { key: 'start_date', label: 'Start Date', kind: 'date' },
-  { key: 'origin', label: 'Origin', kind: 'text' },
-  { key: 'start_date', label: 'First Due Date', kind: 'date' },
   { key: 'first_payment_date', label: 'First Payment Date', kind: 'date' },
   { key: 'next_due_date', label: 'Next Due Date', kind: 'date' },
   { key: 'account_id', label: 'Account', kind: 'text' },

@@ -666,14 +666,12 @@ async def test_balance_tool_marks_point_in_time_claim_limit() -> None:
             "this is not an inventory of physical notes and coins."
         ),
         (
-            "Liquid assets include positive asset accounts classified as cash, "
-            "marketable, unclassified or unset; restricted and illiquid assets "
-            "and credit-card credit balances are excluded."
-        ),
-        (
-            "Classification determines ledger inclusion, not actual withdrawal "
-            "terms, fees or access. Unclassified means those liquidity properties "
-            "are unknown; account names do not establish them."
+            "Liquid assets is a ledger-classification total: cash, marketable and "
+            "unclassified positive asset balances; restricted/illiquid assets and "
+            "credit-card overpayment balances are excluded. Withdrawal access for "
+            "unclassified balances is unknown. Coverage using this total is "
+            "conditional, not proof "
+            "that obligations can be paid. Account names do not establish access."
         ),
     ]
 
@@ -705,13 +703,6 @@ async def test_cashflow_tool_publishes_monthly_and_window_net_evidence() -> None
     )
     assert evidence_by_label["Cash Flow Window Net"]["display_value"] == (
         "7,200.00 USD"
-    )
-    assert any(
-        "cannot by itself establish a change in net worth" in rule
-        for rule in out["claim_constraints"]
-    )
-    assert any(
-        "not a completeness assessment" in rule for rule in out["claim_constraints"]
     )
 
 

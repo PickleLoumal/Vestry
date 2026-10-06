@@ -12,14 +12,26 @@ from functools import partial
 from typing import Any, Literal, Protocol
 from uuid import UUID
 
+from pydantic import BaseModel
+
 from vestry.attribution.authoring import EvidenceAuthoringResolver
 from vestry.attribution.compiler import AnswerAttributor, AttributionContractError
 from vestry.attribution.contracts import (
     AttributedAnswer,
     AttributionIssue,
     AttributionRunSnapshot,
-    EvidenceDraft,
+    LinkInline,
+    TerminalCitationInline,
+    TextInline,
+    _block_inline_containers,
+    _walk_blocks,
 )
+from vestry.attribution.quantity_parser import (
+    normalize_visible_unit,
+    parse_visible_quantities,
+    source_entity_names,
+)
+from vestry.attribution.references import ModelEvidenceReferenceIndex
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_snapshot import (
     TOOL_RESULT_PROOF_ATTEMPT_TIMEOUT_SECONDS,
@@ -31,8 +43,8 @@ from vestry.attribution.source_snapshot import (
 )
 from vestry.attribution.tool_evidence import (
     MaterializedToolEvidence,
-    tool_result_payload_hash,
 )
+from vestry.attribution.validation import validate_attribution
 from vestry.automation.memory_store import AutomationMemoryStore
 from vestry.automation.publication import (
     AUTOMATION_PUBLICATION_SYSTEM_PROMPT,
@@ -45,6 +57,7 @@ from vestry.ledger.repositories.ledger import (
     LedgerRepository,
 )
 from vestry.logging import get_logger
+from vestry.memories.citations import split_citation
 from vestry.orchestrator.mission_tool_names import (
     FINANCIAL_MISSION_MANAGE_TOOL_NAME,
     FINANCIAL_MISSION_QUERY_TOOL_NAME,
@@ -60,7 +73,6 @@ from vestry.orchestrator.tool_display import (
     build_tool_permission_resolved_display,
     build_tool_result_display,
 )
-from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
 from vestry.orchestrator.tool_invocation import reconcile_discovery_grants
 from vestry.orchestrator.tool_outcome import ToolOutcome
 from vestry.orchestrator.tool_policy import (
@@ -74,7 +86,6 @@ from vestry.orchestrator.tool_pool import (
     ToolPoolRequest,
     ToolRegistry,
     compile_tool_execution_snapshot,
-    is_tool_admitted,
     tool_pool_request_from_payload,
     tool_pool_request_payload,
 )
@@ -196,7 +207,6 @@ from vestry.runtime.loop.models import (
     thaw_json_object,
 )
 from vestry.runtime.loop.source_evidence import (
-    CurrentTurnEvidenceSource,
     current_turn_evidence_sources,
     persist_and_ingest_current_turn_evidence,
 )
@@ -214,6 +224,7 @@ from vestry.runtime.skills.registry import get_skill_registry
 from vestry.runtime.skills.visibility import visible_skill_manifests
 from vestry.runtime.transcript_items import (
     ContextCheckpointCapsule,
+    _blocks_markdown,
     contextual_user_message,
     provider_input_from_response_items,
     provider_message_content_from_chat_input,
@@ -1824,7 +1835,6 @@ class _AdmittedTurn:
     transcript_store: CompactionTranscriptStore | None
     reporting_context: LedgerReportingContext | None
     admitted_tool_names: tuple[str, ...]
-    goal_source: CurrentTurnEvidenceSource | None
     developer_context: tuple[dict[str, Any], ...] = ()
 
 
@@ -2557,7 +2567,6 @@ class AgentTurnExecutor:
     @dataclass(frozen=True, slots=True)
     class _PreparedDependencies:
         bookkeeping_schema: list[str] | None
-        goal_source: CurrentTurnEvidenceSource | None
         transcript_store: CompactionTranscriptStore | None
         reporting_context: LedgerReportingContext | None
 
@@ -2573,32 +2582,6 @@ class AgentTurnExecutor:
             if self._bookkeeping_schema_provider is None:
                 return None
             return await self._bookkeeping_schema_provider()
-
-        async def _goals() -> CurrentTurnEvidenceSource | None:
-            tool_name = "goal_portfolio_read"
-            definition = self._tool_registry.get_tool_def(tool_name)
-            handler = self._tool_registry.get_handler(tool_name)
-            if (
-                definition is None
-                or handler is None
-                or not is_tool_admitted(definition, self._tool_registry.request)
-            ):
-                return None
-            arguments = {"lifecycle_states": ["active", "paused"]}
-            payload = attach_tool_evidence(
-                tool_name, await handler(arguments), definition.evidence
-            )
-            revision = tool_result_payload_hash(tool_name=tool_name, payload=payload)
-            return CurrentTurnEvidenceSource(
-                call_id=f"prefetch:goals:{revision}",
-                tool_name=tool_name,
-                arguments=arguments,
-                payload=payload,
-                drafts=tuple(
-                    EvidenceDraft.model_validate_json(json.dumps(row))
-                    for row in payload["evidence"]
-                ),
-            )
 
         async def _transcript() -> CompactionTranscriptStore | None:
             return await _build_transcript_store(
@@ -2618,18 +2601,15 @@ class AgentTurnExecutor:
 
         (
             schema,
-            goals,
             transcript,
             reporting_context,
         ) = await asyncio.gather(
             _bookkeeping_schema(),
-            _goals(),
             _transcript(),
             _reporting_context(),
         )
         return self._PreparedDependencies(
             bookkeeping_schema=schema,
-            goal_source=goals,
             transcript_store=transcript,
             reporting_context=reporting_context,
         )
@@ -2684,7 +2664,6 @@ class AgentTurnExecutor:
                 transcript_store=None,
                 reporting_context=None,
                 admitted_tool_names=(),
-                goal_source=None,
                 developer_context=developer_context,
             )
 
@@ -2758,9 +2737,6 @@ class AgentTurnExecutor:
             context,
             account_schema=dependencies.bookkeeping_schema,
             recommended_skill_ids=list(recommended_skill_ids),
-            goal_portfolio=(
-                dependencies.goal_source.payload if dependencies.goal_source else None
-            ),
             tool_registry=tool_registry,
         )
         return _AdmittedTurn(
@@ -2773,7 +2749,6 @@ class AgentTurnExecutor:
             transcript_store=dependencies.transcript_store,
             reporting_context=dependencies.reporting_context,
             admitted_tool_names=admitted_tool_names,
-            goal_source=dependencies.goal_source,
             developer_context=developer_context,
         )
 
@@ -2813,14 +2788,8 @@ class AgentTurnExecutor:
             source_snapshots=source_snapshots,
         )
         initial_snapshot = attribution_run.freeze()
-        goal_source = admitted.goal_source
-        goal_evidence = {
-            item.evidence_id: item
-            for item in initial_snapshot.evidence
-            if goal_source is not None and item.origin_call_id == goal_source.call_id
-        }
         initial_evidence_ids = (
-            frozenset(goal_evidence)
+            frozenset()
             if admitted.resume.is_resume
             else select_initial_evidence_ids(
                 initial_snapshot,
@@ -2848,37 +2817,10 @@ class AgentTurnExecutor:
         )
         projection = project_evidence_catalog(
             initial_snapshot,
-            evidence_ids=initial_evidence_ids - goal_evidence.keys(),
+            evidence_ids=initial_evidence_ids,
         )
         initial_catalog = projection.text
         visible_evidence_ids = projection.evidence_ids
-        if goal_source is not None:
-            references = EvidenceAuthoringResolver.from_snapshot(initial_snapshot)
-            # Use the same typed model view as an explicit Goal tool call. The
-            # generic catalog alone loses partial-period and factor semantics.
-            goal_output = project_tool_model_output(
-                {
-                    **goal_source.payload,
-                    "evidence": [
-                        MaterializedToolEvidence(
-                            model_ref=references.reference_for_evidence_id(
-                                handle.evidence_id
-                            ),
-                            handle=handle,
-                            item=goal_evidence[handle.evidence_id],
-                        ).model_dump(mode="json")
-                        for handle in initial_snapshot.handles
-                        if handle.evidence_id in goal_evidence
-                    ],
-                },
-                admitted.tool_registry.get_tool_def(goal_source.tool_name),
-            )
-            initial_catalog += "\n\n## Current Goal portfolio\n" + json.dumps(
-                goal_output, ensure_ascii=False, separators=(",", ":")
-            )
-            visible_evidence_ids |= evidence_ids_referenced_by_provider_input(
-                initial_snapshot, [goal_output]
-            )
         contract_snapshot = contract_snapshot or IntentContractSnapshot.create(
             system_prompt=system_prompt,
             active_user_request=context.request.query,
@@ -2963,7 +2905,6 @@ class AgentTurnExecutor:
                 if admitted.is_direct or admitted.resume.is_resume
                 else admitted.turn_context.automation_trigger_evidence()
             ),
-            goal_source=admitted.goal_source,
         )
         if not current_sources:
             return
@@ -3335,8 +3276,7 @@ class AgentTurnExecutor:
                 ),
                 parallel_tool_calls=self._parallel_tool_calls,
                 pending_input_source=context.pending_input_source,
-                answer_authoring_feedback=partial(
-                    _answer_authoring_feedback,
+                answer_evidence_bindings=AnswerEvidenceBindings(
                     snapshot_provider=attribution_run.freeze,
                     internal_tool_names=tuple(
                         tool.name for tool in tool_registry.tool_defs
@@ -3963,7 +3903,6 @@ class AgentTurnExecutor:
         *,
         account_schema: list[str] | None = None,
         recommended_skill_ids: list[str] | None = None,
-        goal_portfolio: Mapping[str, Any] | None = None,
         tool_registry: ToolExecutionSnapshot | None = None,
     ) -> str:
         turn_context = TurnContextSnapshot.from_turn_request(context.request)
@@ -3980,7 +3919,6 @@ class AgentTurnExecutor:
                 turn_context,
             ),
             environment=_derive_session_environment(turn_context),
-            goal_portfolio=goal_portfolio,
         )
         automation_sections = await _automation_prompt_sections(
             execution_snapshot=execution_snapshot, turn_context=turn_context
@@ -4098,86 +4036,208 @@ def _dedupe_attribution_issues(
     )
 
 
-def _answer_authoring_feedback(
-    draft: str,
-    *,
-    snapshot_provider: Callable[[], AttributionRunSnapshot],
-    internal_tool_names: Iterable[str] = (),
-) -> str | None:
-    """Return existing compiler diagnostics to their author before publication."""
-    from vestry.attribution.validation import validate_attribution
+class AnswerEvidenceBindings:
+    """Bind existing answer nodes once; the model cannot replace answer text."""
 
-    try:
-        snapshot = snapshot_provider()
-        answer, authoring_issues = _compile_answer_for_delivery(
-            draft=draft,
+    def __init__(
+        self,
+        *,
+        snapshot_provider: Callable[[], AttributionRunSnapshot],
+        internal_tool_names: Iterable[str] = (),
+    ) -> None:
+        self.snapshot_provider = snapshot_provider
+        self.internal_tool_names = internal_tool_names
+
+    def _prepare(self, draft: str):
+        snapshot = self.snapshot_provider()
+        answer, authoring = _compile_answer_for_delivery(
+            draft=split_citation(draft)[0],
             snapshot=snapshot,
             visibility="user",
-            internal_tool_names=internal_tool_names,
+            internal_tool_names=self.internal_tool_names,
         )
         report = validate_attribution(
             document=answer.document, attribution=answer.attribution
         )
-    except Exception:
-        # An unavailable compiler must not discard a nonblank draft. The final
-        # verifier records its failure under the existing publication contract.
-        logger.exception("answer_authoring_diagnostics_unavailable")
-        return None
-    claims = {claim.claim_id: claim.claim_text for claim in answer.attribution.claims}
-    from vestry.attribution.references import (
-        ModelEvidenceReferenceIndex,
-        model_evidence_cell,
-    )
-
-    references = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
-    evidence_by_id = {item.evidence_id: item for item in snapshot.evidence}
-    all_issues = (*report.issues, *authoring_issues)
-    defects = []
-    seen = set()
-    for issue in all_issues:
-        if (
-            issue.code not in _CLAIM_LOCAL_VALIDATION_CODES
-            or issue.code == "SEMANTIC_CHECK_PENDING"
-        ):
-            continue
-        identity = (issue.code, issue.message, issue.claim_id, issue.evidence_id)
-        if identity in seen:
-            continue
-        seen.add(identity)
-        defect = {
-            "code": issue.code,
-            "message": issue.message,
-            "claim": claims.get(issue.claim_id, ""),
+        issues = (*report.issues, *authoring)
+        bare = {i.claim_id for i in issues if i.code == "BARE_QUANTITY"}
+        uncited = {i.claim_id for i in issues if i.code == "UNCITED_VERIFIABLE_CLAIM"}
+        claims = {c.claim_id: c for c in answer.attribution.claims}
+        names = source_entity_names(snapshot.evidence)
+        containers = {
+            cid: nodes
+            for b in _walk_blocks(answer.document.blocks)
+            for cid, nodes in _block_inline_containers(b)
         }
-        if (
-            issue.evidence_id
-            and (item := evidence_by_id.get(issue.evidence_id)) is not None
-        ):
-            reference = references.reference_for_evidence_id(item.evidence_id)
-            if reference:
-                defect["selected_source"] = {
-                    "label": item.label,
-                    **model_evidence_cell(reference, item.model_dump(mode="json")),
+        targets = {}
+        spans = {}
+        for span in answer.attribution.answer_spans:
+            nodes = containers[span.start.container_id]
+            indexes = {n.node_id: i for i, n in enumerate(nodes)}
+            owned = nodes[indexes[span.start.leaf_id] : indexes[span.end.leaf_id] + 1]
+            numeric = False
+            for node in owned:
+                if not isinstance(node, TextInline) or span.claim_id not in bare:
+                    continue
+                qs = parse_visible_quantities(
+                    node.text, entity_names=names, in_code="code" in node.marks
+                )
+                qs = tuple(
+                    replace(
+                        q,
+                        surface=q.surface[: -len(q.unit)].rstrip(),
+                        end=q.start + len(q.surface[: -len(q.unit)].rstrip()),
+                    )
+                    if normalize_visible_unit(q.unit) == "count"
+                    else q
+                    for q in qs
+                )
+                if not qs:
+                    continue
+                targets[node.node_id] = {
+                    "claim": claims[span.claim_id].claim_text,
+                    "quantities": [q.surface for q in qs],
                 }
-        defects.append(defect)
-    if not defects:
-        return None
-    return (
-        "Correct these localized attribution defects in the draft. Preserve all "
-        "unaffected analysis and supported conclusions; do not start the task over "
-        "or repeat completed reads. Use the existing value_marker for every "
-        "occurrence of a source quantity, including user inputs and repeated prose. "
-        "Select by metric, entity, period and scenario, never by equal numbers. "
-        "If a missing derived quantity is needed, compute it with analysis_exec "
-        "and bind its actual inputs. Explain general mathematical relationships "
-        "in words when no numerical result is needed. Do not invent evidence or "
-        "merely hide the defect. A source unit cannot be changed by copying a "
-        "different label. If the selected source lacks the needed unit, bind "
-        "the source amounts "
-        "with their explicit currency/cadence and recompute the quantity; do not "
-        "repeat an unchanged formula. Return the complete corrected answer.\n"
-        + json.dumps(defects, ensure_ascii=False)
-    )
+                spans[node.node_id] = qs
+                numeric = True
+            if span.claim_id in uncited and not numeric:
+                targets[span.claim_id] = {"claim": claims[span.claim_id].claim_text}
+        return answer, targets, spans
+
+    def request(self, draft: str) -> str | None:
+        try:
+            _, targets, _ = self._prepare(draft)
+        except AttributionContractError:
+            logger.exception("answer_binding_diagnostics_unavailable")
+            return None
+        if not targets:
+            return None
+        return (
+            "Bind missing evidence in the existing answer. Return only a JSON object "
+            "mapping node IDs to arrays of vN references. "
+            'Example: {"node-id": ["v12", null, "v9"]}. No nested objects. '
+            "For quantities, give one reference per quantity in order; use null "
+            "if no existing evidence supports that quantity and its meaning. "
+            "For other claims, give supporting references, "
+            "or an empty list if unsupported. "
+            "Select by metric, entity, time window and scenario. "
+            "Do not generate or rewrite answer text.\n"
+            + json.dumps(targets, ensure_ascii=False)
+        )
+
+    def apply(self, draft: str, response: str) -> str:
+        snapshot = self.snapshot_provider()
+        answer, targets, spans = self._prepare(draft)
+        refs = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
+        response = response.strip()
+        if response.startswith("```json\n") and response.endswith("```"):
+            response = response[8:-3]
+        try:
+            selected = json.loads(response)
+        except ValueError:
+            logger.warning("answer_binding_invalid_json")
+            return draft
+        if not isinstance(selected, dict):
+            return draft
+        replacements = {}
+        citations = {}
+        end_refs = {}
+        by_claim = {s.claim_id: s for s in answer.attribution.answer_spans}
+        for key, values in selected.items():
+            if key not in targets or not isinstance(values, list):
+                continue
+            values = [
+                v if isinstance(v, str) and v in refs.evidence_by_reference else None
+                for v in values
+            ]
+            if key in spans:
+                if len(values) != len(spans[key]) or not any(values):
+                    continue
+                replacements[key] = values
+            elif any(values):
+                end_refs[by_claim[key].end.leaf_id] = key
+                citations[key] = tuple(v for v in values if v is not None)
+
+        if not replacements and not citations:
+            return draft
+
+        def transform(obj):
+            if isinstance(obj, tuple):
+                result = []
+                for x in obj:
+                    if isinstance(x, TextInline) and x.node_id in replacements:
+                        cursor = 0
+                        for i, (q, ref) in enumerate(
+                            zip(spans[x.node_id], replacements[x.node_id], strict=True)
+                        ):
+                            if not ref:
+                                continue
+                            if q.start > cursor:
+                                result.append(
+                                    x.model_copy(
+                                        update={
+                                            "node_id": x.node_id + f":text{i}",
+                                            "text": x.text[cursor : q.start],
+                                        }
+                                    )
+                                )
+                            result.append(
+                                LinkInline(
+                                    node_id=x.node_id + f":value{i}",
+                                    href="value:" + ref,
+                                    text=q.surface,
+                                    marks=x.marks,
+                                )
+                            )
+                            cursor = q.end
+                        if cursor < len(x.text):
+                            result.append(
+                                x.model_copy(update={"text": x.text[cursor:]})
+                            )
+                    else:
+                        result.append(transform(x))
+                    if getattr(x, "node_id", None) in end_refs:
+                        key = end_refs[x.node_id]
+                        result.append(
+                            TerminalCitationInline(
+                                node_id=key + ":citation", citation_group_id=key
+                            )
+                        )
+                return tuple(result)
+            if isinstance(obj, BaseModel):
+                return obj.model_copy(
+                    update={
+                        k: transform(v)
+                        for k, v in obj.__dict__.items()
+                        if isinstance(v, (tuple, BaseModel))
+                    }
+                )
+            return obj
+
+        edges = {e.edge_id: e for e in answer.attribution.edges}
+        reference_map = {
+            e.evidence_id: refs.reference_for_evidence_id(e.evidence_id)
+            for e in snapshot.evidence
+        }
+        for group in answer.attribution.citation_groups:
+            citations[group.citation_group_id] = tuple(
+                dict.fromkeys(
+                    reference_map[b.evidence_id]
+                    for eid in group.edge_ids
+                    for b in edges[eid].bindings
+                    if reference_map.get(b.evidence_id)
+                )
+            )
+        body = _blocks_markdown(
+            transform(answer.document.blocks),
+            {e.evidence_id: e.display_value for e in snapshot.evidence},
+            evidence_references=reference_map,
+            citation_references=citations,
+            structured_refs=True,
+        )
+        original_body = split_citation(draft)[0]
+        suffix = draft[len(original_body) :] if draft.startswith(original_body) else ""
+        return body + suffix
 
 
 def _verify_compiled_answer(

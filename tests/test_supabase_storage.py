@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import httpx
@@ -40,9 +41,45 @@ async def test_supabase_storage_uploads_avatar_to_stable_user_path() -> None:
     assert request.headers["apikey"] == "server-secret-key"
     assert request.headers["content-type"] == "image/png"
     assert request.headers["x-upsert"] == "true"
-    assert public_url == (
+    assert public_url.split("?", 1)[0] == (
         f"https://project-ref.supabase.co/storage/v1/object/public/avatars/{user_id}/avatar.png"
     )
+
+
+@pytest.mark.asyncio
+async def test_avatar_replacement_refreshes_url_but_reuses_object() -> None:
+    requests: list[httpx.Request] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"Key": "avatars/path"})
+
+    user_id = uuid4()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        service = SupabaseStorageService(
+            supabase_url="https://project-ref.supabase.co",
+            secret_key="server-secret-key",
+            client=client,
+        )
+        urls = [
+            await service.upload_avatar(
+                auth_user_id=user_id,
+                raw=raw,
+                extension="png",
+                content_type="image/png",
+            )
+            for raw in (b"first-avatar", b"replacement-avatar")
+        ]
+
+    assert urls[0] != urls[1]
+    assert requests[0].url == requests[1].url
+    assert requests[0].content == b"first-avatar"
+    assert requests[1].content == b"replacement-avatar"
+    assert all(request.headers["x-upsert"] == "true" for request in requests)
+    assert urlsplit(urls[0]).path == urlsplit(urls[1]).path
+    nonces = [parse_qs(urlsplit(url).query)["cacheNonce"][0] for url in urls]
+    assert all(nonces)
+    assert nonces[0] != nonces[1]
 
 
 @pytest.mark.parametrize(

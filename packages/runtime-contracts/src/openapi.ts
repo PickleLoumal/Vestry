@@ -3713,6 +3713,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/transactions/{transaction_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Transaction */
+        post: operations["restore_transaction_transactions__transaction_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4587,6 +4604,8 @@ export interface components {
             account_id?: string | null;
             /** Account Type */
             account_type?: ("asset" | "liability" | "credit_card") | null;
+            /** Account Currency */
+            account_currency?: string | null;
             /** Liquidity Class */
             liquidity_class?: ("cash" | "marketable" | "restricted" | "illiquid" | "unclassified") | null;
             /** Debt Class */
@@ -5116,6 +5135,12 @@ export interface components {
              * @description Transaction CSV file
              */
             file: string;
+            /**
+             * Initialization Only
+             * @description Extract onboarding entities without transaction posting analysis.
+             * @default false
+             */
+            initialization_only: boolean;
             /**
              * Ai Enabled
              * @description Allow AI fallback for this import when the server capability is enabled.
@@ -6425,6 +6450,18 @@ export interface components {
              * @description Inclusive start date for the open statement cycle
              */
             next_statement_cycle_start?: string | null;
+            /** Next Statement Previous Balance */
+            next_statement_previous_balance?: number | null;
+            /** Next Statement Payments Credits */
+            next_statement_payments_credits?: number | null;
+            /** Next Statement Balance */
+            next_statement_balance?: number | null;
+            /** Next Statement Paid Amount */
+            next_statement_paid_amount?: number | null;
+            /** Next Statement Excluded Carry Amount */
+            next_statement_excluded_carry_amount?: number | null;
+            /** Next Statement Balance Correction Amount */
+            next_statement_balance_correction_amount?: number | null;
             /**
              * Next Statement Cycle End
              * @description Statement closing date for the open cycle
@@ -10417,9 +10454,6 @@ export interface components {
             source_transaction_id?: string | null;
             /** Tags */
             tags?: string[];
-            /** @default manual */
-            origin: components["schemas"]["InstallmentOrigin"];
-            conversion_context?: components["schemas"]["InstallmentStatementConversionContextRequest"] | null;
             /**
              * Auto Post
              * @default false
@@ -10504,11 +10538,6 @@ export interface components {
             /** Total */
             total: number;
         };
-        /**
-         * InstallmentOrigin
-         * @enum {string}
-         */
-        InstallmentOrigin: "manual" | "conversation" | "statement_conversion" | "onboarding" | "csv_import" | "legacy_import";
         /** InstallmentPayRequest */
         InstallmentPayRequest: {
             /** Expected Payment Number */
@@ -10581,9 +10610,6 @@ export interface components {
             source_transaction_id?: string | null;
             /** Tags */
             tags?: string[];
-            /** @default manual */
-            origin: components["schemas"]["InstallmentOrigin"];
-            conversion_context?: components["schemas"]["InstallmentStatementConversionContextRequest"] | null;
             /**
              * Auto Post
              * @default false
@@ -10655,12 +10681,6 @@ export interface components {
             category_id?: string | null;
             /** Source Transaction Id */
             source_transaction_id?: string | null;
-            /** Origin */
-            origin: string;
-            /** Conversion Context */
-            conversion_context?: {
-                [key: string]: unknown;
-            } | null;
             /** Auto Post */
             auto_post: boolean;
             /** Exclude From Budget */
@@ -10731,6 +10751,12 @@ export interface components {
             paid_amount: number;
             /** Remaining Amount */
             remaining_amount: number;
+            /** Installments Remaining */
+            installments_remaining?: number | null;
+            /** Remaining Principal */
+            remaining_principal?: number | null;
+            /** Remaining Fee */
+            remaining_fee?: number | null;
             /** Start Date */
             start_date: string;
             /** Next Due Date */
@@ -10743,12 +10769,6 @@ export interface components {
             tags?: string[];
             /** Source Transaction Id */
             source_transaction_id?: string | null;
-            /** Origin */
-            origin: string;
-            /** Origin Metadata */
-            origin_metadata?: {
-                [key: string]: unknown;
-            };
             /**
              * Progress Basis
              * @enum {string}
@@ -10809,17 +10829,6 @@ export interface components {
              */
             progress: "scheduled" | "record_on_create" | "historical_reported";
         };
-        /** InstallmentStatementConversionContextRequest */
-        InstallmentStatementConversionContextRequest: {
-            /** Statement Amount */
-            statement_amount: number;
-            /** Statement Period Start */
-            statement_period_start?: string | null;
-            /** Statement Period End */
-            statement_period_end?: string | null;
-            /** Statement Note */
-            statement_note?: string | null;
-        };
         /**
          * InstallmentTermsRequest
          * @description User intent; derived accounting fields are deliberately absent.
@@ -10870,9 +10879,6 @@ export interface components {
             source_transaction_id?: string | null;
             /** Tags */
             tags?: string[];
-            /** @default manual */
-            origin: components["schemas"]["InstallmentOrigin"];
-            conversion_context?: components["schemas"]["InstallmentStatementConversionContextRequest"] | null;
             /**
              * Auto Post
              * @default false
@@ -10950,10 +10956,19 @@ export interface components {
             currency_code: string;
             /** Current Balance */
             current_balance: number;
+            /**
+             * Installment Outstanding Amount
+             * @description Unposted installment commitments in the account currency. For credit cards, current_balance is posted ledger balance minus this amount; net-worth asset breakdowns use posted balances and carry installments separately as liabilities.
+             */
+            installment_outstanding_amount?: number | null;
             /** Opening Balance As Of */
             opening_balance_as_of?: string | null;
             /** Account Role */
             account_role?: string | null;
+            /** Liquidity Class */
+            liquidity_class?: ("cash" | "marketable" | "restricted" | "illiquid" | "unclassified") | null;
+            /** Debt Class */
+            debt_class?: ("mortgage" | "other" | "unclassified") | null;
             /** Include Net Worth */
             include_net_worth: boolean;
             /**
@@ -11020,6 +11035,10 @@ export interface components {
             count: number;
             /** Credit Card Repayment Summaries */
             credit_card_repayment_summaries: components["schemas"]["LedgerAccountRepaymentSummary"][];
+            /** Query Scope */
+            query_scope: {
+                [key: string]: unknown;
+            };
         };
         /** LedgerCardStatementForecast */
         LedgerCardStatementForecast: {
@@ -11027,6 +11046,18 @@ export interface components {
             statement_amount?: number | null;
             /** New Charges */
             new_charges?: number | null;
+            /** Previous Balance */
+            previous_balance?: number | null;
+            /** Payments Credits */
+            payments_credits?: number | null;
+            /** Statement Balance */
+            statement_balance?: number | null;
+            /** Paid Amount */
+            paid_amount?: number | null;
+            /** Excluded Carry Amount */
+            excluded_carry_amount?: number | null;
+            /** Balance Correction Amount */
+            balance_correction_amount?: number | null;
             /** Cycle Start */
             cycle_start?: string | null;
             /** Cycle End */
@@ -11064,9 +11095,9 @@ export interface components {
             reminder_reason?: string | null;
             /**
              * Amount Kind
-             * @constant
+             * @enum {string}
              */
-            amount_kind: "settlement_remaining_due";
+            amount_kind: "settlement_remaining_due" | "incremental_statement_remaining_due";
         };
         /** LedgerCardStatementPreviewItem */
         LedgerCardStatementPreviewItem: {
@@ -11092,6 +11123,10 @@ export interface components {
             cards: components["schemas"]["LedgerCardStatementPreviewItem"][];
             /** Count */
             count: number;
+            /** Query Scope */
+            query_scope: {
+                [key: string]: unknown;
+            };
         };
         /** LedgerCardStatementUpcomingPaymentItem */
         LedgerCardStatementUpcomingPaymentItem: {
@@ -11106,6 +11141,17 @@ export interface components {
             card_network: "generic" | "visa" | "mastercard" | "amex" | "unionpay" | "jcb";
             /** Card Last4 */
             card_last4?: string | null;
+            /** Account Type */
+            account_type?: string | null;
+            /**
+             * Payment Effect
+             * @enum {string}
+             */
+            payment_effect: "cash_payment" | "debt_charge" | "unknown";
+            /** Projected Statement Date */
+            projected_statement_date?: string | null;
+            /** Projected Payment Due Date */
+            projected_payment_due_date?: string | null;
             /** Source Id */
             source_id: string;
             /** Occurrence Key */
@@ -11142,6 +11188,10 @@ export interface components {
             currency: string;
             /** Current Balance */
             current_balance: string;
+            /** Liquidity Class */
+            liquidity_class?: ("cash" | "marketable" | "restricted" | "illiquid" | "unclassified") | null;
+            /** Managed By Goal Id */
+            managed_by_goal_id?: string | null;
         };
         /** LedgerCreditCardPaymentAvailability */
         LedgerCreditCardPaymentAvailability: {
@@ -11203,7 +11253,7 @@ export interface components {
             /** Entity Scope */
             entity_scope: string;
             /** Account Id */
-            account_id: string;
+            account_id: string | null;
             /** As Of */
             as_of: string;
             /** Timezone */
@@ -11229,6 +11279,8 @@ export interface components {
             minimum_payment_due: string;
             /** Effective Paid Amount */
             effective_paid_amount: string;
+            /** Is Confirmed */
+            is_confirmed: boolean;
             /**
              * Cycle State
              * @enum {string}
@@ -11283,6 +11335,10 @@ export interface components {
             tags?: string[];
             /** Auto Post */
             auto_post: boolean;
+            /** Exclude From Budget */
+            exclude_from_budget: boolean;
+            /** Exclude From Ei */
+            exclude_from_ei: boolean;
             /** Payment Number */
             payment_number: number;
             /** Installments Total */
@@ -11313,6 +11369,17 @@ export interface components {
             card_network: "generic" | "visa" | "mastercard" | "amex" | "unionpay" | "jcb";
             /** Card Last4 */
             card_last4?: string | null;
+            /** Account Type */
+            account_type?: string | null;
+            /**
+             * Payment Effect
+             * @enum {string}
+             */
+            payment_effect: "cash_payment" | "debt_charge" | "unknown";
+            /** Projected Statement Date */
+            projected_statement_date?: string | null;
+            /** Projected Payment Due Date */
+            projected_payment_due_date?: string | null;
             /** Source Id */
             source_id: string;
             /** Occurrence Key */
@@ -11669,6 +11736,17 @@ export interface components {
             card_network: "generic" | "visa" | "mastercard" | "amex" | "unionpay" | "jcb";
             /** Card Last4 */
             card_last4?: string | null;
+            /** Account Type */
+            account_type?: string | null;
+            /**
+             * Payment Effect
+             * @enum {string}
+             */
+            payment_effect: "cash_payment" | "debt_charge" | "unknown";
+            /** Projected Statement Date */
+            projected_statement_date?: string | null;
+            /** Projected Payment Due Date */
+            projected_payment_due_date?: string | null;
             /** Source Id */
             source_id: string;
             /** Occurrence Key */
@@ -11719,6 +11797,11 @@ export interface components {
             source_type: string;
             /** Currency */
             currency: string;
+            /**
+             * Payment Effect
+             * @enum {string}
+             */
+            payment_effect: "cash_payment" | "debt_charge" | "unknown";
             /** Amount */
             amount: number;
             /** Count */
@@ -14792,6 +14875,31 @@ export interface components {
              * @enum {string}
              */
             stage: "queued" | "preparing" | "organizing" | "reviewing" | "publishing" | "completed" | "failed" | "cancelled";
+            /**
+             * Detail
+             * @default null
+             */
+            detail: string | null;
+            /**
+             * Started At
+             * @default null
+             */
+            started_at: number | null;
+            /**
+             * Updated At
+             * @default null
+             */
+            updated_at: number | null;
+            /**
+             * Model Responses
+             * @default 0
+             */
+            model_responses: number;
+            /**
+             * Tool Calls
+             * @default 0
+             */
+            tool_calls: number;
         };
         /** WikiPage */
         WikiPage: {
@@ -14844,6 +14952,14 @@ export interface components {
             body: string;
             /** Aliases */
             aliases?: string[];
+        };
+        /**
+         * TransactionRestoreRequest
+         * @description Identity of the deleted revision to restore, never replacement economics.
+         */
+        TransactionRestoreRequest: {
+            /** Expected Journal Entry Id */
+            expected_journal_entry_id: string;
         };
     };
     responses: never;
@@ -23175,6 +23291,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccessRequestListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_transaction_transactions__transaction_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                transaction_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransactionRestoreRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionCreateResponse"];
                 };
             };
             /** @description Validation Error */

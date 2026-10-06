@@ -29,8 +29,7 @@ def test_requested_daily_series_keeps_every_returned_period(kind):
             "filters": {"group_by": "day"},
             list_key: [],
             "trend": [
-                {"period": f"2026-07-{day:02}", "amount": "1"}
-                for day in range(1, 32)
+                {"period": f"2026-07-{day:02}", "amount": "1"} for day in range(1, 32)
             ],
         }
     }
@@ -55,9 +54,7 @@ def test_requested_cashflow_window_keeps_its_oldest_month():
             for index in range(36)
         ],
     }
-    by_locator = {
-        item.locator: item for item in extract_quant_evidence(payload)
-    }
+    by_locator = {item.locator: item for item in extract_quant_evidence(payload)}
     for index in range(36):
         assert by_locator[f"cash_flow.{index}.income"].numeric_value == Decimal("2")
         assert by_locator[f"cash_flow.{index}.expense"].numeric_value == Decimal("1")
@@ -229,38 +226,56 @@ async def test_budget_history_read_preserves_raw_complete_month_snapshot() -> No
 
 def test_deep_scan_preserves_balance_fields_at_their_actual_snapshot_locators():
     position = {
-        'net_worth': '170.22', 'total_assets': '200.22',
-        'total_liabilities': '30.00', 'reporting_currency': 'HKD',
-        'financial_structure': {
-            'liquid_assets': '115.10', 'cash_assets': '0',
-            'installment_commitments': '21.00',
+        "net_worth": "170.22",
+        "total_assets": "200.22",
+        "total_liabilities": "30.00",
+        "reporting_currency": "HKD",
+        "financial_structure": {
+            "liquid_assets": "115.10",
+            "cash_assets": "0",
+            "installment_commitments": "21.00",
         },
     }
     payload = {
-        'report': {
-            'metrics': {'net_worth': position}, 'meta': {'query_type': 'deep_scan'},
+        "report": {
+            "metrics": {"net_worth": position},
+            "meta": {"query_type": "deep_scan"},
         },
-        'query_scope': {'as_of': '2026-09-28', 'reporting_currency': 'HKD'},
-        'health': {'status': 'healthy'},
+        "query_scope": {"as_of": "2026-09-28", "reporting_currency": "HKD"},
+        "health": {"status": "healthy"},
     }
-    scan = {e.label: e for e in extract_quant_evidence(payload) if e.group == 'balance'}
-    direct = {e.label: e for e in extract_balance_evidence({
-        'balance': position, 'query_scope': payload['query_scope'],
-    })}
-    assert set(scan) == set(direct) == {
-        'Net Worth', 'Total Assets', 'Total Liabilities',
-        'Liquid Assets', 'Cash Assets', 'Outstanding installments (all due dates)',
+    scan = {e.label: e for e in extract_quant_evidence(payload) if e.group == "balance"}
+    direct = {
+        e.label: e
+        for e in extract_balance_evidence(
+            {
+                "balance": position,
+                "query_scope": payload["query_scope"],
+            }
+        )
     }
+    assert (
+        set(scan)
+        == set(direct)
+        == {
+            "Net Worth",
+            "Total Assets",
+            "Total Liabilities",
+            "Liquid Assets (Ledger Classification)",
+            "Classified Cash Assets",
+            "Outstanding installments (all due dates)",
+        }
+    )
     for label, observation in scan.items():
         assert observation.numeric_value == direct[label].numeric_value
-        assert observation.temporal_scope == '2026-09-28'
-        assert observation.currency == 'HKD'
-        assert observation.locator.startswith('report.metrics.net_worth.')
+        assert observation.temporal_scope == "2026-09-28"
+        assert observation.currency == "HKD"
+        assert observation.locator.startswith("report.metrics.net_worth.")
         actual = resolve_source_locator_context(payload, observation.locator).value
         assert Decimal(str(actual)) == observation.numeric_value
-    assert scan['Cash Assets'].numeric_value == 0
-    payload['report']['meta']['query_type'] = 'cashflow'
-    assert not any(e.group == 'balance' for e in extract_quant_evidence(payload))
-    payload['report']['meta']['query_type'] = 'deep_scan'
-    payload['health']['status'] = 'unavailable'
+    assert scan["Classified Cash Assets"].numeric_value == 0
+    payload["report"]["meta"]["query_type"] = "cashflow"
+    assert not any(e.group == "balance" for e in extract_quant_evidence(payload))
+    payload["report"]["meta"]["query_type"] = "deep_scan"
+    payload["health"]["status"] = "unavailable"
     assert extract_quant_evidence(payload) == []

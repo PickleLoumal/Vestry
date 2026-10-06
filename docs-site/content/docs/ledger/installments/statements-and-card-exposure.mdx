@@ -10,7 +10,7 @@ Converting a purchase or statement balance into installments changes how the obl
 An installment conversion can involve:
 
 - **original activity** — the purchases or source expense that created the balance;
-- **installment contract** — the immutable repayment terms and schedule;
+- **installment contract** — the revisioned repayment terms and schedule, with already billed periods frozen;
 - **payment transactions** — principal and finance-fee entries posted over time.
 
 Keeping these records separate prevents one card balance from being interpreted as several independent expenses.
@@ -104,4 +104,4 @@ First determine whether:
 - the provider contract itself was entered incorrectly;
 - a supported payoff or correction workflow is required.
 
-The current contract terms are immutable. Preserve the evidence chain and use the owning financial workflow for corrections.
+Active future terms can be revised through preview and confirmation. Preserve billed history and source evidence, and use the owning installment workflow for corrections or reviewed deletion.

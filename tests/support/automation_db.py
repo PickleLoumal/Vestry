@@ -21,7 +21,7 @@ async def automation_db() -> AsyncIterator[
         has_schema = await conn.fetchval("select to_regclass('memory.automations')")
         await conn.close()
     except Exception:
-        pytest.skip("RAG PostgreSQL not available")
+        pytest.skip("RuntimeStore PostgreSQL not available")
     if has_schema is None:
         pytest.skip("Automation migration is not applied")
 

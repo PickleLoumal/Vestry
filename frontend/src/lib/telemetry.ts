@@ -357,7 +357,17 @@ export function captureTelemetryError(
 ): string | null {
   if (!sentryInitialized) return null
   const tags: Record<string, string> = { error_code: errorCode }
-  for (const key of ['run_id', 'session_id', 'request_id', 'call_id', 'tool_name', 'stage']) {
+  for (const key of [
+    'run_id',
+    'session_id',
+    'request_id',
+    'call_id',
+    'tool_name',
+    'stage',
+    'endpoint',
+    'method',
+    'backend_state',
+  ]) {
     const value = context[key]
     if (typeof value === 'string' || typeof value === 'number') tags[key] = String(value)
   }

@@ -12,7 +12,12 @@ import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
-from vestry.attribution.anchors import AUTHORING_TOKEN_RE, MARKER_RE, VALUE_LINK_RE
+from vestry.attribution.anchors import (
+    AUTHORING_TOKEN_RE,
+    CITATION_LINK_RE,
+    MARKER_RE,
+    VALUE_LINK_RE,
+)
 from vestry.attribution.contracts import (
     AttributionIssue,
     AttributionRunSnapshot,
@@ -156,6 +161,12 @@ class EvidenceAuthoringResolver:
     def normalize_draft(self, raw_markdown: str) -> EvidenceAuthoringResult:
         """Resolve identities only. Never infer, add, move, or delete a quantity."""
 
+        # Reuse the canonical citation path while retaining the authored label.
+        # A model reference cannot escape into a normal Markdown URL.
+        raw_markdown = CITATION_LINK_RE.sub(
+            lambda match: f"{match.group('label')} [cite:{match.group('reference')}]",
+            raw_markdown,
+        )
         raw_markdown, sanitization_issues = self._sanitize_internal_authoring_metadata(
             raw_markdown
         )

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -227,7 +228,8 @@ describe('AppLayout chat session navigation', () => {
     expect(screen.getByText('Memory workspace')).toBeInTheDocument()
   })
 
-  it('shows the Storybook welcome on first entry and remembers its dismissal', () => {
+  it('requires the two welcome steps before remembering completion', async () => {
+    const user = userEvent.setup()
     const firstRender = render(
       <MemoryRouter initialEntries={['/subscriptions']}>
         <Routes>
@@ -238,19 +240,26 @@ describe('AppLayout chat session navigation', () => {
       </MemoryRouter>
     )
 
-    expect(screen.getByRole('dialog', { name: 'Leviathanvestry' })).toBeVisible()
+    expect(screen.getByRole('dialog', { name: /Leviathanvestry/ })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Continue' })).toHaveAttribute(
       'data-welcome-button',
       'transparent'
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    expect(screen.getByRole('dialog', { name: 'Leviathanvestry' })).toBeVisible()
+    await user.click(document.querySelector('.siri-welcome-overlay') as HTMLElement)
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('dialog', { name: /Leviathanvestry/ })).toBeVisible()
     expect(window.localStorage.getItem('vestry_first_entry_welcome_v1:user-1')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
     expect(
       screen.getByText('Your money is personal. Your data stays in your control.')
     ).toBeVisible()
+    await user.click(document.querySelector('.siri-welcome-overlay') as HTMLElement)
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('button', { name: 'Get Started' })).toBeVisible()
     expect(window.localStorage.getItem('vestry_first_entry_welcome_v1:user-1')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
     fireEvent.click(screen.getByRole('button', { name: 'Get Started' }))
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()

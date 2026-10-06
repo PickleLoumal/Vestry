@@ -37,6 +37,28 @@ describe('ToolPermissionCard.installment', () => {
     expect(screen.queryByText('Exclude from EI')).not.toBeInTheDocument()
   })
 
+  it.each(['conversation', 'statement_conversion'])(
+    'omits retired origin metadata from historical %s proposals',
+    (origin) => {
+      const group = buildInstallmentProposalGroup()
+      group.items[0].current_revision.payload.origin = origin
+      group.items[0].current_revision.details.origin = origin
+      render(
+        <ToolPermissionCard
+          proposalGroup={group}
+          messageId={42}
+          canAct
+          onApproveProposalGroup={vi.fn()}
+          onRejectProposalGroup={vi.fn()}
+        />
+      )
+      expect(screen.queryByText('Origin')).not.toBeInTheDocument()
+      expect(screen.queryByText(origin)).not.toBeInTheDocument()
+      expect(screen.getByLabelText('3,068.06 CNY')).toBeInTheDocument()
+      expect(screen.getByText('Installment schedule')).toBeInTheDocument()
+    }
+  )
+
   it('renders as a standalone schedule card without proposal actions attached', () => {
     render(
       <ToolPermissionCard
@@ -99,9 +121,11 @@ describe('ToolPermissionCard.installment', () => {
     expect(screen.queryByText('Total amount')).not.toBeInTheDocument()
   })
 
-  it('renders frequency, installments, and fee currency as separate meta rows', () => {
+  it('combines frequency and recurring installment count while preserving fee currency', () => {
     const group = buildInstallmentProposalGroup()
+    group.items[0].current_revision.payload.frequency = 'monthly'
     group.items[0].current_revision.payload.fee_per_period = 8.3
+    group.items[0].current_revision.payload.installments_total = 6
 
     render(
       <ToolPermissionCard
@@ -115,12 +139,14 @@ describe('ToolPermissionCard.installment', () => {
     )
 
     const frequencyRow = screen.getByText('Frequency').closest('div')
-    const installmentsRow = screen.getByText('Installments').closest('div')
     const feeTotalRow = screen.getByText('Fee Total').closest('div')
     const feePerPeriodRow = screen.getByText('Fee Per Period').closest('div')
 
-    expect(frequencyRow).toHaveTextContent('monthly')
-    expect(installmentsRow).toHaveTextContent('12')
+    expect(frequencyRow).toHaveTextContent('Monthly')
+    expect(within(frequencyRow as HTMLElement).getByLabelText('6 installments')).toHaveTextContent(
+      '6'
+    )
+    expect(screen.queryByText('Installments')).not.toBeInTheDocument()
     expect(feeTotalRow).toHaveTextContent(/248\.15\s*CNY/)
     expect(feePerPeriodRow).toHaveTextContent(/8\.30\s*CNY/)
     expect(within(feeTotalRow as HTMLElement).getByLabelText('248.15 CNY')).toBeInTheDocument()
@@ -151,7 +177,7 @@ describe('ToolPermissionCard.installment', () => {
     ).toBeTruthy()
   })
 
-  it('renders ledger card network and last4 in the installment account card', () => {
+  it('renders ledger card network without masked digits in the installment account row', () => {
     const group = buildInstallmentProposalGroup()
     group.items[0].current_revision.details.account_display = 'Pluse HKD'
     group.items[0].current_revision.payload.account_id = 'acct_unionpay'
@@ -168,7 +194,9 @@ describe('ToolPermissionCard.installment', () => {
     )
 
     expect(screen.getByText('Pluse HKD')).toBeInTheDocument()
-    expect(screen.getByText('•••• 3197')).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Account: Pluse HKD' })).toHaveTextContent('Pluse HKD')
+    expect(screen.queryByText('3197')).not.toBeInTheDocument()
+    expect(screen.queryByText('••••')).not.toBeInTheDocument()
     expect(container.querySelector('[data-card-network="unionpay"]')).not.toBeNull()
     expect(screen.queryByText(/[*]{4}/)).not.toBeInTheDocument()
   })
@@ -203,28 +231,35 @@ describe('ToolPermissionCard.installment', () => {
     expect(screen.queryByText('Automatic Posting')).not.toBeInTheDocument()
   })
 
-  it('falls back to ledger labels when installment revision details lose display names', () => {
-    const group = buildInstallmentProposalGroup()
-    const details = group.items[0].current_revision.details
-    details.account_display = undefined
-    details.category_display = undefined
+  it.each(['missing', 'ids', 'padded-ids'])(
+    'resolves ledger labels when stored installment display names are %s',
+    (storedLabels) => {
+      const group = buildInstallmentProposalGroup()
+      const details = group.items[0].current_revision.details
+      const payload = group.items[0].current_revision.payload
+      const padding = storedLabels === 'padded-ids' ? '  ' : ''
+      details.account_display =
+        storedLabels === 'missing' ? undefined : `${padding}${payload.account_id}${padding}`
+      details.category_display =
+        storedLabels === 'missing' ? undefined : `${padding}${payload.category_id}${padding}`
 
-    render(
-      <ToolPermissionCard
-        proposalGroup={group}
-        messageId={42}
-        canAct
-        onApproveProposalGroup={vi.fn()}
-        onRejectProposalGroup={vi.fn()}
-        onEditProposalGroupItem={vi.fn()}
-      />
-    )
+      render(
+        <ToolPermissionCard
+          proposalGroup={group}
+          messageId={42}
+          canAct
+          onApproveProposalGroup={vi.fn()}
+          onRejectProposalGroup={vi.fn()}
+          onEditProposalGroupItem={vi.fn()}
+        />
+      )
 
-    expect(screen.getByText('花呗')).toBeInTheDocument()
-    expect(screen.getByText('购物 / 学习')).toBeInTheDocument()
-    expect(screen.queryByText('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')).not.toBeInTheDocument()
-    expect(screen.queryByText('bbbbbbbb-cccc-dddd-eeee-ffffffffffff')).not.toBeInTheDocument()
-  })
+      expect(screen.getByText('花呗')).toBeInTheDocument()
+      expect(screen.getByText('购物 / 学习')).toBeInTheDocument()
+      expect(screen.queryByText('aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')).not.toBeInTheDocument()
+      expect(screen.queryByText('bbbbbbbb-cccc-dddd-eeee-ffffffffffff')).not.toBeInTheDocument()
+    }
+  )
 
   it('renders installment account, category, and tags as dropdown controls', () => {
     render(

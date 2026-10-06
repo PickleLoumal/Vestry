@@ -71,8 +71,6 @@ def test_duplicate_names_return_safe_error_and_can_be_corrected() -> None:
     draft = {
         "source": "manual",
         "preferred_name": "Ada",
-        "age_band": "25_34",
-        "employment_status": "employed",
         "reporting_currency": "HKD",
         "average_monthly_take_home_income": "50000",
         "average_monthly_all_in_expenses": "28000",
@@ -233,8 +231,6 @@ def test_csv_completion_uses_entities_from_the_owner_scoped_server_session() -> 
             "draft": {
                 "source": "csv",
                 "preferred_name": "Ada",
-                "age_band": "25_34",
-                "employment_status": "employed",
                 "reporting_currency": "HKD",
                 "average_monthly_take_home_income": "50000",
                 "average_monthly_all_in_expenses": "28000",

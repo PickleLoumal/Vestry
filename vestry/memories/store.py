@@ -5,6 +5,7 @@ Vestry's runtime store; it is supplied to selection rather than duplicated here.
 """
 
 import json
+import os
 import sqlite3
 import time
 from collections.abc import Callable, Iterator
@@ -17,7 +18,6 @@ from .config import (
     DEFAULT_RETRY_REMAINING,
     JOB_LEASE_SECONDS,
     JOB_RETRY_DELAY_SECONDS,
-    PHASE2_SUCCESS_COOLDOWN_SECONDS,
 )
 
 _SQL_ROOT = Path(__file__).parent / "sql"
@@ -168,6 +168,33 @@ class MemoryStore:
                 ).rowcount
             )
 
+    def release_job(self, kind: str, job_key: str, token: str) -> bool:
+        """Interrupted work stays pending without consuming retries."""
+        with self.transaction() as db:
+            return bool(
+                db.execute(
+                    """UPDATE jobs SET status='pending',
+                worker_id=NULL, ownership_token=NULL, lease_until=NULL,
+                retry_at=NULL, finished_at=NULL, last_error=NULL
+                WHERE kind=? AND job_key=? AND status='running' AND ownership_token=?""",
+                    (kind, job_key, token),
+                ).rowcount
+            )
+
+    def recover_abandoned_jobs(self) -> None:
+        """Reclaim a crashed local process's work; a live process keeps its lease."""
+        for job in self.status()["jobs"]:
+            worker = job["worker_id"] or ""
+            pid, separator, _ = worker.partition(":")
+            if job["status"] != "running" or not separator or not pid.isdecimal():
+                continue
+            try:
+                os.kill(int(pid), 0)
+            except ProcessLookupError:
+                self.release_job(job["kind"], job["job_key"], job["ownership_token"])
+            except PermissionError:
+                continue
+
     def claim_phase2(
         self,
         worker_id: str,
@@ -205,15 +232,8 @@ class MemoryStore:
                 and job["lease_until"] > now
             ):
                 return Claim("skipped_running")
-            # Explicit user edits must be applied before their tool completes.
-            # Background extraction retains Codex's six-hour success cooldown.
-            cutoff = now if user_requested else now - PHASE2_SUCCESS_COOLDOWN_SECONDS
-            if (
-                job["last_error"] is None
-                and job["finished_at"] is not None
-                and job["finished_at"] > cutoff
-            ):
-                return Claim("skipped_cooldown")
+            if not user_requested and job["status"] == "done":
+                return Claim("skipped_up_to_date")
             changed = db.execute(
                 queries[2],
                 (
@@ -225,7 +245,7 @@ class MemoryStore:
                     "global",
                     now,
                     max(now, job["retry_at"] or 0) if user_requested else now,
-                    cutoff,
+                    now,
                 ),
             ).rowcount
             return (
@@ -312,9 +332,11 @@ class MemoryStore:
             while len(selected) < limit:
                 rows = db.execute(
                     """SELECT * FROM stage1_outputs
-                WHERE (length(trim(raw_memory)) > 0 OR length(trim(rollout_summary)) > 0)
+                WHERE (length(trim(raw_memory)) > 0
+                    OR length(trim(rollout_summary)) > 0)
                 ORDER BY COALESCE(usage_count,0) DESC,
-                  COALESCE(last_usage,source_updated_at) DESC, source_updated_at DESC, thread_id DESC
+                  COALESCE(last_usage,source_updated_at) DESC,
+                  source_updated_at DESC, thread_id DESC
                 LIMIT ? OFFSET ?""",
                     (page_size, offset),
                 ).fetchall()
@@ -347,9 +369,8 @@ class MemoryStore:
         with self.transaction() as db:
             return sum(
                 db.execute(
-                    "UPDATE stage1_outputs "
-                    "SET usage_count=COALESCE(usage_count,0)+1, last_usage=? "
-                    "WHERE thread_id=?",
+                    "UPDATE stage1_outputs SET usage_count=COALESCE(usage_count,0)+1, "
+                    "last_usage=? WHERE thread_id=?",
                     (int(self.clock()), thread_id),
                 ).rowcount
                 for thread_id in thread_ids

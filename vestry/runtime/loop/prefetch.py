@@ -44,8 +44,9 @@ casual small talk that needs no user facts, ledger data, calculation, research,
 advice, explanation, recommendation, or action. Use "agentic" for every finance,
 data, memory, planning, comparison, write, or ambiguous request.
 
-Choose at most {limit} clearly relevant skill ids from the supplied catalog.
-Match the requested outcome to each skill's stated purpose. A person, purchase,
+Choose the smallest non-overlapping set of methods needed for the requested
+outcome, at most {limit} skill ids. Prefer the most specific skill over broader
+skills covering the same work. A person, purchase,
 or transaction mentioned as context does not by itself request financial
 optimization. Include both life and finance methods when the user asks for both.
 Return JSON only."""

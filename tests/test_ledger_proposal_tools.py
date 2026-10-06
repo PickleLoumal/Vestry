@@ -6,6 +6,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from functools import partial
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -176,6 +177,7 @@ def _payment_options_result(
                 "payable_statements": [
                     {
                         "statement_id": "statement-1",
+                        "is_confirmed": True,
                         "closing_date": "2026-05-31",
                         "due_date": "2026-06-10",
                         "statement_balance": Decimal(statement_balance),
@@ -550,9 +552,7 @@ async def test_credit_card_payment_proposal_freezes_idempotent_approval_payload(
     assert revision["details"]["payment_amount"] == "900.00"
     assert revision["payload"]["approved_payment_amount"] == "900.00"
     assert revision["payload"]["expected_snapshot_fingerprint"] == "a" * 64
-    assert revision["details"]["payment_attribution_basis"] == (
-        "posting_date"
-    )
+    assert revision["details"]["payment_attribution_basis"] == ("posting_date")
 
 
 @pytest.mark.asyncio
@@ -734,6 +734,8 @@ def test_transaction_proposal_tools_reject_undeclared_internal_fields() -> None:
 
     single = next(tool for tool in tools if tool["name"] == "propose_transaction")
     batch = next(tool for tool in tools if tool["name"] == "propose_transactions")
+    assert "memo" not in single["parameters"]["properties"]
+    assert "memo" not in batch["parameters"]["properties"]
     assert single["parameters"]["additionalProperties"] is False
     assert (
         batch["parameters"]["properties"]["items"]["items"]["additionalProperties"]
@@ -1300,9 +1302,13 @@ async def test_subscription_search_default_includes_paused_rows(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("category_id", [None, "11111111-2222-3333-4444-555555555555"])
+@pytest.mark.parametrize(
+    "subscription_date", ["2026-07-31", "2026-08-02", "2026-08-20"]
+)
 async def test_propose_subscription_change_create_uses_typed_schedule_contract(
     monkeypatch: pytest.MonkeyPatch,
     category_id: str | None,
+    subscription_date: str,
 ) -> None:
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
@@ -1338,7 +1344,23 @@ async def test_propose_subscription_change_create_uses_typed_schedule_contract(
     )
     monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
     monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
-    service = ProposalService(store=InMemoryProposalStore(), executors={})
+    service = ProposalService(
+        store=InMemoryProposalStore(),
+        executors={},
+        revision_builders={
+            "create_subscription": partial(
+                ledger_tools._subscription_revision_content,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+            ),
+        },
+        payload_normalizers={
+            "create_subscription": partial(
+                ledger_tools._normalize_subscription_payload,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+            ),
+        },
+        editable_fields=ledger_tools.PROPOSAL_EDITABLE_FIELDS,
+    )
     _tools, handlers = ledger_tools.create_ledger_proposal_tools(
         service, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
     )
@@ -1354,7 +1376,7 @@ async def test_propose_subscription_change_create_uses_typed_schedule_contract(
                     "currency": "HKD",
                     "schedule": {
                         "frequency": "monthly",
-                        "subscription_date": "2026-08-20",
+                        "subscription_date": subscription_date,
                         "timezone": "Asia/Hong_Kong",
                     },
                     "account_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
@@ -1374,7 +1396,31 @@ async def test_propose_subscription_change_create_uses_typed_schedule_contract(
     assert "billing_anchor_date" not in str(revision)
     assert "active" not in revision["payload"]
     assert revision["payload"]["category_id"] == category_id
-    assert revision["payload"]["schedule"]["subscription_date"] == "2026-08-20"
+    assert revision["payload"]["schedule"]["subscription_date"] == subscription_date
+    assert revision["details"]["next_due_date"] == subscription_date
+    assert "next_due_date" not in revision["payload"]
+
+    group = result["proposal_group"]
+    item = group["items"][0]
+    updated = await service.edit_item(
+        group["group_id"],
+        item["item_id"],
+        actor="dev-token",
+        patch={
+            "schedule": {
+                "frequency": "yearly",
+                "subscription_date": "2026-08-31",
+                "timezone": "Asia/Hong_Kong",
+            },
+        },
+        expected_version=group["version"],
+    )
+    edited = updated.require_current_revision(updated.items[0])
+    assert updated.items[0].status == "pending"
+    assert edited.details["next_due_date"] == "2026-08-31"
+    assert edited.details["account_display"] == "Payment card"
+    assert edited.details["category_display"] == revision["details"]["category_display"]
+    assert "next_due_date" not in edited.payload
 
 
 @pytest.mark.asyncio
@@ -2488,9 +2534,134 @@ async def test_propose_transactions_batch_creates_one_group(monkeypatch) -> None
     assert len(pg["items"]) == 2
 
 
+@pytest.fixture
+def installment_reference_repo(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    from vestry.agents.ledger import tools as ledger_tools
+
+    repo = SimpleNamespace(
+        get_all_accounts=AsyncMock(
+            return_value=[
+                {"id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "name": "Visa Testing"}
+            ]
+        ),
+        get_categories=AsyncMock(
+            return_value=[
+                {
+                    "id": "bbbbbbbb-cccc-dddd-eeee-ffffffffffff",
+                    "name": "Lifestyle",
+                    "type": "expense",
+                }
+            ]
+        ),
+    )
+    monkeypatch.setattr(
+        ledger_tools, "LedgerTransactionRepository", lambda **_kwargs: repo
+    )
+    return repo
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("case", "message"),
+    [
+        ("missing-account", "Account not found"),
+        ("foreign-account", "Account not found"),
+        ("foreign-category", "Category not found in ledger or archived"),
+        ("archived-category", "Category not found in ledger or archived"),
+        ("income-category", "Category type does not match transaction type"),
+        ("missing-frequency", "frequency is required"),
+        ("missing-amount", "amount_basis and amount are required"),
+        ("wrong-payment-amount", "regular_payment_amount"),
+    ],
+)
+async def test_propose_installment_rejects_invalid_inputs_before_persisting(
+    monkeypatch: pytest.MonkeyPatch,
+    installment_reference_repo: SimpleNamespace,
+    case: str,
+    message: str,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tools.registry import create_tool_registry
+
+    ledger_id = uuid.uuid4()
+    account = SimpleNamespace(ledger_id=ledger_id)
+    category = SimpleNamespace(ledger_id=ledger_id, type="expense", archived_at=None)
+    if case == "missing-account":
+        account = None
+    elif case == "foreign-account":
+        account.ledger_id = uuid.uuid4()
+    elif case == "foreign-category":
+        category.ledger_id = uuid.uuid4()
+    elif case == "archived-category":
+        category.archived_at = datetime.now()
+    elif case == "income-category":
+        category.type = "income"
+
+    class FakeSession:
+        async def get(self, model, _key):
+            return account if model is ledger_tools.AccountModel else category
+
+    @asynccontextmanager
+    async def fake_session_scope():
+        yield FakeSession()
+
+    monkeypatch.setattr(ledger_tools, "session_scope", fake_session_scope)
+    monkeypatch.setattr(
+        ledger_tools,
+        "LedgerTransactionModule",
+        lambda **_kwargs: SimpleNamespace(
+            resolved_ledger_id=AsyncMock(return_value=str(ledger_id))
+        ),
+    )
+    service = ProposalService(store=InMemoryProposalStore(), executors={})
+    registry = compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=SimpleNamespace(),
+            proposal_service=service,
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        )
+    )
+    arguments = {
+        "name": "Credit card installment",
+        "amount_basis": "principal_total",
+        "amount": 500,
+        "currency": "HKD",
+        "frequency": "monthly",
+        "installments_total": 6,
+        "start_date": "2026-10-06",
+        "account_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "category_id": "bbbbbbbb-cccc-dddd-eeee-ffffffffffff",
+        "tags": ["Fixed Expenses"],
+    }
+    if case == "missing-frequency":
+        arguments.pop("frequency")
+    elif case == "missing-amount":
+        arguments.pop("amount_basis")
+        arguments.pop("amount")
+    elif case == "wrong-payment-amount":
+        arguments["regular_payment_amount"] = 499
+    with pytest.raises(ValueError, match=message):
+        await registry.handlers["propose_installment"](
+            arguments, session_id="invalid-installment", actor="dev-token"
+        )
+    assert (
+        await service.get_pending_session_ids(
+            ["invalid-installment"], actor="dev-token"
+        )
+        == set()
+    )
+    installment_reference_repo.get_all_accounts.assert_awaited_once()
+
+
 @pytest.mark.asyncio
 async def test_propose_installment_creates_single_item_group(
     monkeypatch: pytest.MonkeyPatch,
+    installment_reference_repo: SimpleNamespace,
 ) -> None:
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
@@ -2551,9 +2722,18 @@ async def test_propose_installment_creates_single_item_group(
     assert payload["tags"] == ["Fixed Expenses"]
     assert payload["exclude_from_budget"] is False
     assert payload["exclude_from_ei"] is False
+    details = pg["items"][0]["current_revision"]["details"]
+    assert "origin" not in payload
+    assert "origin_metadata" not in payload
+    assert "origin" not in details
+    assert details["account_display"] == "Visa Testing"
+    assert details["category_display"] == "Lifestyle"
+    installment_reference_repo.get_all_accounts.assert_awaited_once()
+    installment_reference_repo.get_categories.assert_awaited_once()
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("installment_reference_repo")
 async def test_propose_installment_excludes_principal_when_source_transaction_exists(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2692,6 +2872,7 @@ async def test_installment_normalizer_preserves_principal_plus_period_fee_semant
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("installment_reference_repo")
 async def test_propose_installment_statement_conversion_uses_create_action(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -2737,14 +2918,8 @@ async def test_propose_installment_statement_conversion_uses_create_action(
             "account_id": account_id,
             "start_date": "2026-04-10",
             "first_payment_date": "2026-04-14",
-            "conversion_context": {
-                "statement_amount": 3000,
-                "statement_period_start": "2026-03-01",
-                "statement_period_end": "2026-03-31",
-                "statement_note": "March card statement",
-            },
-            "exclude_from_budget": False,
-            "exclude_from_ei": False,
+            "exclude_from_budget": True,
+            "exclude_from_ei": True,
         },
         session_id="sess-1",
         actor="dev-token",
@@ -2754,15 +2929,33 @@ async def test_propose_installment_statement_conversion_uses_create_action(
     assert pg["kind"] == "create_installment"
     assert pg["items"][0]["action_type"] == "create_installment"
     payload = pg["items"][0]["current_revision"]["payload"]
-    assert payload["origin"] == "statement_conversion"
-    assert payload["conversion_context"]["statement_note"] == "March card statement"
+    assert "origin" not in payload
+    assert "origin_metadata" not in payload
+    assert "origin" not in pg["items"][0]["current_revision"]["details"]
+    assert pg["title"] == "1 installment ready"
+    assert "conversion_context" not in payload
     assert payload["exclude_from_budget"] is True
     assert payload["exclude_from_ei"] is True
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("account_reference", "category_reference"),
+    [
+        ("花呗", "购物 / 学习"),
+        (
+            "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+            "bbbbbbbb-cccc-dddd-eeee-ffffffffffff",
+        ),
+        ("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "购物 / 学习"),
+        ("花呗", "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"),
+    ],
+    ids=["names", "uuids", "account-uuid", "category-uuid"],
+)
 async def test_propose_installment_resolves_account_and_category_labels(
     monkeypatch: pytest.MonkeyPatch,
+    account_reference: str,
+    category_reference: str,
 ) -> None:
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
@@ -2808,14 +3001,14 @@ async def test_propose_installment_resolves_account_and_category_labels(
         editable_fields=ledger_tools.PROPOSAL_EDITABLE_FIELDS,
     )
 
-    async def _noop(*_args, **_kwargs) -> None:
-        return None
+    account_check = AsyncMock()
+    category_check = AsyncMock()
 
     monkeypatch.setattr(
         ledger_tools, "LedgerTransactionRepository", lambda **_kwargs: _fake_repo()
     )
-    monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
-    monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
+    monkeypatch.setattr(ledger_tools, "_assert_account_exists", account_check)
+    monkeypatch.setattr(ledger_tools, "_assert_category_exists", category_check)
     registry = compile_tool_execution_snapshot(
         create_tool_registry(
             quant_agent=SimpleNamespace(),
@@ -2835,14 +3028,16 @@ async def test_propose_installment_resolves_account_and_category_labels(
             "installments_total": 12,
             "installment_amount": 255.67,
             "start_date": "2026-04-08",
-            "account_id": "花呗",
-            "category_id": "购物 / 学习",
+            "account_id": account_reference,
+            "category_id": category_reference,
             "tags": ["Fixed Expenses"],
         },
         session_id="sess-1",
         actor="dev-token",
     )
 
+    account_check.assert_awaited_once()
+    category_check.assert_awaited_once()
     pg = result["proposal_group"]
     item = pg["items"][0]
     payload = item["current_revision"]["payload"]
@@ -2868,6 +3063,7 @@ async def test_propose_installment_resolves_account_and_category_labels(
     assert updated_revision.details["account_display"] == "花呗"
     assert updated_revision.details["category_display"] == "购物 / 学习"
     assert updated_revision.details["tags_display"] == "Fixed Expenses"
+    assert "origin" not in updated_revision.details
 
 
 @pytest.mark.asyncio

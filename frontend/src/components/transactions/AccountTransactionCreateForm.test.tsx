@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const transactionApiMocks = vi.hoisted(() => ({
   useAccountsForType: vi.fn(),
   useBookkeepingSuggestions: vi.fn(),
+  refetchSuggestions: vi.fn(),
   useCreateTransaction: vi.fn(),
   useUpdateTransaction: vi.fn(),
   undoCreatedTransaction: vi.fn(),
@@ -290,6 +291,7 @@ async function choosePickerOption(buttonName: RegExp, optionName: string) {
 describe('AccountTransactionCreateForm', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    transactionApiMocks.refetchSuggestions.mockReset()
     transactionApiMocks.useAccountsForType.mockReturnValue({
       data: ACCOUNTS_DATA,
       isLoading: false,
@@ -315,6 +317,7 @@ describe('AccountTransactionCreateForm', () => {
       isPending: false,
     })
     transactionApiMocks.useBookkeepingSuggestions.mockReturnValue({
+      refetch: transactionApiMocks.refetchSuggestions,
       data: undefined,
       isFetching: false,
     })
@@ -510,18 +513,24 @@ describe('AccountTransactionCreateForm', () => {
     await user.clear(screen.getByRole('textbox', { name: 'Description' }))
     await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Changed coffee')
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
-    await waitFor(() => expect(toastMocks.success).toHaveBeenCalledWith(
-      'Transaction updated',
-      expect.objectContaining({ cancel: expect.objectContaining({ props: expect.objectContaining({ children: 'Undo' }) }) })
-    ))
+    await waitFor(() =>
+      expect(toastMocks.success).toHaveBeenCalledWith(
+        'Transaction updated',
+        expect.objectContaining({
+          cancel: expect.objectContaining({ props: expect.objectContaining({ children: 'Undo' }) }),
+        })
+      )
+    )
     const options = toastMocks.success.mock.calls[0][1]
     options.cancel.props.onClick()
-    await waitFor(() => expect(transactionApiMocks.undoUpdatedTransaction).toHaveBeenCalledWith(
-      'tx-edit',
-      'journal-new',
-      expect.objectContaining({ description: 'Client coffee' }),
-      ['description']
-    ))
+    await waitFor(() =>
+      expect(transactionApiMocks.undoUpdatedTransaction).toHaveBeenCalledWith(
+        'tx-edit',
+        'journal-new',
+        expect.objectContaining({ description: 'Client coffee' }),
+        ['description']
+      )
+    )
   })
 
   it('allows metadata-only edits for a posted subscription while locking accounting fields', async () => {
@@ -836,17 +845,63 @@ describe('AccountTransactionCreateForm', () => {
     )
   })
 
+  it('requests suggestions only on click and hides them when the input changes', async () => {
+    const user = userEvent.setup()
+    transactionApiMocks.useBookkeepingSuggestions.mockReturnValue({
+      data: { top_account: { id: 'acc-hkd', name: 'HSBC Checking' }, suggested_tags: [] },
+      isFetching: false,
+      refetch: transactionApiMocks.refetchSuggestions,
+    })
+    renderForm()
+
+    expect(screen.getByRole('button', { name: 'Quick suggestions' })).toBeDisabled()
+    await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Morning coffee')
+    expect(transactionApiMocks.refetchSuggestions).not.toHaveBeenCalled()
+    expect(
+      screen.queryByRole('button', { name: 'Use suggested account: HSBC Checking' })
+    ).not.toBeInTheDocument()
+    expect(
+      transactionApiMocks.useBookkeepingSuggestions.mock.calls.every(
+        ([input]) => input.enabled === false
+      )
+    ).toBe(true)
+
+    await user.click(screen.getByRole('button', { name: 'Quick suggestions' }))
+    expect(transactionApiMocks.refetchSuggestions).toHaveBeenCalledTimes(1)
+    expect(
+      screen.getByRole('button', { name: 'Use suggested account: HSBC Checking' })
+    ).toBeInTheDocument()
+
+    await user.type(screen.getByRole('textbox', { name: 'Amount' }), '48')
+    expect(transactionApiMocks.refetchSuggestions).toHaveBeenCalledTimes(1)
+    expect(
+      screen.queryByRole('button', { name: 'Use suggested account: HSBC Checking' })
+    ).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Quick suggestions' }))
+    expect(transactionApiMocks.refetchSuggestions).toHaveBeenCalledTimes(2)
+  })
+
   it('animates Quick suggestions only while a suggestion match is in flight', async () => {
     const user = userEvent.setup()
     transactionApiMocks.useBookkeepingSuggestions.mockReturnValue({
+      refetch: transactionApiMocks.refetchSuggestions,
       data: undefined,
-      isFetching: true,
+      isFetching: false,
       isError: false,
     })
     renderForm()
 
     await user.type(screen.getByRole('textbox', { name: 'Amount' }), '59')
     await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Breakfast')
+    transactionApiMocks.refetchSuggestions.mockImplementation(() => {
+      transactionApiMocks.useBookkeepingSuggestions.mockReturnValue({
+        refetch: transactionApiMocks.refetchSuggestions,
+        data: undefined,
+        isFetching: true,
+        isError: false,
+      })
+    })
+    await user.click(screen.getByRole('button', { name: 'Quick suggestions' }))
 
     await waitFor(
       () => {
@@ -881,16 +936,18 @@ describe('AccountTransactionCreateForm', () => {
 
     await user.type(screen.getByRole('textbox', { name: 'Amount' }), '1800')
     await user.type(screen.getByRole('textbox', { name: 'Description' }), '皮肤科医生')
+    await user.click(screen.getByRole('button', { name: 'Quick suggestions' }))
 
     expect(await screen.findByText('Suggestions unavailable', {}, { timeout: 1_500 })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Add transaction' })).toBeEnabled()
     await user.click(screen.getByRole('button', { name: 'Retry' }))
-    expect(refetch).toHaveBeenCalledTimes(1)
+    expect(refetch).toHaveBeenCalledTimes(2)
   })
 
   it('offers a suggested title pill in the header and applies it on accept', async () => {
     const user = userEvent.setup()
     transactionApiMocks.useBookkeepingSuggestions.mockReturnValue({
+      refetch: transactionApiMocks.refetchSuggestions,
       data: {
         confidence: 'high',
         top_account_confidence: 'none',
@@ -911,6 +968,7 @@ describe('AccountTransactionCreateForm', () => {
 
     await user.type(screen.getByRole('textbox', { name: 'Amount' }), '48')
     await user.type(screen.getByRole('textbox', { name: 'Description' }), 'today morning coffee 48')
+    await user.click(screen.getByRole('button', { name: 'Quick suggestions' }))
 
     const pill = await screen.findByTestId('transaction-title-suggestion', {}, { timeout: 1_500 })
     expect(pill).toHaveTextContent('Morning coffee')
@@ -924,6 +982,7 @@ describe('AccountTransactionCreateForm', () => {
   it('dismisses a suggested title pill without changing the description', async () => {
     const user = userEvent.setup()
     transactionApiMocks.useBookkeepingSuggestions.mockReturnValue({
+      refetch: transactionApiMocks.refetchSuggestions,
       data: {
         confidence: 'medium',
         top_account_confidence: 'none',
@@ -944,6 +1003,7 @@ describe('AccountTransactionCreateForm', () => {
 
     await user.type(screen.getByRole('textbox', { name: 'Amount' }), '120')
     await user.type(screen.getByRole('textbox', { name: 'Description' }), 'lunch 120 friends')
+    await user.click(screen.getByRole('button', { name: 'Quick suggestions' }))
 
     await screen.findByTestId('transaction-title-suggestion', {}, { timeout: 1_500 })
     await user.click(screen.getByRole('button', { name: 'Dismiss suggested title' }))
@@ -955,6 +1015,7 @@ describe('AccountTransactionCreateForm', () => {
   it('shows low-confidence suggestions from description alone and applies them on selection', async () => {
     const user = userEvent.setup()
     transactionApiMocks.useBookkeepingSuggestions.mockReturnValue({
+      refetch: transactionApiMocks.refetchSuggestions,
       data: {
         confidence: 'high',
         top_account_confidence: 'low',
@@ -977,6 +1038,7 @@ describe('AccountTransactionCreateForm', () => {
     renderForm()
 
     await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Morning coffee')
+    await user.click(screen.getByRole('button', { name: 'Quick suggestions' }))
 
     await waitFor(
       () => {
@@ -984,7 +1046,7 @@ describe('AccountTransactionCreateForm', () => {
           query: 'Morning coffee',
           amount: null,
           type: 'expense',
-          enabled: true,
+          enabled: false,
         })
         expect(
           screen.getByRole('button', { name: 'Use suggested account: HSBC Checking' })
@@ -1004,6 +1066,7 @@ describe('AccountTransactionCreateForm', () => {
     )
 
     await user.type(screen.getByRole('textbox', { name: 'Amount' }), '48')
+    await user.click(screen.getByRole('button', { name: 'Quick suggestions' }))
     await user.click(screen.getByRole('button', { name: 'Add transaction' }))
     expect(screen.getByRole('alert')).toHaveTextContent('Choose an account.')
     expect(transactionApiMocks.mutateAsync).not.toHaveBeenCalled()
@@ -1030,6 +1093,7 @@ describe('AccountTransactionCreateForm', () => {
   it('does not replace a field the user selected before suggestions arrive', async () => {
     const user = userEvent.setup()
     transactionApiMocks.useBookkeepingSuggestions.mockReturnValue({
+      refetch: transactionApiMocks.refetchSuggestions,
       data: {
         confidence: 'medium',
         top_account_confidence: 'medium',
@@ -1048,6 +1112,7 @@ describe('AccountTransactionCreateForm', () => {
     await choosePickerOption(/^Account:/, 'HKD Savings')
     await user.type(screen.getByRole('textbox', { name: 'Amount' }), '48')
     await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Morning coffee')
+    await user.click(screen.getByRole('button', { name: 'Quick suggestions' }))
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Account: HKD Savings' })).toBeInTheDocument()
@@ -1060,6 +1125,7 @@ describe('AccountTransactionCreateForm', () => {
   it('never renders backend workflow markers as ledger-tag suggestions', async () => {
     const user = userEvent.setup()
     transactionApiMocks.useBookkeepingSuggestions.mockReturnValue({
+      refetch: transactionApiMocks.refetchSuggestions,
       data: {
         confidence: 'medium',
         top_account_confidence: 'none',
@@ -1077,11 +1143,12 @@ describe('AccountTransactionCreateForm', () => {
 
     await user.type(screen.getByRole('textbox', { name: 'Amount' }), '80')
     await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Linear subscription')
+    await user.click(screen.getByRole('button', { name: 'Quick suggestions' }))
 
     await waitFor(
       () => {
         expect(transactionApiMocks.useBookkeepingSuggestions).toHaveBeenCalledWith(
-          expect.objectContaining({ enabled: true })
+          expect.objectContaining({ enabled: false })
         )
       },
       { timeout: 1_500 }
@@ -1286,6 +1353,9 @@ describe('AccountTransactionCreateForm', () => {
     renderForm()
 
     expect(screen.getByRole('button', { name: 'Add transaction' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Add transaction' })).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByRole('button', { name: 'Add transaction' })).toHaveAttribute(
+      'aria-busy',
+      'true'
+    )
   })
 })

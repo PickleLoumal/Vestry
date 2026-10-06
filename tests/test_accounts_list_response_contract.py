@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from decimal import Decimal
+from typing import Any, ClassVar
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -109,6 +110,12 @@ def test_accounts_list_projects_decimal_balances_through_typed_response() -> Non
                     "next_statement_amount": None,
                     "next_statement_new_charges": None,
                     "next_statement_cycle_start": None,
+                    "next_statement_previous_balance": None,
+                    "next_statement_payments_credits": None,
+                    "next_statement_balance": None,
+                    "next_statement_paid_amount": None,
+                    "next_statement_excluded_carry_amount": None,
+                    "next_statement_balance_correction_amount": None,
                     "next_statement_cycle_end": None,
                 },
                 "last_activity_date": None,
@@ -135,7 +142,7 @@ def test_account_liquidity_update_distinguishes_omission_false_and_rejects_null(
     from vestry.ledger.repositories.account import _UNSET
 
     class Repo:
-        account = {
+        account: ClassVar[dict[str, Any]] = {
             "id": "asset-1",
             "name": "Cash",
             "type": "asset",
@@ -147,6 +154,7 @@ def test_account_liquidity_update_distinguishes_omission_false_and_rejects_null(
         }
 
         async def get_account_by_id(self, account_id):
+            assert account_id == self.account["id"]
             return self.account
 
         async def update_account(self, **values):

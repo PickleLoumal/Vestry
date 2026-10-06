@@ -5,7 +5,6 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { InstallmentPreviewSummaryConversionContext } from './installmentPreviewSummaryConversionContext'
 import type { InstallmentPreviewSummaryFrequency } from './installmentPreviewSummaryFrequency'
 
 export interface InstallmentPreviewSummary {
@@ -30,8 +29,6 @@ export interface InstallmentPreviewSummary {
   account_id: string
   category_id?: string | null
   source_transaction_id?: string | null
-  origin: string
-  conversion_context?: InstallmentPreviewSummaryConversionContext
   auto_post: boolean
   exclude_from_budget: boolean
   exclude_from_ei: boolean

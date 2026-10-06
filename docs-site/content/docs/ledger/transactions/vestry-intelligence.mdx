@@ -5,22 +5,15 @@ description: Analyze recent spending and prepare reviewable transaction proposal
 
 Vestry Intelligence can analyze supported transaction evidence and prepare one or more transactions for review. It does not bypass permissions, proposal approval, or ledger validation.
 
-## Ask for recent spending analysis
+## Query transactions by scope
 
-Vestry Intelligence can inspect recent expense activity using supported filters such as:
+Use a bounded ledger query for historical or recent **income**, **expense**, and **transfer** records. Specify start/end dates, accounts, category IDs or paths, tags, text matches, and currencies to include or exclude.
 
-- a recent or current-week period;
-- account;
-- category identifier or category name;
-- a natural-language match query.
+For example:
 
-The resulting Evidence can include the matching count, per-currency totals, individual amounts, period boundaries, timezone, and the query used.
+> Review income and expenses from January 1 through March 31. Exclude USD records, show totals separately for each remaining currency, and identify the exact query scope.
 
-This tool is designed for bounded recent spending questions. It is not a universal search over every historical income, expense, and transfer detail. Broader trends and aggregate financial questions can use Vestry's other financial-analysis capabilities.
-
-For a verifiable answer, ask a bounded question such as:
-
-> Review dining expenses this week. Show the total, the matching transactions, and any unusually large item.
+A returned page is only part of the matching list when pagination remains. Ask for further pages or an appropriate aggregate before making a claim about all matching records. Preserve the returned dates, filters, counts, and currency scope with the answer's Evidence.
 
 ## Compare merchant spending
 
@@ -77,7 +70,7 @@ For a proposal group:
 - use **Approve all** only after reviewing every pending item;
 - reject an item that should not be posted.
 
-**Approve all** submits the pending items in sequence. If a later item fails, an earlier item may already have posted. Inspect Transactions to identify what succeeded before retrying or recreating the remaining proposal.
+For a transaction proposal batch, **Approve all** commits the pending transactions atomically: a failure rolls back that batch. Items approved individually before the batch remain posted. A terminally failed group cannot be repaired by repeatedly approving it; inspect the failure and prepare corrected proposals.
 
 Retrying the same supported proposal item uses its stable identity to avoid posting that item twice. This does not replace your review for a separate, semantically duplicated manual entry.
 
@@ -99,3 +92,9 @@ If a proposal card appears stale or reports a conflict, refresh its server state
 Transaction analysis can be backed by structured Evidence that records the supporting values, source scope, time period, and calculation inputs. Evidence makes a claim inspectable; it does not turn a proposal into an approved ledger change.
 
 Read [Evidence](/docs/vestry-intelligence/evidence) for claim binding, calculated values, and post-hoc verification.
+
+## Read scope and Undo
+
+A transaction page in a tool result is a bounded list, not proof that every eligible row was read. Use the returned scope, counts, totals, and pagination when asserting completeness. Merchant aggregates read their eligible frontier before ranking; a visible transaction page has a different contract.
+
+Supported transaction saves and approvals can offer **View** and **Undo** in a five-second success notification. Undo targets the exact saved transaction/journal revision; it can fail after a later change. Source-managed records still follow the edit/delete rules in [Correct and protect history](/docs/ledger/transactions/correct-and-protect).

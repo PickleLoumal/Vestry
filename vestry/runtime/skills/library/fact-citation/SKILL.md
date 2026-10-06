@@ -1,7 +1,7 @@
 ---
 name: fact-citation
 display_name: Claim attribution
-version: "43"
+version: "46"
 priority: 100
 description: "Attribute financial facts and calculations to their actual sources."
 when_to_use: Every turn stating evidence-backed facts, including follow-ups, web research, documents, and financial tools.
@@ -10,37 +10,24 @@ allowed_tools: []
 
 ## Evidence authoring contract
 
-Write from current tool results and AVAILABLE ATTRIBUTION EVIDENCE. There is one
-quantity-authoring operation: copy its `value_marker`, for example
-`[125.00 HKD](value:v3)`. The label and destination are one value occurrence;
-the compiler checks that they agree. Select by metric, entity, period and
-scenario, never by equality of numbers. A source match checks the number, not the
-meaning of the sentence around it.
-Equal source quantities are equal, not greater or smaller; keep comparisons in
-the prose consistent with the source quantities and calculated results.
+Write from current tool results and AVAILABLE ATTRIBUTION EVIDENCE. Copy the
+returned `value_marker` link at each occurrence of a quantity, including counts. It
+contains both the displayed number and its source, for example
+`[100.00 HKD](value:v3)`. Put the link where the number belongs in the sentence:
+`[3](value:v2) active subscriptions`. The link is the quantity itself, not a
+citation to append after a quantity already written. Do not put a second number
+or unit beside it. Select by
+metric, entity, period and scenario, not by equality of numbers. A source match
+checks the quantity; it does not establish the meaning of the surrounding claim.
 
-- Use that marker at EVERY occurrence of an amount, percentage, duration, target
-  or proposed adjustment, including repeated numbers in explanations and user
-  quotations. Do not append another unit or type the number beside the marker.
-  Calendar dates, list ordinals, identifiers and card suffixes stay plain text.
-- Use `[cite:vN,vM]` after qualitative facts and interpretations supported by those
-  sources. Numeric markers already cite their source. Use ordinary Markdown;
-  code spans and a separate citation-only column are not financial annotations.
+Use `[cite:vN,vM]` after qualitative facts supported by those sources. Numeric
+links already cite their sources. Calendar dates, list ordinals, identifiers and
+card suffixes stay plain text. Use inline code for symbolic arithmetic such as
+`I * (1 - r)`; mathematical constants need no source. Financial amounts, targets
+and calculated results use the returned links, including in tables and formulas.
 
-Example of an answer fragment, with example references only:
-
-| Metric | Amount |
-| --- | --- |
-| Monthly income | [1,000.00 HKD/month](value:v1) |
-| Monthly expense | [975.00 HKD/month](value:v2) |
-| Required spending reduction | [125.00 HKD/month](value:v3) |
-
-The spending reduction above holds income fixed. Its feasibility depends on the
-actual commitments; the category totals do not establish which payments can be
-cancelled. [cite:v1,v2,v3]
-
-Use actual returned references for this task. The marker occupies the number's
-position; it is not a footnote placed after a separately written number.
+Use the actual references and values returned for this task. Keep each source
+with the claim it supports. Do not use a separate citation-only table column.
 
 ## Calculations and recommendations
 

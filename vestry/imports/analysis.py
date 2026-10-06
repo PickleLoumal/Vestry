@@ -44,6 +44,10 @@ from vestry.imports.normalization import (
     decode_base64_json_metadata,
     normalize_csv_row,
 )
+from vestry.imports.onboarding_extraction import (
+    OnboardingEntities,
+    extract_onboarding_entities,
+)
 from vestry.imports.parser import CsvColumnKind, CsvColumnProfile, CsvProfile, parse_csv
 from vestry.imports.reconcile import reconcile_rows
 from vestry.imports.recurring import (
@@ -805,6 +809,9 @@ class CsvImportAnalysisService:
         context_provider: AnalysisContextProvider = _empty_context,
         ai_mapping_analyzer: AiMappingAnalyzer | None = None,
         semantic_analyzer: SemanticAnalyzer | None = None,
+        initialization_extractor: Callable[..., Awaitable[OnboardingEntities]] = (
+            extract_onboarding_entities
+        ),
         historical_fx_rate_provider: HistoricalFxRateProvider = (
             empty_historical_fx_rates
         ),
@@ -813,6 +820,7 @@ class CsvImportAnalysisService:
         self._context_provider = context_provider
         self._ai_mapping_analyzer = ai_mapping_analyzer
         self._semantic_analyzer = semantic_analyzer
+        self._initialization_extractor = initialization_extractor
         self._historical_fx_rate_provider = historical_fx_rate_provider
 
     async def analyze_import(
@@ -849,6 +857,114 @@ class CsvImportAnalysisService:
             return schema_fingerprint, mapping
 
         profile = parse_csv(raw_bytes, filename=session.filename)
+        if session.mapping.get("initialization_only") is True:
+            context = await self._context_provider(owner_user_id, session.ledger_id)
+            entities = await self._initialization_extractor(
+                raw_bytes=raw_bytes,
+                filename=session.filename,
+                owner_user_id=owner_user_id,
+                session_id=session_id,
+                existing_categories=context.categories,
+            )
+            mapping = {
+                "initialization_only": True,
+                "ai_enabled": True,
+                "questions": [],
+                "analysis_strategy": {
+                    "schema": "coding_agent",
+                    "model": "deepseek-flash",
+                    "thinking": False,
+                },
+            }
+            accounts: dict[str, dict] = {}
+            identified_accounts = list(context.accounts)
+            for candidate in entities.accounts:
+                candidate_mapping = {
+                    "ai_account_candidates": [
+                        {
+                            "source_name": candidate.source_name,
+                            "suggested_name": candidate.name,
+                            "account_type": candidate.account_type,
+                            "last4": candidate.last4,
+                        }
+                    ]
+                }
+                proposal = _account_proposal(
+                    source_value=candidate.source_name,
+                    currency=candidate.currency or "",
+                    context=context,
+                    mapping=candidate_mapping,
+                )
+                proposal["currency"] = candidate.currency
+                resolution = resolve_account(
+                    AccountCandidate(
+                        name=candidate.name,
+                        currency=candidate.currency,
+                        account_type=candidate.account_type,
+                        card_last4=candidate.last4,
+                    ),
+                    identified_accounts,
+                )
+                if resolution.account_id in accounts:
+                    continue
+                if resolution.account_id is not None:
+                    account = next(
+                        item
+                        for item in context.accounts
+                        if item.account_id == resolution.account_id
+                    )
+                    proposal.update(
+                        entity_id=account.account_id,
+                        entity_name=account.name,
+                        resolution="reuse",
+                        currency=account.currency,
+                        confidence=resolution.confidence,
+                    )
+                identity = str(proposal.get("entity_id") or proposal["proposal_key"])
+                accounts[identity] = proposal
+                if proposal["resolution"] == "create":
+                    identified_accounts.append(
+                        ExistingAccount(
+                            account_id=identity,
+                            name=candidate.name,
+                            currency=candidate.currency or "",
+                            account_type=candidate.account_type,
+                            card_last4=candidate.last4,
+                        )
+                    )
+            categories: dict[str, dict] = {}
+            for candidate in entities.categories:
+                path = tuple(part for part in candidate.path if part)
+                if not path:
+                    raise ValueError("CSV category path is empty")
+                proposal = _category_proposal(
+                    source_value=" / ".join(path),
+                    source_path=path,
+                    category_type=candidate.category_type,
+                    mapping={},
+                )
+                proposal = (
+                    _reuse_ai_suggested_category(
+                        proposal=proposal,
+                        context=context,
+                    )
+                    or proposal
+                )
+                categories[
+                    str(proposal.get("entity_id") or proposal["proposal_key"])
+                ] = proposal
+            return await self._store.complete_analysis(
+                session_id=session_id,
+                owner_user_id=owner_user_id,
+                version=version,
+                profile=profile,
+                schema_fingerprint=_schema_fingerprint(profile),
+                mapping=mapping,
+                status=CsvImportStatus.READY,
+                rows=(),
+                account_matches=tuple(accounts.values()),
+                category_matches=tuple(categories.values()),
+            )
         schema_fingerprint, mapping = await initialize_mapping(profile)
         ai_enabled = session.mapping.get("ai_enabled") is True
         mapping["ai_enabled"] = ai_enabled

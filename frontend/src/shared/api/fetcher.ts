@@ -103,6 +103,8 @@ export async function customFetch<TResponse>(
 ): Promise<TResponse> {
   const requestId = crypto.randomUUID()
   const startedAt = performance.now()
+  const requestSignal = signal ?? options.signal
+  let failureStage = 'request_setup'
   let responseStatus: number | undefined
   let requestUrl = url
   let requestHeaders: Record<string, string> | undefined
@@ -160,16 +162,18 @@ export async function customFetch<TResponse>(
         ? { cache: 'no-store' as RequestCache }
         : {}),
       credentials: restOptions.credentials ?? (isLocalAppMode() ? 'include' : 'omit'),
-      signal: signal ?? restOptions.signal,
+      signal: requestSignal,
       ...(requestBody !== undefined && { body: requestBody }),
     }
 
     headers.set('X-Request-ID', requestId)
     requestUrl = `${baseUrl}${url}`
     requestHeaders = Object.fromEntries(headers.entries())
+    failureStage = 'transport'
     const response = await fetch(requestUrl, requestInit)
 
     responseStatus = response.status
+    failureStage = 'response_body'
     responseHeaders = Object.fromEntries(response.headers.entries())
     if (response.status === 401 && !isAdminPath(url)) {
       dispatchUserUnauthorized(`${baseUrl}${url}`, startedAt)
@@ -215,6 +219,7 @@ export async function customFetch<TResponse>(
     // Zod Runtime Validation (Phase 3)
     // =========================================================================
     if (zodSchema) {
+      failureStage = 'response_validation'
       const result = zodSchema.safeParse(data)
 
       if (!result.success) {
@@ -230,15 +235,36 @@ export async function customFetch<TResponse>(
 
     return data as TResponse
   } catch (error) {
-    if (!(error instanceof Error && error.name === 'AbortError')) {
-      const input = await requestBodyDiagnostics(options.body)
+    // AbortSignal may reject with a caller-supplied reason, including a TypeError.
+    // Match that reason; an unrelated transport failure still needs reporting.
+    const cancelled =
+      (typeof error === 'object' &&
+        error !== null &&
+        'name' in error &&
+        error.name === 'AbortError') ||
+      (requestSignal?.aborted && error === requestSignal.reason)
+    if (!cancelled) {
+      const durationMs = Math.round(performance.now() - startedAt)
+      const [input, backend] = await Promise.all([
+        requestBodyDiagnostics(options.body).catch((diagnosticsError: unknown) => ({
+          body: { diagnostics_error: String(diagnosticsError) },
+          attachments: [],
+        })),
+        window.vestryDesktop?.getBackendStatus?.().catch(() => null) ?? null,
+      ])
       captureTelemetryError(
         error,
         'api_request_failed',
         {
           request_id: requestId,
           method: options.method ?? 'GET',
+          endpoint: url.split('?')[0],
           url: requestUrl,
+          stage: failureStage,
+          backend,
+          backend_state: backend?.state,
+          renderer_online: navigator.onLine,
+          renderer_visibility: document.visibilityState,
           http_status: responseStatus,
           request_body: input.body,
           request_headers: requestHeaders,
@@ -249,7 +275,7 @@ export async function customFetch<TResponse>(
               : error instanceof ValidationError
                 ? error.rawData
                 : undefined,
-          duration_ms: Math.round(performance.now() - startedAt),
+          duration_ms: durationMs,
         },
         input.attachments
       )

@@ -63,8 +63,6 @@ export function InstallmentEditDialog({
             account_id: installment.account_id,
             category_id: installment.category_id,
             source_transaction_id: installment.source_transaction_id,
-            // Creation provenance is immutable; the update endpoint preserves it.
-            origin: 'manual',
             tags: installment.tags,
             auto_post: installment.auto_post,
             exclude_from_budget: installment.exclude_from_budget,

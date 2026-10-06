@@ -109,6 +109,48 @@ def test_display_copy_in_a_separate_table_cell_is_left_alone() -> None:
     assert authored.markdown.startswith("| 4,603.31 | [value:")
 
 
+def test_link_selection_uses_same_evidence_and_history_identity() -> None:
+    from vestry.attribution.references import (
+        model_references_in,
+        rebind_model_references,
+    )
+
+    run = AttributionRun.open(run_id="short-values", session_id="session-a")
+    run.ingest_tool_result(
+        call_id="source",
+        tool_name="ledger",
+        drafts=[
+            _currency_draft(
+                label="Expense",
+                display_value="HKD 10.00",
+                amount="10",
+                locator="expense",
+            )
+        ],
+    )
+    snapshot = run.freeze()
+    raw = "Expense: [HKD 10.00](value:v1). Version v123 is plain text."
+    normalized = EvidenceAuthoringResolver.from_snapshot(snapshot).normalize_draft(raw)
+    answer = AnswerAttributor.compile(
+        raw_markdown=normalized.markdown, evidence=snapshot
+    )
+    assert "Expense: HKD 10.00." in answer.document.plain_text
+    assert "Version v123 is plain text." in answer.document.plain_text
+    assert not answer.attribution.issues
+    assert model_references_in(raw) == {"v1"}
+    assert rebind_model_references(raw, {"v1": "v2", "v2": "v3"}) == (
+        "Expense: [HKD 10.00](value:v2). Version v123 is plain text."
+    )
+    assert len(answer.attribution.evidence) == 1
+    assert answer.attribution.metrics[0].denominator > 0
+
+
+def test_answer_without_verifiable_claims_does_not_report_perfect_coverage() -> None:
+    run = AttributionRun.open(run_id="empty-coverage", session_id="session-a")
+    answer = AnswerAttributor.compile(raw_markdown="Hello.", evidence=run.freeze())
+    assert not answer.attribution.metrics
+
+
 @pytest.mark.parametrize(
     "field",
     [
@@ -174,8 +216,51 @@ def test_evidence_catalog_keeps_equal_values_as_independent_evidence() -> None:
 
     catalog = format_evidence_catalog(run.freeze())
 
-    assert "copy=[HKD 1,184.57](value:v1)" in catalog
-    assert "copy=[HKD 1,184.57](value:v2)" in catalog
-    assert "copy=[HKD 34,308.56](value:v3)" in catalog
+    assert "[HKD 1,184.57](value:v1)" in catalog
+    assert "[HKD 1,184.57](value:v2)" in catalog
+    assert "[HKD 34,308.56](value:v3)" in catalog
+    assert catalog.count("HKD 1,184.57") == 2
+    assert "HKD 34,308.56" in catalog
     assert "identical_display_group" not in catalog
     assert "source_pointer=" not in catalog
+
+
+@pytest.mark.parametrize("reference,known", [("v1", True), ("v999999", False)])
+def test_citation_markdown_url_binds_without_a_navigable_authoring_link(
+    reference, known
+):
+    run = AttributionRun.open(run_id="citation-link", session_id="session-a")
+    (handle,) = run.ingest_tool_result(
+        call_id="source",
+        tool_name="ledger",
+        drafts=[
+            _currency_draft(
+                label="Expense",
+                display_value="HKD 10.00",
+                amount="10",
+                locator="expense",
+            )
+        ],
+    )
+    snapshot = run.freeze()
+    raw = (
+        "| Fact | Source |\n| --- | --- |\n"
+        f"| Recorded expense | [Ledger record](cite:{reference}) |"
+    )
+    normalized = EvidenceAuthoringResolver.from_snapshot(snapshot).normalize_draft(raw)
+    answer = AnswerAttributor.compile(
+        raw_markdown=normalized.markdown, evidence=snapshot
+    )
+    assert "Ledger record" in answer.document.plain_text
+    assert "cite:" not in answer.document.model_dump_json()
+    bindings = [
+        b.evidence_id for edge in answer.attribution.edges for b in edge.bindings
+    ]
+    if known:
+        assert handle.evidence_id in bindings
+    else:
+        assert not bindings
+        assert any(
+            issue.code == "UNKNOWN_EVIDENCE_ALIAS"
+            for issue in answer.attribution.issues
+        )

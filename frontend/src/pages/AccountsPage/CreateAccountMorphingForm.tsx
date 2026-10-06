@@ -101,6 +101,28 @@ export interface CreateAccountMorphingSubmitData {
   seedStatement?: SeedStatementPayload
 }
 
+/** Raw editor values preserve incomplete input. */
+export interface CreateAccountMorphingDraft {
+  name: string
+  accountType: CreateAccountKind
+  currencyCode: string
+  openingBalance: string
+  liquidityClass: AccountLiquidityClass
+  debtClass: AccountDebtClass
+  notes: string
+  cardNetwork: CreateAccountCardNetwork
+  cardLast4: string
+  cardColor: AccountCardColor
+  cardArtId: string | null
+  creditLimit: string
+  statementDay: string
+  paymentDueDay: string
+  defaultFundingAccountId: string
+  step: number
+  maxStep: number
+  createMore: boolean
+}
+
 interface CreateAccountMorphingFormProps {
   accounts: AccountResponse[]
   existingAccountId?: string
@@ -116,6 +138,8 @@ export interface CreateAccountMorphingFormSurfaceProps extends CreateAccountMorp
   onSubmitAndAddAnother?: (data: CreateAccountMorphingSubmitData) => void | Promise<void>
   onSkip?: () => void | Promise<void>
   navigationVariant?: 'dialog' | 'onboarding'
+  initialDraft?: CreateAccountMorphingDraft
+  onDraftChange?: (draft: CreateAccountMorphingDraft, dirty: boolean) => void
 }
 
 const MORPH_INPUT = cn(workspaceAccountFormControlClassName, 'w-full')
@@ -153,6 +177,90 @@ function formatInitialCurrencyAmount(amount: number | string, currency: string):
 
 function moneyPrecisionMessage(field: string, currency: string): string {
   return `${field} must use at most ${currencyMinorUnits(currency)} decimal places for ${currency}.`
+}
+
+export function validateCreateAccountDraft(
+  draft: CreateAccountMorphingDraft,
+  reservedAccountNames: string[] = [],
+  step?: number
+): Record<string, string> {
+  const errors: Record<string, string> = {}
+  if (step === undefined || step === 0) {
+    if (draft.cardLast4.length !== 4) errors.cardLast4 = 'Enter the last 4 digits'
+    if (!draft.currencyCode) errors.currency = 'Choose a currency'
+  }
+  if (step === undefined || step === 1) {
+    if (!draft.name.trim()) errors.name = 'Required'
+    else if (
+      reservedAccountNames.some(
+        (existing) => existing.trim().toLowerCase() === draft.name.trim().toLowerCase()
+      )
+    ) {
+      errors.name = 'An account with this name already exists. Choose a different name.'
+    }
+    if (
+      draft.openingBalance.trim() &&
+      currencyAmountInputToWire(draft.openingBalance, draft.currencyCode) === null
+    ) {
+      errors.openingBalance = moneyPrecisionMessage(
+        draft.accountType === 'credit_card' ? 'Current amount owed' : 'Opening balance',
+        draft.currencyCode
+      )
+    }
+    if (draft.accountType === 'credit_card') {
+      for (const [field, label, value] of [
+        ['statementDay', 'Statement day', draft.statementDay],
+        ['paymentDueDay', 'Payment due day', draft.paymentDueDay],
+      ]) {
+        const day = Number(value)
+        if (!value.trim() || !Number.isInteger(day) || day < 1 || day > 31) {
+          errors[field] = `${label} is required and must be a whole day from 1 to 31.`
+        }
+      }
+      if (
+        draft.creditLimit.trim() &&
+        currencyAmountInputToWire(draft.creditLimit, draft.currencyCode) === null
+      ) {
+        errors.creditLimit = moneyPrecisionMessage('Credit limit', draft.currencyCode)
+      }
+    }
+  }
+  return errors
+}
+
+export function createAccountFromDraft(
+  draft: CreateAccountMorphingDraft,
+  timezone: string,
+  initialData?: Partial<CreateAccountMorphingSubmitData>
+): CreateAccountMorphingSubmitData {
+  return {
+    name: draft.name.trim(),
+    accountType: draft.accountType,
+    currencyCode: draft.currencyCode,
+    openingBalance: normalizeOpeningBalanceForAccountType(
+      draft.accountType,
+      parseMoney(draft.openingBalance, draft.currencyCode) ?? 0
+    ),
+    openingBalanceAsOf: initialData?.openingBalanceAsOf ?? getLocalDateKey(new Date(), timezone),
+    includeNetWorth: initialData?.includeNetWorth ?? true,
+    liquidityClass: draft.accountType === 'asset' ? draft.liquidityClass : null,
+    debtClass: draft.accountType === 'liability' ? draft.debtClass : null,
+    notes: draft.notes.trim() || undefined,
+    cardNetwork: draft.cardNetwork,
+    cardLast4: draft.cardLast4 || null,
+    cardColor: draft.cardColor,
+    cardArtId: draft.cardArtId,
+    creditCard:
+      draft.accountType === 'credit_card'
+        ? {
+            credit_limit: parseMoney(draft.creditLimit, draft.currencyCode),
+            statement_day: parseOptionalNumber(draft.statementDay),
+            payment_due_day: parseOptionalNumber(draft.paymentDueDay),
+            default_funding_account_id:
+              draft.defaultFundingAccountId === 'none' ? undefined : draft.defaultFundingAccountId,
+          }
+        : undefined,
+  }
 }
 
 function StepField({
@@ -236,69 +344,87 @@ export function CreateAccountMorphingFormSurface({
   reportingCurrency,
   timezone,
   initialData,
+  initialDraft,
+  onDraftChange,
   onCancel,
   onSubmitAndAddAnother,
   onSkip,
   navigationVariant = 'dialog',
 }: CreateAccountMorphingFormSurfaceProps) {
   const reducedMotion = useReducedMotion()
-  const [step, setStep] = useState(0)
+  const [step, setStep] = useState(initialDraft?.step ?? 0)
   const [leaving, setLeaving] = useState<{ step: number; dir: number } | null>(null)
   const [direction, setDirection] = useState(1)
   const [animate, setAnimate] = useState(false)
   const [bodyHeight, setBodyHeight] = useState<number | null>(null)
-  const [maxStep, setMaxStep] = useState(0)
+  const [maxStep, setMaxStep] = useState(initialDraft?.maxStep ?? 0)
   const [status, setStatus] = useState<'idle' | 'processing'>('idle')
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [shake, setShake] = useState(false)
 
-  const [cardColor, setCardColor] = useState<AccountCardColor>(initialData?.cardColor ?? 'blue')
-  const [cardArtId, setCardArtId] = useState<string | null>(initialData?.cardArtId ?? null)
+  const [cardColor, setCardColor] = useState<AccountCardColor>(
+    initialDraft?.cardColor ?? initialData?.cardColor ?? 'blue'
+  )
+  const [cardArtId, setCardArtId] = useState<string | null>(
+    initialDraft ? initialDraft.cardArtId : (initialData?.cardArtId ?? null)
+  )
   const [cardExpanded, setCardExpanded] = useState(false)
   const previewId = useId()
   const [savedCardColor, setSavedCardColor] = useAccountCardColor(existingAccountId ?? previewId)
-  const [name, setName] = useState(initialData?.name ?? '')
+  const [name, setName] = useState(initialDraft?.name ?? initialData?.name ?? '')
   const [accountKind, setAccountKind] = useState<CreateAccountKind>(
-    initialData?.accountType ?? 'asset'
+    initialDraft?.accountType ?? initialData?.accountType ?? 'asset'
   )
   const [currencyCode, setCurrencyCode] = useState(
-    initialData?.currencyCode ?? reportingCurrency ?? ''
+    initialDraft?.currencyCode ?? initialData?.currencyCode ?? reportingCurrency ?? ''
   )
   const [liquidityClass, setLiquidityClass] = useState<AccountLiquidityClass>(
-    initialData?.liquidityClass ?? 'unclassified'
+    initialDraft?.liquidityClass ?? initialData?.liquidityClass ?? 'unclassified'
   )
   const [debtClass, setDebtClass] = useState<AccountDebtClass>(
-    initialData?.debtClass ?? 'unclassified'
+    initialDraft?.debtClass ?? initialData?.debtClass ?? 'unclassified'
   )
   const [cardNetwork, setCardNetwork] = useState<CreateAccountCardNetwork>(
-    initialData?.cardNetwork ?? 'generic'
+    initialDraft?.cardNetwork ?? initialData?.cardNetwork ?? 'generic'
   )
-  const [cardLast4, setCardLast4] = useState(initialData?.cardLast4 ?? '')
+  const [cardLast4, setCardLast4] = useState(
+    initialDraft?.cardLast4 ?? initialData?.cardLast4 ?? ''
+  )
   const [openingBalance, setOpeningBalance] = useState(
-    initialData?.openingBalance === undefined
-      ? ''
-      : initialData.accountType === 'credit_card'
-        ? formatCurrencyAmountForWire(initialData.openingBalance, currencyCode)
-        : formatGroupedAmountInput(String(initialData.openingBalance))
+    initialDraft
+      ? initialDraft.openingBalance
+      : initialData?.openingBalance === undefined
+        ? ''
+        : initialData.accountType === 'credit_card'
+          ? formatCurrencyAmountForWire(initialData.openingBalance, currencyCode)
+          : formatGroupedAmountInput(String(initialData.openingBalance))
   )
-  const [notes, setNotes] = useState(initialData?.notes ?? '')
+  const [notes, setNotes] = useState(initialDraft?.notes ?? initialData?.notes ?? '')
   const [creditLimit, setCreditLimit] = useState(
-    initialData?.creditCard?.credit_limit == null
-      ? ''
-      : formatInitialCurrencyAmount(initialData.creditCard.credit_limit, currencyCode)
+    initialDraft
+      ? initialDraft.creditLimit
+      : initialData?.creditCard?.credit_limit == null
+        ? ''
+        : formatInitialCurrencyAmount(initialData.creditCard.credit_limit, currencyCode)
   )
   const [statementDay, setStatementDay] = useState(
-    initialData?.creditCard?.statement_day == null
-      ? ''
-      : String(initialData.creditCard.statement_day)
+    initialDraft
+      ? initialDraft.statementDay
+      : initialData?.creditCard?.statement_day == null
+        ? ''
+        : String(initialData.creditCard.statement_day)
   )
   const [paymentDueDay, setPaymentDueDay] = useState(
-    initialData?.creditCard?.payment_due_day == null
-      ? ''
-      : String(initialData.creditCard.payment_due_day)
+    initialDraft
+      ? initialDraft.paymentDueDay
+      : initialData?.creditCard?.payment_due_day == null
+        ? ''
+        : String(initialData.creditCard.payment_due_day)
   )
   const [defaultFundingAccountId, setDefaultFundingAccountId] = useState(
-    initialData?.creditCard?.default_funding_account_id ?? 'none'
+    initialDraft?.defaultFundingAccountId ??
+      initialData?.creditCard?.default_funding_account_id ??
+      'none'
   )
 
   const [typeMenuOpen, setTypeMenuOpen] = useState(false)
@@ -308,7 +434,7 @@ export function CreateAccountMorphingFormSurface({
   const formRef = useRef<HTMLFormElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const cardNumberInputRef = useRef<HTMLInputElement>(null)
-  const [createMore, setCreateMore] = useState(false)
+  const [createMore, setCreateMore] = useState(initialDraft?.createMore ?? false)
   const createMoreId = useId()
   const leaveTimerRef = useRef<number>(0)
   const bodyFirstRef = useRef(true)
@@ -316,6 +442,60 @@ export function CreateAccountMorphingFormSurface({
   const cardNumberId = useId()
   const balanceId = useId()
   const notesId = useId()
+
+  const draft = useMemo<CreateAccountMorphingDraft>(
+    () => ({
+      name,
+      accountType: accountKind,
+      currencyCode,
+      openingBalance,
+      liquidityClass,
+      debtClass,
+      notes,
+      cardNetwork,
+      cardLast4,
+      cardColor,
+      cardArtId,
+      creditLimit,
+      statementDay,
+      paymentDueDay,
+      defaultFundingAccountId,
+      step,
+      maxStep,
+      createMore,
+    }),
+    [
+      name,
+      accountKind,
+      currencyCode,
+      openingBalance,
+      liquidityClass,
+      debtClass,
+      notes,
+      cardNetwork,
+      cardLast4,
+      cardColor,
+      cardArtId,
+      creditLimit,
+      statementDay,
+      paymentDueDay,
+      defaultFundingAccountId,
+      step,
+      maxStep,
+      createMore,
+    ]
+  )
+  const initialDraftRef = useRef(draft)
+  useLayoutEffect(() => {
+    const dirty = (Object.keys(draft) as (keyof CreateAccountMorphingDraft)[]).some(
+      (key) =>
+        key !== 'step' &&
+        key !== 'maxStep' &&
+        key !== 'createMore' &&
+        draft[key] !== initialDraftRef.current[key]
+    )
+    onDraftChange?.(draft, dirty)
+  }, [draft, onDraftChange])
 
   const isCreditCard = accountKind === 'credit_card'
   const cascade = { animate, dir: direction, reduced: reducedMotion }
@@ -405,51 +585,8 @@ export function CreateAccountMorphingFormSurface({
     )
   }
 
-  const validateStep = (current: number) => {
-    const nextErrors: Record<string, string> = {}
-    if (current === 0) {
-      if (cardLast4.length !== 4) nextErrors.cardLast4 = 'Enter the last 4 digits'
-      if (!currencyCode) nextErrors.currency = 'Choose a currency'
-    }
-    if (current === 1) {
-      if (!name.trim()) nextErrors.name = 'Required'
-      else if (
-        reservedAccountNames.some(
-          (existing) => existing.trim().toLowerCase() === name.trim().toLowerCase()
-        )
-      ) {
-        nextErrors.name = 'An account with this name already exists. Choose a different name.'
-      }
-      if (
-        openingBalance.trim() &&
-        currencyAmountInputToWire(openingBalance, currencyCode) === null
-      ) {
-        nextErrors.openingBalance = moneyPrecisionMessage(
-          isCreditCard ? 'Current amount owed' : 'Opening balance',
-          currencyCode
-        )
-      }
-      if (isCreditCard) {
-        for (const [field, label, value] of [
-          ['statementDay', 'Statement day', statementDay],
-          ['paymentDueDay', 'Payment due day', paymentDueDay],
-        ]) {
-          const day = Number(value)
-          if (!value.trim() || !Number.isInteger(day) || day < 1 || day > 31) {
-            nextErrors[field] = `${label} is required and must be a whole day from 1 to 31.`
-          }
-        }
-        if (creditLimit.trim() && currencyAmountInputToWire(creditLimit, currencyCode) === null) {
-          nextErrors.creditLimit = moneyPrecisionMessage('Credit limit', currencyCode)
-        }
-
-      }
-    }
-    return nextErrors
-  }
-
   const advanceFromStep = (current: number) => {
-    const nextErrors = validateStep(current)
+    const nextErrors = validateCreateAccountDraft(draft, reservedAccountNames, current)
     if (Object.keys(nextErrors).length > 0) {
       setErrors((prev) => ({ ...prev, ...nextErrors }))
       setShake(true)
@@ -481,34 +618,13 @@ export function CreateAccountMorphingFormSurface({
       advanceFromStep(step)
       return
     }
-    const parsedOpeningBalance = parseMoney(openingBalance, currencyCode) ?? 0
-    const parsedCreditLimit = parseMoney(creditLimit, currencyCode)
-
     setStatus('processing')
     try {
-      const account = {
-        name: name.trim(),
-        accountType: accountKind,
-        currencyCode,
-        openingBalance: normalizeOpeningBalanceForAccountType(accountKind, parsedOpeningBalance),
-        openingBalanceAsOf: getLocalDateKey(new Date(), timezone),
-        includeNetWorth: initialData?.includeNetWorth ?? true,
-        liquidityClass: accountKind === 'asset' ? liquidityClass : null,
-        debtClass: accountKind === 'liability' ? debtClass : null,
-        notes: notes.trim() || undefined,
-        cardNetwork,
-        cardLast4: cardLast4 || null,
-        // Existing account appearance is saved by the shared controls immediately.
-        ...(!existingAccountId ? { cardColor, cardArtId } : {}),
-        creditCard: isCreditCard
-          ? {
-              credit_limit: parsedCreditLimit,
-              statement_day: parseOptionalNumber(statementDay),
-              payment_due_day: parseOptionalNumber(paymentDueDay),
-              default_funding_account_id:
-                defaultFundingAccountId === 'none' ? undefined : defaultFundingAccountId,
-            }
-          : undefined,
+      const account = createAccountFromDraft(draft, timezone, initialData)
+      // Existing account appearance is saved by the shared controls immediately.
+      if (existingAccountId) {
+        delete account.cardColor
+        delete account.cardArtId
       }
       if (createMore && onSubmitAndAddAnother) {
         await onSubmitAndAddAnother(account)
@@ -980,7 +1096,7 @@ export function CreateAccountMorphingFormSurface({
                 onExpandedChange={setCardExpanded}
                 color={existingAccountId ? undefined : cardColor}
                 artId={existingAccountId ? undefined : cardArtId}
-                artworkOnly={Boolean(existingAccountId)}
+                artworkOnly={Boolean(existingAccountId) || navigationVariant === 'onboarding'}
                 animateBalance
               />
               <AccountCardColorPicker

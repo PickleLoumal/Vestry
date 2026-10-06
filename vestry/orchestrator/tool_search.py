@@ -46,6 +46,7 @@ SEARCHABLE_TOOL_NAMES: frozenset[str] = frozenset(
         "subscription_search",
         "ledger_merchant_spending_summary",
         "ledger_subscriptions_read",
+        "ledger_installments_read",
         "ledger_card_statement_read",
         "ledger_credit_card_payment_options_read",
         "ledger_upcoming_payments_read",

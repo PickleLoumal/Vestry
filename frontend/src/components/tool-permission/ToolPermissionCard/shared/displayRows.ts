@@ -132,14 +132,23 @@ export const buildInstallmentDisplayRows = (
 
   return INSTALLMENT_DISPLAY_FIELDS.map((field) => {
     let value: unknown = payload[field.key]
+    const storedDisplay = details[`${field.key.replace('_id', '')}_display`]
+    // Older revisions stored the unresolved ID as a display label. It must not
+    // override a name resolved from the ledger when replaying the proposal.
+    const displayLabel =
+      typeof storedDisplay === 'string' &&
+      storedDisplay.trim() &&
+      storedDisplay.trim() !== String(payload[field.key] ?? '').trim()
+        ? storedDisplay.trim()
+        : null
     if (field.key === 'account_id') {
       value =
-        (typeof details.account_display === 'string' && details.account_display.trim()) ||
+        displayLabel ||
         accountOptions.find((account) => account.id === payload.account_id)?.name ||
         payload.account_id
     } else if (field.key === 'category_id') {
       value =
-        (typeof details.category_display === 'string' && details.category_display.trim()) ||
+        displayLabel ||
         ledger?.categoryOptions.find((category) => category.id === payload.category_id)
           ?.full_path ||
         ledger?.categoryOptions.find((category) => category.id === payload.category_id)?.name ||

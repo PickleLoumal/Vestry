@@ -61,9 +61,9 @@ def extract_balance_evidence(
             "liquid_assets"
             if "liquid_assets" in balance
             else "financial_structure.liquid_assets",
-            "Liquid Assets",
+            "Liquid Assets (Ledger Classification)",
         ),
-        ("financial_structure.cash_assets", "Cash Assets"),
+        ("financial_structure.cash_assets", "Classified Cash Assets"),
         (
             "financial_structure.installment_commitments",
             "Outstanding installments (all due dates)",
@@ -139,6 +139,7 @@ def extract_balance_evidence(
                         for key in (
                             "account_id",
                             "account_type",
+                            "account_currency",
                             "liquidity_class",
                             "debt_class",
                         )

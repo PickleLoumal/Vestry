@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Protocol
-
+from typing import Protocol
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,7 +30,6 @@ class SystemPromptInputs:
     # 新增 Vestry 原生 fragment 数据(默认 None → fragment 输出空 → 跳过):
     permissions: PermissionSummary | None = None
     environment: SessionEnvironment | None = None
-    goal_portfolio: Mapping[str, Any] | None = None
 
 
 class Fragment(Protocol):
@@ -52,9 +50,6 @@ def _build_registry() -> tuple[Fragment, ...]:
     from vestry.orchestrator.prompts.fragments.environment import (
         render_session_environment_fragment,
     )
-    from vestry.orchestrator.prompts.fragments.goals import (
-        render_active_goals_fragment,
-    )
     from vestry.orchestrator.prompts.fragments.permissions import (
         render_permissions_fragment,
     )
@@ -66,9 +61,8 @@ def _build_registry() -> tuple[Fragment, ...]:
         skill_fragment,
     )
 
-
     # Order contract (identity -> date -> [Task3 permissions] -> [Task4 environment]
-    #   -> GenUI -> user instructions -> goals -> skill -> cfo -> memory
+    #   -> GenUI -> user instructions -> skill -> cfo -> memory
     #   -> success -> schema).
     # Identity leads so the large static block forms a byte-identical, KV-cacheable
     # prefix; the date header churns daily and would invalidate that cache if it
@@ -81,7 +75,6 @@ def _build_registry() -> tuple[Fragment, ...]:
         render_permissions_fragment,
         render_session_environment_fragment,
         genui_fragment,
-        render_active_goals_fragment,
         skill_fragment,
         account_schema_fragment,
     )

@@ -7,9 +7,7 @@ Open **Settings → Privacy**.
 
 ## Review data flows
 
-The page describes services that may receive data, their purpose, the type of data involved, region or retention information, and deletion method.
-
-Read this section before enabling optional diagnostics or sending feedback. Provider model calls and optional product telemetry are different data flows.
+Read the [Privacy policy](/docs/privacy/privacy-policy) for service and data-flow details. The current Settings page contains preferences, feedback, and backup controls rather than a full recipient/data-flow table. Model requests, feedback, and optional telemetry are different flows.
 
 ## Optional privacy preferences
 
@@ -19,19 +17,19 @@ Shares pseudonymous feature-use and reliability information. Vestry does not use
 
 ### Send crash reports
 
-Shares scrubbed technical details when Vestry crashes. The product excludes the categories listed on the page, including screenshots, minidumps, local file paths, conversations, and free-form financial values.
+Shares technical diagnostic information when enabled. Exceptions and request context can contain financial values, file paths, response text, and uploaded bytes. Do not assume all free-form content or credentials are automatically filtered. Review what you send and keep sensitive material out of support records.
 
 ### Include diagnostics by default
 
 Preselects diagnostics in the feedback form. You can still review and remove them before sending.
 
-Change the toggles, then select **Save changes**.
+Change the toggles, then select **Save changes**. These preferences are local to this device and app storage, not synchronized across devices.
 
 ## Report a problem
 
-Select **Send feedback** to report a bug, ask a question, or submit a product idea.
+Select **Send feedback**. The message is sent to the hosted feedback service. With **Include diagnostics** selected and crash reporting enabled, a copy of the text and related session/tool identifiers can also be sent to Sentry.
 
-Queued feedback is stored locally for retry and deleted after the displayed retention period. Use **Refresh** to review pending and permanently rejected counts.
+Some network failures are queued locally for retry; use **Refresh** to inspect pending and rejected counts. A new submission rejected by the hourly limit (five new submissions per owner), missing cloud login, or missing feedback-service configuration is not automatically queued. Resolve the stated cause and submit again when appropriate; avoid duplicate submissions whose status is uncertain.
 
 ## Reset the pseudonymous installation ID
 
@@ -45,7 +43,7 @@ Desktop backup is available in the supported desktop environment.
 
 ### Select Export backup
 
-The dialog explains that the backup can contain local databases, uploaded files, automations, and encrypted provider credentials.
+The backup covers the local database and configured portable files, including Memory, uploads, Automations, and encrypted provider credentials. Chat analysis workspaces use another root and are not all included; save important analysis output separately.
 
 ### Enter a passphrase
 
@@ -83,7 +81,7 @@ Keep the app open until restore reports completion.
 
 ### Validate the restored workspace
 
-Check profile, accounts, recent transactions, automations, uploaded files, and provider credential status. Run a read-only query before normal work.
+Check profile, accounts, recent transactions, Memory topics and sources, Automations, uploaded files, and provider credential status. Check separately preserved analysis outputs as well. Run a read-only query before normal work.
 
 Restore is a data-replacement operation. Export a fresh backup of the current workspace first when possible. Confirm the selected file and passphrase before continuing.
 
@@ -94,5 +92,6 @@ Restore is a data-replacement operation. Export a fresh backup of the current wo
 | Passphrase rejected | Use the exact export passphrase; it cannot be recovered by Vestry |
 | Export passphrases do not match | Re-enter both values |
 | Backup action is unavailable | Use the supported desktop environment |
+| Backup was made by a newer version | Upgrade Vestry before restoring; do not bypass compatibility checks |
 | Restore fails verification | Keep current data, preserve the file, and report the error |
 | Restored models cannot run | Check provider credential status and provider-side validity |

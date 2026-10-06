@@ -7,8 +7,6 @@
  */
 import type { InstallmentAmountBasis } from './installmentAmountBasis'
 import type { InstallmentFeeBasis } from './installmentFeeBasis'
-import type { InstallmentOrigin } from './installmentOrigin'
-import type { InstallmentStatementConversionContextRequest } from './installmentStatementConversionContextRequest'
 import type { InstallmentTermsRequestFrequency } from './installmentTermsRequestFrequency'
 
 /**
@@ -43,8 +41,6 @@ export interface InstallmentTermsRequest {
   category_id?: string | null
   source_transaction_id?: string | null
   tags?: string[]
-  origin?: InstallmentOrigin
-  conversion_context?: InstallmentStatementConversionContextRequest | null
   auto_post?: boolean
   exclude_from_budget?: boolean
   exclude_from_ei?: boolean

@@ -107,10 +107,11 @@ def build_report(
             raise RuntimeError("net worth reporting currency changed")
         items = [
             AssetBreakdownItem(
-                account_id=item.get("account_id"),
-                name=str(item["name"]),
-                value=_money(item["value"], reporting_currency),
-                allocation=float(item["allocation"]),
+                **{
+                    **item,
+                    "value": _money(item["value"], reporting_currency),
+                    "allocation": float(item["allocation"]),
+                }
             )
             for item in net_worth.get("assets_breakdown", [])
         ]

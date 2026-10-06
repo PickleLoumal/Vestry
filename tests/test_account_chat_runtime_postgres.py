@@ -697,6 +697,7 @@ async def test_read_tools_keep_accounts_with_incomplete_card_calendar(
         {
             "source_type": "card_statement",
             "currency": "HKD",
+            "payment_effect": "cash_payment",
             "amount": 456.78,
             "count": 1,
         }

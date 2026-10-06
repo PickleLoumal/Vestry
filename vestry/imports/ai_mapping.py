@@ -452,7 +452,12 @@ def build_csv_mapping_prompt(
         "unsigned, direction_rule is required and must map every observed direction "
         "label to income, expense, neutral, or exclude; use description_rule for an "
         "ordered first-non-placeholder fallback. Do not classify every row or invent "
-        "provider-specific import behavior."
+        "provider-specific import behavior. Map category only when its values are "
+        "actual user category paths; Buy, Sell and Dividend are transaction actions. "
+        "Balance means a stated whole-account balance, not an instrument holding "
+        "value. A bare dollar sign does not identify a currency. Return no account "
+        "candidates when the file contains no owned-account evidence; a filename "
+        "alone is not a stable account identity."
     )
     return CsvMappingPrompt(
         privacy_notice=CSV_MAPPING_PRIVACY_NOTICE,

@@ -22,6 +22,9 @@ vi.mock('@/shared/api/websocket', () => ({
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import { AutomationUpdatesBridge, applyAutomationUpdatesMessage } from './AutomationUpdatesBridge'
 import { automationKeys } from './hooks'
+import { toast } from 'sonner'
+
+vi.mock('sonner', () => ({ toast: { info: vi.fn(), error: vi.fn(), dismiss: vi.fn() } }))
 
 class MockSocket {
   static instances: MockSocket[] = []
@@ -53,6 +56,7 @@ class MockSocket {
 }
 
 beforeEach(() => {
+  vi.clearAllMocks()
   MockSocket.instances = []
   vi.stubGlobal('WebSocket', MockSocket as unknown as typeof WebSocket)
 })
@@ -64,6 +68,31 @@ afterEach(() => {
 })
 
 describe('Automation update cache projection', () => {
+  it('reports offline as waiting, resumes once online, and removes activity listeners', async () => {
+    let online = true
+    vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => online)
+    const queryClient = new QueryClient()
+    const rendered = render(createElement(QueryClientProvider, { client: queryClient }, createElement(AutomationUpdatesBridge)))
+    await act(async () => Promise.resolve())
+    const socket = MockSocket.instances[0]!
+    socket.open()
+    expect(JSON.parse(socket.send.mock.calls[0]![0])).toMatchObject({ online: true })
+    online = false
+    await act(async () => window.dispatchEvent(new Event('offline')))
+    expect(JSON.parse(socket.send.mock.calls.at(-1)![0])).toEqual({ type: 'background_work_activity', online: false })
+    expect(toast.info).toHaveBeenCalledOnce()
+    expect(toast.error).not.toHaveBeenCalled()
+    online = true
+    await act(async () => window.dispatchEvent(new Event('online')))
+    expect(JSON.parse(socket.send.mock.calls.at(-1)![0])).toEqual({ type: 'background_work_activity', online: true })
+    expect(toast.dismiss).toHaveBeenCalledWith('background-work-offline')
+    rendered.unmount()
+    const count = socket.send.mock.calls.length
+    window.dispatchEvent(new Event('offline'))
+    expect(socket.send.mock.calls).toHaveLength(count)
+    vi.restoreAllMocks()
+  })
+
   it('refreshes unread and run caches after a chat is read and removes the listener on unmount', async () => {
     const queryClient = new QueryClient()
     const key = automationKeys.runs('automation-1')

@@ -15,4 +15,11 @@ export interface WikiOrganization {
    */
   progress?: number
   stage?: WikiOrganizationStage
+  detail?: string | null
+  started_at?: number | null
+  updated_at?: number | null
+  /** @minimum 0 */
+  model_responses?: number
+  /** @minimum 0 */
+  tool_calls?: number
 }

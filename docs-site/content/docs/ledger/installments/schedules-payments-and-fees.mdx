@@ -15,7 +15,7 @@ The first due date is the schedule anchor.
 
 If the first due date is the last day of its month, later monthly dates stay at month end. Otherwise, a shorter month uses its last valid day without causing the following periods to drift.
 
-Next due date is derived from the first due date, frequency, and periods paid. It is not a freely editable reminder date.
+Next due date is derived from the effective schedule anchor, frequency, and periods paid. Reviewed revisions can change future terms on active plans while retaining billed periods. It is not a freely editable reminder date.
 
 ## How each payment is calculated
 
@@ -54,17 +54,9 @@ Principal entries use the installment's classification policy. Fee entries remai
 
 ## Record the first payment during settlement
 
-When settle date is on or after first due date, the confirmation preview marks period one for immediate posting.
+**First due date** anchors the schedule. **Record payment 1 on** is an optional actual payment date. Leave it blank to create the plan without recording that payment; enter it to include payment one in the confirmation preview.
 
-The first payment:
-
-- uses the supplied first payment date;
-- records principal;
-- records a separate fee transaction when the period contains a fee;
-- increases periods paid;
-- advances next due date or completes the plan.
-
-When settle date is earlier than first due date, no period is posted during settlement.
+The recorded payment uses that actual date, separates principal and any fee, advances periods paid, and updates next due date or completes the plan. Review the preview before confirming; the current form has no separate Settle date control.
 
 ## Use automatic posting
 

@@ -187,7 +187,7 @@ def test_followup_restores_answer_citations_and_remaps_tool_refs_by_identity():
     final = next(
         item["content"] for item in history if item.get("phase") == "final_answer"
     )
-    assert value_anchor(amount_ref, origin.evidence[0].display_value) in final
+    assert value_anchor(amount_ref) in final
     assert f"[cite:{source_ref}]" in final
     tool = json.loads(
         next(
@@ -237,6 +237,7 @@ def test_followup_rebuilds_canonical_numeric_display_before_deduplication():
     assert amount["value_marker"] == value_anchor(
         "v2", origin.evidence[0].display_value
     )
+    assert "display_value" not in amount
     assert "formula_value" not in amount and "value" not in amount
     assert store.records[2].event["output"] == output_json
     assert target.evidence[-1].quantity == origin.evidence[0].quantity
@@ -245,9 +246,7 @@ def test_followup_rebuilds_canonical_numeric_display_before_deduplication():
 def test_followup_rebinds_failed_recipe_without_turning_unknown_ref_into_a_source():
     store, origin = _store()
     arguments = {
-        "results": {
-            "values": [{"key": "amount", "derivation": {"expression": "v1 + v999"}}]
-        },
+        "values": [{"key": "amount", "derivation": {"expression": "v1 + v999"}}],
         "inputs": ["v1", "v999"],
     }
     call = response_item_from_function_call(
@@ -283,7 +282,7 @@ def test_followup_rebinds_failed_recipe_without_turning_unknown_ref_into_a_sourc
             if item.get("type") == "function_call" and item["call_id"] == "calculation"
         )
     )
-    assert projected["results"]["values"][0]["derivation"]["expression"] == (
+    assert projected["values"][0]["derivation"]["expression"] == (
         "v2 + unresolved_v999"
     )
     assert projected["inputs"] == ["v2", "unresolved_v999"]

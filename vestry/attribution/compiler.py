@@ -11,6 +11,7 @@ from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Literal
 
 from markdown_it import MarkdownIt
+from markdown_it.rules_inline import StateInline
 from markdown_it.token import Token
 
 from vestry.attribution.anchors import AUTHORING_TOKEN_RE
@@ -63,7 +64,9 @@ from vestry.attribution.quantity_parser import (
     ParsedVisibleQuantity,
     normalize_visible_unit,
     parse_adjacent_quantity_unit,
+    parse_currency_prefix,
     parse_visible_quantities,
+    source_entity_names,
 )
 from vestry.ledger.currencies import is_supported_currency
 
@@ -130,8 +133,10 @@ class _CompilationState:
     evidence_by_id: dict[str, EvidenceItem] = field(init=False)
     evidence_by_alias: dict[str, EvidenceItem] = field(init=False)
     formula_by_output: dict[str, FormulaRecord] = field(init=False)
+    entity_names: tuple[str, ...] = field(init=False)
 
     def __post_init__(self) -> None:
+        self.entity_names = source_entity_names(self.snapshot.evidence)
         self.evidence_by_id = {
             item.evidence_id: item for item in self.snapshot.evidence
         }
@@ -182,7 +187,11 @@ class AnswerAttributor:
         metrics = _build_metrics(state.claims, state.edges)
         graph_sources, graph_evidence, graph_spans, graph_formulas = (
             _answer_graph_closure(
-                state.snapshot, state.edges, artifact_evidence_ids, artifact_source_ids
+                state.snapshot,
+                state.edges,
+                artifact_evidence_ids,
+                artifact_source_ids,
+                document_text=plain_text,
             )
         )
         graph = AttributionGraphSnapshot.create(
@@ -207,6 +216,17 @@ class AnswerAttributor:
         return AttributedAnswer(document=document, attribution=graph)
 
 
+def _attribution_marker(state: StateInline, silent: bool) -> bool:
+    """Reserve answer anchors before Markdown consumes them as link labels."""
+    match = _MARKER_RE.match(state.src, state.pos)
+    if match is None:
+        return False
+    if not silent:
+        state.push("text", "", 0).content = match.group()
+    state.pos = match.end()
+    return True
+
+
 class _MarkdownAttributionCompiler:
     def __init__(
         self,
@@ -215,6 +235,9 @@ class _MarkdownAttributionCompiler:
         self.state = _CompilationState(snapshot=snapshot)
         self._markdown = (
             MarkdownIt("commonmark").enable("table").enable("strikethrough")
+        )
+        self._markdown.inline.ruler.before(
+            "link", "attribution_marker", _attribution_marker
         )
 
     def compile_blocks(self, raw_markdown: str) -> tuple[AnswerBlock, ...]:
@@ -233,9 +256,9 @@ class _MarkdownAttributionCompiler:
             context = contexts.get(spans[claim.answer_span_id].start.container_id, ())
             if not context:
                 continue
-            self.state.claims[index] = claim.model_copy(update={
-                "claim_text": contextual_claim_text(claim.claim_text, context)
-            })
+            self.state.claims[index] = claim.model_copy(
+                update={"claim_text": contextual_claim_text(claim.claim_text, context)}
+            )
 
     def _parse_sequence(
         self,
@@ -446,8 +469,7 @@ class _MarkdownAttributionCompiler:
                         inlines=(
                             self._materialize_structural(raw)
                             if (
-                                in_header
-                                or column_index in structural_ordinal_columns
+                                column_index in structural_ordinal_columns
                                 or (
                                     column_index in date_columns
                                     and _is_calendar_day(
@@ -589,23 +611,54 @@ class _MarkdownAttributionCompiler:
         return result
 
     def _bind_adjacent_units(self, raw: list[_RawInline]) -> None:
-        for index, item in enumerate(raw[:-1]):
-            if item.type != "evidence" or raw[index + 1].type != "text":
-                continue
-            suffixes: list[_RawInline] = []
-            for following in raw[index + 1:]:
-                if following.type != "text":
-                    break
-                suffixes.append(following)
-            unit, per_unit, end = parse_adjacent_quantity_unit(
-                "".join(suffix.text for suffix in suffixes)
-            )
-            if not end:
+        for index, item in enumerate(raw):
+            if item.type != "evidence":
                 continue
             evidence = self.state.evidence_by_id[item.evidence_ids[0]]
             quantity = evidence.quantity
             if quantity is None:
                 continue
+            if (
+                quantity.dimension == "currency"
+                and index
+                and raw[index - 1].type == "text"
+            ):
+                prefix = raw[index - 1]
+                currency, start = parse_currency_prefix(prefix.text)
+                if currency and currency not in (quantity.currency, quantity.per_unit):
+                    item.type = "text"
+                    item.evidence_ids = ()
+                    item.issue_code = "VALUE_LABEL_MISMATCH"
+                    continue
+                displayed = parse_visible_quantities(item.text)
+                if currency and len(displayed) == 1 and displayed[0].unit == currency:
+                    prefix.text = prefix.text[:start]
+            if index + 1 == len(raw) or raw[index + 1].type != "text":
+                continue
+            suffixes: list[_RawInline] = []
+            for following in raw[index + 1 :]:
+                if following.type != "text":
+                    break
+                suffixes.append(following)
+            suffix_text = "".join(suffix.text for suffix in suffixes)
+            unit, per_unit, end = parse_adjacent_quantity_unit(suffix_text)
+            if not end:
+                continue
+            next_index = index + 1 + len(suffixes)
+            if (
+                unit is None
+                and is_supported_currency(per_unit)
+                and not suffix_text[end:].strip()
+                and next_index < len(raw)
+                and raw[next_index].type == "evidence"
+            ):
+                # In "[value:a] / CNY [value:b]", the currency introduces b;
+                # the slash separates amounts, not the unit of a.
+                following_quantity = self.state.evidence_by_id[
+                    raw[next_index].evidence_ids[0]
+                ].quantity
+                if following_quantity and following_quantity.currency == per_unit:
+                    continue
             # A percentage may qualify money ("8% HKD spending"). That
             # currency does not replace its already explicit percent unit.
             if quantity.dimension == "percentage" and is_supported_currency(unit):
@@ -629,7 +682,7 @@ class _MarkdownAttributionCompiler:
                 has_unit = (
                     unit is None or normalize_visible_unit(displayed[0].unit) == unit
                 )
-                display_tail = evidence.display_value[displayed[0].end:]
+                display_tail = evidence.display_value[displayed[0].end :]
                 _, displayed_per_unit, _ = parse_adjacent_quantity_unit(display_tail)
                 if has_unit and (per_unit is None or displayed_per_unit == per_unit):
                     remaining = end
@@ -796,7 +849,9 @@ class _MarkdownAttributionCompiler:
                     self.state.evidence_by_id[evidence_id]
                     for evidence_id in evidence_ids
                 ]
-                claim_type, verifiability = _classify_claim(quote, evidence_items)
+                claim_type, verifiability = _classify_claim(
+                    typed, evidence_items, entity_names=self.state.entity_names
+                )
                 self.state.claims.append(
                     AtomicClaim(
                         claim_id=claim_id,
@@ -1346,7 +1401,9 @@ def _is_structural_table_cell(
     # and values remain ordinary claims even when placed in a table.
     return (
         len(text) <= 48
-        and not parse_visible_quantities(text)
+        and not parse_visible_quantities(
+            text, entity_names=source_entity_names(evidence.values())
+        )
         and not re.search(r"[。！？.!?；;]", text)  # noqa: RUF001
     )
 
@@ -1473,15 +1530,25 @@ def _locate_codepoint(
 
 
 def _classify_claim(
-    text: str,
+    inlines: list[InlineNode],
     evidence: list[EvidenceItem],
+    *,
+    entity_names: tuple[str, ...] = (),
 ) -> tuple[
     Literal["numeric", "qualitative", "derived"],
     Literal["verifiable", "interpretive"],
 ]:
     """Classify explicit quantities and bindings, without guessing prose meaning."""
 
-    visible_quantities = parse_visible_quantities(text)
+    visible_quantities = any(
+        parse_visible_quantities(
+            inline.value if isinstance(inline, InlineMath) else inline.text,
+            entity_names=entity_names,
+            in_code=not isinstance(inline, InlineMath) and "code" in inline.marks,
+        )
+        for inline in inlines
+        if isinstance(inline, TextInline | LinkInline | InlineMath)
+    )
     if evidence and any(item.kind == "calculation" for item in evidence):
         return "derived", "verifiable"
     if evidence and any(item.quantity is not None for item in evidence):
@@ -1574,12 +1641,14 @@ def _build_metrics(
     edges: list[ClaimEvidenceEdge],
 ) -> tuple[AttributionMetric, ...]:
     verifiable = [claim for claim in claims if claim.verifiability == "verifiable"]
+    if not verifiable:
+        return ()
     supported_claim_ids = {
         edge.claim_id for edge in edges if edge.relation == "supports"
     }
     supported = sum(claim.claim_id in supported_claim_ids for claim in verifiable)
     denominator = len(verifiable)
-    coverage = Decimal(supported) / Decimal(denominator) if denominator else Decimal(1)
+    coverage = Decimal(supported) / Decimal(denominator)
     return (
         AttributionMetric(
             name="claim_coverage",
@@ -1595,6 +1664,8 @@ def _answer_graph_closure(
     edges: list[ClaimEvidenceEdge],
     artifact_evidence_ids: tuple[str, ...] = (),
     artifact_source_ids: tuple[str, ...] = (),
+    *,
+    document_text: str = "",
 ) -> tuple[
     tuple[SourceRecord, ...],
     tuple[EvidenceItem, ...],
@@ -1610,6 +1681,17 @@ def _answer_graph_closure(
         raise AttributionContractError("Artifact references unknown evidence")
     if set(artifact_source_ids) - {source.source_id for source in snapshot.sources}:
         raise AttributionContractError("Artifact references unknown sources")
+    # Name recognition also depends on source context when an answer lists
+    # names without amounts. Retain one existing witness per used name so
+    # validation and replay do not reclassify its digits after graph pruning.
+    names_needed = {
+        name for name in source_entity_names(snapshot.evidence) if name in document_text
+    }
+    for item in snapshot.evidence:
+        names = names_needed.intersection(source_entity_names((item,)))
+        if names:
+            evidence_ids.add(item.evidence_id)
+            names_needed.difference_update(names)
     formula_by_output = {
         formula.output_evidence_id: formula for formula in snapshot.formulas
     }

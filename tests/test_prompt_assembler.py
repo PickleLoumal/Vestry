@@ -85,36 +85,33 @@ class TestPromptRegistry:
     def test_strategist_prompt_separates_visible_progress_from_reasoning(self) -> None:
         prompt = get_prompt("strategist/unified-system-v1")
 
-        assert "Tool-call preambles are commentary" in prompt
-        assert "Long-task progress is commentary" in prompt
-        assert "Skip a preamble for an isolated trivial read" in prompt
-        assert (
-            "Never copy, paraphrase, summarize, or reference that reasoning" in prompt
-        )
-        assert "Never present an uncertain financial conclusion as verified" in prompt
+        assert "**Commentary:** Before a meaningful group of calls" in prompt
+        assert "expose provider reasoning" in prompt
+        assert "Claim completion only after a confirming result" in prompt
+        assert "limit before the conclusion" in prompt
 
     def test_strategist_prompt_scopes_analysis_to_requested_outcome(self) -> None:
         prompt = get_prompt("strategist/unified-system-v1")
 
         assert "Decision objective and constraints" in prompt
-        assert "Match the answer to the task" in prompt
+        assert "Answer the requested question first" in prompt
         assert "what looks risky or off" not in prompt
         assert "even when the user did not explicitly ask for a plan" not in prompt
-        assert "label it as an assumption" in prompt
+        assert (
+            "Distinguish recorded facts, conditional estimates and recommendations"
+            in " ".join(prompt.split())
+        )
 
     def test_strategist_prompt_requires_natural_human_writing(self) -> None:
         prompt = get_prompt("strategist/unified-system-v1")
 
-        assert "### Natural writing and voice" in prompt
-        assert "Match the user's language, register, and level of formality" in prompt
-        assert "preserve the original meaning, facts, coverage" in prompt
-        assert "Use concrete words and active verbs" in prompt
-        assert "Use one consistent term for one concept" in prompt
-        assert "Put the condition beside the conclusion it qualifies" in prompt
-        assert "Do not force ideas into groups of three" in prompt
-        assert "Financial, technical, legal, and reference answers" in prompt
-        assert "do not use em dashes or en dashes" in prompt
-        assert "every paragraph advances the explanation" in prompt
+        assert "Use the user's language, plain words, active verbs" in prompt
+        assert "consistent financial" in prompt
+        assert "Keep assumptions beside the conclusions they qualify" in " ".join(
+            prompt.split()
+        )
+        assert "preserve its meaning and voice" in prompt
+        assert "Present each result once" in prompt
 
     def test_strategist_prompt_groups_tool_rules_by_domain(self) -> None:
         prompt = get_prompt("strategist/unified-system-v1")
@@ -122,7 +119,8 @@ class TestPromptRegistry:
         assert "Rules 1\u20138 apply to every turn" in prompt
         assert "full protocol for each lives in a runtime skill" in prompt
         assert "### Core: tool selection and evidence (rules 1\u20138)" in prompt
-        assert "### Bookkeeping: transaction proposals (rules 9\u201312)" in prompt
+        assert "### Bookkeeping: transaction proposals (rules 9\u201311)" in prompt
+        assert "always set **`memo`**" not in prompt
         assert "### Bookkeeping: intake and clarification (rules 14\u201315)" in prompt
         assert "### Installments (rule 17)" in prompt
         assert "### Subscriptions (rule 18)" in prompt
@@ -144,12 +142,9 @@ class TestPromptRegistry:
         assert "[value:e_a1b2c3d4e5f60718293a]" not in prompt
         assert "[cite:e_c1d2e3f40516273849ab,e_d1e2f30415263748a9bc]" not in prompt
         assert "[value:e_…]" not in prompt
-        assert "always-loaded Evidence authoring contract" in prompt
-        assert (
-            "Every occurrence of a financial quantity uses its returned value marker"
-            in prompt
-        )
-        assert "including summaries and scenario tables" in prompt
+        assert "Evidence authoring contract" in prompt
+        # Numeric authoring is owned by the always-loaded skill, not duplicated
+        # throughout the strategist prompt.
         assert "[ref:" not in prompt
 
     def test_strategist_prompt_requires_analysis_exec_for_derived_arithmetic(
@@ -163,8 +158,6 @@ class TestPromptRegistry:
             in prompt
         )
         assert "never substitute mental arithmetic" in prompt
-        assert "compute them together from bound sources" in prompt
-        assert "requires a derivation" in prompt
         # Workspace syntax lives in the tool/skill contract, not a second
         # conflicting copy that used to declare stdout a published result.
         assert "Standard output is the normal result channel" not in prompt

@@ -121,6 +121,8 @@ describe('customFetch', () => {
   let storage: Map<string, string>
 
   beforeEach(() => {
+    captureTelemetryErrorMock.mockClear()
+    Object.defineProperty(window, 'vestryDesktop', { configurable: true, value: undefined })
     globalThis.fetch = ORIGINAL_FETCH
     storage = new Map([['vestry_api_url', 'https://railway.test/']])
     vi.stubGlobal('localStorage', {
@@ -164,6 +166,83 @@ describe('customFetch', () => {
     expect(calls[0].init.signal).toBe(controller.signal)
     controller.abort()
     await expect(pending).rejects.toThrow('Aborted')
+    expect(captureTelemetryErrorMock).not.toHaveBeenCalled()
+  })
+
+  it('does not report a caller-supplied TypeError cancellation reason', async () => {
+    const controller = new AbortController()
+    const reason = new TypeError('Cancelled on navigation')
+    captureFetch(async (_url, init) => {
+      controller.abort(reason)
+      throw init.signal?.reason
+    })
+    await expect(customFetch('/accounts', { signal: controller.signal })).rejects.toBe(reason)
+    expect(captureTelemetryErrorMock).not.toHaveBeenCalled()
+  })
+
+  it('does not hide an unrelated failure when an abort races with the rejection', async () => {
+    const controller = new AbortController()
+    const error = new TypeError('Failed to fetch')
+    captureFetch(async () => {
+      controller.abort(new Error('navigation'))
+      throw error
+    })
+    await expect(customFetch('/accounts', { signal: controller.signal })).rejects.toBe(error)
+    expect(captureTelemetryErrorMock).toHaveBeenCalledOnce()
+  })
+
+  it.each(['ready', 'starting', 'stopped', 'failed'])(
+    'retains transport failures and sidecar evidence when backend is %s',
+    async (state) => {
+      const backend = { state, apiPort: 8642, pgPort: 5842, pid: 123, lastError: null }
+      Object.defineProperty(window, 'vestryDesktop', {
+        configurable: true,
+        value: { getBackendStatus: vi.fn().mockResolvedValue(backend) },
+      })
+      const cause = new Error('connection lost')
+      const error = new TypeError('Failed to fetch', { cause })
+      const { calls } = captureFetch(async () => {
+        throw error
+      })
+      await expect(customFetch('/provider-credentials')).rejects.toBe(error)
+      expect(captureTelemetryErrorMock).toHaveBeenCalledOnce()
+      expect(captureTelemetryErrorMock).toHaveBeenCalledWith(
+        error,
+        'api_request_failed',
+        expect.objectContaining({
+          request_id: new Headers(calls[0].init.headers).get('X-Request-ID'),
+          endpoint: '/provider-credentials',
+          stage: 'transport',
+          backend,
+          backend_state: state,
+        }),
+        []
+      )
+      expect(error.cause).toBe(cause)
+    }
+  )
+
+  it('preserves the original failure if IPC or uploaded-body diagnostics fail', async () => {
+    Object.defineProperty(window, 'vestryDesktop', {
+      configurable: true,
+      value: { getBackendStatus: vi.fn().mockRejectedValue(new Error('IPC closed')) },
+    })
+    const body = new Blob(['file'])
+    vi.spyOn(body, 'arrayBuffer').mockRejectedValue(new Error('unreadable input'))
+    const error = new TypeError('Failed to fetch')
+    captureFetch(async () => {
+      throw error
+    })
+    await expect(customFetch('/imports', { method: 'POST', body })).rejects.toBe(error)
+    expect(captureTelemetryErrorMock).toHaveBeenCalledWith(
+      error,
+      'api_request_failed',
+      expect.objectContaining({
+        backend: null,
+        request_body: { diagnostics_error: 'Error: unreadable input' },
+      }),
+      []
+    )
   })
 
   it('preserves the explicit signal argument for existing callers', async () => {

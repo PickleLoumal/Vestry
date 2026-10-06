@@ -27,6 +27,13 @@ SCALAR_QUANTITY_SIGNATURE: QuantitySignature = ("scalar", "1", None, None, None)
 DIMENSIONLESS_QUANTITY_DIMENSIONS = frozenset({"scalar", "percentage", "ratio", "rate"})
 _VARIABLE_RE = re.compile(r"^x(?P<ordinal>[0-9]+)$")
 _CURRENCY_CODE_RE = re.compile(r"^[A-Z]{3}$")
+_PERIODS = {
+    "month": ("calendar", 1),
+    "quarter": ("calendar", 3),
+    "year": ("calendar", 12),
+    "day": ("day", 1),
+    "week": ("day", 7),
+}
 
 
 def expression_variables(expression: str) -> tuple[tokenize.TokenInfo, ...]:
@@ -66,7 +73,7 @@ def quantity_signature(quantity: CanonicalQuantity | None) -> QuantitySignature 
         quantity.dimension,
         normalize_visible_unit(quantity.canonical_unit),
         quantity.currency,
-        normalize_visible_unit(quantity.per_unit),
+        quantity.per_unit,
         quantity.measure,
     )
 
@@ -117,10 +124,15 @@ def contextual_quantity_signatures(
         if signature is not None
         and signature[0] == "currency"
         and signature[3] is not None
+        and not _CURRENCY_CODE_RE.fullmatch(signature[3])
         and not unknown
     }
-    if output_per_unit is not None:
+    if expression.strip() == "x0" and len(quantities) == 1 and output_per_unit:
+        # An identity expression can specify the missing unit of a text value.
         periods.add(output_per_unit)
+    # Output cadence belongs to the complete expression. Propagating it into
+    # raw inputs changes total - adjustment into total - rate before /N can
+    # produce the requested rate. Only source operands constrain input cadence.
     if not periods:
         # A typed duration in the authored formula can constrain an unknown
         # text frequency too: monthly amount * months yields an amount. Never
@@ -130,17 +142,13 @@ def contextual_quantity_signatures(
             for signature in signatures
             if signature is not None and signature[0] == "duration"
         )
-    resolved = []
-    # An explicit source-copy row can interpret a literal's missing cadence
-    # for any quantity family. Arithmetic involving percentages must not
-    # silently make a one-time fee annual merely because money is annual.
     direct_cadence = (
         len(signatures) == 1
         and expression.strip() == "x0"
         and output_per_unit is not None
-        and signatures[0] is not None
         and normalize_visible_unit(output_unit) == signatures[0][1]
     )
+    resolved = []
     for signature, scalar, unknown in zip(
         signatures, untyped, unknown_frequency, strict=True
     ):
@@ -198,8 +206,12 @@ def quantity_signatures_compatible(
         return True
     if left is None or right is None:
         return False
-    # Percent, scalar and ratio identities do not share a numeric scale.
-    return left[:4] == right[:4] and (left[4] is None or right[4] is None)
+    if left[:4] == right[:4] and (left[4] is None or right[4] is None):
+        return True
+    return (
+        left[0] in DIMENSIONLESS_QUANTITY_DIMENSIONS
+        and right[0] in DIMENSIONLESS_QUANTITY_DIMENSIONS
+    )
 
 
 def quantity_signature_payload(signature: QuantitySignature) -> dict[str, str | None]:
@@ -277,9 +289,13 @@ def additive_quantity_signature(
     if left[:4] != right[:4]:
         if left[:3] == right[:3]:
             correction = (
-                "Convert both operands to amounts over the same duration, or to rates "
-                "per the same duration, before adding or subtracting. "
-                "A period total is not a per-period rate."
+                "Convert both operands to amounts over the same duration, or rates "
+                "per the same duration. Convert the total to a rate: publish "
+                "total / number_of_periods "
+                "with its currency/period unit. For a one-month HKD total, use "
+                "total / 1 with unit=HKD/month, then add or subtract the monthly "
+                "rate. Declaring a unit alone does not convert a total. "
+                "Alternatively, rate * number_of_periods produces a total."
             )
         elif left[0] == right[0] == "currency":
             correction = (
@@ -290,8 +306,8 @@ def additive_quantity_signature(
             correction = (
                 "A scalar has no currency or counting unit. For a measured amount or "
                 "count, use its source reference. For an assumed amount or count, "
-                "declare a named simulation with value and currency/unit before using "
-                "it; copying a source number does not bind that source."
+                "declare a simulation with a literal expression and currency/unit "
+                "before using it; copying a source number does not bind that source."
             )
         else:
             correction = (
@@ -335,6 +351,11 @@ def infer_formula_quantity_signature(
             node.op, (ast.UAdd, ast.USub)
         ):
             node = node.operand
+        if isinstance(node, ast.BinOp):
+            if isinstance(node.op, ast.Mult):
+                return literal_zero(node.left) or literal_zero(node.right)
+            if isinstance(node.op, ast.Div):
+                return literal_zero(node.left)
         return (
             isinstance(node, ast.Constant)
             and type(node.value) in {int, float}
@@ -407,6 +428,25 @@ def infer_formula_quantity_signature(
 
         collect(node)
 
+        def converts_period(
+            source: str | None, target: str | None, *, allow_calendar_days: bool = False
+        ) -> bool:
+            source_period = _PERIODS.get(source)
+            target_period = _PERIODS.get(target)
+            return bool(source_period and target_period) and (
+                (
+                    source_period[0] == target_period[0]
+                    and literal_scale == Fraction(source_period[1], target_period[1])
+                )
+                or (
+                    allow_calendar_days
+                    and simulation_literals
+                    and source_period[0] != target_period[0]
+                    and literal_scale > 0
+                    and literal_scale != 1
+                )
+            )
+
         base_powers: dict[tuple[str, str, str | None], int] = {}
         duration_powers: dict[str, int] = {}
         base_examples: dict[
@@ -422,9 +462,6 @@ def infer_formula_quantity_signature(
             dimension, unit, currency, per_unit, _measure = signature
             if dimension == "percentage" or _measure == "ratio_to_percentage":
                 percentage_power += direction
-            # A denominator belongs to every quantity family, including
-            # days/month and percent/year. Process it before numerator branches
-            # so a dimensionless numerator cannot erase its time dimension.
             if per_unit is not None:
                 if _CURRENCY_CODE_RE.fullmatch(per_unit):
                     # A currency-valued per_unit marks an FX-style conversion
@@ -440,6 +477,13 @@ def infer_formula_quantity_signature(
                     add_power(duration_powers, per_unit, -direction)
             if dimension in DIMENSIONLESS_QUANTITY_DIMENSIONS:
                 continue
+            # Counts scale amounts; they are not a second physical dimension.
+            # Keep a count identity when the product itself only counts items.
+            if dimension == "count" and any(
+                s[0] not in DIMENSIONLESS_QUANTITY_DIMENSIONS | {"count"}
+                for s, _ in factors
+            ):
+                continue
             if dimension == "duration":
                 add_power(duration_powers, unit, direction)
                 duration_examples.setdefault(unit, []).append((signature, direction))
@@ -454,17 +498,21 @@ def infer_formula_quantity_signature(
         elif percentage_power < 0:
             percentage_power = min(0, percentage_power + max(literal_percent_scale, 0))
 
-        # Dividing by an attributed sample count preserves the numerator's
-        # displayed quantity identity. This is the existing count contract,
-        # now applied after the whole chain has been collected.
-        for key, power in tuple(base_powers.items()):
-            if key[0] == "count" and power < 0:
-                base_powers[key] = 0
-
         base_powers = {key: power for key, power in base_powers.items() if power}
         duration_powers = {
             unit: power for unit, power in duration_powers.items() if power
         }
+        if len(duration_powers) == 2 and set(duration_powers.values()) == {-1, 1}:
+            numerator = next(
+                unit for unit, power in duration_powers.items() if power == 1
+            )
+            denominator = next(
+                unit for unit, power in duration_powers.items() if power == -1
+            )
+            if converts_period(numerator, denominator, allow_calendar_days=True):
+                # rate * elapsed / conversion_factor is the same calculation as
+                # first publishing the converted duration and then multiplying.
+                duration_powers.clear()
         if percentage_power and (
             base_powers or any(power > 0 for power in duration_powers.values())
         ):
@@ -511,29 +559,6 @@ def infer_formula_quantity_signature(
                 "currency or period; copying their numbers is not a source binding."
             )
 
-        def converted_cadence(per_unit: str) -> str:
-            # The same exact authored scale applies to every rate family.
-            # Calendar and day-based conventions remain separate: no fixed
-            # day count is inferred for a month or year.
-            expected_period = expected[3] if expected is not None else output_per_unit
-            periods = {
-                "month": ("calendar", 1),
-                "quarter": ("calendar", 3),
-                "year": ("calendar", 12),
-                "day": ("day", 1),
-                "week": ("day", 7),
-            }
-            source_period = periods.get(per_unit)
-            target_period = periods.get(expected_period)
-            if (
-                source_period
-                and target_period
-                and source_period[0] == target_period[0]
-                and literal_scale == Fraction(target_period[1], source_period[1])
-            ):
-                return expected_period
-            return per_unit
-
         if not base_powers:
             if not duration_powers:
                 if (
@@ -547,8 +572,6 @@ def infer_formula_quantity_signature(
                     return expected
                 # A dimensionless ratio explicitly scaled by 100 has the same
                 # percentage identity inline as when published in a prior row.
-                # Raw text inputs can be scalar: retain an explicitly declared
-                # percent for a source-bound quotient, including ratio differences.
                 # Multiplying money (or a plain scalar) by 100 is not a ratio.
                 scaled_ratio = literal_percent_scale == 1 and (
                     bool(base_examples or duration_examples)
@@ -574,6 +597,15 @@ def infer_formula_quantity_signature(
                         else "percent"
                     )
                     return ("percentage", unit, None, None, None)
+                if not percentage_power and (
+                    base_examples
+                    or duration_examples
+                    or any(s[0] in {"percentage", "ratio", "rate"} for s, _ in factors)
+                ):
+                    # Keep normalized proportions through arithmetic. Collapsing
+                    # percent / 100 to a plain scalar loses the scale when a
+                    # complement or difference is later converted back to percent.
+                    return ("ratio", "ratio", None, None, None)
                 return SCALAR_QUANTITY_SIGNATURE
             numerators = [unit for unit, power in duration_powers.items() if power == 1]
             denominators = [
@@ -583,7 +615,18 @@ def infer_formula_quantity_signature(
                 invalid()
             if len(numerators) > 1 or len(denominators) > 1:
                 invalid()
-            per_unit = converted_cadence(denominators[0]) if denominators else None
+            per_unit = (
+                (
+                    (expected[3] if expected is not None else output_per_unit)
+                    if converts_period(
+                        expected[3] if expected is not None else output_per_unit,
+                        denominators[0],
+                    )
+                    else denominators[0]
+                )
+                if denominators
+                else None
+            )
             if not numerators:
                 if percentage_power == 1:
                     units = {s[1] for s, _ in factors if s[0] == "percentage"}
@@ -615,6 +658,15 @@ def infer_formula_quantity_signature(
                 ),
                 None,
             )
+            if (
+                per_unit is None
+                and expected is not None
+                and expected[0] == "duration"
+                and converts_period(
+                    duration_unit, expected[1], allow_calendar_days=True
+                )
+            ):
+                duration_unit = expected[1]
             return ("duration", duration_unit, None, per_unit, measure)
 
         # A quotient of currency amounts is the same target/source identity
@@ -643,7 +695,13 @@ def infer_formula_quantity_signature(
             duration_unit, duration_power = next(iter(duration_powers.items()))
             if duration_power != -1:
                 invalid()
-            per_unit = converted_cadence(duration_unit)
+            per_unit = duration_unit
+            # A declared or additive peer cadence supplies the target unit;
+            # the authored arithmetic must contain the exact conversion scale.
+            # Calendar months and years convert exactly. Days and weeks do too;
+            # no fixed day count is assumed for a month or year.
+            if converts_period(expected_period, per_unit):
+                per_unit = expected_period
 
         elif base_key[0] == "currency" and has_duration_divisor:
             # A declared output cadence types an untyped divisor as a duration.
@@ -722,10 +780,7 @@ def infer_formula_quantity_signature(
             if node.func.id in {"min", "max"} and len(node.args) >= 2:
                 signatures = [visit(arg, expected) for arg in node.args]
                 result = signatures[0]
-                if not all(
-                    quantity_signatures_compatible(result, item)
-                    for item in signatures[1:]
-                ):
+                if not all(result[:4] == item[:4] for item in signatures[1:]):
                     raise ValueError(
                         "Extrema require the same quantity identity for every operand"
                     )
@@ -736,12 +791,12 @@ def infer_formula_quantity_signature(
             left = visit(node.left, expected)
             right = visit(node.right, expected)
             if isinstance(node.op, (ast.Add, ast.Sub)):
-                # Literal zero is the additive identity, so 0-x has exactly
-                # the units of -x. A source whose value happens to be zero
-                # still keeps its declared currency and cadence.
-                if literal_zero(node.left):
+                # An untyped literal zero stays neutral through dimensionless
+                # scaling. A measured zero keeps its currency and cadence.
+                # Numeric evaluation still rejects division by zero.
+                if left[0] in {"scalar", "ratio"} and literal_zero(node.left):
                     return right
-                if literal_zero(node.right):
+                if right[0] in {"scalar", "ratio"} and literal_zero(node.right):
                     return left
                 if left[:3] == right[:3] and left[3] != right[3]:
                     converted_left = visit(node.left, right)
@@ -749,15 +804,22 @@ def infer_formula_quantity_signature(
                         left = converted_left
                     else:
                         right = visit(node.right, left)
-                if right[0] == "duration" and isinstance(node.left, ast.Constant):
+                # Counting/time offsets and percentage points inherit the
+                # operand's unit. Source operands retain their own identity.
+                literal_dimensions = {
+                    "duration",
+                    "percentage",
+                    "ratio",
+                    "rate",
+                    "count",
+                }
+                if right[0] in literal_dimensions and isinstance(
+                    node.left, ast.Constant
+                ):
                     left = right
-                if left[0] == "duration" and isinstance(node.right, ast.Constant):
-                    right = left
-                # Numeric literals in percentage arithmetic use percentage
-                # points: (100 - rate) / 100 is equivalent to 1 - rate / 100.
-                if right[0] == "percentage" and isinstance(node.left, ast.Constant):
-                    left = right
-                if left[0] == "percentage" and isinstance(node.right, ast.Constant):
+                if left[0] in literal_dimensions and isinstance(
+                    node.right, ast.Constant
+                ):
                     right = left
                 # Explicit scenario constants inherit the additive amount's
                 # units. Source operands keep their own currency and cadence.

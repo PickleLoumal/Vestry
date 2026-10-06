@@ -27,6 +27,11 @@ const stageLabels = {
   cancelled: 'Stopped',
 }
 
+function duration(seconds: number) {
+  const total = Math.max(0, Math.floor(seconds))
+  return total < 60 ? `${total}s` : `${Math.floor(total / 60)}m ${total % 60}s`
+}
+
 export function MemorySettingsPage() {
   const { me } = useUserAuth()
   const wiki = useMemoryWiki(me?.id ?? null)
@@ -35,12 +40,43 @@ export function MemorySettingsPage() {
   const status = preferences?.state
   const organization = preferences?.organization
   const [organizationId, setOrganizationId] = useState<string | null>(null)
-  const organizing = (edit.isPending && Boolean(edit.variables?.rebuild)) || status === 'updating'
-  const progress = edit.isPending && edit.variables?.rebuild ? 0 : (organization?.progress ?? 0)
-  const stage =
-    edit.isPending && edit.variables?.rebuild ? 'queued' : (organization?.stage ?? 'queued')
+  const [now, setNow] = useState(() => Date.now() / 1000)
+  const starting = edit.isPending && Boolean(edit.variables?.rebuild)
+  const organizing = starting || status === 'updating'
+  const progress = starting ? 0 : organization?.progress
+  const stage = starting ? 'queued' : (organization?.stage ?? 'organizing')
+  const elapsed =
+    !starting && organization?.started_at
+      ? (organizing ? now : (organization.updated_at ?? now)) - organization.started_at
+      : null
+  const sinceActivity = organization?.updated_at ? now - organization.updated_at : 0
+  const activity = starting
+    ? 'Requesting memory organization'
+    : [
+        organization?.detail ?? stageLabels[stage],
+        organization?.model_responses ? `${organization.model_responses} model responses` : null,
+        organization?.tool_calls ? `${organization.tool_calls} tool calls` : null,
+        elapsed !== null ? `${duration(elapsed)} elapsed` : null,
+        stage !== 'queued' && sinceActivity >= 15
+          ? `Last activity ${duration(sinceActivity)} ago`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
 
   useEffect(() => {
+    if (!organizing) return
+    setNow(Date.now() / 1000)
+    const timer = window.setInterval(() => setNow(Date.now() / 1000), 1000)
+    return () => window.clearInterval(timer)
+  }, [organizing])
+
+  useEffect(() => {
+    if (starting) return
+    if (organization && status === 'updating' && organization.id !== organizationId) {
+      setOrganizationId(organization.id)
+      return
+    }
     if (!organization || organization.id !== organizationId) return
     if (organization.stage === 'completed') {
       setOrganizationId(null)
@@ -53,7 +89,7 @@ export function MemorySettingsPage() {
           : 'Memory organization stopped'
       )
     }
-  }, [organization, organizationId])
+  }, [organization, organizationId, starting, status])
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
@@ -83,7 +119,7 @@ export function MemorySettingsPage() {
                     <div>
                       <SettingsRowTitle>Learn from conversations</SettingsRowTitle>
                       <p className="mt-1 text-sm leading-5 text-zinc-500">
-                        Remember useful details from new conversations.
+                        Remember useful details while Vestry is open and online.
                       </p>
                     </div>
                     <Switch
@@ -128,21 +164,18 @@ export function MemorySettingsPage() {
                   <div className="grid min-h-16 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8">
                     <div>
                       <SettingsRowTitle>Organize memory</SettingsRowTitle>
-                      <p className="mt-1 text-sm leading-5 text-zinc-500">
-                        {status === 'updating'
-                          ? 'Organizing your knowledge…'
-                          : status === 'migration_needed'
-                            ? 'Your conversation history is ready to be organized into connected topics.'
-                            : status === 'failed'
-                              ? 'The latest update could not finish. Your saved knowledge is still available.'
-                              : 'Update connected topics using your conversation history.'}
-                      </p>
+                      {organizing ? (
+                        <span title={activity} className="mt-1 block text-sm text-zinc-500">
+                          {stageLabels[stage]}… {progress === undefined ? '' : `${progress}%`}
+                        </span>
+                      ) : null}
                     </div>
                     <Button
                       variant="outline"
                       size="sm"
                       className="relative min-w-40 overflow-hidden"
                       disabled={edit.isPending || organizing}
+                      aria-label="Organize memory"
                       aria-busy={organizing}
                       onClick={() =>
                         edit.mutate(
@@ -167,30 +200,36 @@ export function MemorySettingsPage() {
                           <span
                             aria-hidden
                             className="absolute inset-y-0 left-0 bg-zinc-100 transition-[width]"
-                            style={{ width: `${progress}%` }}
+                            style={{ width: `${progress ?? 0}%` }}
                           />
-                          <span
-                            role="progressbar"
+                          <progress
                             aria-label="Memory organization"
                             aria-valuemin={0}
                             aria-valuemax={100}
                             aria-valuenow={progress}
-                            aria-valuetext={`${stageLabels[stage]}, ${progress}% of steps completed`}
-                            className="relative inline-flex items-center gap-1.5"
-                          >
-                            <HugeiconsIcon
-                              icon={Loading03Icon}
-                              size={14}
-                              strokeWidth={1.6}
-                              className="animate-spin"
-                              aria-hidden
-                            />
-                            {stageLabels[stage]}… {progress}%
-                          </span>
+                            aria-valuetext={
+                              progress === undefined
+                                ? stageLabels[stage]
+                                : `${stageLabels[stage]}, ${progress}% of stages completed`
+                            }
+                            max={100}
+                            value={progress}
+                            className="sr-only"
+                          />
                         </>
-                      ) : (
-                        'Organize memory'
-                      )}
+                      ) : null}
+                      <span className="relative inline-flex items-center gap-1.5">
+                        {organizing ? (
+                          <HugeiconsIcon
+                            icon={Loading03Icon}
+                            size={14}
+                            strokeWidth={1.6}
+                            className="animate-spin"
+                            aria-hidden
+                          />
+                        ) : null}
+                        Organize memory
+                      </span>
                     </Button>
                   </div>
                 </section>

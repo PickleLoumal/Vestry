@@ -6,7 +6,7 @@ export function PrivacyNoticePage() {
     <LegalPageShell
       title="Privacy notice"
       description="How Vestry handles information in the invited beta of its macOS application."
-      updatedAt="13 August 2026"
+      updatedAt="6 October 2026"
     >
       <LegalSection title="A local-first application">
         <p>
@@ -43,10 +43,11 @@ export function PrivacyNoticePage() {
           can include your account ID and username, original
           exception messages, API error responses, operation history, request and run identifiers,
           tool names and call IDs, model usage, execution timings, file paths, and stack traces
-          with source context. Exception text may contain values
-          involved in the failure. Credentials are filtered; request bodies, local variables,
-          uploaded files, screen recordings, screenshots, and memory dumps are excluded. Sentry
-          events are configured for a 30-day retention period.
+          with source context. Diagnostic conversion does not comprehensively filter fields or
+          free text. Request context, error responses, and uploaded bytes can contain financial
+          information or credentials. Do not assume sensitive content has been removed. Retention
+          follows the Sentry project and service configuration for the deployment; this notice
+          does not guarantee deletion after a fixed 30-day period.
         </p>
       </LegalSection>
 
@@ -78,17 +79,33 @@ export function PrivacyNoticePage() {
           standard network metadata in addition to the minimum request data needed for their
           service.
         </p>
+        <p>
+          Source and subscription icons can contact Google&apos;s favicon service, jsDelivr, or
+          Apple metadata and artwork services. These requests can include the requested domain,
+          brand, app identifier, or image and your IP address. Displaying an external HTTPS profile
+          photo contacts its host. These image requests are separate from the Desktop analytics
+          switches.
+        </p>
+        <p>
+          The documentation website uses Vercel Analytics independently of Desktop privacy
+          preferences. It removes URL query strings and fragments before recording page paths.
+        </p>
         <p>Vestry does not sell personal data or use beta data for targeted advertising.</p>
       </LegalSection>
 
       <LegalSection title="Retention and control">
         <ul className="list-disc space-y-2 pl-5">
-          <li>Local application data remains on your Mac until you remove it.</li>
+          <li>
+            Local application data remains until removed through its owning feature. Conversation
+            and tool records can grow over time; model-context compaction does not automatically
+            erase saved history or reclaim disk space. Deleting the app does not remove its data
+            directory or your exported backups.
+          </li>
           <li>
             Account and authentication records remain while your account is active and through the
             published deletion process.
           </li>
-          <li>Sentry diagnostics are retained for 30 days.</li>
+          <li>Sentry diagnostics follow the deployed project and service retention configuration.</li>
           <li>Local feedback waiting to retry is retained for no more than seven days.</li>
           <li>Submitted feedback is retained for no more than 12 months.</li>
         </ul>

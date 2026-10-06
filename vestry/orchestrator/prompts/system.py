@@ -4,8 +4,7 @@ Unified system prompt for the Responses-native analysis agent.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from vestry.prompts.registry import get_prompt
 
@@ -16,9 +15,6 @@ if TYPE_CHECKING:
     )
 
 UNIFIED_AGENT_SYSTEM_PROMPT = get_prompt("strategist/unified-system-v1")
-
-
-
 
 
 ACCOUNT_SCHEMA_SECTION = """## Bookkeeping Schema Context
@@ -34,7 +30,6 @@ def build_unified_system_prompt(
     skill_runtime_section: str | None = None,
     permissions: PermissionSummary | None = None,
     environment: SessionEnvironment | None = None,
-    goal_portfolio: Mapping[str, Any] | None = None,
 ) -> str:
     from vestry.orchestrator.prompts.fragments import (
         SystemPromptInputs,
@@ -47,7 +42,6 @@ def build_unified_system_prompt(
             skill_runtime_section=skill_runtime_section,
             permissions=permissions,
             environment=environment,
-            goal_portfolio=goal_portfolio,
         )
     )
 

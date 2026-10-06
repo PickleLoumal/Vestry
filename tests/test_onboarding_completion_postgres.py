@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import os
+import runpy
 from datetime import date
 from decimal import Decimal
 from functools import partial
+from pathlib import Path
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import httpx
 import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 from fastapi import FastAPI
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
@@ -33,8 +37,9 @@ pytestmark = pytest.mark.skipif(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("existing_currency", ["CNY", "HKD", "USD"])
+@pytest.mark.parametrize("resume_old_draft", [False, True])
 async def test_manual_completion_does_not_require_account_valuation(
-    existing_currency, monkeypatch
+    existing_currency, resume_old_draft, monkeypatch
 ):
     engine = create_async_engine(os.environ["VESTRY_TEST_POSTGRES_DSN"])
     owner, other_owner = str(uuid4()), str(uuid4())
@@ -67,6 +72,22 @@ async def test_manual_completion_does_not_require_account_valuation(
             try:
                 async with AsyncSession(bind=connection, expire_on_commit=False) as db:
                     with ledger_unit_of_work_scope(db):
+                        if resume_old_draft:
+                            for table in ("user_onboarding", "user_financial_profiles"):
+                                await db.execute(
+                                    text(
+                                        f"CREATE TEMP TABLE {table} "
+                                        f"(LIKE public.{table} INCLUDING ALL) "
+                                        "ON COMMIT DROP"
+                                    )
+                                )
+                            await db.execute(
+                                text(
+                                    "ALTER TABLE pg_temp.user_financial_profiles "
+                                    "ADD COLUMN age_band varchar(16) NOT NULL, "
+                                    "ADD COLUMN employment_status varchar(32) NOT NULL"
+                                )
+                            )
                         ledger = LedgerModel(
                             name="Onboarding",
                             owner_user_id=owner,
@@ -100,7 +121,6 @@ async def test_manual_completion_does_not_require_account_valuation(
                         draft = valid_draft()
                         draft.update(
                             preferred_name="FG",
-                            employment_status="self_employed",
                             reporting_currency="CNY",
                             average_monthly_take_home_income="0",
                             average_monthly_all_in_expenses="0",
@@ -129,10 +149,37 @@ async def test_manual_completion_does_not_require_account_valuation(
                                 json={
                                     "expected_version": started.json()["version"],
                                     "current_step": "review",
-                                    "draft": draft,
+                                    "draft": {
+                                        **draft,
+                                        **(
+                                            {
+                                                "age_band": "25_34",
+                                                "employment_status": "employed",
+                                            }
+                                            if resume_old_draft
+                                            else {}
+                                        ),
+                                    },
                                 },
                             )
                             assert saved.status_code == 200
+                            if resume_old_draft:
+                                migration = runpy.run_path(
+                                    str(
+                                        Path(__file__).parents[1] / "alembic/versions/"
+                                        "20261005_0108_remove_onboarding_demographics.py"
+                                    )
+                                )
+
+                                def upgrade(sync_connection):
+                                    with Operations.context(
+                                        MigrationContext.configure(sync_connection)
+                                    ):
+                                        migration["upgrade"]()
+
+                                await connection.run_sync(upgrade)
+                                saved = await client.get("/onboarding/state")
+                                assert saved.json()["draft"] == draft
                             payload = {"expected_version": saved.json()["version"]}
                             completed = await client.post(
                                 "/onboarding/complete", json=payload
@@ -145,6 +192,18 @@ async def test_manual_completion_does_not_require_account_valuation(
                             assert retry.json()["idempotent_retry"] is True
                             state = (await client.get("/onboarding/state")).json()
                         assert state["status"] == "completed"
+                        assert state["draft"] == draft
+                        assert (
+                            await db.scalar(
+                                text(
+                                    "SELECT preferred_name "
+                                    "FROM user_financial_profiles "
+                                    "WHERE owner_user_id=:owner"
+                                ),
+                                {"owner": owner},
+                            )
+                            == "FG"
+                        )
                         assert set(
                             state["completion_entity_ids_by_type"]["accounts"]
                         ) == {

@@ -1035,6 +1035,8 @@ def test_transaction_query_promotes_matched_count_with_canonical_scope() -> None
             "items": [],
             "matched_count": 4,
             "returned_count": 0,
+            "returned_date_totals": [],
+            "returned_period_totals": [],
             "next_cursor": None,
             "has_more": False,
         },
@@ -1386,11 +1388,23 @@ def test_source_value_confidence_requires_an_exact_match(raw, supplied, expected
     output = attach_tool_evidence(
         "ledger_value",
         {"amount": raw},
-        ToolEvidenceSpec(extractors=(lambda _: [EvidenceObservation(
-            source="ledger", kind="metric", label="Amount", display_value="42 HKD",
-            numeric_value=Decimal("42"), currency="HKD", unit="currency",
-            locator="amount", confidence=supplied,
-        )],)),
+        ToolEvidenceSpec(
+            extractors=(
+                lambda _: [
+                    EvidenceObservation(
+                        source="ledger",
+                        kind="metric",
+                        label="Amount",
+                        display_value="42 HKD",
+                        numeric_value=Decimal("42"),
+                        currency="HKD",
+                        unit="currency",
+                        locator="amount",
+                        confidence=supplied,
+                    )
+                ],
+            )
+        ),
     )
     evidence = output["evidence"][0]
     assert evidence["confidence"] == expected
@@ -1401,13 +1415,18 @@ def test_source_value_confidence_requires_an_exact_match(raw, supplied, expected
 
 @pytest.mark.parametrize(
     "source_amount, declared_share, expression, expected",
-    [(1800, "7.2", "x0/x1*100", 1.0),
-     (1801, "7.2", "x0/x1*100", None),
-     (1800, "8", "x0/x1*100", None),
-     (1800, "7.2", "7.2", None)],
+    [
+        (1800, "7.2", "x0/x1*100", 1.0),
+        (1801, "7.2", "x0/x1*100", None),
+        (1800, "8", "x0/x1*100", None),
+        (1800, "7.2", "7.2", None),
+    ],
 )
 def test_derived_confidence_checks_source_operands_without_a_duplicate_result_field(
-    source_amount, declared_share, expression, expected,
+    source_amount,
+    declared_share,
+    expression,
+    expected,
 ):
     from vestry.attribution.tool_evidence import (
         DerivationInputObservation,
@@ -1416,23 +1435,38 @@ def test_derived_confidence_checks_source_operands_without_a_duplicate_result_fi
 
     observations = [
         EvidenceObservation(
-            source="ledger", kind="metric", label=key, display_value=f"{value} HKD",
-            numeric_value=Decimal(value), unit="currency", currency="HKD", locator=key,
+            source="ledger",
+            kind="metric",
+            label=key,
+            display_value=f"{value} HKD",
+            numeric_value=Decimal(value),
+            unit="currency",
+            currency="HKD",
+            locator=key,
         )
         for key, value in (("category_amount", "1800"), ("total_amount", "25000"))
     ]
-    observations.append(EvidenceObservation(
-        source="calc", kind="derived", label="Allocation share",
-        display_value=f"{declared_share}%", numeric_value=Decimal(declared_share),
-        unit="percent", locator="calculated_share",
-        derivation=VerifiableDerivationObservation(
-            expression=expression,
-            inputs=(DerivationInputObservation(locator="category_amount"),
-                    DerivationInputObservation(locator="total_amount")),
-        ),
-    ))
+    observations.append(
+        EvidenceObservation(
+            source="calc",
+            kind="derived",
+            label="Allocation share",
+            display_value=f"{declared_share}%",
+            numeric_value=Decimal(declared_share),
+            unit="percent",
+            locator="calculated_share",
+            derivation=VerifiableDerivationObservation(
+                expression=expression,
+                inputs=(
+                    DerivationInputObservation(locator="category_amount"),
+                    DerivationInputObservation(locator="total_amount"),
+                ),
+            ),
+        )
+    )
     output = attach_tool_evidence(
-        "budget_get_plan", {"category_amount": source_amount, "total_amount": 25000},
+        "budget_get_plan",
+        {"category_amount": source_amount, "total_amount": 25000},
         ToolEvidenceSpec(extractors=(lambda _: observations,)),
     )
     derived = output["evidence"][-1]

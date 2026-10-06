@@ -58,40 +58,18 @@ _BALANCE_CLAIM_CONSTRAINTS = [
     ),
     "Installment commitments cover all outstanding installments, not amounts due in a particular payment window.",
     "Cash assets aggregate asset accounts classified as cash; this is not an inventory of physical notes and coins.",
-    "Liquid assets include positive asset accounts classified as cash, marketable, unclassified or unset; restricted and illiquid assets and credit-card credit balances are excluded.",
-    "Classification determines ledger inclusion, not actual withdrawal terms, fees or access. Unclassified means those liquidity properties are unknown; account names do not establish them.",
+    (
+        "Liquid assets is a ledger-classification total: cash, marketable and "
+        "unclassified positive asset balances; restricted/illiquid assets and "
+        "credit-card overpayment balances are excluded. Withdrawal access for unclassified "
+        "balances is unknown. Coverage using this total is conditional, not proof "
+        "that obligations can be paid. Account names do not establish access."
+    ),
 ]
 
-_CASH_FLOW_CLAIM_CONSTRAINTS = [
-    (
-        "Cash flow can establish income, expense, and net-saving changes; it "
-        "cannot by itself establish a change in net worth."
-    ),
-    "Recorded income is not a completeness assessment. Low or zero income does not establish missing records or an income interruption.",
-]
-_EXPENSE_CLAIM_CONSTRAINTS = [
-    (
-        "Expense patterns do not establish motives, relationship state, "
-        "psychological mechanisms, or future behavior; label any such "
-        "interpretation as a hypothesis."
-    ),
-    "Category totals do not identify fixed commitments, recurring charges, one-off purchases or cancellable spending. A category exclusion is a conditional scenario, not a verified sustainable spending level.",
-]
 _CLAIM_CONSTRAINTS: dict[str, list[str]] = {
     "quant_get_balance": _BALANCE_CLAIM_CONSTRAINTS,
-    "quant_deep_scan": [
-        *_BALANCE_CLAIM_CONSTRAINTS,
-        *_CASH_FLOW_CLAIM_CONSTRAINTS,
-        *_EXPENSE_CLAIM_CONSTRAINTS,
-    ],
-    "quant_get_cashflow": _CASH_FLOW_CLAIM_CONSTRAINTS,
-    "quant_get_expenses": _EXPENSE_CLAIM_CONSTRAINTS,
-    "quant_get_income": [
-        (
-            "Income changes do not establish their cause unless the returned source "
-            "breakdown directly identifies that cause."
-        ),
-    ],
+    "quant_deep_scan": _BALANCE_CLAIM_CONSTRAINTS,
 }
 
 _LEDGER_RECORD_TOOL_NAMES = frozenset(

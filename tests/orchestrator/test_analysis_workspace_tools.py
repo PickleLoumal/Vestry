@@ -83,13 +83,27 @@ def test_analysis_tools_expose_codex_unified_exec_protocol() -> None:
     validator.validate(
         {
             "inputs": ["v1"],
-            "results": {
-                "values": [
-                    {"key": "double", "expression": "v1 * 2"},
-                ]
-            },
+            "values": [
+                {"key": "double", "expression": "v1 * 2"},
+            ],
         }
     )
+    validator.validate(
+        {
+            "values": [
+                {
+                    "key": "income",
+                    "expression": "0",
+                    "kind": "simulation",
+                    "unit": "HKD",
+                }
+            ]
+        }
+    )
+    # The recipe authors an expression; the executor owns its numeric result.
+    assert list(validator.iter_errors({"values": [{"key": "income", "value": "v35"}]}))
+    removed = {"value", "currency", "per_unit", "precision", "rounding_mode"}
+    assert not removed.intersection(exec_schema["$defs"]["AnalysisValue"]["properties"])
     assert list(validator.iter_errors({}))
     assert list(validator.iter_errors({"cmd": {"values": []}}))
     assert {
@@ -187,6 +201,7 @@ def test_analysis_model_does_not_repeat_workspace_manifest() -> None:
         ({}, "8.5 months"),
         ({"value": "2.500232588907850160498536871", "precision": None}, "2.5 months"),
         ({"value": "0.0000123456789", "unit": "scalar", "precision": None}, "0.000012"),
+        ({"value": "9.6245", "unit": "ratio", "precision": None}, "9.62"),
         (
             {"value": "9007199254740993.129", "unit": "scalar", "precision": None},
             "9,007,199,254,740,993.13",
@@ -504,6 +519,7 @@ def test_analysis_uses_the_main_visible_value_authoring_contract():
         execute,
     )
     assert projected["values"][0]["value_marker"] == "[HKD 42.00](value:v1)"
+    assert "display_value" not in projected["values"][0]
     assert projected["values"][0]["evidence_ref"] == "v1"
     assert "value" not in projected["values"][0]
     assert "formula_value" not in projected["values"][0]

@@ -84,7 +84,7 @@ Each factor receives one health result:
 | Critical | The value has reached or crossed the critical boundary. |
 | Unknown | A current value cannot be established from the required ledger inputs. |
 
-Aggregate Goal health is the weakest available Required factor. If any Required factor is unavailable or only partially complete, the aggregate result remains Unknown rather than treating missing data as healthy.
+Aggregate Goal health is the weakest Required factor when those values can be established. An unavailable Required factor makes health **Unknown**. A computable current-month value can retain its health while completeness is **partial**; an unfinished period alone does not force Unknown.
 
 Informational factors can have their own health result but do not determine the aggregate.
 
@@ -101,7 +101,7 @@ From **Goals**, select **New goal**.
 5. Choose Required or Informational.
 6. Add Supporting factors only when they materially clarify the objective.
 7. Add a funding plan if the Goal should also track real money.
-8. Select **Create goal**.
+8. Select **Confirm**.
 
 New Goals are Active immediately. The same form supports factor-only, funding-only, and combined Goals.
 

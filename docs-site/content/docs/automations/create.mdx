@@ -76,14 +76,9 @@ Do not put internal tool names, function-call syntax, API-style parameters, or i
 
 ### Choose a trigger
 
-Manual setup currently exposes:
+Choose a recurring schedule or a one-time future date. **Add trigger** can add schedule conditions, combined with **AND** or **OR** in one trigger definition; these are not separate independent jobs.
 
-- **Recurring** for a five-field cron schedule;
-- **One time** for one future date and time.
-
-The timezone comes from your Vestry profile and is not a separate Automation preference.
-
-Vestry Intelligence can also create supported transaction-event and combined triggers. See [Triggers and schedules](/docs/automations/triggers-and-schedules).
+Timezone comes from Profile. Existing complex event/compound definitions may need their preserved definition or Chat for changes; do not assume every event structure has a manual editor. See [Triggers and schedules](/docs/automations/triggers-and-schedules).
 
 ### Choose a model and reasoning mode
 
@@ -121,15 +116,9 @@ Skills provide domain workflows, standards, and output contracts.
 
 A selected skill can suggest useful capabilities, but it never grants access. Review suggested capabilities separately and remove any that the job does not need.
 
-### Review access
+### Understand access scope
 
-Select **Review access** after the capability list is final.
-
-Vestry prepares an invocation grant for the selected capabilities. Review every tool and displayed scope, then confirm only what the Automation needs.
-
-Changing the selected capability list invalidates the previous access review. Review access again before saving.
-
-At runtime, the confirmed snapshot is still intersected with global policy and each tool's own validation. Financial changes that use proposal tools remain proposals requiring review.
+Selected capabilities determine the execution configuration. The server derives their actor-scoped invocation grants; the manual form no longer requires a separate grant-review step. Runtime policy and financial proposal approval still apply.
 
 ### Create the automation
 
@@ -139,7 +128,7 @@ Create is available when:
 - the trigger is valid;
 - the profile timezone is available;
 - the current capability set has been reviewed;
-- every displayed grant has been confirmed.
+- selected capabilities and skills match the intended work.
 
 After creating it, open the Automation detail page and check the instruction, trigger preview, model, next run, memory, and run history.
 
@@ -180,6 +169,10 @@ Learn how the trigger behaves in [Triggers and schedules](/docs/automations/trig
 
 ## Dedicated setup pages
 
-Manual creation opens `/automations/new`; editing opens `/automations/:id/edit`. These pages keep the complete definition in one flow. Review access after changing capabilities and inspect the saved detail page after submission.
+Manual creation opens `/automations/new`; editing opens `/automations/:id/edit`. These pages keep the complete definition in one flow. Check the selected capabilities after changing them and inspect the saved detail page after submission.
 
 If another window changes the definition while you are editing it, refresh the saved definition before trying again. A stale form must not silently replace newer instructions or grants.
+
+## Improve an instruction draft
+
+**Improve for you** uses the current instruction, model, tools, and skills to suggest revised text. It changes an editable draft, not a saved Automation. Check period, sources, missing-data behavior, output, and write boundaries, then save separately.

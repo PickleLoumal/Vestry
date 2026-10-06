@@ -42,6 +42,7 @@ import type {
   TransactionParseRequest,
   TransactionParseResponse,
   TransactionResponse,
+  TransactionRestoreRequest,
   TransactionSummaryResponse,
   TransactionSummaryTransactionsSummaryGetParams,
   TransactionUpdateRequest,
@@ -1572,6 +1573,101 @@ export const useCreateTransactionTransactionsPost = <
   TContext
 > => {
   return useMutation(getCreateTransactionTransactionsPostMutationOptions(options), queryClient)
+}
+export const getRestoreTransactionTransactionsTransactionIdRestorePostUrl = (
+  transactionId: string
+) => {
+  return `/transactions/${transactionId}/restore`
+}
+
+/**
+ * @summary Restore Transaction
+ */
+export const restoreTransactionTransactionsTransactionIdRestorePost = async (
+  transactionId: string,
+  transactionRestoreRequest: TransactionRestoreRequest,
+  options?: RequestInit
+): Promise<TransactionCreateResponse> => {
+  return customFetch<TransactionCreateResponse>(
+    getRestoreTransactionTransactionsTransactionIdRestorePostUrl(transactionId),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(transactionRestoreRequest),
+    }
+  )
+}
+
+export const getRestoreTransactionTransactionsTransactionIdRestorePostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof restoreTransactionTransactionsTransactionIdRestorePost>>,
+    TError,
+    { transactionId: string; data: TransactionRestoreRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof restoreTransactionTransactionsTransactionIdRestorePost>>,
+  TError,
+  { transactionId: string; data: TransactionRestoreRequest },
+  TContext
+> => {
+  const mutationKey = ['restoreTransactionTransactionsTransactionIdRestorePost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof restoreTransactionTransactionsTransactionIdRestorePost>>,
+    { transactionId: string; data: TransactionRestoreRequest }
+  > = (props) => {
+    const { transactionId, data } = props ?? {}
+
+    return restoreTransactionTransactionsTransactionIdRestorePost(transactionId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type RestoreTransactionTransactionsTransactionIdRestorePostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof restoreTransactionTransactionsTransactionIdRestorePost>>
+>
+export type RestoreTransactionTransactionsTransactionIdRestorePostMutationBody =
+  TransactionRestoreRequest
+export type RestoreTransactionTransactionsTransactionIdRestorePostMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Restore Transaction
+ */
+export const useRestoreTransactionTransactionsTransactionIdRestorePost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof restoreTransactionTransactionsTransactionIdRestorePost>>,
+      TError,
+      { transactionId: string; data: TransactionRestoreRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof restoreTransactionTransactionsTransactionIdRestorePost>>,
+  TError,
+  { transactionId: string; data: TransactionRestoreRequest },
+  TContext
+> => {
+  return useMutation(
+    getRestoreTransactionTransactionsTransactionIdRestorePostMutationOptions(options),
+    queryClient
+  )
 }
 export const getGetAccountsForTypeTransactionsAccountsForTypeGetUrl = (
   params: GetAccountsForTypeTransactionsAccountsForTypeGetParams

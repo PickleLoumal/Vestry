@@ -721,6 +721,157 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             return None
         return await self._build_response(session, current)
 
+    async def restore(
+        self,
+        transaction_id: str,
+        *,
+        expected_journal_entry_id: str,
+        session=None,
+        ledger_id=None,
+    ) -> dict[str, Any]:
+        """Undo a deletion by appending the frozen revision to the same aggregate."""
+        if session is None:
+            async with session_scope() as owned_session:
+                return await self.restore(
+                    transaction_id,
+                    expected_journal_entry_id=expected_journal_entry_id,
+                    session=owned_session,
+                    ledger_id=ledger_id,
+                )
+        resolved = ledger_id or await self._resolve_ledger_id(session)
+        aggregate = await session.get(
+            TransactionAggregateModel,
+            self._coerce_uuid(transaction_id),
+            with_for_update=True,
+        )
+        if aggregate is None or aggregate.ledger_id != resolved:
+            raise ValueError("Transaction not found")
+        previous = await session.get(
+            JournalEntryModel, self._coerce_uuid(expected_journal_entry_id)
+        )
+        if (
+            previous is None
+            or previous.transaction_id != aggregate.id
+            or previous.ledger_id != resolved
+            or previous.status != "voided"
+            or previous.status_change_reason != "transaction_deleted"
+        ):
+            raise ValueError("Transaction revision conflict; deletion cannot be undone")
+        successor = await session.scalar(
+            select(JournalEntryModel).where(
+                JournalEntryModel.supersedes_journal_entry_id == previous.id
+            )
+        )
+        if successor is not None:
+            if successor.status == "posted":
+                # A network retry must not add a second set of postings.
+                current = await self._load_current_transaction(session, aggregate.id)
+                return await self._build_response(session, current)
+            raise ValueError(
+                "Transaction revision conflict; transaction changed after undo"
+            )
+        await self._assert_not_installment_contract_source(
+            session=session, ledger_id=resolved, transaction_id=aggregate.id
+        )
+        provider = await session.scalar(
+            select(TransactionSourceIdentityModel.provider).where(
+                TransactionSourceIdentityModel.transaction_id == aggregate.id,
+                TransactionSourceIdentityModel.is_primary.is_(True),
+            )
+        )
+        if provider in DOMAIN_MANAGED_SOURCE_TYPES - {"subscription"}:
+            raise ValueError("This transaction is managed by a domain workflow")
+        postings = list(
+            (
+                await session.scalars(
+                    select(PostingModel).where(
+                        PostingModel.journal_entry_id == previous.id
+                    )
+                )
+            ).all()
+        )
+        await lock_ledger_accounts_for_write(
+            session,
+            ledger_id=resolved,
+            account_ids=[row.account_id for row in postings],
+        )
+        journal = JournalEntryModel(
+            ledger_id=resolved,
+            transaction_id=aggregate.id,
+            entry_kind=previous.entry_kind,
+            occurred_at=previous.occurred_at,
+            description=previous.description,
+            primary_category_id=previous.primary_category_id,
+            external_ref=previous.external_ref,
+            tags=list(previous.tags),
+            exclude_from_budget=previous.exclude_from_budget,
+            exclude_from_ei=previous.exclude_from_ei,
+            status="posted",
+            supersedes_journal_entry_id=previous.id,
+        )
+        session.add(journal)
+        await session.flush()
+        for posting in postings:
+            session.add(
+                PostingModel(
+                    ledger_id=resolved,
+                    journal_entry_id=journal.id,
+                    account_id=posting.account_id,
+                    posting_role=posting.posting_role,
+                    amount_signed=posting.amount_signed,
+                    currency=posting.currency,
+                    category_id=posting.category_id,
+                    category_snapshot=posting.category_snapshot,
+                )
+            )
+        fx = await session.scalar(
+            select(FxExecutionContextModel).where(
+                FxExecutionContextModel.journal_entry_id == previous.id
+            )
+        )
+        if fx is not None:
+            session.add(
+                FxExecutionContextModel(
+                    ledger_id=resolved,
+                    journal_entry_id=journal.id,
+                    original_amount=fx.original_amount,
+                    original_currency=fx.original_currency,
+                    settled_amount=fx.settled_amount,
+                    settled_currency=fx.settled_currency,
+                    executed_rate=fx.executed_rate,
+                    rate_direction=fx.rate_direction,
+                    fee_amount=fx.fee_amount,
+                    fee_currency=fx.fee_currency,
+                    source=fx.source,
+                    reference_rate=fx.reference_rate,
+                    reference_rate_source=fx.reference_rate_source,
+                    gain_loss_amount=fx.gain_loss_amount,
+                    gain_loss_currency=fx.gain_loss_currency,
+                )
+            )
+        if previous.entry_kind == "reconciliation":
+            await session.execute(
+                update(AccountReconciliationModel)
+                .where(
+                    AccountReconciliationModel.ledger_id == resolved,
+                    AccountReconciliationModel.correction_transaction_id
+                    == aggregate.id,
+                )
+                .values(status="posted")
+            )
+        await session.flush()
+        current = await self._load_current_transaction(session, aggregate.id)
+        if current is None:
+            raise RuntimeError("restored transaction has no current Journal revision")
+        response = await self._build_response(session, current)
+        response["message"] = "Transaction restored successfully"
+        await self._record_automation_event(
+            session,
+            event_type="ledger.transaction.updated",
+            transaction=response["transaction"],
+        )
+        return response
+
     async def get_by_idempotency_key(
         self,
         idempotency_key: str,

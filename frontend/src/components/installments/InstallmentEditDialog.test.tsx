@@ -38,8 +38,6 @@ const INSTALLMENT = {
   fee_per_period: 33,
   contract_version: 2,
   repair_reason: null,
-  origin: 'manual',
-  origin_metadata: {},
   progress_basis: 'posted_transactions',
   start_date: '2026-04-10',
   next_due_date: '2026-05-10',

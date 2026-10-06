@@ -42,8 +42,8 @@ export function InstallmentDetailDialog({
   open: boolean
   editing?: boolean
   onOpenChange: (open: boolean) => void
-  onEdit: (plan: InstallmentResponse) => void
-  onDelete: (plan: InstallmentResponse) => void
+  onEdit?: (plan: InstallmentResponse) => void
+  onDelete?: (plan: InstallmentResponse) => void
 }) {
   if (!plan) return null
   const money = (value: number | null | undefined) =>
@@ -250,14 +250,20 @@ export function InstallmentDetailDialog({
             </section>
           ) : null}
         </div>
-        <div className="flex shrink-0 justify-end gap-2 px-6 py-3">
-          <Button variant="destructive" size="sm" onClick={() => onDelete(plan)}>
-            Delete installment
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => onEdit(plan)}>
-            Edit installment
-          </Button>
-        </div>
+        {onDelete || onEdit ? (
+          <div className="flex shrink-0 justify-end gap-2 px-6 py-3">
+            {onDelete ? (
+              <Button variant="destructive" size="sm" onClick={() => onDelete(plan)}>
+                Delete installment
+              </Button>
+            ) : null}
+            {onEdit ? (
+              <Button variant="outline" size="sm" onClick={() => onEdit(plan)}>
+                Edit installment
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </VestryLightDialogContent>
     </Dialog>
   )

@@ -15,8 +15,6 @@ def valid_draft(*, source: str = "manual") -> dict[str, Any]:
     draft: dict[str, Any] = {
         "source": source,
         "preferred_name": "Ada",
-        "age_band": "25_34",
-        "employment_status": "employed",
         "reporting_currency": "hkd",
         "average_monthly_take_home_income": "50000",
         "average_monthly_all_in_expenses": "28000",
@@ -72,6 +70,29 @@ def test_manual_completion_requires_accounts_and_categories() -> None:
 
     with pytest.raises(InvalidStageDraftError):
         validate_onboarding_draft(raw)
+
+
+@pytest.mark.asyncio
+async def test_unfinished_account_drafts_are_retained_without_applying_them() -> None:
+    repository = InMemoryOnboardingRepository()
+    applier = RecordingApplier()
+    service = OnboardingService(repository=repository, applier=applier)
+    state = await service.start("owner-drafted")
+    raw = valid_draft()
+    raw["manual_account_drafts"] = [{"id": "unfinished", "form": {"cardLast4": "56"}}]
+    state = await service.replace_draft(
+        "owner-drafted",
+        current_step=OnboardingStep.REVIEW,
+        draft=raw,
+        expected_version=state.version,
+    )
+
+    assert state.draft["manual_account_drafts"] == raw["manual_account_drafts"]
+    result = await service.complete("owner-drafted", expected_version=state.version)
+    assert result.state.status == OnboardingStatus.COMPLETED
+    assert [account.name for account in applier.calls[0]["draft"].accounts] == [
+        "Daily account"
+    ]
 
 
 @pytest.mark.asyncio

@@ -123,8 +123,6 @@ async def _create_reconciliation_payment_case(
                 fee_basis="none",
                 fee_amount=None,
                 contract_version=2,
-                origin="manual",
-                origin_metadata={},
                 progress_basis="historical_reported",
                 start_date=closing_date - timedelta(days=150),
                 next_due_date=closing_date + timedelta(days=30),

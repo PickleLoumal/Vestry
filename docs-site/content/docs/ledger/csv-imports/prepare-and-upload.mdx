@@ -69,3 +69,7 @@ Analysis can stop at **Needs input** when Vestry cannot establish required meani
 A parser or analysis error moves the session to **Failed**. Read the error before selecting **Retry**. Uploading the same file again can create a second session and does not resolve the first one.
 
 Next, [confirm the column mapping](/docs/ledger/csv-imports/map-columns).
+
+## Upload limits
+
+The maximum file size is **25 MiB**, with at most **100,000 non-empty data rows** after the recognized header. Split a larger coherent export without dropping stable identities or confusing transfer pairs, and keep the original outside Vestry.

@@ -7,6 +7,7 @@
  */
 
 import { customFetch } from '@/shared/api/fetcher'
+import { toast } from 'sonner'
 import {
   getReadPaymentOccurrencesLedgersPaymentOccurrencesGetQueryKey,
   getReadUpcomingPaymentsLedgersUpcomingPaymentsGetQueryKey,
@@ -18,6 +19,7 @@ import {
 import type { QuantDeepScanRequest } from '@/shared/api/generated/model'
 import { suggestTransactionDefaultsTransactionsSuggestDefaultsPost } from '@/shared/api/generated/endpoints/transactions/transactions'
 import type { TransactionSummaryResponse } from '@/shared/api/generated/model/transactionSummaryResponse'
+import { showTransactionDeletedToast } from './transactionDeletedToast'
 import {
   type QueryClient,
   keepPreviousData,
@@ -34,6 +36,7 @@ import type {
   TransactionDeleteResponse,
   TransactionListResponse,
   TransactionParseResponse,
+  TransactionResponse,
   TransactionType,
 } from './types'
 
@@ -417,7 +420,6 @@ export async function prefetchOverviewRangeData(
 
   await Promise.all([
     queryClient.prefetchQuery(overviewPeriodQueryOptions(startDate, endDate)),
-    queryClient.prefetchQuery(transactionCategoryBreakdownQueryOptions({ startDate, endDate })),
     queryClient.prefetchQuery(transactionsListQueryOptions(recentParams)),
   ])
 }
@@ -621,13 +623,35 @@ export function useDeleteTransaction() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async (id: string) => {
-      return customFetch<TransactionDeleteResponse>(`/transactions/${id}`, { method: 'DELETE' })
+    mutationFn: async (transaction: Pick<TransactionResponse, 'id' | 'journal_entry_id' | 'description'>) => {
+      const { id, journal_entry_id: revision } = transaction
+      if (!revision) throw new Error('Reload the transaction before deleting it.')
+      const response = await customFetch<TransactionDeleteResponse>(
+        `/transactions/${encodeURIComponent(id)}?expected_journal_entry_id=${encodeURIComponent(revision)}`,
+        { method: 'DELETE' }
+      )
+      if (!response.success) throw new Error(response.message || 'Could not delete transaction.')
+      return { ...response, journal_entry_id: revision }
     },
-    onSuccess: () => {
+    onSuccess: (response, transaction) => {
+      const revision = response.journal_entry_id
+      showTransactionDeletedToast(transaction.description, async () => {
+        await undoDeletedTransaction(transaction.id, revision)
+        void invalidateLedgerDerivedQueries(queryClient).catch(() => {
+          toast.warning('Transaction restored; reload to refresh the ledger.')
+        })
+      })
       void invalidateLedgerDerivedQueries(queryClient)
     },
   })
+}
+
+export async function undoDeletedTransaction(transactionId: string, journalEntryId: string): Promise<void> {
+  const response = await customFetch<TransactionCreateResponse>(
+    `/transactions/${encodeURIComponent(transactionId)}/restore`,
+    { method: 'POST', body: { expected_journal_entry_id: journalEntryId } }
+  )
+  if (!response.success) throw new Error(response.message || 'Could not restore transaction.')
 }
 
 /** Void only the journal revision produced by the creation being undone. */

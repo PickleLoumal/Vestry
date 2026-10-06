@@ -10,7 +10,7 @@ import type { LedgerCreditCardPaymentQueryScopeSourceTypesItem } from './ledgerC
 export interface LedgerCreditCardPaymentQueryScope {
   ledger_id: string
   entity_scope: string
-  account_id: string
+  account_id: string | null
   as_of: string
   timezone: string
   source_types: LedgerCreditCardPaymentQueryScopeSourceTypesItem[]

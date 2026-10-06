@@ -48,9 +48,8 @@ def current_turn_evidence_sources(
     reporting_currency: str | None,
     ledger_id: str | None,
     automation_trigger_evidence: tuple[EvidenceObservation, ...],
-    goal_source: CurrentTurnEvidenceSource | None = None,
 ) -> tuple[CurrentTurnEvidenceSource, ...]:
-    """Bind user, retrieved, prefetched, and Automation sources to their payloads."""
+    """Bind user and Automation sources to their payloads."""
 
     sources: list[CurrentTurnEvidenceSource] = []
     user_drafts = user_quantity_evidence(
@@ -148,8 +147,6 @@ def current_turn_evidence_sources(
                 ),
             )
         )
-    if goal_source is not None:
-        sources.append(goal_source)
     return tuple(_bind_source_payload(source) for source in sources)
 
 

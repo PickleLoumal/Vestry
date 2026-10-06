@@ -723,13 +723,14 @@ describe('AttributedAnswerRenderer', () => {
   it.each([
     ['Monthly income is [value:v1].', '40,000', 1],
     ['April [HKD 40,000](value:v1), May [HKD 40,000](value:v1).', '40,000', 2],
-    ['Income [40000 港元](value:v1).', '40,000', 1],
+    ['Income [40000 港元](value:v1).', '40000', 1],
     ['Income [40,000](value:v1).', '40,000', 1],
-    ['Income [HKD 99](value:v1).', '40,000', 1],
+    ['Income [HKD 99](value:v1).', '99', 1],
+    ['Change [−40,000 HKD](value:v1).', '−40,000', 1],
     ['Income [HKD 99](value:v999).', '99', 1],
     ['Income [HKD 40,000](value:v', '40,000', 1],
   ])(
-    'uses resolved preview values and preserves unresolved text: %s',
+    'preserves pending authored quantities until canonical validation: %s',
     (markdown, amount, count) => {
       const item = (answer as unknown as AttributedAnswer).attribution.evidence[0]
       const { container } = render(
@@ -756,7 +757,7 @@ describe('AttributedAnswerRenderer', () => {
       const text = container.querySelector('article')?.textContent ?? ''
       expect(text.split(amount).length - 1).toBe(count)
       expect(text).not.toContain('value:')
-      if (amount === '99') {
+      if (markdown.includes('value:v999')) {
         expect(container.querySelector('[data-evidence-id]')).toBeNull()
         expect(text).not.toContain('40,000')
       }
@@ -1592,3 +1593,26 @@ describe('AttributedAnswerRenderer', () => {
     expect(screen.getByRole('cell', { name: '8.4' })).toBeInTheDocument()
   })
 })
+
+
+it.each(['cite:v20', 'javascript:alert(1)', 'data:text/html,unsafe'])(
+  'keeps historical table content without navigation for %s',
+  (href) => {
+    const historical = structuredClone(answer) as unknown as AttributedAnswer
+    historical.document.blocks.push({
+      type: 'table', block_id: 'historical-source-table',
+      header: [{ cell_id: 'source-header', inlines: [
+        { type: 'text', node_id: 'source-header-text', text: 'Source', marks: [] },
+      ] }],
+      rows: [[{ cell_id: 'source-cell', inlines: [
+        { type: 'link', node_id: 'historical-source-link', href, title: null,
+          text: 'Ledger record', marks: [] },
+      ] }]],
+    })
+    const view = render(<AttributedAnswerRenderer source={canonicalSource(historical)} />)
+    expect(screen.getByText('Ledger record')).toBeInTheDocument()
+    expect(view.container.querySelector(`a[href="${href}"]`)).toBeNull()
+    expect(view.container.textContent).not.toContain(href)
+    expect(screen.getByText('Cash runway')).toBeInTheDocument()
+  }
+)

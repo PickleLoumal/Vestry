@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
+from typing import TYPE_CHECKING
 
 from vestry.ledger.currencies import supported_currency_codes
+
+if TYPE_CHECKING:
+    from vestry.attribution.contracts import EvidenceItem
 
 _CURRENCY = (
     r"HKD|USD|CNY|RMB|EUR|GBP|JPY|INR|SGD|TWD|AUD|CAD|HK\$|US\$|"
@@ -47,6 +52,7 @@ _CALENDAR_TOKEN_RE = re.compile(
     rf"(?:{_MONTH_NAME}\s+)?{_MONTH_DAY},?\s+(?:19|20)\d{{2}}"
     rf"|\d{{4}}[/-](?:0?[1-9]|1[0-2])(?:[/-](?:0?[1-9]|[12]\d|3[01]))?"
     rf"|(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12]\d|3[01])(?:/\d{{2,4}})?"
+    rf"|(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])"
     rf"|{_MONTH_NAME}\s+(?:{_MONTH_DAY}"
     rf",?\s+)?(?:19|20)\d{{2}}"
     rf"|(?:19|20)\d{{2}}\s+{_MONTH_NAME}"
@@ -56,6 +62,7 @@ _CALENDAR_TOKEN_RE = re.compile(
     rf"\s+quarter(?:\s+of)?\s+(?:19|20)\d{{2}}"
     rf"|FY\s*(?:19|20)\d{{2}}"
     rf"|fiscal\s+year\s+(?:19|20)\d{{2}}"
+    rf"|{_MONTH_DAY}\s+of\s+(?:each|every|the)\s+month"
     rf"|(?:19|20)\d{{2}}\s*年"
     rf"(?:\s*(?:1[0-2]|0?[1-9])\s*月"
     rf"(?:\s*(?:0?[1-9]|[12]\d|3[01])\s*[日号號])?)?"
@@ -68,6 +75,9 @@ _CJK_CALENDAR_TOKEN_RE = re.compile(
     r"|(?:19|20)\d{2}\s*年?\s*Q[1-4]"
     r"|Q[1-4]\s*(?:季度)?"
     r"|第?\s*[一二三四1-4]\s*季度"
+    r"|每月\s*(?:0?[1-9]|[12]\d|3[01])"
+    r"(?:\s*(?:至|到|、|和|及|[-\u2013\u2014])\s*"
+    r"(?:0?[1-9]|[12]\d|3[01]))*\s*[日号號](?!元|圓)"
     r"|(?:(?:19|20)\d{2}\s*年\s*)?(?:1[0-2]|0?[1-9])\s*"
     r"(?:月?\s*(?:至|到|、|和|及|[-\u2013\u2014])\s*(?:1[0-2]|0?[1-9])\s*)*月(?!个|個)"
     r"(?:\s*(?:0?[1-9]|[12]\d|3[01])\s*"
@@ -85,6 +95,12 @@ _UUID_TOKEN_RE = re.compile(
 )
 _ORDINAL_TOKEN_RE = re.compile(
     r"第\s*\d+(?:\s*(?:至|到|、|和|及|[-\u2013\u2014])\s*\d+)*"
+    r"|(?:方案|组合|步驟|步骤|(?:option|scenario|step)\s+)\s*\d+(?![\d.])"
+    rf"(?!\s*(?:{_CURRENCY}|{_SUFFIX}))"
+    r"|^[ \t]*\d+\s*[·:\uFF1A](?=\s*[^\d\s])"
+    rf"|^[ \t]*[\uFF08(]\d+[\uFF09)](?=\s*\S)"
+    rf"(?!\s*(?:{_CURRENCY}|{_SUFFIX}))",
+    re.MULTILINE | re.IGNORECASE,
 )
 _CLOCK_TOKEN_RE = re.compile(
     rf"(?<![\d:])(?:\d{{4}}-\d{{2}}-\d{{2}}[ T]{_CLOCK}"
@@ -200,6 +216,17 @@ _ADJACENT_UNIT_RE = re.compile(
     rf"(?:[ \t]*/[ \t]*(?P<per_unit>(?:{_CURRENCY}|{_SUFFIX}|月)(?![A-Za-z])))?",
     re.IGNORECASE,
 )
+_PREFIX_CURRENCY_RE = re.compile(
+    rf"(?<![A-Za-z0-9])(?P<currency>{_CURRENCY})[ \t]*$", re.IGNORECASE
+)
+
+
+def parse_currency_prefix(text: str) -> tuple[str | None, int]:
+    """Read an explicit currency immediately before an attributed value."""
+    match = _PREFIX_CURRENCY_RE.search(text)
+    if match is None:
+        return None, len(text)
+    return normalize_visible_unit(match["currency"]), match.start()
 
 
 def parse_adjacent_quantity_unit(text: str) -> tuple[str | None, str | None, int]:
@@ -215,7 +242,28 @@ def parse_adjacent_quantity_unit(text: str) -> tuple[str | None, str | None, int
     )
 
 
-def parse_visible_quantities(text: str) -> tuple[ParsedVisibleQuantity, ...]:
+def source_entity_names(items: Iterable[EvidenceItem]) -> tuple[str, ...]:
+    """Use source identities, not brand patterns, to recognize digits in names."""
+    return tuple(
+        sorted(
+            {
+                value
+                for item in items
+                for key in ("name", "account_name", "merchant_name", "category_name")
+                if isinstance(value := item.metadata.get(key), str)
+                and any(char.isdigit() for char in value)
+                and any(char.isalpha() for char in value)
+            }
+        )
+    )
+
+
+def parse_visible_quantities(
+    text: str,
+    *,
+    entity_names: tuple[str, ...] = (),
+    in_code: bool = False,
+) -> tuple[ParsedVisibleQuantity, ...]:
     quantities: list[ParsedVisibleQuantity] = []
     non_quantity_spans = tuple(
         (match.start(), match.end())
@@ -229,6 +277,11 @@ def parse_visible_quantities(text: str) -> tuple[ParsedVisibleQuantity, ...]:
         )
         for match in pattern.finditer(text)
     )
+    entity_spans = tuple(
+        (match.start(), match.end())
+        for name in entity_names
+        for match in re.finditer(re.escape(name), text)
+    )
     for match in _VISIBLE_QUANTITY_RE.finditer(text):
         if any(
             match.start() < protected_end and match.end() > protected_start
@@ -237,6 +290,10 @@ def parse_visible_quantities(text: str) -> tuple[ParsedVisibleQuantity, ...]:
             continue
         surface = match.group(0).strip()
         if not surface:
+            continue
+        start = match.start() + len(match.group(0)) - len(match.group(0).lstrip())
+        end = match.end() - len(match.group(0)) + len(match.group(0).rstrip())
+        if any(left <= start and end <= right for left, right in entity_spans):
             continue
         number_text = match.group("number").replace(",", "")
         try:
@@ -260,15 +317,15 @@ def parse_visible_quantities(text: str) -> tuple[ParsedVisibleQuantity, ...]:
         currency = match.group("currency") or match.group("currency_after")
         suffix = match.group("suffix")
         unit = currency.upper() if currency else suffix.lower() if suffix else None
-        leading = len(match.group(0)) - len(match.group(0).lstrip())
-        trailing = len(match.group(0)) - len(match.group(0).rstrip())
+        if in_code and unit is None:
+            continue
         quantities.append(
             ParsedVisibleQuantity(
                 surface=surface,
                 decimal_value=value,
                 unit=unit,
-                start=match.start() + leading,
-                end=match.end() - trailing,
+                start=start,
+                end=end,
                 scale=scale,
                 granularity=granularity,
             )
@@ -293,4 +350,5 @@ __all__ = [
     "normalize_visible_unit",
     "parse_adjacent_quantity_unit",
     "parse_visible_quantities",
+    "source_entity_names",
 ]

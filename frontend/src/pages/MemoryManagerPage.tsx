@@ -147,7 +147,7 @@ export function MemoryManagerPage() {
                 </p>
               )}
               <div className="grid items-start gap-8 md:grid-cols-[220px_minmax(0,1fr)] lg:grid-cols-[260px_minmax(0,1fr)] lg:gap-10">
-                <nav aria-label="Memory groups" className="flex flex-col md:sticky md:top-0">
+                <nav aria-label="Memory groups" className="flex flex-col gap-px md:sticky md:top-0">
                   {['all', ...groups].map((item) => {
                     const icon =
                       item === 'all'

@@ -12,6 +12,7 @@ import type { AssetBreakdownItemLiquidityClass } from './assetBreakdownItemLiqui
 export interface AssetBreakdownItem {
   account_id?: string | null
   account_type?: AssetBreakdownItemAccountType
+  account_currency?: string | null
   liquidity_class?: AssetBreakdownItemLiquidityClass
   debt_class?: AssetBreakdownItemDebtClass
   name: string

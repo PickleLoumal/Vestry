@@ -864,6 +864,9 @@ async def test_amendment_preserves_posted_history_and_recomputes_future_payments
     updated = await repo.update(str(installment_id), **request)
     assert updated["paid_amount"] == first["paid_amount"]
     assert updated["remaining_amount"] == 3097.73
+    assert updated["installments_remaining"] == 5
+    assert updated["remaining_fee"] == 51.7
+    assert updated["remaining_principal"] == 3046.03
     assert updated["schedule"] == preview["schedule"]
     assert compute_contractual_remaining_amount(row) == Decimal("3097.73")
     assert writer.payloads == payloads

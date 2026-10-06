@@ -205,14 +205,21 @@ def test_percentage_does_not_inherit_the_currency_it_qualifies(currency):
     handle = run.ingest_tool_result(
         call_id="scenario",
         tool_name="user_input",
-        drafts=[EvidenceDraft(
-            source="user", kind="fact", label="Exchange-rate scenario",
-            locator="rate", display_value="8%", source_revision="query-1",
-            quantity=CanonicalQuantity(
-                decimal_value=Decimal(8), dimension="percentage",
-                canonical_unit="percent",
-            ),
-        )],
+        drafts=[
+            EvidenceDraft(
+                source="user",
+                kind="fact",
+                label="Exchange-rate scenario",
+                locator="rate",
+                display_value="8%",
+                source_revision="query-1",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal(8),
+                    dimension="percentage",
+                    canonical_unit="percent",
+                ),
+            )
+        ],
     )[0]
     marker = value_anchor(handle.alias, handle.display_value)
     answer = AnswerAttributor.compile(
@@ -259,9 +266,21 @@ def test_code_identifiers_and_unitless_constants_remain_code():
             run_id="run-code", session_id="session-code"
         ).freeze(),
     )
-    assert "BARE_QUANTITY" not in {
+    assert not {"BARE_QUANTITY", "UNCITED_VERIFIABLE_CLAIM"}.intersection(
         i.code for i in GuardianAgent().validate(answer).issues
-    }
+    )
+
+
+def test_statement_calendar_ranges_do_not_become_amounts():
+    answer = AnswerAttributor.compile(
+        raw_markdown="账单周期：09-14 至 10-14。扣卡日 10-18，金额 502.27 HKD。",  # noqa: RUF001
+        evidence=AttributionRun.open(run_id="calendar", session_id="calendar").freeze(),
+    )
+    bare = [
+        i for i in GuardianAgent().validate(answer).issues if i.code == "BARE_QUANTITY"
+    ]
+    assert len(bare) == 1
+    assert "502.27 HKD" in bare[0].message
 
 
 @pytest.mark.parametrize("legacy_marker", [False, True])
@@ -278,3 +297,18 @@ def test_value_markers_inside_inline_code_bind_to_the_same_source(legacy_marker)
     assert not check.issues
     assert answer.document.blocks[0].inlines[0].marks == ("strong",)
     assert answer.document.plain_text == handle.display_value
+
+
+@pytest.mark.parametrize(
+    "prefix", ["(1)", "\uff082\uff09", "方案 1", "组合 2", "Option 3", "1 · 单笔达标"]
+)
+def test_list_prefix_is_not_a_financial_quantity(prefix):
+    from vestry.attribution.quantity_parser import parse_visible_quantities
+
+    quantities = parse_visible_quantities(f"{prefix} 账单未付 502.27 HKD。")
+    assert [q.decimal_value for q in quantities] == [Decimal("502.27")]
+    # Parenthesized accounting amounts must still be checked.
+    assert parse_visible_quantities("(300) HKD")
+    assert parse_visible_quantities("\uff08300\uff09港元")
+    assert parse_visible_quantities("方案 1000 港元")
+    assert parse_visible_quantities("共 3 项订阅")

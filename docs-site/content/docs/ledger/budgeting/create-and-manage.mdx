@@ -19,11 +19,11 @@ The global amount:
 - is also the ceiling for the business-tag allocation view;
 - is not automatically inferred from income or a savings target.
 
-Vestry Intelligence currently requires an existing effective plan before it can prepare a replacement proposal. Create this first plan manually.
+Vestry Intelligence can also prepare an initial plan for approval. See [Budgeting with Vestry Intelligence](/docs/ledger/budgeting/vestry-intelligence) for initial and replacement flows.
 
 ## Select the budget month
 
-Enter the month in `YYYY-MM` form. The page resolves the plan that applies to that calendar month and uses the current user-local date as the execution cut-off.
+Choose a month from **Budget month**. The normal choices run from twenty-four months before today to six months after, with the currently selected month retained; this is a picker range, not a universal backend date limit. The page resolves the plan that applies to that calendar month and uses the current user-local date as the execution cut-off.
 
 Read the source label below the selector:
 
@@ -52,7 +52,7 @@ For each row:
 
 The sum of category allocations cannot exceed the global amount. A category can remain at zero, but its eligible spending will still be visible and can make the row overspent.
 
-Moving or renaming a category does not turn it into a new financial event. However, changing its path can change which root allocation receives its spending. See [Categories](/docs/ledger/categories).
+Moving or renaming a category does not turn it into a new financial event. A legal structural change can clear affected allocations from the current month onward while preserving historical templates and booking-time ancestry; review the resulting plan. See [Categories](/docs/ledger/categories).
 
 ## Allocate the business-tag view
 
@@ -140,3 +140,9 @@ After saving:
 - confirm the intended month;
 - move to the next month when testing a forward template;
 - review [Pace, forecasts, and risk](/docs/ledger/budgeting/pace-forecasts-and-risk) to understand the resulting execution view.
+
+## Draft numbers versus saved pacing
+
+Allocation-row remaining/utilization can update with your draft while headline KPIs, pacing, allocation shares, and daily-budget details still use the saved plan. Save successfully and reload before treating the whole page as one new plan.
+
+Displayed buffers are clamped at zero. When allocations exceed the total, follow **Allocations exceed the global budget** or the Category/Tag save error; reduce that allocation family or increase the total instead of looking for a negative displayed buffer.

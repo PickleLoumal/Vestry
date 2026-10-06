@@ -450,8 +450,8 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             if anchor is not None and row.closing_date <= anchor
         ]
         if not scheduled and not preserved:
-            # Missing calendar prevents derived cycles, not account reads.
-            # Recorded cycles remain available without inventing dates.
+            # No calendar means no derived cycles, not an unreadable account.
+            # Recorded cycles above remain readable without inventing dates.
             return []
         starts = [
             row.cycle_start_date

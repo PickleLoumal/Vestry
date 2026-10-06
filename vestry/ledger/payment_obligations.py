@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
@@ -297,6 +298,8 @@ def project_installment_obligations(
         "tags": normalize_tags_for_api(row.get("tags")),
         "auto_post": bool(row.get("auto_post", False)),
         "installments_total": installments_total,
+        "exclude_from_budget": bool(row.get("exclude_from_budget", False)),
+        "exclude_from_ei": bool(row.get("exclude_from_ei", False)),
         "installments_paid": installments_paid,
         "total_amount": _optional_decimal(row.get("total_amount")),
         "original_amount": _optional_decimal(row.get("original_amount")),
@@ -406,7 +409,7 @@ def project_card_statement_obligation(
 
 def availability_payload(
     *,
-    obligations: list[PaymentObligation],
+    obligations: Collection[object],
     issues: list[ObligationProjectionIssue],
 ) -> dict[str, Any]:
     if issues and obligations:
@@ -414,7 +417,10 @@ def availability_payload(
         reason = "Some obligation sources could not be projected."
     elif issues:
         state = ObligationAvailabilityState.UNAVAILABLE
-        reason = "No obligation source could be projected."
+        reason = (
+            "No known obligations were returned, but some sources could not be "
+            "projected. This does not establish that no payment is due."
+        )
     else:
         state = ObligationAvailabilityState.AVAILABLE
         reason = None

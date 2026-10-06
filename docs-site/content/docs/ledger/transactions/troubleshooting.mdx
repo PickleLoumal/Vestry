@@ -68,20 +68,13 @@ Use a positive amount and the decimal precision supported by the currency. Do no
 
 ## Edit or delete is refused
 
-The transaction may be managed by a credit-card statement, Goal, installment, subscription, or reconciliation. Open the owning feature and make the change there.
-
-Do not create an opposite entry to bypass ownership protection.
+Check row ownership and current version. Subscription charges allow metadata edits and deletion while protecting accounting fields; reconciliation allows deletion but not editing. Card payments, Goal movements, installment-generated rows, and installment source evidence retain their own protections. See [managed transaction permissions](/docs/ledger/transactions/correct-and-protect).
 
 ## A proposal failed during Approve all
 
-Inspect Transactions before retrying. Earlier items in the group may have posted before a later item failed.
+Reload both the proposal group and ledger. The current Approve all database operation commits or rolls back together; a failure does not itself imply half of that batch posted. Earlier individual approvals are separate, and a lost response can hide a completed commit.
 
-Then:
-
-- refresh the proposal state;
-- identify the items that remain pending or failed;
-- correct the failed item;
-- approve only the remaining valid items.
+Retry only if the current group remains actionable. A terminal failed group cannot be edited or approved in place; prepare a new proposal after checking current records. Do not duplicate already committed items.
 
 ## A transaction may be duplicated
 

@@ -47,10 +47,6 @@ type FormState = {
   installmentsTotal: string
   startDate: string
   firstPaymentDate: string
-  statementAmount: string
-  statementPeriodStart: string
-  statementPeriodEnd: string
-  statementNote: string
   accountId: string
   categoryId: string
   sourceTransactionId: string
@@ -172,7 +168,6 @@ function toOptionalNumber(value: string): number | undefined {
 }
 
 function initialState(initialValue?: Partial<InstallmentPreviewInput> | null): FormState {
-  const context = initialValue?.conversion_context
   return {
     name: initialValue?.name ?? '',
     amountBasis: initialValue?.amount_basis ?? 'repayment_total',
@@ -185,10 +180,6 @@ function initialState(initialValue?: Partial<InstallmentPreviewInput> | null): F
       initialValue?.installments_total != null ? String(initialValue.installments_total) : '6',
     startDate: initialValue?.start_date ?? '',
     firstPaymentDate: initialValue?.first_payment_date ?? '',
-    statementAmount: context?.statement_amount != null ? String(context.statement_amount) : '',
-    statementPeriodStart: context?.statement_period_start ?? '',
-    statementPeriodEnd: context?.statement_period_end ?? '',
-    statementNote: context?.statement_note ?? '',
     accountId: initialValue?.account_id ?? '',
     categoryId: initialValue?.category_id ?? '',
     sourceTransactionId: initialValue?.source_transaction_id ?? '',
@@ -231,9 +222,6 @@ export function InstallmentCreateForm({
 }: InstallmentCreateFormProps) {
   const [form, setForm] = useState<FormState>(() => initialState(initialValue))
   const [localError, setLocalError] = useState<string | null>(null)
-  const showStatementContext = Boolean(
-    mode === 'create' && (initialValue?.conversion_context || initialValue?.source_transaction_id)
-  )
   const displayedError =
     localError ??
     submitError ??
@@ -343,7 +331,6 @@ export function InstallmentCreateForm({
 
     const amount = toOptionalNumber(form.amount)
     const feeAmount = toOptionalNumber(form.feeAmount)
-    const statementAmount = toOptionalNumber(form.statementAmount)
     const installmentsTotal = Number.parseInt(form.installmentsTotal, 10)
     const accountId = form.accountId || postingAccounts[0]?.id || ''
 
@@ -364,22 +351,6 @@ export function InstallmentCreateForm({
       setLocalError('Enter the one fee amount described by the selected fee basis.')
       return
     }
-    if (
-      form.statementPeriodStart &&
-      form.statementPeriodEnd &&
-      form.statementPeriodEnd < form.statementPeriodStart
-    ) {
-      setLocalError('Statement period end must be on or after the start date.')
-      return
-    }
-    if (
-      statementAmount == null &&
-      (form.statementPeriodStart || form.statementPeriodEnd || form.statementNote.trim())
-    ) {
-      setLocalError('Statement dates or notes require a statement principal amount.')
-      return
-    }
-
     await onPreview({
       name: form.name.trim(),
       amount_basis: form.amountBasis,
@@ -396,30 +367,9 @@ export function InstallmentCreateForm({
       category_id:
         form.categoryId && form.categoryId !== NO_CATEGORY_VALUE ? form.categoryId : null,
       source_transaction_id: form.sourceTransactionId.trim() || undefined,
-      origin:
-        mode === 'edit'
-          ? initialValue?.origin
-          : statementAmount == null
-            ? 'manual'
-            : 'statement_conversion',
-      conversion_context:
-        mode === 'edit'
-          ? initialValue?.conversion_context
-          : statementAmount == null
-            ? undefined
-            : {
-                statement_amount: statementAmount,
-                statement_period_start: form.statementPeriodStart || undefined,
-                statement_period_end: form.statementPeriodEnd || undefined,
-                statement_note: form.statementNote.trim() || undefined,
-              },
       auto_post: form.autoPost,
-      exclude_from_budget:
-        form.excludeFromBudget ||
-        statementAmount != null ||
-        Boolean(form.sourceTransactionId.trim()),
-      exclude_from_ei:
-        form.excludeFromEi || statementAmount != null || Boolean(form.sourceTransactionId.trim()),
+      exclude_from_budget: form.excludeFromBudget || Boolean(form.sourceTransactionId.trim()),
+      exclude_from_ei: form.excludeFromEi || Boolean(form.sourceTransactionId.trim()),
       tags: [
         ...new Set(
           form.tags
@@ -482,7 +432,7 @@ export function InstallmentCreateForm({
             Cancel
           </Button>
           <Button type="submit" size="sm" disabled={isPreviewPending}>
-            {isPreviewPending ? 'Generating preview…' : 'Preview contract'}
+            Preview contract
           </Button>
         </>
       }
@@ -670,97 +620,6 @@ export function InstallmentCreateForm({
               </div>
             </FieldGroup>
           </fieldset>
-          {showStatementContext ? (
-            <>
-              <FieldGroup className="gap-4">
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <Field>
-                    <FieldLabel
-                      htmlFor="installment-statement-amount"
-                      className={workspaceFormLabelClassName}
-                    >
-                      Statement principal
-                    </FieldLabel>
-                    <Input
-                      id="installment-statement-amount"
-                      type="number"
-                      inputMode="decimal"
-                      step={currencyInputStep(form.currency)}
-                      min="0"
-                      value={form.statementAmount}
-                      onChange={(event) =>
-                        update('statementAmount', event.target.value.replace(/[^0-9.]/g, ''))
-                      }
-                      placeholder="Optional"
-                      className={cn(workspaceAccountFormControlClassName, 'tabular-nums')}
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel
-                      htmlFor="installment-source-transaction"
-                      className={workspaceFormLabelClassName}
-                    >
-                      Source transaction ID
-                    </FieldLabel>
-                    <Input
-                      id="installment-source-transaction"
-                      value={form.sourceTransactionId}
-                      onChange={(event) => update('sourceTransactionId', event.target.value)}
-                      placeholder="Optional exact purchase link"
-                      className={workspaceAccountFormControlClassName}
-                    />
-                  </Field>
-                </div>
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <Field>
-                    <FieldLabel
-                      htmlFor="installment-statement-start"
-                      className={workspaceFormLabelClassName}
-                    >
-                      Statement start
-                    </FieldLabel>
-                    <Input
-                      id="installment-statement-start"
-                      type="date"
-                      value={form.statementPeriodStart}
-                      onChange={(event) => update('statementPeriodStart', event.target.value)}
-                      className={workspaceAccountFormControlClassName}
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel
-                      htmlFor="installment-statement-end"
-                      className={workspaceFormLabelClassName}
-                    >
-                      Statement end
-                    </FieldLabel>
-                    <Input
-                      id="installment-statement-end"
-                      type="date"
-                      value={form.statementPeriodEnd}
-                      onChange={(event) => update('statementPeriodEnd', event.target.value)}
-                      className={workspaceAccountFormControlClassName}
-                    />
-                  </Field>
-                </div>
-                <Field>
-                  <FieldLabel
-                    htmlFor="installment-statement-note"
-                    className={workspaceFormLabelClassName}
-                  >
-                    Statement note
-                  </FieldLabel>
-                  <Input
-                    id="installment-statement-note"
-                    value={form.statementNote}
-                    onChange={(event) => update('statementNote', event.target.value)}
-                    placeholder="Optional audit context"
-                    className={workspaceAccountFormControlClassName}
-                  />
-                </Field>
-              </FieldGroup>
-            </>
-          ) : null}
 
           <FieldGroup className="gap-4">
             <fieldset disabled={metadataOnly} className="contents">
@@ -862,14 +721,8 @@ export function InstallmentCreateForm({
                 </FieldLabel>
                 <Switch
                   id={`installment-${key}`}
-                  checked={
-                    form[key] ||
-                    Boolean(initialValue?.source_transaction_id || initialValue?.conversion_context)
-                  }
-                  disabled={
-                    metadataOnly ||
-                    Boolean(initialValue?.source_transaction_id || initialValue?.conversion_context)
-                  }
+                  checked={form[key] || Boolean(initialValue?.source_transaction_id)}
+                  disabled={metadataOnly || Boolean(initialValue?.source_transaction_id)}
                   onCheckedChange={(checked) => update(key, checked)}
                 />
               </div>

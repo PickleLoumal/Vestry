@@ -14,6 +14,8 @@ export interface LedgerInstallmentObligationDetail {
   category_path?: string | null
   tags?: string[]
   auto_post: boolean
+  exclude_from_budget: boolean
+  exclude_from_ei: boolean
   payment_number: number
   installments_total: number
   installments_paid: number

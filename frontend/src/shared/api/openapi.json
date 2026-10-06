@@ -19191,6 +19191,90 @@
           }
         }
       }
+    },
+    "/transactions/{transaction_id}/restore": {
+      "post": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "Restore Transaction",
+        "operationId": "restore_transaction_transactions__transaction_id__restore_post",
+        "parameters": [
+          {
+            "name": "transaction_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Transaction Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransactionRestoreRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionCreateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -21282,6 +21366,17 @@
             ],
             "title": "Account Type"
           },
+          "account_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Currency"
+          },
           "liquidity_class": {
             "anyOf": [
               {
@@ -22754,6 +22849,12 @@
             "format": "binary",
             "title": "File",
             "description": "Transaction CSV file"
+          },
+          "initialization_only": {
+            "type": "boolean",
+            "title": "Initialization Only",
+            "description": "Extract onboarding entities without transaction posting analysis.",
+            "default": false
           },
           "ai_enabled": {
             "type": "boolean",
@@ -26172,6 +26273,72 @@
             ],
             "title": "Next Statement Cycle Start",
             "description": "Inclusive start date for the open statement cycle"
+          },
+          "next_statement_previous_balance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Statement Previous Balance"
+          },
+          "next_statement_payments_credits": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Statement Payments Credits"
+          },
+          "next_statement_balance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Statement Balance"
+          },
+          "next_statement_paid_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Statement Paid Amount"
+          },
+          "next_statement_excluded_carry_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Statement Excluded Carry Amount"
+          },
+          "next_statement_balance_correction_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Statement Balance Correction Amount"
           },
           "next_statement_cycle_end": {
             "anyOf": [
@@ -37866,20 +38033,6 @@
             "type": "array",
             "title": "Tags"
           },
-          "origin": {
-            "$ref": "#/components/schemas/InstallmentOrigin",
-            "default": "manual"
-          },
-          "conversion_context": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/InstallmentStatementConversionContextRequest"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "auto_post": {
             "type": "boolean",
             "title": "Auto Post",
@@ -38081,18 +38234,6 @@
         ],
         "title": "InstallmentListResponse"
       },
-      "InstallmentOrigin": {
-        "type": "string",
-        "enum": [
-          "manual",
-          "conversation",
-          "statement_conversion",
-          "onboarding",
-          "csv_import",
-          "legacy_import"
-        ],
-        "title": "InstallmentOrigin"
-      },
       "InstallmentPayRequest": {
         "properties": {
           "expected_payment_number": {
@@ -38292,20 +38433,6 @@
             "type": "array",
             "title": "Tags"
           },
-          "origin": {
-            "$ref": "#/components/schemas/InstallmentOrigin",
-            "default": "manual"
-          },
-          "conversion_context": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/InstallmentStatementConversionContextRequest"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "auto_post": {
             "type": "boolean",
             "title": "Auto Post",
@@ -38494,22 +38621,6 @@
             ],
             "title": "Source Transaction Id"
           },
-          "origin": {
-            "type": "string",
-            "title": "Origin"
-          },
-          "conversion_context": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Conversion Context"
-          },
           "auto_post": {
             "type": "boolean",
             "title": "Auto Post"
@@ -38552,7 +38663,6 @@
           "frequency",
           "start_date",
           "account_id",
-          "origin",
           "auto_post",
           "exclude_from_budget",
           "exclude_from_ei"
@@ -38789,6 +38899,39 @@
             "type": "number",
             "title": "Remaining Amount"
           },
+          "installments_remaining": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installments Remaining"
+          },
+          "remaining_principal": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Principal"
+          },
+          "remaining_fee": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining Fee"
+          },
           "start_date": {
             "type": "string",
             "title": "Start Date"
@@ -38836,15 +38979,6 @@
               }
             ],
             "title": "Source Transaction Id"
-          },
-          "origin": {
-            "type": "string",
-            "title": "Origin"
-          },
-          "origin_metadata": {
-            "additionalProperties": true,
-            "type": "object",
-            "title": "Origin Metadata"
           },
           "progress_basis": {
             "type": "string",
@@ -38991,7 +39125,6 @@
           "remaining_amount",
           "start_date",
           "account_id",
-          "origin",
           "progress_basis",
           "contract_version",
           "status",
@@ -39048,56 +39181,6 @@
           "progress"
         ],
         "title": "InstallmentScheduleItem"
-      },
-      "InstallmentStatementConversionContextRequest": {
-        "properties": {
-          "statement_amount": {
-            "type": "number",
-            "exclusiveMinimum": 0.0,
-            "title": "Statement Amount"
-          },
-          "statement_period_start": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Statement Period Start"
-          },
-          "statement_period_end": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Statement Period End"
-          },
-          "statement_note": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Statement Note"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "statement_amount"
-        ],
-        "title": "InstallmentStatementConversionContextRequest"
       },
       "InstallmentTermsRequest": {
         "properties": {
@@ -39230,20 +39313,6 @@
             },
             "type": "array",
             "title": "Tags"
-          },
-          "origin": {
-            "$ref": "#/components/schemas/InstallmentOrigin",
-            "default": "manual"
-          },
-          "conversion_context": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/InstallmentStatementConversionContextRequest"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "auto_post": {
             "type": "boolean",
@@ -39484,6 +39553,18 @@
             "type": "number",
             "title": "Current Balance"
           },
+          "installment_outstanding_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installment Outstanding Amount",
+            "description": "Unposted installment commitments in the account currency. For credit cards, current_balance is posted ledger balance minus this amount; net-worth asset breakdowns use posted balances and carry installments separately as liabilities."
+          },
           "opening_balance_as_of": {
             "anyOf": [
               {
@@ -39505,6 +39586,40 @@
               }
             ],
             "title": "Account Role"
+          },
+          "liquidity_class": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "cash",
+                  "marketable",
+                  "restricted",
+                  "illiquid",
+                  "unclassified"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liquidity Class"
+          },
+          "debt_class": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "mortgage",
+                  "other",
+                  "unclassified"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debt Class"
           },
           "include_net_worth": {
             "type": "boolean",
@@ -39731,6 +39846,11 @@
             },
             "type": "array",
             "title": "Credit Card Repayment Summaries"
+          },
+          "query_scope": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Query Scope"
           }
         },
         "additionalProperties": false,
@@ -39738,7 +39858,8 @@
         "required": [
           "accounts",
           "count",
-          "credit_card_repayment_summaries"
+          "credit_card_repayment_summaries",
+          "query_scope"
         ],
         "title": "LedgerAccountsReadResponse"
       },
@@ -39765,6 +39886,72 @@
               }
             ],
             "title": "New Charges"
+          },
+          "previous_balance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Balance"
+          },
+          "payments_credits": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payments Credits"
+          },
+          "statement_balance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement Balance"
+          },
+          "paid_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paid Amount"
+          },
+          "excluded_carry_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excluded Carry Amount"
+          },
+          "balance_correction_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Correction Amount"
           },
           "cycle_start": {
             "anyOf": [
@@ -39912,7 +40099,10 @@
           },
           "amount_kind": {
             "type": "string",
-            "const": "settlement_remaining_due",
+            "enum": [
+              "settlement_remaining_due",
+              "incremental_statement_remaining_due"
+            ],
             "title": "Amount Kind"
           }
         },
@@ -40002,13 +40192,19 @@
           "count": {
             "type": "integer",
             "title": "Count"
+          },
+          "query_scope": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Query Scope"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "cards",
-          "count"
+          "count",
+          "query_scope"
         ],
         "title": "LedgerCardStatementReadResponse"
       },
@@ -40044,6 +40240,48 @@
               }
             ],
             "title": "Card Last4"
+          },
+          "account_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Type"
+          },
+          "payment_effect": {
+            "type": "string",
+            "enum": [
+              "cash_payment",
+              "debt_charge",
+              "unknown"
+            ],
+            "title": "Payment Effect"
+          },
+          "projected_statement_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Statement Date"
+          },
+          "projected_payment_due_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Payment Due Date"
           },
           "source_id": {
             "type": "string",
@@ -40097,6 +40335,7 @@
           "account_id",
           "account_name",
           "card_network",
+          "payment_effect",
           "source_id",
           "occurrence_key",
           "name",
@@ -40128,6 +40367,35 @@
             "type": "string",
             "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Current Balance"
+          },
+          "liquidity_class": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "cash",
+                  "marketable",
+                  "restricted",
+                  "illiquid",
+                  "unclassified"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liquidity Class"
+          },
+          "managed_by_goal_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Managed By Goal Id"
           }
         },
         "additionalProperties": false,
@@ -40315,7 +40583,14 @@
             "title": "Entity Scope"
           },
           "account_id": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Account Id"
           },
           "as_of": {
@@ -40390,6 +40665,10 @@
             "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Effective Paid Amount"
           },
+          "is_confirmed": {
+            "type": "boolean",
+            "title": "Is Confirmed"
+          },
           "cycle_state": {
             "type": "string",
             "enum": [
@@ -40446,6 +40725,7 @@
           "remaining_due",
           "minimum_payment_due",
           "effective_paid_amount",
+          "is_confirmed",
           "cycle_state",
           "obligation_state",
           "payment_attribution_basis",
@@ -40535,6 +40815,14 @@
             "type": "boolean",
             "title": "Auto Post"
           },
+          "exclude_from_budget": {
+            "type": "boolean",
+            "title": "Exclude From Budget"
+          },
+          "exclude_from_ei": {
+            "type": "boolean",
+            "title": "Exclude From Ei"
+          },
           "payment_number": {
             "type": "integer",
             "title": "Payment Number"
@@ -40602,6 +40890,8 @@
           "frequency",
           "source_status",
           "auto_post",
+          "exclude_from_budget",
+          "exclude_from_ei",
           "payment_number",
           "installments_total",
           "installments_paid",
@@ -40641,6 +40931,48 @@
               }
             ],
             "title": "Card Last4"
+          },
+          "account_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Type"
+          },
+          "payment_effect": {
+            "type": "string",
+            "enum": [
+              "cash_payment",
+              "debt_charge",
+              "unknown"
+            ],
+            "title": "Payment Effect"
+          },
+          "projected_statement_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Statement Date"
+          },
+          "projected_payment_due_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Payment Due Date"
           },
           "source_id": {
             "type": "string",
@@ -40694,6 +41026,7 @@
           "account_id",
           "account_name",
           "card_network",
+          "payment_effect",
           "source_id",
           "occurrence_key",
           "name",
@@ -41720,6 +42053,48 @@
             ],
             "title": "Card Last4"
           },
+          "account_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Type"
+          },
+          "payment_effect": {
+            "type": "string",
+            "enum": [
+              "cash_payment",
+              "debt_charge",
+              "unknown"
+            ],
+            "title": "Payment Effect"
+          },
+          "projected_statement_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Statement Date"
+          },
+          "projected_payment_due_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projected Payment Due Date"
+          },
           "source_id": {
             "type": "string",
             "title": "Source Id"
@@ -41772,6 +42147,7 @@
           "account_id",
           "account_name",
           "card_network",
+          "payment_effect",
           "source_id",
           "occurrence_key",
           "name",
@@ -41851,6 +42227,15 @@
             "type": "string",
             "title": "Currency"
           },
+          "payment_effect": {
+            "type": "string",
+            "enum": [
+              "cash_payment",
+              "debt_charge",
+              "unknown"
+            ],
+            "title": "Payment Effect"
+          },
           "amount": {
             "type": "number",
             "title": "Amount"
@@ -41865,6 +42250,7 @@
         "required": [
           "source_type",
           "currency",
+          "payment_effect",
           "amount",
           "count"
         ],
@@ -50283,18 +50669,18 @@
       "WikiOrganization": {
         "properties": {
           "id": {
-            "type": "string",
-            "title": "Id"
+            "title": "Id",
+            "type": "string"
           },
           "progress": {
-            "type": "integer",
-            "maximum": 100.0,
-            "minimum": 0.0,
+            "default": 0,
+            "maximum": 100,
+            "minimum": 0,
             "title": "Progress",
-            "default": 0
+            "type": "integer"
           },
           "stage": {
-            "type": "string",
+            "default": "queued",
             "enum": [
               "queued",
               "preparing",
@@ -50306,14 +50692,62 @@
               "cancelled"
             ],
             "title": "Stage",
-            "default": "queued"
+            "type": "string"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Detail"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Started At"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Updated At"
+          },
+          "model_responses": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Model Responses",
+            "type": "integer"
+          },
+          "tool_calls": {
+            "default": 0,
+            "minimum": 0,
+            "title": "Tool Calls",
+            "type": "integer"
           }
         },
-        "type": "object",
         "required": [
           "id"
         ],
-        "title": "WikiOrganization"
+        "title": "WikiOrganization",
+        "type": "object"
       },
       "WikiPage": {
         "properties": {
@@ -50479,6 +50913,22 @@
           "body"
         ],
         "title": "WikiWrite"
+      },
+      "TransactionRestoreRequest": {
+        "properties": {
+          "expected_journal_entry_id": {
+            "type": "string",
+            "maxLength": 36,
+            "minLength": 36,
+            "title": "Expected Journal Entry Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expected_journal_entry_id"
+        ],
+        "title": "TransactionRestoreRequest",
+        "description": "Identity of the deleted revision to restore, never replacement economics."
       }
     }
   }

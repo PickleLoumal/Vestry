@@ -35,7 +35,9 @@ Images can also accompany a [Financial Mission](/docs/vestry-intelligence/financ
 
 ## Import transaction files separately
 
-The Chat image picker is not a general PDF or CSV importer. Use [CSV imports](/docs/ledger/csv-imports) for structured transaction files, mapping, account/category confirmation, and row-level recovery.
+**Add files** also accepts ordinary files, including PDF, CSV, and text, into the Chat workspace. Send them with your instruction, open the file preview, and use **Download original** to retrieve the original file. Supported previews include images, PDF, CSV tables, and text.
+
+A CSV attached to Chat is task context. To map and post its transactions, use [CSV imports](/docs/ledger/csv-imports) and its separate account, category, and row-review gates.
 
 ## Troubleshoot
 
@@ -46,3 +48,9 @@ The Chat image picker is not a general PDF or CSV importer. Use [CSV imports](/d
 | Vision request fails | Check the selected vision profile, provider credential, and the error in the current Chat |
 | Amount is unclear | Supply a sharper image or state the exact amount and currency explicitly |
 | Transaction is absent | Inspect the proposal status and then the owning account; image analysis alone is not posting |
+
+## Attachment failures and restored images
+
+If one file in a newly selected batch fails staging, that whole batch is discarded, including files that staged successfully. Earlier attachment batches remain. Fix the rejected file and reselect the batch before sending.
+
+A restored image can remain a placeholder after its source read fails; there is no dedicated retry control on that placeholder. Reopen the conversation to retry the source read, and reattach the original when necessary. Vision-model availability and saved-file retrieval are different failures.

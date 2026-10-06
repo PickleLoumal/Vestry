@@ -5,9 +5,14 @@ import type { ReactElement } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { CARD_ARTWORK } from '@/components/accounts/card-art/catalogue'
 import { UserApiError } from '@/lib/userClient'
 import { makeSession } from '../csv-import/storyMocks'
-import { CsvOnboardingFlow } from './CsvOnboardingFlow'
+import {
+  CsvOnboardingFlow,
+  type CsvOnboardingPrefill,
+  type CsvOnboardingValues,
+} from './CsvOnboardingFlow'
 
 const credentials = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), delete: vi.fn() }))
 vi.mock('@/lib/userClient', async (importOriginal) => ({
@@ -15,11 +20,97 @@ vi.mock('@/lib/userClient', async (importOriginal) => ({
   userClient: credentials,
 }))
 
+// NumberFlow's browser-only custom element is not registered in jsdom.
+vi.mock('@number-flow/react', () => ({
+  default: ({
+    value,
+    locales,
+    format,
+    suffix,
+  }: {
+    value: number
+    locales?: string
+    format?: Intl.NumberFormatOptions
+    suffix?: string
+  }) => (
+    <span>
+      {new Intl.NumberFormat(locales, format).format(value)}
+      {suffix}
+    </span>
+  ),
+}))
+
 function render(element: ReactElement) {
   return testingRender(<MemoryRouter>{element}</MemoryRouter>)
 }
 
 describe('CsvOnboardingFlow', () => {
+  it('previews current setup data under its step and keeps step navigation available', async () => {
+    const user = userEvent.setup()
+    const onCheckpoint = vi.fn()
+    render(
+      <CsvOnboardingFlow
+        includeProfileSetup
+        initialStep="profile-setup"
+        initialSource="manual"
+        prefill={{
+          preferredName: 'Jane',
+          accounts: [
+            { name: 'Everyday', accountType: 'asset', currencyCode: 'HKD', cardNetwork: 'visa' },
+            { name: 'Savings', accountType: 'asset', currencyCode: 'HKD', cardNetwork: 'generic' },
+          ],
+          categories: [
+            'Housing',
+            'Food',
+            'Transport',
+            'Health',
+            'Lifestyle',
+            'Family',
+            'Travel',
+            'Income',
+            'Employment income',
+            'Business income',
+            'Investment income',
+          ],
+        }}
+        onCheckpoint={onCheckpoint}
+      />
+    )
+
+    const name = screen.getByLabelText('What should we call you?')
+    await user.clear(name)
+    await user.type(name, 'Alex')
+    const profileStep = screen.getByRole('button', { name: 'Go to step 1: Profile' })
+    await user.hover(profileStep)
+    expect(profileStep).toHaveAccessibleDescription('Alex')
+    expect(screen.queryByText(/Step 1 ·/)).not.toBeInTheDocument()
+
+    const providersStep = screen.getByRole('button', { name: 'Go to step 2: AI providers' })
+    await user.hover(providersStep)
+    expect(screen.getByRole('img', { name: 'TypeSafe and DeepSeek' })).toBeInTheDocument()
+    expect(profileStep).not.toHaveAttribute('aria-describedby')
+
+    const accountsStep = screen.getByRole('button', { name: 'Go to step 3: Add accounts' })
+    await user.hover(accountsStep)
+    expect(accountsStep).toHaveAccessibleDescription('Everyday Savings')
+    expect(screen.queryByRole('img', { name: 'TypeSafe and DeepSeek' })).not.toBeInTheDocument()
+
+    const categoriesStep = screen.getByRole('button', { name: 'Go to step 4: Categories' })
+    await user.hover(categoriesStep)
+    expect(categoriesStep).toHaveAccessibleDescription('Essentials')
+    expect(screen.queryByText('Housing')).not.toBeInTheDocument()
+    await user.unhover(categoriesStep)
+    expect(categoriesStep).not.toHaveAttribute('aria-describedby')
+
+    await user.click(accountsStep)
+    await waitFor(() => expect(accountsStep).toHaveAttribute('aria-current', 'step'))
+    expect(onCheckpoint).toHaveBeenCalledWith(
+      'manual-account',
+      expect.objectContaining({ preferredName: 'Alex' }),
+      expect.anything()
+    )
+  })
+
   it('counts card debt in net cash but excludes other loans from credit utilization', () => {
     render(
       <CsvOnboardingFlow
@@ -189,17 +280,9 @@ describe('CsvOnboardingFlow', () => {
     const flow = container.querySelector('main')
     expect(screen.getByRole('heading', { name: 'Welcome to Vestry' })).toBeVisible()
     expect(screen.getByText('demo@vestry.local')).toBeVisible()
-    expect(screen.getByRole('slider', { name: 'Age' })).toHaveAttribute('aria-valuetext', '25–34')
-    expect(screen.getByRole('combobox', { name: 'Employment' })).toBeVisible()
-
-    screen.getByRole('slider', { name: 'Age' }).focus()
-    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}')
-    expect(screen.getByRole('slider', { name: 'Age' })).toHaveAttribute('aria-valuetext', '55–64')
-    expect(screen.getByText('55–64', { selector: 'output' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
 
     await user.type(screen.getByLabelText('What should we call you?'), 'Jane Smith')
-    await user.click(screen.getByRole('combobox', { name: 'Employment' }))
-    await user.click(screen.getByText('Employed'))
     await user.click(screen.getByRole('button', { name: 'Continue' }))
 
     await waitFor(() => {
@@ -208,7 +291,7 @@ describe('CsvOnboardingFlow', () => {
     expect(container.querySelector('main')).toBe(flow)
     expect(onCheckpoint).toHaveBeenCalledWith(
       'api-keys',
-      expect.objectContaining({ ageBand: '55–64' }),
+      expect.objectContaining({ preferredName: 'Jane Smith' }),
       undefined
     )
 
@@ -217,42 +300,53 @@ describe('CsvOnboardingFlow', () => {
       expect(screen.getByRole('heading', { name: 'Welcome to Vestry' })).toBeVisible()
     })
     expect(container.querySelector('main')).toBe(flow)
-    expect(screen.getByRole('slider', { name: 'Age' })).toHaveAttribute('aria-valuetext', '55–64')
+    expect(screen.getByLabelText('What should we call you?')).toHaveValue('Jane Smith')
   })
 
-  it('starts by asking whether the user has a CSV', () => {
+  it('starts with a blank account instead of asking for a source', () => {
     render(<CsvOnboardingFlow />)
 
-    expect(screen.getByRole('heading', { name: 'How would you like to start?' })).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Upload a file' })).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Start from blank' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'Add your first account' })).toBeVisible()
+    expect(screen.getByLabelText('Card number')).toHaveValue('')
+    expect(screen.queryByRole('button', { name: /Go to step \d+: source/ })).not.toBeInTheDocument()
   })
 
   it('restores the key step, saves credentials separately, and checkpoints no secrets', async () => {
     const user = userEvent.setup()
     const onCheckpoint = vi.fn()
+    credentials.get.mockResolvedValue({ configured: { typesafe: true } })
     render(
       <CsvOnboardingFlow initialStep="api-keys" includeProfileSetup onCheckpoint={onCheckpoint} />
     )
     await user.type(screen.getByLabelText('DeepSeek API key'), 'test-secret-not-a-real-key')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
     await waitFor(() =>
-      expect(screen.getByRole('heading', { name: 'How would you like to start?' })).toBeVisible()
+      expect(screen.getByRole('heading', { name: 'Add your first account' })).toBeVisible()
     )
     expect(credentials.put).toHaveBeenCalledWith('/provider-credentials/deepseek', {
       apiKey: 'test-secret-not-a-real-key',
     })
-    expect(onCheckpoint).toHaveBeenCalledWith('source', expect.anything(), undefined)
+    expect(onCheckpoint).toHaveBeenCalledWith(
+      'manual-account',
+      expect.objectContaining({ source: 'manual' }),
+      undefined
+    )
     expect(JSON.stringify(onCheckpoint.mock.calls)).not.toContain('test-secret-not-a-real-key')
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Connect your AI providers' })).toBeVisible()
+    )
   })
 
-  it('allows key setup later without writing credentials', async () => {
+  it('requires provider keys before leaving key setup', async () => {
     const user = userEvent.setup()
-    render(<CsvOnboardingFlow initialStep="api-keys" />)
-    await user.click(screen.getByRole('button', { name: 'Set up later' }))
-    await waitFor(() =>
-      expect(screen.getByRole('heading', { name: 'How would you like to start?' })).toBeVisible()
-    )
+    const onCheckpoint = vi.fn()
+    render(<CsvOnboardingFlow initialStep="api-keys" onCheckpoint={onCheckpoint} />)
+    expect(screen.queryByRole('button', { name: 'Set up later' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(screen.getByRole('heading', { name: 'Connect your AI providers' })).toBeVisible()
+    expect(screen.getByRole('alert')).toHaveTextContent('Configure both API keys')
+    expect(onCheckpoint).not.toHaveBeenCalled()
     expect(credentials.put).not.toHaveBeenCalled()
   })
 
@@ -274,6 +368,8 @@ describe('CsvOnboardingFlow', () => {
     )
 
     expect(screen.queryByRole('button', { name: 'Skip' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('list', { name: 'Added accounts' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'New account' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('Card number')).toHaveValue('1234')
     expect(screen.getByRole('combobox', { name: 'Currency' })).toHaveTextContent('HKD')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
@@ -291,6 +387,8 @@ describe('CsvOnboardingFlow', () => {
       currencyCode: 'HKD',
       openingBalance: 100,
       cardLast4: '1234',
+      cardNetwork: 'visa' as const,
+      cardArtId: CARD_ARTWORK[0].id,
     }
     render(
       <CsvOnboardingFlow
@@ -301,9 +399,17 @@ describe('CsvOnboardingFlow', () => {
       />
     )
     expect(screen.getByRole('heading', { name: 'Add your second account' })).toBeVisible()
+    const addedAccounts = screen.getByRole('list', { name: 'Added accounts' })
+    expect(within(addedAccounts).getByText('Main account')).toBeVisible()
+    expect(within(addedAccounts).getByLabelText('100.00 HKD')).toBeVisible()
+    expect(addedAccounts.querySelector('[data-card-thumbnail]')).toHaveAttribute(
+      'data-card-art',
+      CARD_ARTWORK[0].id
+    )
     await user.type(screen.getByLabelText('Card number'), '5678')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
     await user.type(await screen.findByLabelText('Account name'), 'Unfinished account')
+    expect(screen.getByRole('list', { name: 'Added accounts' })).toBe(addedAccounts)
     await user.click(screen.getByRole('button', { name: 'Skip' }))
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Choose a category template' })).toBeVisible()
@@ -317,6 +423,375 @@ describe('CsvOnboardingFlow', () => {
     )
   })
 
+  it('retains unfinished cards across switches and reloads, and replaces edited accounts in place', async () => {
+    const user = userEvent.setup()
+    const onCheckpoint = vi.fn()
+    const accounts = [
+      {
+        name: 'Main account',
+        accountType: 'asset' as const,
+        currencyCode: 'HKD',
+        openingBalance: 100,
+        cardLast4: '1234',
+        cardNetwork: 'visa' as const,
+      },
+      {
+        name: 'Savings',
+        accountType: 'asset' as const,
+        currencyCode: 'HKD',
+        openingBalance: 500,
+        cardLast4: '9876',
+        cardNetwork: 'generic' as const,
+      },
+    ]
+    const view = render(
+      <CsvOnboardingFlow
+        initialSource="manual"
+        initialStep="manual-account"
+        prefill={{ accounts, reportingCurrency: 'HKD' }}
+        onCheckpoint={onCheckpoint}
+      />
+    )
+    await user.type(screen.getByLabelText('Card number'), '5678')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.type(await screen.findByLabelText('Account name'), 'Unfinished')
+    await user.type(screen.getByLabelText('Balance'), '1234.50')
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    await user.clear(await screen.findByLabelText('Card number'))
+    await user.type(screen.getByLabelText('Card number'), '56')
+    await user.click(screen.getByRole('button', { name: 'Edit fields for Main account' }))
+    expect(await screen.findByLabelText('Card number')).toHaveValue('1234')
+    expect(screen.getByRole('button', { name: 'Edit Main account' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Edit Main account' })).toHaveAttribute(
+      'aria-current',
+      'true'
+    )
+    const activeThumbnail = screen
+      .getByRole('button', { name: 'Edit Main account' })
+      .querySelector('[data-card-thumbnail]')!
+    await user.click(screen.getByRole('button', { name: 'Graphite' }))
+    expect((activeThumbnail as HTMLElement).style.getPropertyValue('--card-face-color')).toBe(
+      '#414247'
+    )
+    await user.click(screen.getByRole('button', { name: 'Change card face' }))
+    const art = CARD_ARTWORK[0]
+    await user.click(
+      screen.getByRole('button', {
+        name: `${art.name} · ${art.source || 'Card artwork'} · ${art.country}`,
+      })
+    )
+    expect(activeThumbnail).toHaveAttribute('data-card-art', art.id)
+    expect(
+      within(screen.getByRole('button', { name: 'Edit Unfinished' })).getByText('Drafted')
+    ).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Edit Savings' }))
+    expect(await screen.findByLabelText('Card number')).toHaveValue('9876')
+    const completedCard = screen.getByRole('button', { name: 'Edit Main account' })
+    expect(within(completedCard).queryByText('Drafted')).not.toBeInTheDocument()
+    expect(completedCard.querySelector('[data-card-thumbnail]')).toHaveAttribute(
+      'data-card-art',
+      art.id
+    )
+    expect(onCheckpoint).toHaveBeenLastCalledWith(
+      'manual-account',
+      expect.objectContaining({
+        accounts: [
+          expect.objectContaining({ ...accounts[0], cardColor: 'graphite', cardArtId: art.id }),
+          accounts[1],
+        ],
+        accountDrafts: [
+          expect.objectContaining({
+            form: expect.objectContaining({ name: 'Unfinished', cardLast4: '56' }),
+          }),
+        ],
+      }),
+      expect.anything()
+    )
+    await user.click(screen.getByRole('button', { name: 'Edit Main account' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    const balance = await screen.findByLabelText('Balance')
+    await user.clear(balance)
+    await user.type(balance, '200')
+    await user.click(screen.getByRole('button', { name: 'Edit Savings' }))
+    expect(await screen.findByLabelText('Card number')).toHaveValue('9876')
+    await user.click(screen.getByRole('button', { name: 'Edit Main account' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+    expect(await screen.findByLabelText('Account name')).toHaveValue('Main account')
+    expect(screen.getByLabelText('Balance')).toHaveValue('200')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Choose a category template' })).toBeVisible()
+    )
+    const checkpoint = onCheckpoint.mock.calls.at(-1)?.[1] as CsvOnboardingValues
+    expect(checkpoint.accounts).toEqual([
+      expect.objectContaining({
+        name: 'Main account',
+        openingBalance: 200,
+        cardColor: 'graphite',
+        cardArtId: art.id,
+      }),
+      accounts[1],
+    ])
+    expect(checkpoint.accountDrafts).toHaveLength(1)
+    view.unmount()
+    render(
+      <CsvOnboardingFlow
+        initialSource="manual"
+        initialStep="manual-account"
+        prefill={{
+          accounts: checkpoint.accounts,
+          accountDrafts: checkpoint.accountDrafts,
+          reportingCurrency: 'HKD',
+        }}
+        onCheckpoint={onCheckpoint}
+      />
+    )
+    expect(screen.getByLabelText('Card number')).toHaveValue('56')
+    expect(screen.getByRole('button', { name: 'Edit Unfinished' })).toBeDisabled()
+    expect(
+      within(screen.getByRole('button', { name: 'Edit Main account' })).queryByText('Drafted')
+    ).not.toBeInTheDocument()
+    await user.clear(screen.getByLabelText('Card number'))
+    await user.type(screen.getByLabelText('Card number'), '5678')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(await screen.findByLabelText('Account name')).toHaveValue('Unfinished')
+    expect(screen.getByLabelText('Balance')).toHaveValue('1,234.50')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Choose a category template' })).toBeVisible()
+    )
+    expect(onCheckpoint).toHaveBeenLastCalledWith(
+      'categories',
+      expect.objectContaining({
+        accounts: [
+          expect.objectContaining({ name: 'Main account', openingBalance: 200 }),
+          expect.objectContaining({ name: 'Savings' }),
+          expect.objectContaining({ name: 'Unfinished', openingBalance: 1234.5 }),
+        ],
+        accountDrafts: [],
+      }),
+      expect.anything()
+    )
+  })
+
+  it('deletes saved and drafted cards without losing edits or changing the wrong account', async () => {
+    const user = userEvent.setup()
+    const onCheckpoint = vi.fn()
+    const accounts = [
+      {
+        name: 'Main',
+        accountType: 'asset' as const,
+        currencyCode: 'HKD',
+        openingBalance: 100,
+        cardLast4: '1234',
+        cardNetwork: 'visa' as const,
+      },
+      {
+        name: 'Savings',
+        accountType: 'asset' as const,
+        currencyCode: 'HKD',
+        openingBalance: 500,
+        cardLast4: '9876',
+        cardNetwork: 'generic' as const,
+      },
+    ]
+    render(
+      <CsvOnboardingFlow
+        initialSource="manual"
+        initialStep="manual-account"
+        prefill={{ accounts, reportingCurrency: 'HKD' }}
+        onCheckpoint={onCheckpoint}
+      />
+    )
+    await user.type(screen.getByLabelText('Card number'), '5678')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.type(await screen.findByLabelText('Account name'), 'Unfinished')
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    await user.clear(await screen.findByLabelText('Card number'))
+    await user.type(screen.getByLabelText('Card number'), '56')
+    await user.click(screen.getByRole('button', { name: 'Edit fields for Savings' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+    const balance = await screen.findByLabelText('Balance')
+    await user.clear(balance)
+    await user.type(balance, '600')
+
+    onCheckpoint.mockRejectedValueOnce(new Error('offline'))
+    await user.click(screen.getByRole('button', { name: 'Delete Main' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your progress could not be saved')
+    expect(screen.getByLabelText('Balance')).toHaveValue('600')
+    expect(screen.getByRole('button', { name: 'Delete Main' })).toBeEnabled()
+
+    await user.click(screen.getByRole('button', { name: 'Delete Main' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Delete Main' })).not.toBeInTheDocument()
+    )
+    expect(screen.getByLabelText('Account name')).toHaveValue('Savings')
+    expect(screen.getByLabelText('Balance')).toHaveValue('600')
+    expect(onCheckpoint).toHaveBeenLastCalledWith(
+      'manual-account',
+      expect.objectContaining({
+        accounts: [expect.objectContaining({ name: 'Savings', openingBalance: 600 })],
+        accountDrafts: [
+          expect.objectContaining({
+            form: expect.objectContaining({ name: 'Unfinished', cardLast4: '56' }),
+          }),
+        ],
+      }),
+      expect.anything()
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Edit fields for Unfinished' }))
+    expect(await screen.findByLabelText('Card number')).toHaveValue('56')
+    await user.click(screen.getByRole('button', { name: 'Delete Unfinished' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Delete Unfinished' })).not.toBeInTheDocument()
+    )
+    expect(screen.getByLabelText('Card number')).toHaveValue('')
+    await user.click(screen.getByRole('button', { name: 'Edit fields for Savings' }))
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+    expect(await screen.findByLabelText('Account name')).toHaveValue('Savings')
+    expect(screen.getByLabelText('Balance')).toHaveValue('600')
+
+    await user.click(screen.getByRole('button', { name: 'Delete Savings' }))
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Add your first account' })).toBeVisible()
+    )
+    expect(screen.getByLabelText('Card number')).toHaveValue('')
+    await waitFor(() =>
+      expect(screen.queryByRole('list', { name: 'Added accounts' })).not.toBeInTheDocument()
+    )
+    expect(onCheckpoint).toHaveBeenLastCalledWith(
+      'manual-account',
+      expect.objectContaining({ accounts: [], accountDrafts: [] }),
+      expect.anything()
+    )
+  })
+
+  it('keeps remaining drafts visible after deleting the last added account and returning', async () => {
+    const user = userEvent.setup()
+    const onCheckpoint = vi.fn()
+    credentials.get.mockResolvedValue({ configured: { typesafe: true, deepseek: true } })
+    render(
+      <CsvOnboardingFlow
+        initialSource="manual"
+        initialStep="manual-account"
+        prefill={{
+          accounts: [
+            {
+              name: 'Main',
+              accountType: 'asset',
+              currencyCode: 'HKD',
+              openingBalance: 100,
+              cardLast4: '1234',
+              cardNetwork: 'visa',
+            },
+          ],
+          reportingCurrency: 'HKD',
+        }}
+        onCheckpoint={onCheckpoint}
+      />
+    )
+    expect(screen.getByLabelText('Account count')).toHaveTextContent('1')
+    await user.type(screen.getByLabelText('Card number'), '5678')
+    expect(screen.getByLabelText('Account count')).toHaveTextContent('2')
+    expect(screen.getByRole('button', { name: 'Edit Untitled account' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'New account' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.type(await screen.findByLabelText('Account name'), 'Unfinished')
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    await user.clear(await screen.findByLabelText('Card number'))
+    await user.type(screen.getByLabelText('Card number'), '56')
+    await user.click(screen.getByRole('button', { name: 'Edit fields for Main' }))
+    await user.click(await screen.findByRole('button', { name: 'Delete Main' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Delete Main' })).not.toBeInTheDocument()
+    )
+    expect(screen.getByRole('list', { name: 'Added accounts' })).toBeVisible()
+    expect(screen.getByLabelText('Account count')).toHaveTextContent('1')
+    expect(screen.getByRole('button', { name: 'Edit Unfinished' })).toBeEnabled()
+    expect(screen.getByLabelText('Card number')).toHaveValue('')
+
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    await screen.findByRole('heading', { name: 'Connect your AI providers' })
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+    expect(await screen.findByLabelText('Card number')).toHaveValue('')
+    expect(screen.getByLabelText('Account count')).toHaveTextContent('1')
+    expect(screen.getByRole('button', { name: 'Edit Unfinished' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: 'Delete Main' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Edit Unfinished' }))
+    await user.clear(await screen.findByLabelText('Card number'))
+    await user.type(screen.getByLabelText('Card number'), '5678')
+    await user.click(screen.getByRole('button', { name: 'New account' }))
+    await waitFor(() => expect(screen.getByLabelText('Card number')).toHaveValue(''))
+    expect(screen.getByLabelText('Account count')).toHaveTextContent('1')
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Edit Unfinished' })).toBeEnabled()
+    )
+    expect(
+      within(screen.getByRole('button', { name: 'Edit Unfinished' })).queryByText('Drafted')
+    ).not.toBeInTheDocument()
+    expect(onCheckpoint).toHaveBeenLastCalledWith(
+      'manual-account',
+      expect.objectContaining({
+        accounts: [expect.objectContaining({ name: 'Unfinished', cardLast4: '5678' })],
+        accountDrafts: [],
+      }),
+      expect.anything()
+    )
+    await user.click(screen.getByRole('button', { name: 'Delete Unfinished' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('list', { name: 'Added accounts' })).not.toBeInTheDocument()
+    )
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    await screen.findByRole('heading', { name: 'Connect your AI providers' })
+    await user.click(await screen.findByRole('button', { name: 'Continue' }))
+    expect(await screen.findByLabelText('Card number')).toHaveValue('')
+    expect(screen.queryByRole('list', { name: 'Added accounts' })).not.toBeInTheDocument()
+    expect(onCheckpoint).toHaveBeenLastCalledWith(
+      'manual-account',
+      expect.objectContaining({ accounts: [], accountDrafts: [] }),
+      expect.anything()
+    )
+  })
+
+  it('keeps the current editor when a card switch cannot be saved', async () => {
+    const user = userEvent.setup()
+    const onCheckpoint = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue(undefined)
+    render(
+      <CsvOnboardingFlow
+        initialSource="manual"
+        initialStep="manual-account"
+        prefill={{
+          accounts: [
+            {
+              name: 'Main',
+              accountType: 'asset',
+              currencyCode: 'HKD',
+              cardNetwork: 'generic',
+              cardLast4: '1234',
+            },
+          ],
+          reportingCurrency: 'HKD',
+        }}
+        onCheckpoint={onCheckpoint}
+      />
+    )
+    await user.type(screen.getByLabelText('Card number'), '56')
+    await user.click(screen.getByRole('button', { name: 'Edit Main' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your progress could not be saved')
+    expect(screen.getByLabelText('Card number')).toHaveValue('56')
+    await user.click(screen.getByRole('button', { name: 'Edit Main' }))
+    expect(await screen.findByLabelText('Card number')).toHaveValue('1234')
+    await user.click(screen.getByRole('button', { name: 'Edit Untitled account' }))
+    expect(await screen.findByLabelText('Card number')).toHaveValue('56')
+  })
+
   it('uses the same financial form without CSV prefill', async () => {
     const user = userEvent.setup()
     const onCheckpoint = vi.fn()
@@ -327,9 +802,6 @@ describe('CsvOnboardingFlow', () => {
         onConfirmCsvCategories={onConfirmCsvCategories}
       />
     )
-
-    await user.click(screen.getByRole('button', { name: 'Start from blank' }))
-    await user.click(screen.getByRole('button', { name: 'Continue' }))
 
     await waitFor(() => {
       expect(screen.getByRole('navigation', { name: 'Account setup steps' })).toBeVisible()
@@ -364,6 +836,7 @@ describe('CsvOnboardingFlow', () => {
       'manual-account',
       expect.objectContaining({
         accounts: [expect.objectContaining({ name: 'Main account' })],
+        accountDrafts: [],
       }),
       undefined
     )
@@ -404,6 +877,230 @@ describe('CsvOnboardingFlow', () => {
     )
     expect(screen.getByLabelText('Average monthly income')).toHaveValue('')
     expect(screen.getByLabelText('Average monthly spending')).toHaveValue('')
+  })
+
+  it('restores category selection after confirmation, step jumps, and a saved draft reload', async () => {
+    const user = userEvent.setup()
+    const onCheckpoint = vi.fn()
+    const view = render(
+      <CsvOnboardingFlow
+        initialSource="manual"
+        initialStep="categories"
+        onCheckpoint={onCheckpoint}
+      />
+    )
+    expect(screen.getByRole('button', { name: 'Use template' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: /Essentials.*categories/ }))
+    await user.click(screen.getByRole('button', { name: 'Use template' }))
+    await screen.findByLabelText('Average monthly income')
+
+    const categoriesStep = screen.getByRole('button', { name: /Go to step \d+: Categories/ })
+    await user.click(categoriesStep)
+    expect(await screen.findByRole('button', { name: /Essentials.*categories/ })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(screen.getByRole('button', { name: 'Use template' })).toBeEnabled()
+
+    await user.click(screen.getByRole('button', { name: /Detailed lifestyle.*categories/ }))
+    await user.hover(categoriesStep)
+    expect(categoriesStep).toHaveAccessibleDescription('Detailed lifestyle')
+    await user.click(screen.getByRole('button', { name: /Go to step \d+: Cash flow/ }))
+    await screen.findByLabelText('Average monthly income')
+    const saved = onCheckpoint.mock.lastCall?.[1] as CsvOnboardingValues
+    expect(saved.categories).toContain('Rent or mortgage')
+    await user.click(categoriesStep)
+    expect(
+      await screen.findByRole('button', { name: /Detailed lifestyle.*categories/ })
+    ).toHaveAttribute('aria-pressed', 'true')
+
+    view.unmount()
+    render(
+      <CsvOnboardingFlow
+        initialSource="manual"
+        initialStep="categories"
+        prefill={{ categoryTree: saved.categoryTree, categories: saved.categories }}
+      />
+    )
+    expect(screen.getByRole('button', { name: /Detailed lifestyle.*categories/ })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(screen.getByRole('button', { name: 'Use template' })).toBeEnabled()
+  })
+
+  it.each(['manual', 'csv'] as const)(
+    'keeps %s cash flow after Continue and reconfirming categories',
+    async (source) => {
+      const user = userEvent.setup()
+      const onCheckpoint = vi.fn()
+      const view = render(
+        <CsvOnboardingFlow
+          includeProfileSetup
+          initialSource={source}
+          initialStep="financial-picture"
+          prefill={{
+            reportingCurrency: '',
+            averageMonthlyIncome: '',
+            averageMonthlyExpenses: '',
+            incomeStability: 'stable',
+          }}
+          onConfirmCsvCategories={async () => ({
+            reportingCurrency: 'HKD',
+            averageMonthlyIncome: '1000',
+            averageMonthlyExpenses: '500',
+            incomeStability: 'stable',
+          })}
+          onCheckpoint={onCheckpoint}
+        />
+      )
+      await user.click(screen.getByRole('combobox', { name: 'Reporting currency' }))
+      await user.click(screen.getByText('HKD'))
+      await user.type(screen.getByLabelText('Average monthly income'), '25000')
+      await user.type(screen.getByLabelText('Average monthly spending'), '10000')
+      await user.click(screen.getByRole('radio', { name: 'Somewhat variable' }))
+      await user.click(screen.getByRole('button', { name: 'Continue' }))
+      await screen.findByTestId('financial-profile-card')
+      expect(onCheckpoint).toHaveBeenLastCalledWith(
+        'review',
+        expect.objectContaining({
+          reportingCurrency: 'HKD',
+          averageMonthlyIncome: '25,000',
+          averageMonthlyExpenses: '10,000',
+          incomeStability: 'somewhat_variable',
+        }),
+        expect.anything()
+      )
+      await user.click(screen.getByRole('button', { name: 'Back' }))
+      expect(await screen.findByLabelText('Average monthly income')).toHaveValue('25,000')
+      await user.click(screen.getByRole('button', { name: 'Back' }))
+      await user.click(await screen.findByRole('button', { name: /Essentials.*categories/ }))
+      await user.click(screen.getByRole('button', { name: 'Use template' }))
+      expect(await screen.findByLabelText('Average monthly income')).toHaveValue('25,000')
+      expect(screen.getByLabelText('Average monthly spending')).toHaveValue('10,000')
+      expect(screen.getByRole('combobox', { name: 'Reporting currency' })).toHaveTextContent('HKD')
+      expect(screen.getByRole('radio', { name: 'Somewhat variable' })).toBeChecked()
+      const saved = onCheckpoint.mock.lastCall?.[1] as CsvOnboardingValues
+      view.unmount()
+      render(
+        <CsvOnboardingFlow
+          initialSource={source}
+          initialStep="financial-picture"
+          prefill={{
+            ...saved,
+            incomeStability: saved.incomeStability as CsvOnboardingPrefill['incomeStability'],
+          }}
+        />
+      )
+      expect(screen.getByLabelText('Average monthly income')).toHaveValue('25,000')
+      expect(screen.getByLabelText('Average monthly spending')).toHaveValue('10,000')
+      expect(screen.getByRole('combobox', { name: 'Reporting currency' })).toHaveTextContent('HKD')
+      expect(screen.getByRole('radio', { name: 'Somewhat variable' })).toBeChecked()
+    }
+  )
+
+  it('shows the rolling savings rate only after both amounts and handles deficits and zero income', async () => {
+    const user = userEvent.setup()
+    render(<CsvOnboardingFlow initialSource="manual" initialStep="financial-picture" />)
+    const income = screen.getByLabelText('Average monthly income')
+    const spending = screen.getByLabelText('Average monthly spending')
+    expect(screen.queryByRole('status', { name: /Savings rate/ })).not.toBeInTheDocument()
+
+    await user.type(income, '25000')
+    expect(screen.queryByRole('status', { name: /Savings rate/ })).not.toBeInTheDocument()
+    await user.type(spending, '17500')
+    const rate = screen.getByRole('status', { name: 'Savings rate: 30.0%' })
+    expect(rate).toHaveTextContent('30.0%')
+
+    await user.clear(spending)
+    expect(screen.queryByRole('status', { name: /Savings rate/ })).not.toBeInTheDocument()
+    await user.type(spending, '30000')
+    expect(screen.getByRole('status', { name: 'Savings rate: -20.0%' })).toBeInTheDocument()
+
+    await user.clear(income)
+    await user.type(income, '0')
+    expect(screen.getByRole('status', { name: 'Savings rate: unavailable' })).toHaveTextContent('—')
+
+    await user.clear(spending)
+    await user.type(spending, '0')
+    await user.clear(income)
+    await user.type(income, '25000')
+    expect(screen.getByRole('status', { name: 'Savings rate: 100.0%' })).toBeInTheDocument()
+  })
+
+  it('uses reporting-currency assets for cash coverage and matches the review after edits', async () => {
+    const user = userEvent.setup()
+    render(
+      <CsvOnboardingFlow
+        initialSource="manual"
+        initialStep="financial-picture"
+        prefill={{
+          reportingCurrency: 'HKD',
+          averageMonthlyIncome: '25000',
+          averageMonthlyExpenses: '14000',
+          accounts: [
+            {
+              name: 'Cash',
+              accountType: 'asset',
+              currencyCode: 'HKD',
+              cardNetwork: 'generic',
+              openingBalance: 84000,
+            },
+            {
+              name: 'USD cash',
+              accountType: 'asset',
+              currencyCode: 'USD',
+              cardNetwork: 'generic',
+              openingBalance: 10000,
+            },
+            {
+              name: 'Visa',
+              accountType: 'credit_card',
+              currencyCode: 'HKD',
+              cardNetwork: 'visa',
+              openingBalance: -12000,
+            },
+          ],
+        }}
+      />
+    )
+    expect(screen.getByRole('status', { name: 'Cash coverage: 6.0 months' })).toHaveTextContent(
+      '6.0 months'
+    )
+    const cashFlowStep = screen.getByRole('button', { name: /Go to step \d+: Cash flow/ })
+    await user.hover(cashFlowStep)
+    expect(cashFlowStep).toHaveAccessibleDescription(
+      /Savings rate.*44\.0%.*Cash coverage.*6\.0 months/
+    )
+    const spending = screen.getByLabelText('Average monthly spending')
+    await user.clear(spending)
+    expect(screen.queryByRole('status', { name: /Cash coverage/ })).not.toBeInTheDocument()
+    await user.hover(cashFlowStep)
+    expect(cashFlowStep).toHaveAccessibleDescription(/Savings rate.*—.*Cash coverage.*—/)
+    await user.type(spending, '21000')
+    expect(screen.getByRole('status', { name: 'Cash coverage: 4.0 months' })).toHaveTextContent(
+      '4.0 months'
+    )
+    await user.hover(cashFlowStep)
+    expect(cashFlowStep).toHaveAccessibleDescription(
+      /Savings rate.*16\.0%.*Cash coverage.*4\.0 months/
+    )
+
+    await user.click(screen.getByRole('button', { name: /Go to step \d+: Review/ }))
+    await waitFor(() =>
+      expect(screen.getByText('Cash coverage').nextElementSibling).toHaveTextContent('4.0 months')
+    )
+    await user.click(screen.getByRole('button', { name: /Go to step \d+: Cash flow/ }))
+    const restoredSpending = await screen.findByLabelText('Average monthly spending')
+    await user.clear(restoredSpending)
+    await user.type(restoredSpending, '0')
+    expect(screen.getByRole('status', { name: 'Cash coverage: unavailable' })).toHaveTextContent(
+      '—'
+    )
+    cashFlowStep.focus()
+    await waitFor(() =>
+      expect(cashFlowStep).toHaveAccessibleDescription(/Savings rate.*100\.0%.*Cash coverage.*—/)
+    )
   })
 
   it('shows CSV-derived values as editable fields', async () => {

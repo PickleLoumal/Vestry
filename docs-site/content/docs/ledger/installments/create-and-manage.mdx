@@ -1,166 +1,57 @@
 ---
 title: Create and manage installments
-description: Convert an existing statement or transaction into an immutable repayment contract and verify the settlement result.
+description: Create a manual or source-linked contract, preview exact amounts, revise future terms, and review deletion.
 ---
 
-Select **Settle installment** from the Installments page.
-
-The dedicated flow is designed for a purchase or statement balance that already exists as an economic event. It establishes the repayment contract without counting the same principal again as new spending.
+Select **Create installment** in Installments. Distinguish a manual contract from conversion of an existing purchase or statement. A source-linked conversion preserves the original spending instead of counting principal again.
 
 ## Prepare the contract
 
-Have the following information ready:
+Have the provider's principal, repayment total, fees, contract currency, frequency, tenor, first due date, and eligible same-currency liability/card account ready. For conversion, identify the exact purchase or statement evidence. Manual creation does not require inventing statement context.
 
-- total contractual repayment;
-- original principal or statement amount;
-- contractual currency;
-- weekly, monthly, or yearly frequency;
-- 3, 6, 12, or 24 periods;
-- regular per-period payment;
-- total finance fee or fee per period, if applicable;
-- settlement date and first due date;
-- same-currency liability or credit-card account;
-- exact source transaction or statement evidence.
+## Enter amount and fees
 
-If the original purchase is not represented in your ledger, record or identify it before converting the balance. The installment flow assumes that later principal payments should not create the economic expense a second time.
+Use one **Amount** and its **Amount means** selection:
 
-## Enter the basic information
+| Meaning | Input |
+| --- | --- |
+| Repayment total | All contractual repayment, including fees |
+| Repayment per period | Quoted periodic repayment, including fees |
+| Principal total | Principal before fees |
+| Principal per period | Periodic principal before fees |
 
-Add a stable, descriptive name such as the merchant, item, or statement period.
+Choose **Fee basis** as no fee, total fee, or fee per period. For example, a 12,000 repayment total with 1,200 total fees contains 10,800 principal; a 12,000 principal total with the same fees produces 13,200 repayment. Do not add a fee twice to an inclusive repayment amount.
 
-Choose the contract currency and enter:
+The normalized preview derives contract total, principal, regular repayment, and fee allocation. Currency rounding is absorbed by the final period so the schedule closes exactly. Compare that result with the actual provider contract.
 
-- **Total repayment** — all contractual cash to be paid, including finance fees;
-- **Original amount** — principal before fees, when known.
+## Set the schedule and first payment
 
-The selected account must be a liability or credit-card account in the same currency.
+Choose supported weekly, monthly, or yearly cadence and tenor. **First due date** anchors the schedule. **Record payment 1 on** is optional: leave it empty to create the contract without recording the first payment, or enter the real payment date to post that period during confirmation. There is no separate Settle date control in this form.
 
-## Define the payment plan
+Choose an optional expense leaf category or **No category**. Parent categories are excluded here. Add notes and enable **Automatic posting** only when the due schedule should create eligible payments.
 
-Choose:
+## Link conversion evidence
 
-- **Weekly**, **Monthly**, or **Yearly**;
-- regular per-period amount;
-- a tenor of **3**, **6**, **12**, or **24** periods.
+For a source-linked conversion, use the exact transaction or coherent statement amount. The transaction must belong to the same ledger/account, be an expense, use contract currency, and match known principal within currency precision. Statement dates or notes do not replace an amount.
 
-The regular amount must agree with total repayment divided across the selected tenor within the currency's precision. The final period can differ only by the minor-unit rounding remainder.
+Source evidence remains protected. A manual contract without earlier linked spending can have different analytical treatment; review that policy before confirmation.
 
-Do not change the regular amount merely to make the form pass. Recheck the provider contract, total, principal, and fee treatment.
+## Preview and confirm
 
-## Enter finance fees
+Preview does not create the contract. Inspect total/principal/fees, every scheduled period and final remainder, account, category, source evidence, posting policy, and whether payment one will post.
 
-Choose one fee mode:
+Confirm the reviewed snapshot. If confirmation fails, keep the same confirmation panel and retry there: it retains that submission's identity. After closing and reopening or changing the preview, inspect existing plans first when the previous outcome is uncertain.
 
-- **No fee**;
-- **Total fee**;
-- **Fee per period**.
+Confirmation stores the contract, schedule and reviewed snapshot, its applicable balance adjustment, and first-payment entries when requested. Principal and finance fees remain separate.
 
-Vestry derives the complementary values and previews:
+## Revise an active plan
 
-- base fee per period;
-- total fee;
-- final-period fee;
-- rounding remainder absorbed by the final period.
+**Edit** can revise an active plan's future terms through a complete draft, server preview, and confirmation. Review the current revision and paid progress. Already billed periods remain frozen; edits do not rewrite source transactions or recorded payment progress. A stale preview requires a fresh read and review.
 
-When principal is provided:
+Completed plans retain metadata-only editing. UI term revision does not imply Chat supports the same mutation.
 
-```text
-total repayment = original principal + total finance fee
-```
+## Delete a plan
 
-Finance fees are recorded separately from principal so later analysis can distinguish the cost of financing from repayment of the original obligation.
+Use **Delete installment** and review its preview. The default keeps posted transactions; an alternative can void this plan's generated adjustment/payment/fee entries. The original source purchase is retained. Check the resulting balances and reviewed identities before confirmation; conflicts require a fresh preview.
 
-## Connect statement evidence
-
-Provide one of:
-
-- a statement amount;
-- an exact source transaction ID.
-
-When using statement context, **Statement amount** is required. Statement start date, end date, and note can add scope, but they cannot replace the amount.
-
-An exact source transaction must:
-
-- belong to the same ledger;
-- belong to the selected installment account;
-- be an expense;
-- use the installment currency;
-- match the principal within currency precision when principal is known.
-
-This link protects the source transaction from being casually edited or deleted while the installment contract depends on it.
-
-## Set settlement and first payment dates
-
-Enter:
-
-- **Settle date** — when the balance becomes an installment contract in Vestry;
-- **First due date** — the immutable anchor for the schedule;
-- **First payment date** — required when the first period should be posted during settlement.
-
-When settle date is before first due date, settlement creates the contract without posting a period.
-
-When settle date is on or after first due date, settlement records the first period and requires its real payment date. Vestry then advances next due date to period two.
-
-## Select classification and posting behavior
-
-Choose an expense parent or child category, or leave the plan uncategorized. The category is carried into generated principal entries.
-
-Add reference notes if they help explain the contract.
-
-Enable **Automatic posting** only when the saved schedule and amount are reliable enough for deterministic posting.
-
-## Preview the confirmation sheet
-
-Select **Preview confirmation**. Previewing does not create the contract.
-
-Review:
-
-- setup only or setup plus first payment;
-- total, principal, regular amount, and fees;
-- complete payment timeline;
-- periods paid after settlement;
-- next due date;
-- account and category;
-- frequency and tenor;
-- settlement, first-due, and first-payment dates;
-- statement evidence or source transaction;
-- posting and analytics policy.
-
-Select **Back** to correct the draft. Confirm only when the snapshot matches the real provider contract.
-
-## Understand what confirmation creates
-
-Confirmation saves:
-
-- the immutable installment contract;
-- its canonical schedule;
-- an immutable confirmation snapshot;
-- a balance-establishing adjustment linked to the installment;
-- the first principal and fee transactions when the first period is recorded immediately.
-
-The adjustment establishes the obligation without treating it as new income or expense. Future principal payments reduce that obligation. Finance fees remain expenses.
-
-## Edit a plan
-
-Open a plan to change:
-
-- name;
-- reference notes;
-- automatic posting.
-
-You cannot ordinarily edit contractual money, tenor, cadence, first due date, account, category, source evidence, or prior progress. This prevents later edits from changing the meaning of already posted payments or the confirmation snapshot.
-
-## Complete a plan
-
-The final successfully posted period changes the plan to **Completed** automatically.
-
-Completion does not delete:
-
-- the contract;
-- confirmation snapshot;
-- adjustment;
-- principal payments;
-- finance-fee transactions;
-- source evidence.
-
-Continue to [Schedules, payments, and fees](/docs/ledger/installments/schedules-payments-and-fees) for posting and calculation details.
+Deleting a Vestry plan does not prove the provider cancelled the contract or accepted early payoff. See [Schedules, payments, and fees](/docs/ledger/installments/schedules-payments-and-fees) for deterministic posting and [source treatment](/docs/ledger/installments/statements-and-card-exposure).

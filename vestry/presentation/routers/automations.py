@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import suppress
 from typing import Annotated
 from uuid import UUID
@@ -35,6 +36,7 @@ from vestry.automation.updates import (
     AutomationUpdatesReady,
     AutomationUpdatesSubscribe,
     AutomationUpdateTransportError,
+    BackgroundWorkActivity,
 )
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
@@ -114,16 +116,44 @@ async def automation_updates_ws(websocket: WebSocket) -> None:
 
     try:
         async with updates.subscribe(user_id=user_id) as subscription:
+            await updates.set_online(
+                subscription, user_id=user_id, online=subscribe.online
+            )
             await websocket.send_json(AutomationUpdatesReady().model_dump(mode="json"))
-            while True:
-                update = await updates.receive(subscription, timeout=20)
-                if update is not None:
-                    await websocket.send_json(update.model_dump(mode="json"))
-                else:
-                    await websocket.send_json(
-                        AutomationUpdatesHeartbeat().model_dump(mode="json")
+            incoming = asyncio.create_task(websocket.receive_text())
+            outgoing = asyncio.create_task(updates.receive(subscription, timeout=20))
+            try:
+                while True:
+                    done, _ = await asyncio.wait(
+                        (incoming, outgoing), return_when=asyncio.FIRST_COMPLETED
                     )
-    except WebSocketDisconnect:
+                    if incoming in done:
+                        activity = BackgroundWorkActivity.model_validate_json(
+                            incoming.result()
+                        )
+                        await updates.set_online(
+                            subscription, user_id=user_id, online=activity.online
+                        )
+                        incoming = asyncio.create_task(websocket.receive_text())
+                    if outgoing in done:
+                        update = outgoing.result()
+                        await websocket.send_json(
+                            (update or AutomationUpdatesHeartbeat()).model_dump(
+                                mode="json"
+                            )
+                        )
+                        outgoing = asyncio.create_task(
+                            updates.receive(subscription, timeout=20)
+                        )
+            finally:
+                incoming.cancel()
+                outgoing.cancel()
+                await asyncio.gather(incoming, outgoing, return_exceptions=True)
+    except (WebSocketDisconnect, asyncio.CancelledError):
+        return
+    except ValueError:
+        with suppress(WebSocketDisconnect, RuntimeError):
+            await websocket.close(code=4400)
         return
     except AutomationUpdateTransportError as exc:
         logger.warning(

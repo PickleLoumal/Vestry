@@ -658,7 +658,6 @@ export const DEMO_CREATE_INSTALLMENT_GROUP: ProposalGroupView = {
           account_id: 'demo-acct-red',
           category_id: 'demo-cat-electronics',
           tags: ['Fixed'],
-          origin: 'conversation',
         },
         status: 'pending',
         created_at: '2026-06-09T18:30:00Z',

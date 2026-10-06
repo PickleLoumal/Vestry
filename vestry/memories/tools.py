@@ -24,6 +24,7 @@ from .contracts import (
     SearchOutput,
 )
 from .wiki import (
+    CITE,
     WikiDeleteArguments,
     WikiPage,
     WikiSaveArguments,
@@ -50,6 +51,8 @@ def _read_for_model(output):
             lines = lines[end + 1 :]
             offset += end + 1
     result["start_line_number"] = offset
+    if output["path"].startswith("knowledge/"):
+        lines = [CITE.sub("", line) for line in lines]
     result["content"] = "\n".join(
         f"L{number}: {line}" for number, line in enumerate(lines, offset)
     )

@@ -4,12 +4,17 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import os
 import shutil
+import time
+from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import asdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
+import httpx
 import sentry_sdk
 
 from vestry.infrastructure.ai_usage import ai_usage_scope
@@ -39,7 +44,7 @@ from .history import MemoryHistory
 from .local import LocalMemories
 from .prompts import consolidation_prompt, extraction_input, read_context, render
 from .rollout import redact_secrets, serialize_tiered_input, token_limit
-from .store import MemoryStore
+from .store import PHASE2, STAGE1, MemoryStore
 from .text import truncate_text
 from .verification import verify_knowledge
 from .worker import consolidate
@@ -81,6 +86,7 @@ class Memories:
         providers,
         config: MemoryConfig,
         parent_policy: str = "managed",
+        online_user_ids: Callable[[], tuple[str, ...]] | None = None,
     ) -> None:
         self.root, self.runtime, self.control = root, runtime, control
         self.providers, self.config, self.parent_policy = (
@@ -90,7 +96,33 @@ class Memories:
         )
         self._tasks: dict[tuple[str, str], asyncio.Task] = {}
         self._organizations: dict[str, wiki.WikiOrganization] = {}
-        self._started: set[tuple[str, str]] = set()
+        self._online_user_ids = online_user_ids
+
+    def is_online(self, user_id: str) -> bool:
+        return self._online_user_ids is None or user_id in self._online_user_ids()
+
+    async def set_online(self, user_id: str, online: bool) -> None:
+        if online:
+            self.store(user_id).recover_abandoned_jobs()
+            organization = self.organization(user_id)
+            if organization is not None and organization.stage == "queued":
+                self.schedule_consolidation(user_id)
+            else:
+                self.start(user_id, "memory-maintenance")
+            return
+        tasks = [task for (owner, _), task in self._tasks.items() if owner == user_id]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def run_forever(
+        self, *, stop: asyncio.Event, poll_interval_seconds: float = 60
+    ) -> None:
+        while not stop.is_set():
+            for user_id in self._online_user_ids() if self._online_user_ids else ():
+                await self.set_online(user_id, True)
+            with suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), timeout=poll_interval_seconds)
 
     def home(self, user_id: str) -> Path:
         if not user_id:
@@ -169,22 +201,26 @@ class Memories:
         ephemeral: bool = False,
         is_root: bool = True,
     ) -> None:
-        key = (user_id, thread_id)
+        key = (user_id, "maintenance")
         if (
             ephemeral
             or not is_root
             or not self.config.generate_memories
-            or key in self._started
+            or not self.is_online(user_id)
+            or key in self._tasks
         ):
             return
         if not wiki.preferences(self.files(user_id).root).learn_from_conversations:
             return
-        self._started.add(key)
         task = asyncio.create_task(
             self.run_startup(user_id, thread_id), name=f"memories-{thread_id}"
         )
         self._tasks[key] = task
-        task.add_done_callback(lambda _: self._tasks.pop(key, None))
+        task.add_done_callback(
+            lambda finished: self._tasks.pop(key, None)
+            if self._tasks.get(key) is finished
+            else None
+        )
 
     async def run_startup(self, user_id: str, thread_id: str) -> None:
         with (
@@ -201,7 +237,10 @@ class Memories:
                 self.store(user_id),
                 self.history(user_id),
             )
+            claimed = []
             try:
+                if not self.is_online(user_id):
+                    return
                 await asyncio.to_thread(ensure_layout, root)
                 # Durable knowledge is not forgotten merely because it was unused.
                 # Native quota check applies only to Codex-auth rate limits. Vestry's
@@ -209,14 +248,13 @@ class Memories:
                 candidates = await history.enabled_threads(
                     current_thread=thread_id, candidates=self.config
                 )
-                claimed = []
                 for row in candidates.values():
                     if len(claimed) >= self.config.max_rollouts_per_startup:
                         break
                     claim = await asyncio.to_thread(
                         store.claim_stage1,
                         row["thread_id"],
-                        thread_id,
+                        f"{os.getpid()}:{thread_id}",
                         row["source_updated_at"],
                         max_running_jobs=self.config.max_rollouts_per_startup,
                     )
@@ -229,7 +267,8 @@ class Memories:
                         await self._extract(user_id, row, token)
 
                 await asyncio.gather(*(extract(row, token) for row, token in claimed))
-                await self.consolidate(user_id, thread_id)
+                if self.is_online(user_id) and store.status()["jobs"]:
+                    await self.consolidate(user_id, thread_id)
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -240,6 +279,9 @@ class Memories:
                     thread_id=thread_id,
                     stage="memory_startup",
                 )
+            finally:
+                for row, token in claimed:
+                    store.release_job(STAGE1, row["thread_id"], token)
 
     async def _extract(self, user_id: str, row: dict, token: str) -> None:
         store, thread_id = self.store(user_id), row["thread_id"]
@@ -344,9 +386,15 @@ class Memories:
                     slug=redact_secrets(output.rollout_slug),
                 )
             except asyncio.CancelledError:
-                # A cancelled worker keeps its durable lease;
-                # another process reclaims it.
+                store.release_job(STAGE1, thread_id, token)
                 raise
+            except (httpx.TransportError, ConnectionError, TimeoutError):
+                store.release_job(STAGE1, thread_id, token)
+                logger.info(
+                    "memory_extraction_waiting_for_connection",
+                    user_id=user_id,
+                    thread_id=thread_id,
+                )
             except Exception as exc:
                 diagnostics.update(
                     assembled_response=result,
@@ -373,17 +421,48 @@ class Memories:
         key = (user_id, "knowledge-organization")
         if key in self._tasks and not self._tasks[key].done():
             return self._organizations[user_id]
-        organization = wiki.WikiOrganization(id=str(uuid4()))
+        organization = self._organizations.get(user_id)
+        if organization is None or organization.stage != "queued":
+            organization = wiki.WikiOrganization(id=str(uuid4()))
+            self.store(user_id).enqueue_consolidation()
         self._organizations[user_id] = organization
+        if not self.is_online(user_id):
+            organization.detail = "Waiting for Vestry to be open and online"
+            organization.updated_at = time.time()
+            return organization
+        organization.detail = "Waiting to start"
+        organization.updated_at = time.time()
         task = asyncio.create_task(
             self.consolidate(user_id, user_requested=True, organization=organization)
         )
         self._tasks[key] = task
 
         def finished(task):
-            self._tasks.pop(key, None)
-            if organization.stage not in {"completed", "failed", "cancelled"}:
-                organization.stage = "cancelled" if task.cancelled() else "failed"
+            if self._tasks.get(key) is task:
+                self._tasks.pop(key, None)
+            if task.cancelled() and organization.stage not in {
+                "completed",
+                "failed",
+                "cancelled",
+            }:
+                organization.stage = (
+                    "cancelled" if self.is_online(user_id) else "queued"
+                )
+                organization.detail = (
+                    "Memory organization stopped"
+                    if self.is_online(user_id)
+                    else "Waiting for Vestry to be open and online"
+                )
+                organization.updated_at = time.time()
+            elif not task.cancelled() and (error := task.exception()) is not None:
+                organization.stage = "failed"
+                organization.detail = "Could not start the memory update"
+                organization.updated_at = time.time()
+                logger.error(
+                    "memory_organization_failed",
+                    user_id=user_id,
+                    exc_info=(type(error), error, error.__traceback__),
+                )
 
         task.add_done_callback(finished)
         return organization
@@ -420,16 +499,31 @@ class Memories:
             store, published_root = self.store(user_id), self.files(user_id).root
             while True:
                 # Adopt the claimed lease before the next cancellation boundary.
-                claim = store.claim_phase2(worker_id, user_requested=user_requested)
+                claim = store.claim_phase2(
+                    f"{os.getpid()}:{worker_id}", user_requested=user_requested
+                )
                 if not user_requested or claim.status != "skipped_running":
                     break
                 # Serialize edits with the existing durable consolidation lease.
                 # Do not write notes while another worker is resetting its baseline.
+                if organization:
+                    organization.detail = (
+                        "Waiting for the current memory update to finish"
+                    )
                 await asyncio.sleep(1)
             if claim.status != "claimed":
                 if organization:
                     organization.stage = "failed"
+                    organization.detail = "Could not start the memory update"
+                    organization.updated_at = time.time()
                 return claim.status
+            if organization is None:
+                organization = wiki.WikiOrganization(id=run_id)
+                self._organizations[user_id] = organization
+            organization.progress = 0
+            organization.model_responses = 0
+            organization.tool_calls = 0
+            organization.started_at = organization.updated_at = time.time()
             token = claim.ownership_token
             diagnostics.update(worker_id=worker_id, job_id=token)
             heartbeat = None
@@ -438,6 +532,8 @@ class Memories:
                 diagnostics["stage"] = "memory_workspace"
                 if organization:
                     organization.stage = "preparing"
+                    organization.detail = "Preparing conversation sources"
+                    organization.updated_at = time.time()
                 staging = TemporaryDirectory(
                     prefix=".memory-consolidate-", dir=published_root.parent
                 )
@@ -454,6 +550,10 @@ class Memories:
                     limit=self.config.max_raw_memories_for_consolidation,
                     enabled_threads=metadata,
                 )
+                organization.detail = (
+                    f"Preparing {len(selected)} conversation summaries"
+                )
+                organization.updated_at = time.time()
                 await _workspace_io(
                     sync_summaries, root, selected, enabled_threads=metadata
                 )
@@ -479,6 +579,8 @@ class Memories:
                     if organization:
                         organization.progress = 25
                         organization.stage = "organizing"
+                        organization.detail = "Generating and updating topics"
+                        organization.updated_at = time.time()
                     await _workspace_io(write_workspace_diff, root, changes, diff)
                     client, binding = resolve_provider_client(
                         ModelSlot.MEMORY_CONSOLIDATION, provider_registry=self.providers
@@ -515,6 +617,7 @@ class Memories:
                                 prompt=prompt,
                                 parent_policy=self.parent_policy,
                                 model_info=model_info,
+                                organization=organization,
                             )
                         )
                         try:
@@ -536,26 +639,31 @@ class Memories:
                         if organization:
                             organization.progress = 50
                             organization.stage = "reviewing"
+                            organization.detail = (
+                                "Checking topic structure and source references"
+                            )
+                            organization.updated_at = time.time()
                         await _workspace_io(wiki.enforce_controls, root, controls)
                         await _workspace_io(wiki.rebuild_index, root)
                         await _workspace_io(validate_artifacts, root)
                         try:
+                            changed_pages = [
+                                p
+                                for p in wiki.pages(root)
+                                if previous.get(p.id)
+                                != (p.title, p.summary, p.aliases, p.sources, p.body)
+                            ]
+                            organization.detail = (
+                                f"Reviewing sources for {len(changed_pages)} "
+                                "updated topics"
+                            )
+                            organization.updated_at = time.time()
                             await verify_knowledge(
                                 root=root,
-                                pages=[
-                                    p
-                                    for p in wiki.pages(root)
-                                    if previous.get(p.id)
-                                    != (
-                                        p.title,
-                                        p.summary,
-                                        p.aliases,
-                                        p.sources,
-                                        p.body,
-                                    )
-                                ],
+                                pages=changed_pages,
                                 client=client,
                                 model=binding.model,
+                                organization=organization,
                             )
                             break
                         except ValueError as exc:
@@ -563,14 +671,18 @@ class Memories:
                                 raise
                             if organization:
                                 organization.stage = "organizing"
+                                organization.detail = (
+                                    "Revising topics after source review"
+                                )
+                                organization.updated_at = time.time()
                             prompt = consolidation_prompt(root) + (
-                                "\nSource review found these defects "
-                                "in the candidate wiki:\n"
+                                "\nSource review found these defects in the "
+                                "candidate wiki:\n"
                                 + str(exc)
                                 + "\nFix those pages in place against "
                                 "their original sources. "
-                                "Remove unsupported claims. "
-                                "Retain independently supported "
+                                "Remove unsupported claims. Retain "
+                                "independently supported "
                                 "knowledge; do not restart the entire wiki."
                             )
                     if not await asyncio.to_thread(store.heartbeat_phase2, token):
@@ -584,6 +696,8 @@ class Memories:
                 if organization:
                     organization.progress = 75
                     organization.stage = "publishing"
+                    organization.detail = "Saving reviewed topics"
+                    organization.updated_at = time.time()
                 watermark = max(
                     [
                         claim.input_watermark,
@@ -602,12 +716,32 @@ class Memories:
                 if organization:
                     organization.progress = 100
                     organization.stage = "completed"
+                    organization.detail = "Memory organized"
+                    organization.updated_at = time.time()
                 return "succeeded"
             except asyncio.CancelledError:
-                store.fail_phase2(token, "memory consolidation cancelled")
+                store.release_job(PHASE2, "global", token)
                 if organization:
-                    organization.stage = "cancelled"
+                    organization.stage = (
+                        "cancelled" if self.is_online(user_id) else "queued"
+                    )
+                    organization.detail = (
+                        "Memory organization stopped"
+                        if self.is_online(user_id)
+                        else "Waiting for Vestry to be open and online"
+                    )
+                    organization.updated_at = time.time()
                 raise
+            except (httpx.TransportError, ConnectionError, TimeoutError):
+                store.release_job(PHASE2, "global", token)
+                if organization:
+                    organization.stage = "queued"
+                    organization.detail = "Waiting for the connection to return"
+                    organization.updated_at = time.time()
+                logger.info(
+                    "memory_consolidation_waiting_for_connection", user_id=user_id
+                )
+                return "pending"
             except Exception as exc:
                 logger.exception(
                     "memory_consolidation_failed",
@@ -617,6 +751,8 @@ class Memories:
                 await asyncio.to_thread(store.fail_phase2, token, str(exc))
                 if organization:
                     organization.stage = "failed"
+                    organization.detail = "The memory update could not finish"
+                    organization.updated_at = time.time()
                 return "failed"
             finally:
                 if heartbeat:
@@ -636,7 +772,7 @@ class Memories:
         """Human edits share the background worker's durable publication lease."""
         store, published = self.store(user_id), self.files(user_id).root
         while True:
-            claim = store.claim_phase2(str(uuid4()), user_requested=True)
+            claim = store.claim_phase2(f"{os.getpid()}:{uuid4()}", user_requested=True)
             if claim.status == "claimed":
                 break
             if claim.status != "skipped_running":

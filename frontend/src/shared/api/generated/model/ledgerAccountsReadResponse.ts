@@ -7,9 +7,11 @@
  */
 import type { LedgerAccountReadItem } from './ledgerAccountReadItem'
 import type { LedgerAccountRepaymentSummary } from './ledgerAccountRepaymentSummary'
+import type { LedgerAccountsReadResponseQueryScope } from './ledgerAccountsReadResponseQueryScope'
 
 export interface LedgerAccountsReadResponse {
   accounts: LedgerAccountReadItem[]
   count: number
   credit_card_repayment_summaries: LedgerAccountRepaymentSummary[]
+  query_scope: LedgerAccountsReadResponseQueryScope
 }

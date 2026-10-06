@@ -19,7 +19,9 @@ from pydantic import (
 from vestry.application.services.category_tools import CategoryTreeResponse
 from vestry.attribution.scope import scope_fingerprint as compute_scope_fingerprint
 from vestry.domain.financial_metrics import assert_finite_numbers
+from vestry.ledger.account_classification import DebtClass, LiquidityClass
 from vestry.presentation.schemas.accounts import CardNetwork, normalize_card_last4
+from vestry.presentation.schemas.installments import InstallmentListResponse
 from vestry.presentation.schemas.subscriptions import SubscriptionResponse
 
 
@@ -248,8 +250,19 @@ class LedgerAccountReadItem(BaseModel):
     type: str
     currency_code: str
     current_balance: float
+    installment_outstanding_amount: float | None = Field(
+        default=None,
+        description=(
+            "Unposted installment commitments in the account currency. For credit "
+            "cards, current_balance is posted ledger balance minus this amount; "
+            "net-worth asset breakdowns use posted balances and carry installments "
+            "separately as liabilities."
+        ),
+    )
     opening_balance_as_of: str | None = None
     account_role: str | None = None
+    liquidity_class: LiquidityClass | None = None
+    debt_class: DebtClass | None = None
     include_net_worth: bool
     is_system: bool = False
     system_purpose: Literal["goal_funding"] | None = None
@@ -285,6 +298,7 @@ class LedgerAccountsReadResponse(BaseModel):
     accounts: list[LedgerAccountReadItem]
     count: int
     credit_card_repayment_summaries: list[LedgerAccountRepaymentSummary]
+    query_scope: dict[str, Any]
 
     @model_validator(mode="after")
     def validate_count(self) -> LedgerAccountsReadResponse:
@@ -391,11 +405,22 @@ class SubscriptionSearchResponse(LedgerSubscriptionsReadResponse):
     )
 
 
+class LedgerInstallmentsReadResponse(InstallmentListResponse):
+    active_only: bool
+    query_scope: dict[str, Any]
+
+
 class LedgerCardStatementForecast(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
     statement_amount: float | None = None
     new_charges: float | None = None
+    previous_balance: float | None = None
+    payments_credits: float | None = None
+    statement_balance: float | None = None
+    paid_amount: float | None = None
+    excluded_carry_amount: float | None = None
+    balance_correction_amount: float | None = None
     cycle_start: str | None = None
     cycle_end: str | None = None
     due_date: str | None = None
@@ -431,6 +456,7 @@ class LedgerCardStatementReadResponse(BaseModel):
 
     cards: list[LedgerCardStatementPreviewItem]
     count: int
+    query_scope: dict[str, Any]
 
     @model_validator(mode="after")
     def validate_count(self) -> LedgerCardStatementReadResponse:
@@ -449,6 +475,7 @@ class LedgerCreditCardPaymentStatement(BaseModel):
     remaining_due: ExactDecimal
     minimum_payment_due: ExactDecimal
     effective_paid_amount: ExactDecimal
+    is_confirmed: bool
     cycle_state: Literal["open", "naturally_closed", "manually_closed"]
     obligation_state: Literal["forecast", "unpaid", "partially_paid"]
     payment_attribution_basis: Literal["posting_date"]
@@ -474,6 +501,8 @@ class LedgerCreditCardFundingAccount(BaseModel):
     account_name: str
     currency: str
     current_balance: ExactDecimal
+    liquidity_class: LiquidityClass | None = None
+    managed_by_goal_id: str | None = None
 
 
 class LedgerCreditCardPaymentQueryScope(BaseModel):
@@ -481,7 +510,7 @@ class LedgerCreditCardPaymentQueryScope(BaseModel):
 
     ledger_id: str
     entity_scope: str
-    account_id: str
+    account_id: str | None
     as_of: str
     timezone: str
     source_types: list[Literal["credit_card_statement", "asset_account"]]
@@ -558,6 +587,8 @@ class LedgerInstallmentObligationDetail(BaseModel):
     category_path: str | None = None
     tags: list[str] = Field(default_factory=list)
     auto_post: bool
+    exclude_from_budget: bool
+    exclude_from_ei: bool
     payment_number: int
     installments_total: int
     installments_paid: int
@@ -583,12 +614,18 @@ class LedgerCardStatementObligationDetail(BaseModel):
     cycle_state: str | None = None
     obligation_state: str | None = None
     reminder_reason: str | None = None
-    amount_kind: Literal["settlement_remaining_due"]
+    amount_kind: Literal[
+        "settlement_remaining_due", "incremental_statement_remaining_due"
+    ]
 
 
 class _LedgerUpcomingPaymentBase(LedgerAccountIdentitySnapshot):
     model_config = ConfigDict(strict=True, extra="forbid")
 
+    account_type: str | None = None
+    payment_effect: Literal["cash_payment", "debt_charge", "unknown"]
+    projected_statement_date: str | None = None
+    projected_payment_due_date: str | None = None
     source_id: str
     occurrence_key: str
     name: str
@@ -641,6 +678,7 @@ class LedgerUpcomingPaymentSummary(BaseModel):
 
     source_type: str
     currency: str
+    payment_effect: Literal["cash_payment", "debt_charge", "unknown"]
     amount: float
     count: int
 
@@ -729,6 +767,7 @@ _LEDGER_READ_TOOL_MODELS: dict[str, type[BaseModel]] = {
     "ledger_accounts_read": LedgerAccountsReadResponse,
     "ledger_merchant_spending_summary": LedgerMerchantSpendingSummaryResponse,
     "ledger_subscriptions_read": LedgerSubscriptionsReadResponse,
+    "ledger_installments_read": LedgerInstallmentsReadResponse,
     "subscription_search": SubscriptionSearchResponse,
     "ledger_card_statement_read": LedgerCardStatementReadResponse,
     "ledger_credit_card_payment_options_read": (

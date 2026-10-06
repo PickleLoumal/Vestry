@@ -364,7 +364,7 @@ const PermissionFooter = ({
           onDecision(false)
         }}
       >
-        {pendingAction === 'reject' ? 'Declining…' : 'Decline'}
+        Decline
       </Button>
       <Button
         type="button"
@@ -377,7 +377,7 @@ const PermissionFooter = ({
           onDecision(true)
         }}
       >
-        {pendingAction === 'approve' ? 'Authorizing…' : 'Authorize'}
+        Authorize
       </Button>
     </div>
   </CardFooter>

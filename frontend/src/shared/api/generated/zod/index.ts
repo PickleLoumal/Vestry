@@ -1302,6 +1302,14 @@ export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneProgressMin
 export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneProgressMax = 100
 
 export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneStageDefault = `queued`
+export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneDetailDefault = null
+export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneStartedAtDefault = null
+export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneUpdatedAtDefault = null
+export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneModelResponsesDefault = 0
+export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneModelResponsesMin = 0
+
+export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneToolCallsDefault = 0
+export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneToolCallsMin = 0
 
 export const MemoryKnowledgeMemoryKnowledgeGetResponse = zod.object({
   pages: zod.array(
@@ -1365,6 +1373,23 @@ export const MemoryKnowledgeMemoryKnowledgeGetResponse = zod.object({
             'cancelled',
           ])
           .default(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneStageDefault),
+        detail: zod
+          .union([zod.string(), zod.null()])
+          .default(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneDetailDefault),
+        started_at: zod
+          .union([zod.number(), zod.null()])
+          .default(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneStartedAtDefault),
+        updated_at: zod
+          .union([zod.number(), zod.null()])
+          .default(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneUpdatedAtDefault),
+        model_responses: zod
+          .number()
+          .min(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneModelResponsesMin)
+          .default(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneModelResponsesDefault),
+        tool_calls: zod
+          .number()
+          .min(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneToolCallsMin)
+          .default(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneToolCallsDefault),
       }),
       zod.null(),
     ])
@@ -1473,6 +1498,14 @@ export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseProgressMin
 export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseProgressMax = 100
 
 export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseStageDefault = `queued`
+export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseDetailDefault = null
+export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseStartedAtDefault = null
+export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseUpdatedAtDefault = null
+export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseModelResponsesDefault = 0
+export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseModelResponsesMin = 0
+
+export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseToolCallsDefault = 0
+export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseToolCallsMin = 0
 
 export const RebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponse = zod.object({
   id: zod.string(),
@@ -1493,6 +1526,23 @@ export const RebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponse = zod.obje
       'cancelled',
     ])
     .default(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseStageDefault),
+  detail: zod
+    .union([zod.string(), zod.null()])
+    .default(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseDetailDefault),
+  started_at: zod
+    .union([zod.number(), zod.null()])
+    .default(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseStartedAtDefault),
+  updated_at: zod
+    .union([zod.number(), zod.null()])
+    .default(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseUpdatedAtDefault),
+  model_responses: zod
+    .number()
+    .min(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseModelResponsesMin)
+    .default(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseModelResponsesDefault),
+  tool_calls: zod
+    .number()
+    .min(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseToolCallsMin)
+    .default(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseToolCallsDefault),
 })
 
 /**
@@ -3962,6 +4012,110 @@ export const CreateTransactionTransactionsPostResponse = zod
   .describe('Response schema for transaction creation.')
 
 /**
+ * @summary Restore Transaction
+ */
+export const RestoreTransactionTransactionsTransactionIdRestorePostParams = zod.object({
+  transaction_id: zod.string(),
+})
+
+export const RestoreTransactionTransactionsTransactionIdRestorePostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const restoreTransactionTransactionsTransactionIdRestorePostBodyExpectedJournalEntryIdMin = 36
+export const restoreTransactionTransactionsTransactionIdRestorePostBodyExpectedJournalEntryIdMax = 36
+
+export const RestoreTransactionTransactionsTransactionIdRestorePostBody = zod
+  .object({
+    expected_journal_entry_id: zod
+      .string()
+      .min(restoreTransactionTransactionsTransactionIdRestorePostBodyExpectedJournalEntryIdMin)
+      .max(restoreTransactionTransactionsTransactionIdRestorePostBodyExpectedJournalEntryIdMax),
+  })
+  .describe('Identity of the deleted revision to restore, never replacement economics.')
+
+export const restoreTransactionTransactionsTransactionIdRestorePostResponseTransactionOneExcludeFromBudgetDefault = false
+export const restoreTransactionTransactionsTransactionIdRestorePostResponseTransactionOneExcludeFromEiDefault = false
+
+export const RestoreTransactionTransactionsTransactionIdRestorePostResponse = zod
+  .object({
+    success: zod.boolean(),
+    transaction: zod
+      .union([
+        zod
+          .object({
+            id: zod.string(),
+            journal_entry_id: zod.string(),
+            type: zod.string(),
+            amount: zod.number(),
+            currency: zod.string(),
+            amount_base: zod
+              .number()
+              .describe(
+                'Absolute flow magnitude in ledger reporting currency (for consistent E/I aggregates)'
+              ),
+            reporting_currency: zod
+              .string()
+              .describe('Ledger reporting currency used for amount_base.'),
+            entry_kind: zod.string(),
+            installment_kind: zod
+              .union([zod.enum(['charge', 'fee', 'adjustment']), zod.null()])
+              .optional()
+              .describe('Installment business role from journal provenance.'),
+            installment_payment_number: zod.union([zod.number(), zod.null()]).optional(),
+            installment_payments_total: zod.union([zod.number(), zod.null()]).optional(),
+            subscription_id: zod
+              .union([zod.string(), zod.null()])
+              .optional()
+              .describe('Source subscription id when this row is a posted subscription charge.'),
+            subscription_name: zod.union([zod.string(), zod.null()]).optional(),
+            subscription_source_url: zod.union([zod.string(), zod.null()]).optional(),
+            subscription_icon_key: zod.union([zod.string(), zod.null()]).optional(),
+            subscription_icon_url: zod.union([zod.string(), zod.null()]).optional(),
+            original_amount: zod.union([zod.number(), zod.null()]).optional(),
+            original_currency: zod.union([zod.string(), zod.null()]).optional(),
+            settled_amount: zod.union([zod.number(), zod.null()]).optional(),
+            settled_currency: zod.union([zod.string(), zod.null()]).optional(),
+            executed_fx_rate: zod.union([zod.number(), zod.null()]).optional(),
+            fx_fee_amount: zod.union([zod.number(), zod.null()]).optional(),
+            fx_fee_currency: zod.union([zod.string(), zod.null()]).optional(),
+            fx_rate_source: zod.union([zod.string(), zod.null()]).optional(),
+            reference_fx_rate: zod.union([zod.number(), zod.null()]).optional(),
+            reference_fx_rate_source: zod.union([zod.string(), zod.null()]).optional(),
+            fx_gain_loss_amount: zod.union([zod.number(), zod.null()]).optional(),
+            fx_gain_loss_currency: zod.union([zod.string(), zod.null()]).optional(),
+            description: zod.string(),
+            date: zod.string().date(),
+            source_account: zod.string(),
+            source_account_id: zod.union([zod.string(), zod.null()]).optional(),
+            destination_account: zod.string(),
+            destination_account_id: zod.union([zod.string(), zod.null()]).optional(),
+            category: zod.union([zod.string(), zod.null()]).optional(),
+            category_id: zod.union([zod.string(), zod.null()]).optional(),
+            category_name: zod.union([zod.string(), zod.null()]).optional(),
+            category_path: zod.union([zod.string(), zod.null()]).optional(),
+            category_icon_key: zod.union([zod.string(), zod.null()]).optional(),
+            tags: zod.array(zod.string()).optional(),
+            exclude_from_budget: zod
+              .boolean()
+              .default(
+                restoreTransactionTransactionsTransactionIdRestorePostResponseTransactionOneExcludeFromBudgetDefault
+              ),
+            exclude_from_ei: zod
+              .boolean()
+              .default(
+                restoreTransactionTransactionsTransactionIdRestorePostResponseTransactionOneExcludeFromEiDefault
+              ),
+          })
+          .describe('Response schema for a single transaction.'),
+        zod.null(),
+      ])
+      .optional(),
+    message: zod.string(),
+  })
+  .describe('Response schema for transaction creation.')
+
+/**
  * Get accounts suitable for a transaction type.
  *
  * - expense: source = asset accounts, destination = expense accounts
@@ -4450,6 +4604,16 @@ export const GetAccountPreviewAccountsAccountIdPreviewGetResponse = zod
                 .union([zod.string(), zod.null()])
                 .optional()
                 .describe('Inclusive start date for the open statement cycle'),
+              next_statement_previous_balance: zod.union([zod.number(), zod.null()]).optional(),
+              next_statement_payments_credits: zod.union([zod.number(), zod.null()]).optional(),
+              next_statement_balance: zod.union([zod.number(), zod.null()]).optional(),
+              next_statement_paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+              next_statement_excluded_carry_amount: zod
+                .union([zod.number(), zod.null()])
+                .optional(),
+              next_statement_balance_correction_amount: zod
+                .union([zod.number(), zod.null()])
+                .optional(),
               next_statement_cycle_end: zod
                 .union([zod.string(), zod.null()])
                 .optional()
@@ -4548,8 +4712,23 @@ export const ReadAccountsSummaryAccountsReadSummaryGetResponse = zod.object({
       type: zod.string(),
       currency_code: zod.string(),
       current_balance: zod.number(),
+      installment_outstanding_amount: zod
+        .union([zod.number(), zod.null()])
+        .optional()
+        .describe(
+          'Unposted installment commitments in the account currency. For credit cards, current_balance is posted ledger balance minus this amount; net-worth asset breakdowns use posted balances and carry installments separately as liabilities.'
+        ),
       opening_balance_as_of: zod.union([zod.string(), zod.null()]).optional(),
       account_role: zod.union([zod.string(), zod.null()]).optional(),
+      liquidity_class: zod
+        .union([
+          zod.enum(['cash', 'marketable', 'restricted', 'illiquid', 'unclassified']),
+          zod.null(),
+        ])
+        .optional(),
+      debt_class: zod
+        .union([zod.enum(['mortgage', 'other', 'unclassified']), zod.null()])
+        .optional(),
       include_net_worth: zod.boolean(),
       is_system: zod
         .boolean()
@@ -4601,6 +4780,7 @@ export const ReadAccountsSummaryAccountsReadSummaryGetResponse = zod.object({
       recommendation_allowed: zod.boolean(),
     })
   ),
+  query_scope: zod.record(zod.string(), zod.unknown()),
 })
 
 /**
@@ -4628,6 +4808,12 @@ export const ReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGe
         forecast: zod.object({
           statement_amount: zod.union([zod.number(), zod.null()]).optional(),
           new_charges: zod.union([zod.number(), zod.null()]).optional(),
+          previous_balance: zod.union([zod.number(), zod.null()]).optional(),
+          payments_credits: zod.union([zod.number(), zod.null()]).optional(),
+          statement_balance: zod.union([zod.number(), zod.null()]).optional(),
+          paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+          excluded_carry_amount: zod.union([zod.number(), zod.null()]).optional(),
+          balance_correction_amount: zod.union([zod.number(), zod.null()]).optional(),
           cycle_start: zod.union([zod.string(), zod.null()]).optional(),
           cycle_end: zod.union([zod.string(), zod.null()]).optional(),
           due_date: zod.union([zod.string(), zod.null()]).optional(),
@@ -4654,6 +4840,7 @@ export const ReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGe
       })
     ),
     count: zod.number(),
+    query_scope: zod.record(zod.string(), zod.unknown()),
   })
 
 /**
@@ -4696,7 +4883,7 @@ export const ReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetRes
   query_scope: zod.object({
     ledger_id: zod.string(),
     entity_scope: zod.string(),
-    account_id: zod.string(),
+    account_id: zod.union([zod.string(), zod.null()]),
     as_of: zod.string(),
     timezone: zod.string(),
     source_types: zod.array(zod.enum(['credit_card_statement', 'asset_account'])),
@@ -4746,6 +4933,7 @@ export const ReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetRes
             .regex(
               readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemEffectivePaidAmountRegExp
             ),
+          is_confirmed: zod.boolean(),
           cycle_state: zod.enum(['open', 'naturally_closed', 'manually_closed']),
           obligation_state: zod.enum(['forecast', 'unpaid', 'partially_paid']),
           payment_attribution_basis: zod.literal('posting_date'),
@@ -4773,6 +4961,13 @@ export const ReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetRes
         .regex(
           readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseFundingAccountsItemCurrentBalanceRegExp
         ),
+      liquidity_class: zod
+        .union([
+          zod.enum(['cash', 'marketable', 'restricted', 'illiquid', 'unclassified']),
+          zod.null(),
+        ])
+        .optional(),
+      managed_by_goal_id: zod.union([zod.string(), zod.null()]).optional(),
     })
   ),
   funding_account_count: zod.number(),
@@ -5666,6 +5861,14 @@ export const GetAccountAccountsAccountIdGetResponse = zod
             .union([zod.string(), zod.null()])
             .optional()
             .describe('Inclusive start date for the open statement cycle'),
+          next_statement_previous_balance: zod.union([zod.number(), zod.null()]).optional(),
+          next_statement_payments_credits: zod.union([zod.number(), zod.null()]).optional(),
+          next_statement_balance: zod.union([zod.number(), zod.null()]).optional(),
+          next_statement_paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+          next_statement_excluded_carry_amount: zod.union([zod.number(), zod.null()]).optional(),
+          next_statement_balance_correction_amount: zod
+            .union([zod.number(), zod.null()])
+            .optional(),
           next_statement_cycle_end: zod
             .union([zod.string(), zod.null()])
             .optional()
@@ -6063,6 +6266,16 @@ export const UpdateAccountAccountsAccountIdPutResponse = zod
                     .union([zod.string(), zod.null()])
                     .optional()
                     .describe('Inclusive start date for the open statement cycle'),
+                  next_statement_previous_balance: zod.union([zod.number(), zod.null()]).optional(),
+                  next_statement_payments_credits: zod.union([zod.number(), zod.null()]).optional(),
+                  next_statement_balance: zod.union([zod.number(), zod.null()]).optional(),
+                  next_statement_paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+                  next_statement_excluded_carry_amount: zod
+                    .union([zod.number(), zod.null()])
+                    .optional(),
+                  next_statement_balance_correction_amount: zod
+                    .union([zod.number(), zod.null()])
+                    .optional(),
                   next_statement_cycle_end: zod
                     .union([zod.string(), zod.null()])
                     .optional()
@@ -6332,6 +6545,16 @@ export const ListAccountsAccountsGetResponse = zod
                   .union([zod.string(), zod.null()])
                   .optional()
                   .describe('Inclusive start date for the open statement cycle'),
+                next_statement_previous_balance: zod.union([zod.number(), zod.null()]).optional(),
+                next_statement_payments_credits: zod.union([zod.number(), zod.null()]).optional(),
+                next_statement_balance: zod.union([zod.number(), zod.null()]).optional(),
+                next_statement_paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+                next_statement_excluded_carry_amount: zod
+                  .union([zod.number(), zod.null()])
+                  .optional(),
+                next_statement_balance_correction_amount: zod
+                  .union([zod.number(), zod.null()])
+                  .optional(),
                 next_statement_cycle_end: zod
                   .union([zod.string(), zod.null()])
                   .optional()
@@ -6743,6 +6966,16 @@ export const CreateAccountAccountsPostResponse = zod
                     .union([zod.string(), zod.null()])
                     .optional()
                     .describe('Inclusive start date for the open statement cycle'),
+                  next_statement_previous_balance: zod.union([zod.number(), zod.null()]).optional(),
+                  next_statement_payments_credits: zod.union([zod.number(), zod.null()]).optional(),
+                  next_statement_balance: zod.union([zod.number(), zod.null()]).optional(),
+                  next_statement_paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+                  next_statement_excluded_carry_amount: zod
+                    .union([zod.number(), zod.null()])
+                    .optional(),
+                  next_statement_balance_correction_amount: zod
+                    .union([zod.number(), zod.null()])
+                    .optional(),
                   next_statement_cycle_end: zod
                     .union([zod.string(), zod.null()])
                     .optional()
@@ -6992,6 +7225,16 @@ export const ArchiveAccountAccountsAccountIdArchivePostResponse = zod
                 .union([zod.string(), zod.null()])
                 .optional()
                 .describe('Inclusive start date for the open statement cycle'),
+              next_statement_previous_balance: zod.union([zod.number(), zod.null()]).optional(),
+              next_statement_payments_credits: zod.union([zod.number(), zod.null()]).optional(),
+              next_statement_balance: zod.union([zod.number(), zod.null()]).optional(),
+              next_statement_paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+              next_statement_excluded_carry_amount: zod
+                .union([zod.number(), zod.null()])
+                .optional(),
+              next_statement_balance_correction_amount: zod
+                .union([zod.number(), zod.null()])
+                .optional(),
               next_statement_cycle_end: zod
                 .union([zod.string(), zod.null()])
                 .optional()
@@ -7239,6 +7482,16 @@ export const RestoreAccountAccountsAccountIdRestorePostResponse = zod
                 .union([zod.string(), zod.null()])
                 .optional()
                 .describe('Inclusive start date for the open statement cycle'),
+              next_statement_previous_balance: zod.union([zod.number(), zod.null()]).optional(),
+              next_statement_payments_credits: zod.union([zod.number(), zod.null()]).optional(),
+              next_statement_balance: zod.union([zod.number(), zod.null()]).optional(),
+              next_statement_paid_amount: zod.union([zod.number(), zod.null()]).optional(),
+              next_statement_excluded_carry_amount: zod
+                .union([zod.number(), zod.null()])
+                .optional(),
+              next_statement_balance_correction_amount: zod
+                .union([zod.number(), zod.null()])
+                .optional(),
               next_statement_cycle_end: zod
                 .union([zod.string(), zod.null()])
                 .optional()
@@ -7738,6 +7991,10 @@ export const ReadUpcomingPaymentsLedgersUpcomingPaymentsGetResponse = zod.object
         account_name: zod.string(),
         card_network: zod.enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb']),
         card_last4: zod.union([zod.string(), zod.null()]).optional(),
+        account_type: zod.union([zod.string(), zod.null()]).optional(),
+        payment_effect: zod.enum(['cash_payment', 'debt_charge', 'unknown']),
+        projected_statement_date: zod.union([zod.string(), zod.null()]).optional(),
+        projected_payment_due_date: zod.union([zod.string(), zod.null()]).optional(),
         source_id: zod.string(),
         occurrence_key: zod.string(),
         name: zod.string(),
@@ -7765,6 +8022,10 @@ export const ReadUpcomingPaymentsLedgersUpcomingPaymentsGetResponse = zod.object
         account_name: zod.string(),
         card_network: zod.enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb']),
         card_last4: zod.union([zod.string(), zod.null()]).optional(),
+        account_type: zod.union([zod.string(), zod.null()]).optional(),
+        payment_effect: zod.enum(['cash_payment', 'debt_charge', 'unknown']),
+        projected_statement_date: zod.union([zod.string(), zod.null()]).optional(),
+        projected_payment_due_date: zod.union([zod.string(), zod.null()]).optional(),
         source_id: zod.string(),
         occurrence_key: zod.string(),
         name: zod.string(),
@@ -7782,6 +8043,8 @@ export const ReadUpcomingPaymentsLedgersUpcomingPaymentsGetResponse = zod.object
           category_path: zod.union([zod.string(), zod.null()]).optional(),
           tags: zod.array(zod.string()).optional(),
           auto_post: zod.boolean(),
+          exclude_from_budget: zod.boolean(),
+          exclude_from_ei: zod.boolean(),
           payment_number: zod.number(),
           installments_total: zod.number(),
           installments_paid: zod.number(),
@@ -7797,6 +8060,10 @@ export const ReadUpcomingPaymentsLedgersUpcomingPaymentsGetResponse = zod.object
         account_name: zod.string(),
         card_network: zod.enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb']),
         card_last4: zod.union([zod.string(), zod.null()]).optional(),
+        account_type: zod.union([zod.string(), zod.null()]).optional(),
+        payment_effect: zod.enum(['cash_payment', 'debt_charge', 'unknown']),
+        projected_statement_date: zod.union([zod.string(), zod.null()]).optional(),
+        projected_payment_due_date: zod.union([zod.string(), zod.null()]).optional(),
         source_id: zod.string(),
         occurrence_key: zod.string(),
         name: zod.string(),
@@ -7819,7 +8086,10 @@ export const ReadUpcomingPaymentsLedgersUpcomingPaymentsGetResponse = zod.object
           cycle_state: zod.union([zod.string(), zod.null()]).optional(),
           obligation_state: zod.union([zod.string(), zod.null()]).optional(),
           reminder_reason: zod.union([zod.string(), zod.null()]).optional(),
-          amount_kind: zod.literal('settlement_remaining_due'),
+          amount_kind: zod.enum([
+            'settlement_remaining_due',
+            'incremental_statement_remaining_due',
+          ]),
         }),
       }),
     ])
@@ -7847,6 +8117,7 @@ export const ReadUpcomingPaymentsLedgersUpcomingPaymentsGetResponse = zod.object
     zod.object({
       source_type: zod.string(),
       currency: zod.string(),
+      payment_effect: zod.enum(['cash_payment', 'debt_charge', 'unknown']),
       amount: zod.number(),
       count: zod.number(),
     })
@@ -17090,9 +17361,6 @@ export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneCurrency
 export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneInstallmentsPaidDefault = 0
 export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneInstallmentsPaidMin = 0
 
-export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneOriginDefault = `manual`
-export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneConversionContextOneStatementAmountExclusiveMin = 0
-
 export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneAutoPostDefault = false
 export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneExcludeFromBudgetDefault = false
 export const updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneExcludeFromEiDefault = false
@@ -17170,31 +17438,6 @@ export const UpdateInstallmentInstallmentsInstallmentIdPatchBody = zod.object({
           category_id: zod.union([zod.string(), zod.null()]).optional(),
           source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
           tags: zod.array(zod.string()).optional(),
-          origin: zod
-            .enum([
-              'manual',
-              'conversation',
-              'statement_conversion',
-              'onboarding',
-              'csv_import',
-              'legacy_import',
-            ])
-            .default(updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneOriginDefault),
-          conversion_context: zod
-            .union([
-              zod.object({
-                statement_amount: zod
-                  .number()
-                  .gt(
-                    updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneConversionContextOneStatementAmountExclusiveMin
-                  ),
-                statement_period_start: zod.union([zod.string().date(), zod.null()]).optional(),
-                statement_period_end: zod.union([zod.string().date(), zod.null()]).optional(),
-                statement_note: zod.union([zod.string(), zod.null()]).optional(),
-              }),
-              zod.null(),
-            ])
-            .optional(),
           auto_post: zod
             .boolean()
             .default(updateInstallmentInstallmentsInstallmentIdPatchBodyTermsOneAutoPostDefault),
@@ -17251,14 +17494,15 @@ export const UpdateInstallmentInstallmentsInstallmentIdPatchResponse = zod.objec
   final_payment_amount: zod.union([zod.number(), zod.null()]),
   paid_amount: zod.number(),
   remaining_amount: zod.number(),
+  installments_remaining: zod.union([zod.number(), zod.null()]).optional(),
+  remaining_principal: zod.union([zod.number(), zod.null()]).optional(),
+  remaining_fee: zod.union([zod.number(), zod.null()]).optional(),
   start_date: zod.string(),
   next_due_date: zod.union([zod.string(), zod.null()]).optional(),
   account_id: zod.string(),
   category_id: zod.union([zod.string(), zod.null()]).optional(),
   tags: zod.array(zod.string()).optional(),
   source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-  origin: zod.string(),
-  origin_metadata: zod.record(zod.string(), zod.unknown()).optional(),
   progress_basis: zod.enum(['posted_transactions', 'historical_reported']),
   contract_version: zod.number(),
   edit_revision: zod
@@ -17329,14 +17573,15 @@ export const ListInstallmentsInstallmentsGetResponse = zod.object({
       final_payment_amount: zod.union([zod.number(), zod.null()]),
       paid_amount: zod.number(),
       remaining_amount: zod.number(),
+      installments_remaining: zod.union([zod.number(), zod.null()]).optional(),
+      remaining_principal: zod.union([zod.number(), zod.null()]).optional(),
+      remaining_fee: zod.union([zod.number(), zod.null()]).optional(),
       start_date: zod.string(),
       next_due_date: zod.union([zod.string(), zod.null()]).optional(),
       account_id: zod.string(),
       category_id: zod.union([zod.string(), zod.null()]).optional(),
       tags: zod.array(zod.string()).optional(),
       source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-      origin: zod.string(),
-      origin_metadata: zod.record(zod.string(), zod.unknown()).optional(),
       progress_basis: zod.enum(['posted_transactions', 'historical_reported']),
       contract_version: zod.number(),
       edit_revision: zod
@@ -17393,9 +17638,6 @@ export const createInstallmentInstallmentsPostBodyCurrencyMax = 3
 export const createInstallmentInstallmentsPostBodyInstallmentsPaidDefault = 0
 export const createInstallmentInstallmentsPostBodyInstallmentsPaidMin = 0
 
-export const createInstallmentInstallmentsPostBodyOriginDefault = `manual`
-export const createInstallmentInstallmentsPostBodyConversionContextOneStatementAmountExclusiveMin = 0
-
 export const createInstallmentInstallmentsPostBodyAutoPostDefault = false
 export const createInstallmentInstallmentsPostBodyExcludeFromBudgetDefault = false
 export const createInstallmentInstallmentsPostBodyExcludeFromEiDefault = false
@@ -17440,31 +17682,6 @@ export const CreateInstallmentInstallmentsPostBody = zod
     category_id: zod.union([zod.string(), zod.null()]).optional(),
     source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
     tags: zod.array(zod.string()).optional(),
-    origin: zod
-      .enum([
-        'manual',
-        'conversation',
-        'statement_conversion',
-        'onboarding',
-        'csv_import',
-        'legacy_import',
-      ])
-      .default(createInstallmentInstallmentsPostBodyOriginDefault),
-    conversion_context: zod
-      .union([
-        zod.object({
-          statement_amount: zod
-            .number()
-            .gt(
-              createInstallmentInstallmentsPostBodyConversionContextOneStatementAmountExclusiveMin
-            ),
-          statement_period_start: zod.union([zod.string().date(), zod.null()]).optional(),
-          statement_period_end: zod.union([zod.string().date(), zod.null()]).optional(),
-          statement_note: zod.union([zod.string(), zod.null()]).optional(),
-        }),
-        zod.null(),
-      ])
-      .optional(),
     auto_post: zod.boolean().default(createInstallmentInstallmentsPostBodyAutoPostDefault),
     exclude_from_budget: zod
       .boolean()
@@ -17501,14 +17718,15 @@ export const CreateInstallmentInstallmentsPostResponse = zod.object({
   final_payment_amount: zod.union([zod.number(), zod.null()]),
   paid_amount: zod.number(),
   remaining_amount: zod.number(),
+  installments_remaining: zod.union([zod.number(), zod.null()]).optional(),
+  remaining_principal: zod.union([zod.number(), zod.null()]).optional(),
+  remaining_fee: zod.union([zod.number(), zod.null()]).optional(),
   start_date: zod.string(),
   next_due_date: zod.union([zod.string(), zod.null()]).optional(),
   account_id: zod.string(),
   category_id: zod.union([zod.string(), zod.null()]).optional(),
   tags: zod.array(zod.string()).optional(),
   source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-  origin: zod.string(),
-  origin_metadata: zod.record(zod.string(), zod.unknown()).optional(),
   progress_basis: zod.enum(['posted_transactions', 'historical_reported']),
   contract_version: zod.number(),
   edit_revision: zod.number().default(createInstallmentInstallmentsPostResponseEditRevisionDefault),
@@ -17560,9 +17778,6 @@ export const previewInstallmentInstallmentsPreviewPostBodyCurrencyMax = 3
 export const previewInstallmentInstallmentsPreviewPostBodyInstallmentsPaidDefault = 0
 export const previewInstallmentInstallmentsPreviewPostBodyInstallmentsPaidMin = 0
 
-export const previewInstallmentInstallmentsPreviewPostBodyOriginDefault = `manual`
-export const previewInstallmentInstallmentsPreviewPostBodyConversionContextOneStatementAmountExclusiveMin = 0
-
 export const previewInstallmentInstallmentsPreviewPostBodyAutoPostDefault = false
 export const previewInstallmentInstallmentsPreviewPostBodyExcludeFromBudgetDefault = false
 export const previewInstallmentInstallmentsPreviewPostBodyExcludeFromEiDefault = false
@@ -17610,31 +17825,6 @@ export const PreviewInstallmentInstallmentsPreviewPostBody = zod
     category_id: zod.union([zod.string(), zod.null()]).optional(),
     source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
     tags: zod.array(zod.string()).optional(),
-    origin: zod
-      .enum([
-        'manual',
-        'conversation',
-        'statement_conversion',
-        'onboarding',
-        'csv_import',
-        'legacy_import',
-      ])
-      .default(previewInstallmentInstallmentsPreviewPostBodyOriginDefault),
-    conversion_context: zod
-      .union([
-        zod.object({
-          statement_amount: zod
-            .number()
-            .gt(
-              previewInstallmentInstallmentsPreviewPostBodyConversionContextOneStatementAmountExclusiveMin
-            ),
-          statement_period_start: zod.union([zod.string().date(), zod.null()]).optional(),
-          statement_period_end: zod.union([zod.string().date(), zod.null()]).optional(),
-          statement_note: zod.union([zod.string(), zod.null()]).optional(),
-        }),
-        zod.null(),
-      ])
-      .optional(),
     auto_post: zod.boolean().default(previewInstallmentInstallmentsPreviewPostBodyAutoPostDefault),
     exclude_from_budget: zod
       .boolean()
@@ -17669,8 +17859,6 @@ export const PreviewInstallmentInstallmentsPreviewPostResponse = zod.object({
     account_id: zod.string(),
     category_id: zod.union([zod.string(), zod.null()]).optional(),
     source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-    origin: zod.string(),
-    conversion_context: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]).optional(),
     auto_post: zod.boolean(),
     exclude_from_budget: zod.boolean(),
     exclude_from_ei: zod.boolean(),
@@ -17716,9 +17904,6 @@ export const previewInstallmentUpdateInstallmentsInstallmentIdPreviewPostBodyTer
 
 export const previewInstallmentUpdateInstallmentsInstallmentIdPreviewPostBodyTermsOneInstallmentsPaidDefault = 0
 export const previewInstallmentUpdateInstallmentsInstallmentIdPreviewPostBodyTermsOneInstallmentsPaidMin = 0
-
-export const previewInstallmentUpdateInstallmentsInstallmentIdPreviewPostBodyTermsOneOriginDefault = `manual`
-export const previewInstallmentUpdateInstallmentsInstallmentIdPreviewPostBodyTermsOneConversionContextOneStatementAmountExclusiveMin = 0
 
 export const previewInstallmentUpdateInstallmentsInstallmentIdPreviewPostBodyTermsOneAutoPostDefault = false
 export const previewInstallmentUpdateInstallmentsInstallmentIdPreviewPostBodyTermsOneExcludeFromBudgetDefault = false
@@ -17812,33 +17997,6 @@ export const PreviewInstallmentUpdateInstallmentsInstallmentIdPreviewPostBody = 
           category_id: zod.union([zod.string(), zod.null()]).optional(),
           source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
           tags: zod.array(zod.string()).optional(),
-          origin: zod
-            .enum([
-              'manual',
-              'conversation',
-              'statement_conversion',
-              'onboarding',
-              'csv_import',
-              'legacy_import',
-            ])
-            .default(
-              previewInstallmentUpdateInstallmentsInstallmentIdPreviewPostBodyTermsOneOriginDefault
-            ),
-          conversion_context: zod
-            .union([
-              zod.object({
-                statement_amount: zod
-                  .number()
-                  .gt(
-                    previewInstallmentUpdateInstallmentsInstallmentIdPreviewPostBodyTermsOneConversionContextOneStatementAmountExclusiveMin
-                  ),
-                statement_period_start: zod.union([zod.string().date(), zod.null()]).optional(),
-                statement_period_end: zod.union([zod.string().date(), zod.null()]).optional(),
-                statement_note: zod.union([zod.string(), zod.null()]).optional(),
-              }),
-              zod.null(),
-            ])
-            .optional(),
           auto_post: zod
             .boolean()
             .default(
@@ -17903,14 +18061,15 @@ export const PreviewInstallmentUpdateInstallmentsInstallmentIdPreviewPostRespons
   final_payment_amount: zod.union([zod.number(), zod.null()]),
   paid_amount: zod.number(),
   remaining_amount: zod.number(),
+  installments_remaining: zod.union([zod.number(), zod.null()]).optional(),
+  remaining_principal: zod.union([zod.number(), zod.null()]).optional(),
+  remaining_fee: zod.union([zod.number(), zod.null()]).optional(),
   start_date: zod.string(),
   next_due_date: zod.union([zod.string(), zod.null()]).optional(),
   account_id: zod.string(),
   category_id: zod.union([zod.string(), zod.null()]).optional(),
   tags: zod.array(zod.string()).optional(),
   source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-  origin: zod.string(),
-  origin_metadata: zod.record(zod.string(), zod.unknown()).optional(),
   progress_basis: zod.enum(['posted_transactions', 'historical_reported']),
   contract_version: zod.number(),
   edit_revision: zod
@@ -18000,14 +18159,15 @@ export const PayInstallmentInstallmentsInstallmentIdPayPostResponse = zod.object
         final_payment_amount: zod.union([zod.number(), zod.null()]),
         paid_amount: zod.number(),
         remaining_amount: zod.number(),
+        installments_remaining: zod.union([zod.number(), zod.null()]).optional(),
+        remaining_principal: zod.union([zod.number(), zod.null()]).optional(),
+        remaining_fee: zod.union([zod.number(), zod.null()]).optional(),
         start_date: zod.string(),
         next_due_date: zod.union([zod.string(), zod.null()]).optional(),
         account_id: zod.string(),
         category_id: zod.union([zod.string(), zod.null()]).optional(),
         tags: zod.array(zod.string()).optional(),
         source_transaction_id: zod.union([zod.string(), zod.null()]).optional(),
-        origin: zod.string(),
-        origin_metadata: zod.record(zod.string(), zod.unknown()).optional(),
         progress_basis: zod.enum(['posted_transactions', 'historical_reported']),
         contract_version: zod.number(),
         edit_revision: zod
@@ -18395,6 +18555,7 @@ export const QuantDeepscanQuantDeepscanPostResponse = zod
                   account_type: zod
                     .union([zod.enum(['asset', 'liability', 'credit_card']), zod.null()])
                     .optional(),
+                  account_currency: zod.union([zod.string(), zod.null()]).optional(),
                   liquidity_class: zod
                     .union([
                       zod.enum(['cash', 'marketable', 'restricted', 'illiquid', 'unclassified']),
@@ -23519,10 +23680,15 @@ export const UploadCsvImportsCsvPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const uploadCsvImportsCsvPostBodyInitializationOnlyDefault = false
 export const uploadCsvImportsCsvPostBodyAiEnabledDefault = false
 
 export const UploadCsvImportsCsvPostBody = zod.object({
   file: zod.instanceof(File).describe('Transaction CSV file'),
+  initialization_only: zod
+    .boolean()
+    .default(uploadCsvImportsCsvPostBodyInitializationOnlyDefault)
+    .describe('Extract onboarding entities without transaction posting analysis.'),
   ai_enabled: zod
     .boolean()
     .default(uploadCsvImportsCsvPostBodyAiEnabledDefault)

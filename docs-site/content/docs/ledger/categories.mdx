@@ -42,69 +42,25 @@ A root category remains selectable even when it has children. Select the parent 
 
 ## Create a group
 
-Select **New group** from the Categories toolbar.
-
-Enter a name, choose **Expense** or **Income**, optionally add a description and color, then save.
-
-Use groups for durable financial areas such as:
-
-- Housing;
-- Food;
-- Transport;
-- Work and taxes;
-- Income sources.
-
-A group and every label inside it must use the same income or expense type.
+Select **New category**, enter its name, choose Expense or Income and a color, and save. A group and its children share the same type. Add a description afterward in the row's notes field; it saves on blur.
 
 ## Create a label
 
-Select **New label**, then choose the group that should contain it.
+Select **New subcategory** and its parent. Enter a distinct name and color. Sibling names must be distinct; the same leaf name can exist under different parents. Add its description in the row's notes after creation.
 
-Enter:
-
-- a distinct label name;
-- an optional description;
-- a color.
-
-The group determines the full path and income or expense type. Vestry does not allow two labels with the same name under the same parent, but the same leaf name can appear under different groups.
-
-Descriptions are searchable in the Categories workspace. Use them to record the intended boundary of a label when the name alone could be ambiguous.
-
-For example, a description for **Business / Software** might clarify that it includes software purchased for paid work but excludes personal media subscriptions.
-
-Category descriptions currently guide human maintenance and search. Transaction suggestions rely on category identity, path, and ledger history rather than treating a description as an automatic classification rule.
+Descriptions help human maintenance and search, not automatic classification rules.
 
 ## Apply a category
 
-When adding or editing an expense or income transaction, open the category picker and select the appropriate label.
+Ordinary manual Expense/Income creation requires a category of the matching type and a ledger tag. Parent and child categories are both selectable there. Transfers do not use categories.
 
-The picker:
+Subscription creation allows **No category**. The installment form allows no category or an expense leaf and excludes parent categories. CSV review follows its own readiness checks. Do not generalize a requirement or a leaf-only rule from one form to all entry paths.
 
-- separates income and expense choices according to the transaction type;
-- shows groups and their child labels;
-- displays the full path when needed to distinguish similar names;
-- supports searching the available labels;
-- allows a transaction to remain uncategorized.
-
-Changing a transaction from Expense to Income clears an incompatible category. Transfers do not retain a category.
-
-For subscriptions and installments, select an expense category that describes the recurring obligation; an eligible parent category is valid too. These records require a valid expense category from the active ledger.
+Changing Expense to Income clears incompatible classification. Use complete paths for similarly named choices.
 
 ## Category suggestions
 
-When you enter a transaction description, Vestry can suggest a category from your existing ledger.
-
-The suggestion process uses recent similar transactions as evidence. It compares the normalized description, matched terms, amount proximity, recency, and relevant transaction context. If the recent sample is too small, Vestry can inspect a broader portion of transaction history.
-
-When historical evidence already points clearly to one category, Vestry uses that result directly. Otherwise, a model can rank the valid choices supplied by the ledger.
-
-The model cannot create an arbitrary category or invent an ID. A suggested category must:
-
-- exist in the active ledger;
-- match the transaction's income or expense type;
-- come from the canonical list provided for the request.
-
-Vestry only surfaces an actionable suggestion when there is enough support and the category field has not already been changed manually. Review the suggestion before saving; your selection remains authoritative.
+Quick suggestions use the configured TypeSafe/Jev task and allowed ledger identities. They are optional proposals for fields, not saved changes or duplicate detection. Candidates can be low confidence; check the purpose and full path yourself. See [Matching and Quick suggestions](/docs/ledger/transactions/matching-and-suggestions) for the single maintained description of this workflow.
 
 ## Categories in Vestry Intelligence
 
@@ -177,7 +133,9 @@ All selected categories must be compatible with the destination:
 
 Review the resulting paths after the operation.
 
-If a selected category already has financial history or active dependencies, Vestry can block a move that would change its classification structure.
+A legal move preserves category identity. Structural changes can clear affected category budget allocations from the current month forward while retaining historical templates and booking-time ancestry. Review affected budgets after a move or type change; renaming alone is not a new financial event.
+
+Selecting a parent row selects all its children, including filtered or collapsed ones. Select individual children for a partial action and check the selected count.
 
 ## Filter and analyze by category
 
@@ -209,34 +167,15 @@ They can be referenced by:
 
 Expense categories are budgetable by default. Income categories are not used as expense budget scopes.
 
-Subscriptions and installments require a valid expense category, including a parent when that is the intended assignment. Budget and analytical views can use a broader category scope when a parent-level rollup is appropriate.
+Subscription and installment classification is optional in their forms; the installment picker only offers expense leaves. Budget and analytical views can use a broader category scope when a parent-level rollup is appropriate.
 
 Changing a category can therefore affect how several parts of Vestry display and group existing records, even though it does not change their amounts.
 
 ## Delete categories
 
-Delete a category from its row menu, or select several categories and choose **Delete selected**.
+Use the row menu or **Delete selected**. Children not included in the removal and active subscription/installment dependencies can block it. Historical references cause archival rather than forced rewriting of old transactions; an unused category can be physically deleted.
 
-Deletion is permanent and Vestry does not currently provide category archive or merge actions.
-
-Vestry blocks deletion when a category is still required by:
-
-- child categories not included in the deletion;
-- transactions;
-- journal entries or postings;
-- budgets;
-- subscriptions;
-- installments.
-
-When deletion is blocked:
-
-1. read the dependency message;
-2. inspect the category's transactions and related financial records;
-3. reclassify records that should use another category;
-4. move or include remaining child labels;
-5. retry only when the category no longer carries required history.
-
-Bulk deletion is atomic. If any category in the selected set is invalid or still required, Vestry rejects the operation instead of partially deleting the selection.
+A success notification can provide **Undo** to restore the exact removal. Bulk removal is atomic: resolve invalid dependencies before retrying. Do not reclassify valid historical transactions simply to eliminate a category from the active tree.
 
 ## Categories and tags
 
@@ -270,7 +209,7 @@ A useful category tree is detailed enough to support decisions but stable enough
 
 Confirm that its type matches the transaction. Expense transactions cannot use income categories, and income transactions cannot use expense categories.
 
-If the category is a populated group, select one of its child labels. Transfers do not use categories.
+Ordinary transactions can select a populated parent. Installments offer leaves only. Transfers do not use categories.
 
 ### A category name is ambiguous
 
@@ -282,7 +221,7 @@ The destination may have the wrong type, the move may create a third level, the 
 
 ### A category cannot be deleted
 
-Inspect its child labels and dependent transactions, budgets, subscriptions, installments, journal entries, and postings. Reclassify editable records rather than attempting to bypass dependency protection.
+Inspect remaining children and active subscriptions/installments. Historical references can retain an archived identity; do not rewrite history solely to force physical deletion.
 
 ### A suggestion is not shown
 

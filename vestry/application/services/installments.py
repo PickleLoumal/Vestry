@@ -11,7 +11,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from enum import StrEnum
 from typing import Any
 
 from vestry.application.services.installment_policy import (
@@ -27,71 +26,6 @@ from vestry.application.services.installment_policy import (
 from vestry.ledger.currencies import normalize_currency_code, quantize_currency_amount
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 from vestry.market.tools import MarketDataProvider
-
-
-class InstallmentOrigin(StrEnum):
-    MANUAL = "manual"
-    CONVERSATION = "conversation"
-    STATEMENT_CONVERSION = "statement_conversion"
-    ONBOARDING = "onboarding"
-    CSV_IMPORT = "csv_import"
-    LEGACY_IMPORT = "legacy_import"
-
-
-@dataclass(frozen=True)
-class InstallmentConversionContext:
-    statement_amount: Decimal
-    statement_period_start: date | None = None
-    statement_period_end: date | None = None
-    statement_note: str | None = None
-
-    @classmethod
-    def from_mapping(
-        cls,
-        payload: dict[str, Any] | None,
-        *,
-        currency: str,
-    ) -> InstallmentConversionContext | None:
-        if not payload:
-            return None
-        raw_amount = payload.get("statement_amount")
-        if raw_amount is None:
-            raise ValueError("statement_amount is required for statement conversion")
-        period_start = _optional_date(payload.get("statement_period_start"))
-        period_end = _optional_date(payload.get("statement_period_end"))
-        if (
-            period_start is not None
-            and period_end is not None
-            and period_end < period_start
-        ):
-            raise ValueError(
-                "statement_period_end must be on or after statement_period_start"
-            )
-        amount = quantize_currency_amount(Decimal(str(raw_amount)), currency)
-        if amount <= 0:
-            raise ValueError("statement_amount must be positive")
-        return cls(
-            statement_amount=amount,
-            statement_period_start=period_start,
-            statement_period_end=period_end,
-            statement_note=_optional_text(payload.get("statement_note")),
-        )
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "statement_amount": float(self.statement_amount),
-            "statement_period_start": (
-                self.statement_period_start.isoformat()
-                if self.statement_period_start is not None
-                else None
-            ),
-            "statement_period_end": (
-                self.statement_period_end.isoformat()
-                if self.statement_period_end is not None
-                else None
-            ),
-            "statement_note": self.statement_note,
-        }
 
 
 @dataclass(frozen=True)
@@ -113,9 +47,6 @@ class InstallmentCommand:
     category_id: str | None
     source_transaction_id: str | None
     tags: tuple[str, ...]
-    origin: InstallmentOrigin
-    conversion_context: InstallmentConversionContext | None
-    origin_metadata: dict[str, Any]
     auto_post: bool
     exclude_from_budget: bool
     exclude_from_ei: bool
@@ -182,35 +113,6 @@ class InstallmentCommand:
                 "first_payment_date cannot be combined with pre-existing progress"
             )
 
-        conversion_context = InstallmentConversionContext.from_mapping(
-            payload.get("conversion_context"),
-            currency=currency,
-        )
-        raw_origin = payload.get("origin")
-        if raw_origin is None:
-            raw_origin = (
-                InstallmentOrigin.STATEMENT_CONVERSION.value
-                if conversion_context is not None
-                else InstallmentOrigin.MANUAL.value
-            )
-        origin = InstallmentOrigin(str(raw_origin))
-        if (
-            origin is InstallmentOrigin.STATEMENT_CONVERSION
-            and conversion_context is None
-        ):
-            raise ValueError(
-                "conversion_context is required for statement_conversion origin"
-            )
-        if conversion_context is not None:
-            if origin is not InstallmentOrigin.STATEMENT_CONVERSION:
-                raise ValueError(
-                    "conversion_context requires statement_conversion origin"
-                )
-            if conversion_context.statement_amount != contract.original_amount:
-                raise ValueError(
-                    "statement_amount must equal the normalized installment principal"
-                )
-
         account_id = str(payload.get("account_id") or "").strip()
         if not account_id:
             raise ValueError("account_id is required")
@@ -239,9 +141,6 @@ class InstallmentCommand:
                 for item in payload.get("tags") or []
                 if str(item).strip()
             ),
-            origin=origin,
-            conversion_context=conversion_context,
-            origin_metadata=dict(payload.get("origin_metadata") or {}),
             auto_post=bool(payload.get("auto_post", False)),
             exclude_from_budget=bool(payload.get("exclude_from_budget", False)),
             exclude_from_ei=bool(payload.get("exclude_from_ei", False)),
@@ -304,12 +203,6 @@ def build_installment_preview(command: InstallmentCommand) -> dict[str, Any]:
             "account_id": command.account_id,
             "category_id": command.category_id,
             "source_transaction_id": command.source_transaction_id,
-            "origin": command.origin.value,
-            "conversion_context": (
-                command.conversion_context.to_dict()
-                if command.conversion_context is not None
-                else None
-            ),
             "auto_post": command.auto_post,
             "exclude_from_budget": command.exclude_from_budget,
             "exclude_from_ei": command.exclude_from_ei,
@@ -378,15 +271,6 @@ class InstallmentLifecycle:
             exclude_from_ei=command.exclude_from_ei,
             notes=command.notes,
             idempotency_key=command.idempotency_key,
-            origin=command.origin.value,
-            origin_metadata={
-                **command.origin_metadata,
-                **(
-                    {"conversion_context": command.conversion_context.to_dict()}
-                    if command.conversion_context is not None
-                    else {}
-                ),
-            },
             progress_basis=(
                 "historical_reported"
                 if command.installments_paid > 0

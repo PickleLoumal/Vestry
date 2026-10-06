@@ -165,8 +165,6 @@ const financialProfileValues: CsvOnboardingValues = {
   averageMonthlyIncome: '48,600',
   averageMonthlyExpenses: '31,240',
   incomeStability: 'stable',
-  ageBand: '25–34',
-  employmentStatus: 'employed',
   categories: ['Housing', 'Food', 'Transport', 'Lifestyle', 'Employment income'],
 }
 
@@ -407,8 +405,6 @@ function InteractiveCsvJourneyStory() {
             accountEmail={signedInEmail}
             prefill={{
               preferredName: 'Jacky Lau',
-              ageBand: '25–34',
-              employmentStatus: 'employed',
             }}
             manualAccountPrefill={{
               name: 'HSBC One',

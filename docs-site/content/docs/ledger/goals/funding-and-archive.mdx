@@ -9,7 +9,7 @@ A Goal must have a funding plan and active funding-account binding before money 
 
 ## Add funds
 
-Open the Goal workspace and select **Add funds**.
+Open the Goal workspace and select **Deposit**.
 
 The shared transfer composer opens with the Goal funding account fixed as the destination. Choose a real source asset account and enter the amount to debit.
 
@@ -17,7 +17,7 @@ Before posting, confirm:
 
 - the source and Goal accounts are different;
 - both accounts and the Goal binding are still current;
-- the source can cover the amount and any FX fee;
+- the source can cover the entered debit;
 - the amount follows the source currency's precision;
 - cross-currency settlement fields are complete when the currencies differ.
 
@@ -27,14 +27,14 @@ Goal contributions are transfers, not income or expense. They do not create addi
 
 ## Release funds
 
-Open the Goal workspace and select **Release funds**.
+Open the Goal workspace and select **Withdraw**.
 
 The transfer composer fixes the Goal funding account as the source. Choose a real destination asset account and enter the amount to debit from the Goal.
 
 Vestry checks that:
 
 - the destination differs from the Goal funding account;
-- the Goal account can cover the release and any FX fee;
+- the Goal account can cover the entered debit;
 - the current Goal definition and funding binding still match the action being confirmed;
 - amount, currency precision, and settlement fields are valid.
 
@@ -44,17 +44,9 @@ For a virtual funding account, Vestry also reduces outstanding source attributio
 
 ## Confirm cross-currency movement
 
-When the debited and credited accounts use different currencies, keep these values distinct:
+The manual funding composer accepts the source debit and destination receipt. Confirm both actual amounts and their currencies. It does not expose separate FX-fee or executed-rate inputs even where deeper contracts can represent them.
 
-- source amount in the debited currency;
-- destination amount in the credited currency;
-- executed destination-per-source rate;
-- optional bank FX fee in the debited currency;
-- dated system reference quote.
-
-Vestry can calculate an estimated destination amount from the reference quote. Replace the destination amount or rate with the bank's actual settlement when it is known.
-
-Do not present an indicative quote as the bank actual. The confirmed settlement becomes part of the canonical transfer.
+A reference quote can help estimate the receipt, but does not establish bank settlement. Do not assume a separate fee was recorded because an API supports it; inspect the actual transfer and source statement.
 
 ## Understand funding sources
 
@@ -72,7 +64,7 @@ The outstanding-source total must reconcile with the virtual account balance bef
 
 ## Change or remove the funding binding
 
-Use **Change binding** or **Remove binding** from the funding panel when the Goal should keep its definition but use a different account—or temporarily have no bound account.
+Use **Change account** or **Unlink account** from the funding panel when the Goal should keep its definition but use a different account—or temporarily have no bound account.
 
 When changing an account, inspect **Existing Goal funds** and choose:
 

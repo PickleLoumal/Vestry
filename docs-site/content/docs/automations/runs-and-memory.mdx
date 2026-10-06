@@ -115,7 +115,7 @@ Inspect that Evidence before relying on a conclusion produced by an event-trigge
 
 Automation memory is a concise record that later Attempts can read. It is separate from general Memory, Dream, and Chat history.
 
-Before a successful Attempt completes, it must stage a short memory update describing what it did or learned. Vestry appends the entry only when the Attempt reaches successful completion.
+An Attempt can stage concise memory for completion. Publication and memory persistence have separate results: missing bullets or an append failure can leave Run/Attempt Succeeded with a failed memory status.
 
 This prevents an interrupted or approval-blocked Attempt from recording unfinished work as established history.
 
@@ -131,15 +131,9 @@ Memory should not become a transcript. The linked Chats retain full execution hi
 
 ## Memory and failure
 
-Memory participates in the completion contract:
+A successful published result does not certify its memory append succeeded. Inspect the saved memory outcome when continuity is important; this branch does not necessarily trigger an automatic Run retry.
 
-- a successful Attempt must provide a valid memory update;
-- completing without the required update causes a non-retryable protocol failure;
-- a memory persistence failure also fails the Attempt;
-- a failed Attempt can record its failure for a later retry;
-- an Attempt waiting for approval does not append memory.
-
-This protects later Runs from treating an incomplete Attempt as successful context.
+A failed Attempt can append clearly labelled failure context for later work. An approval interruption preserves the same Attempt without appending an unfinished success summary. This context belongs to the Automation, not general user Memory.
 
 ## Reset memory
 
@@ -181,3 +175,9 @@ Review the first few Runs after creation and after every material edit.
 Regenerating an Automation attempt requests a new server-owned Run and refreshes the session list. It does not fork that attempt into an ordinary Chat. The earlier attempt remains available for audit.
 
 While a run is active, its result surface can update in real time. Treat intermediate output as progress; the final published result and terminal state determine completion. A final verification failure can send an eligible run through its retry path rather than marking the preview successful.
+
+## Read all and waiting Runs
+
+**Read all** marks the currently displayed unread result snapshots. It does not open their Chats or pre-acknowledge new events arriving later. Check any partial error and retry as needed.
+
+A queued Run becomes openable when it has an Attempt with a session. Keep Vestry online and inspect dispatch before assuming the Chat was lost.

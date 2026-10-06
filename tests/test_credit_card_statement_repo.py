@@ -304,8 +304,10 @@ def test_statement_repo_serializes_open_row_with_persisted_id() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("as_of", [date(2026, 7, 7), date(2026, 10, 5)])
 async def test_manual_close_persists_reminder_suppression_without_settling_debt(
     monkeypatch,
+    as_of,
 ) -> None:
     row = _persisted_statement_row(
         date(2026, 8, 3),
@@ -321,13 +323,16 @@ async def test_manual_close_persists_reminder_suppression_without_settling_debt(
         account_id=str(row.account_id),
         statement_id=str(row.id),
         closed=True,
-        close_date=date(2026, 7, 7),
-        note="Close the cycle and stop reminders",
-        as_of=date(2026, 7, 7),
+        close_date=as_of,
+        note="Close statement",
+        as_of=as_of,
     )
 
     assert row.statement_balance == Decimal("282.00")
     assert row.paid_amount == Decimal("0.00")
+    assert row.closing_date == date(2026, 8, 3)
+    assert row.due_date == date(2026, 8, 18)
+    assert payload["cycle_state"] == "manually_closed"
     assert payload["obligation_state"] == "unpaid"
     assert payload["reminder_state"] == "suppressed"
     assert payload["recommendation_allowed"] is False

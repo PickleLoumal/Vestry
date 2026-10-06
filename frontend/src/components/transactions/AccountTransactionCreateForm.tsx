@@ -1,7 +1,7 @@
 import { toastIcons } from '@/components/ui/toast-icons'
 import { formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
-import { AccountIdentityMenuContent } from '@/components/accounts/AccountIdentityPicker'
 import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
+import { AccountIdentityMenuContent } from '@/components/accounts/AccountIdentityPicker'
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { AnimatedAmountInput } from '@/components/common/AnimatedAmountInput'
 import { AttributeChip } from '@/components/common/AttributeChip'
@@ -202,17 +202,6 @@ function resolveExistingBusinessTag(tags: string[] | undefined, options: string[
 function isPositiveAmount(value: string): boolean {
   const parsed = Number(value)
   return Number.isFinite(parsed) && parsed > 0
-}
-
-function useDebouncedValue<T>(value: T, delayMs: number): T {
-  const [debounced, setDebounced] = useState(value)
-
-  useEffect(() => {
-    const timeout = window.setTimeout(() => setDebounced(value), delayMs)
-    return () => window.clearTimeout(timeout)
-  }, [delayMs, value])
-
-  return debounced
 }
 
 function updateDecimalInput(value: string, update: (next: string) => void) {
@@ -496,7 +485,7 @@ export function TransactionActionPicker<T extends string>({
             aria-label={`${label}: ${selected.label}`}
             disabled={disabled}
             className={cn(
-              'h-[26px] gap-1.5 px-2.5 text-[12px] font-medium',
+              'transaction-action-button h-[26px] gap-1.5 rounded-full border-0 px-2.5 text-[12px] font-medium',
               open ? 'min-w-max max-w-none' : 'min-w-0 max-w-[min(10.5rem,100%)]',
               fullWidth && 'w-full'
             )}
@@ -1338,6 +1327,7 @@ export function AccountTransactionCreateForm({
   const [categoryTouched, setCategoryTouched] = useState(initialCategoryIsValid)
   const [tagTouched, setTagTouched] = useState(Boolean(initialFormTag))
   const [titleSuggestionDismissedKey, setTitleSuggestionDismissedKey] = useState('')
+  const [requestedSuggestionInputKey, setRequestedSuggestionInputKey] = useState('')
 
   const suggestionAmount = isPositiveAmount(amount) ? Number(amount) : null
   const trimmedDescription = description.trim()
@@ -1346,18 +1336,23 @@ export function AccountTransactionCreateForm({
     type !== 'transfer' && trimmedDescription.length > 0
       ? JSON.stringify([type, suggestionAmount, trimmedDescription])
       : ''
-  const debouncedSuggestionInputKey = useDebouncedValue(suggestionInputKey, 150)
   const suggestionsReady =
-    suggestionInputKey !== '' && suggestionInputKey === debouncedSuggestionInputKey
+    suggestionInputKey !== '' && suggestionInputKey === requestedSuggestionInputKey
 
   const accountsQuery = useAccountsForType(type)
   const suggestionsQuery = useBookkeepingSuggestions({
     query: trimmedDescription,
     amount: suggestionAmount,
     type,
-    enabled: suggestionsReady,
+    enabled: false,
   })
   const suggestionsMatching = suggestionsReady && suggestionsQuery.isFetching
+  const requestSuggestions = () => {
+    if (!suggestionInputKey || suggestionsQuery.isFetching) return
+    setRequestedSuggestionInputKey(suggestionInputKey)
+    setTitleSuggestionDismissedKey('')
+    void suggestionsQuery.refetch({ cancelRefetch: false })
+  }
   const accountsData = accountsQuery.data
   const accountsLoading = accountsQuery.isLoading
   const accountsError = accountsQuery.isError
@@ -1777,7 +1772,7 @@ export function AccountTransactionCreateForm({
           <Button
             size="xs"
             variant="outline"
-            className="ml-auto rounded-full"
+            className="ml-auto"
             onClick={() => {
               if (undoing) return
               undoing = true
@@ -2067,59 +2062,69 @@ export function AccountTransactionCreateForm({
           footer={
             <>
               <div className="mb-3 flex min-h-[26px] flex-wrap items-center gap-1.5 text-[12px]">
-                <span
-                  data-testid="vestry-intelligence-logo"
-                  data-matching={suggestionsMatching ? 'true' : 'false'}
-                  className="relative inline-flex size-4 shrink-0 items-center justify-center overflow-visible text-zinc-400"
-                  aria-hidden
+                <button
+                  type="button"
+                  onClick={requestSuggestions}
+                  disabled={
+                    !suggestionInputKey || suggestionsQuery.isFetching || transactionPending
+                  }
+                  aria-busy={suggestionsMatching}
+                  className="inline-flex items-center gap-1.5 rounded-md text-zinc-500 hover:text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  <HugeiconsIcon
-                    icon={BulbChargingIcon}
-                    size={16}
-                    strokeWidth={1.7}
-                    className="text-zinc-400"
-                  />
-                  {suggestionsMatching && !prefersReducedMotion ? (
-                    <motion.span
-                      data-testid="quick-suggestions-bulb-pulse"
-                      className="pointer-events-none absolute inset-0 inline-flex items-center justify-center"
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: [0, 1, 0] }}
-                      transition={{
-                        duration: 1.15,
-                        ease: 'easeInOut',
-                        repeat: Number.POSITIVE_INFINITY,
-                      }}
-                    >
-                      <HugeiconsIcon
-                        icon={BulbChargingIcon}
-                        size={16}
-                        strokeWidth={1.7}
-                        className="text-zinc-800 [&_path:first-child]:opacity-0"
-                      />
-                    </motion.span>
-                  ) : null}
-                </span>
-                {suggestionsMatching ? (
-                  <Shimmer
-                    as="span"
-                    duration={1.8}
-                    spread={1.6}
-                    textSwapOnChange={false}
-                    className="text-[13px] font-normal"
+                  <span
+                    data-testid="vestry-intelligence-logo"
+                    data-matching={suggestionsMatching ? 'true' : 'false'}
+                    className="relative inline-flex size-4 shrink-0 items-center justify-center overflow-visible text-zinc-400"
+                    aria-hidden
                   >
-                    Quick suggestions
-                  </Shimmer>
-                ) : (
-                  <span className="text-[13px] font-normal text-zinc-500">Quick suggestions</span>
-                )}
+                    <HugeiconsIcon
+                      icon={BulbChargingIcon}
+                      size={16}
+                      strokeWidth={1.7}
+                      className="text-zinc-400"
+                    />
+                    {suggestionsMatching && !prefersReducedMotion ? (
+                      <motion.span
+                        data-testid="quick-suggestions-bulb-pulse"
+                        className="pointer-events-none absolute inset-0 inline-flex items-center justify-center"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: [0, 1, 0] }}
+                        transition={{
+                          duration: 1.15,
+                          ease: 'easeInOut',
+                          repeat: Number.POSITIVE_INFINITY,
+                        }}
+                      >
+                        <HugeiconsIcon
+                          icon={BulbChargingIcon}
+                          size={16}
+                          strokeWidth={1.7}
+                          className="text-zinc-800 [&_path:first-child]:opacity-0"
+                        />
+                      </motion.span>
+                    ) : null}
+                  </span>
+                  {suggestionsMatching ? (
+                    <Shimmer
+                      as="span"
+                      duration={1.8}
+                      spread={1.6}
+                      textSwapOnChange={false}
+                      className="text-[13px] font-normal"
+                    >
+                      Quick suggestions
+                    </Shimmer>
+                  ) : (
+                    <span className="text-[13px] font-normal text-zinc-500">Quick suggestions</span>
+                  )}
+                </button>
                 {suggestionsReady && suggestionsQuery.isError ? (
                   <output className="inline-flex items-center gap-1 text-[12px] text-zinc-400">
                     Suggestions unavailable
                     <button
                       type="button"
                       className="rounded-full px-1.5 py-0.5 text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
-                      onClick={() => void suggestionsQuery.refetch()}
+                      onClick={requestSuggestions}
                     >
                       Retry
                     </button>

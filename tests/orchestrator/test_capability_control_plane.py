@@ -18,6 +18,7 @@ from vestry.orchestrator.tool_contract import (
 )
 from vestry.orchestrator.tool_invocation import (
     ToolInvocationResolutionError,
+    reconcile_discovery_grants,
 )
 from vestry.orchestrator.tool_invocation import (
     resolve_effective_tool_call as _resolve_effective_tool_call,
@@ -852,7 +853,7 @@ def test_model_loop_mints_discovery_grants_only_from_tool_search() -> None:
     )
     for invalid_grant in (
         {**raw_grant, "schema_digest": "sha256:forged"},
-        {**raw_grant, "catalog_revision": "sha256:forged"},
+        {**raw_grant, "tool_ref": direct.tool_ref},
         {**raw_grant, "source": "tool_output"},
     ):
         loop._record_discovery_grants(
@@ -896,7 +897,10 @@ def test_model_loop_mints_discovery_grants_only_from_tool_search() -> None:
     assert resolved.effective_tool_name == target.name
 
 
-def test_use_tool_requires_fresh_search_after_catalog_revision_changes() -> None:
+@pytest.mark.parametrize("restore_session", [False, True])
+def test_unchanged_tool_survives_unrelated_catalog_changes(
+    restore_session: bool,
+) -> None:
     target = ToolDef(
         name="market_fx_rates",
         input_schema={"type": "object", "properties": {}},
@@ -927,17 +931,25 @@ def test_use_tool_requires_fresh_search_after_catalog_revision_changes() -> None
         )
     )
 
-    with pytest.raises(ToolInvocationResolutionError) as raised:
-        resolve_effective_tool_call(
-            call_id="use-stale-catalog",
-            wire_tool_name="use_tool",
-            wire_arguments={"tool_ref": target.tool_ref, "arguments": {}},
-            registry=changed_registry,
-            runtime_state=state,
-            request_ctx=ToolPoolRequest(mode="chat"),
-        )
-
-    assert raised.value.code == "catalog_changed"
+    assert (
+        original_registry.discovery_catalog_revision
+        != changed_registry.discovery_catalog_revision
+    )
+    if restore_session:
+        state = ToolRuntimeState.from_dict(state.to_dict())
+        reconcile_discovery_grants(runtime_state=state, registry=changed_registry)
+    resolved = resolve_effective_tool_call(
+        call_id="use-unchanged-tool",
+        wire_tool_name="use_tool",
+        wire_arguments={"tool_ref": target.tool_ref, "arguments": {}},
+        registry=changed_registry,
+        runtime_state=state,
+        request_ctx=ToolPoolRequest(mode="chat"),
+    )
+    assert resolved.effective_tool_name == target.name
+    grant = state.capability_grant(target.tool_ref)
+    assert grant is not None
+    assert grant.catalog_revision == original_registry.discovery_catalog_revision
 
 
 @pytest.mark.parametrize("execution_count", [1, 2])

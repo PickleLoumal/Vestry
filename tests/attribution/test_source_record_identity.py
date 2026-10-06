@@ -33,6 +33,7 @@ def test_payment_detail_keeps_its_declared_occurrence_and_full_record_proof(nest
     fingerprint = scope_fingerprint(scope)
     occurrence = {
         "source_type": "installment",
+        "payment_effect": "debt_charge",
         "source_id": "plan-1",
         "occurrence_key": "installment:plan-1:2026-10-15",
         "name": "Installment",
@@ -48,6 +49,7 @@ def test_payment_detail_keeps_its_declared_occurrence_and_full_record_proof(nest
     }
     total = {
         "source_type": "installment",
+        "payment_effect": "debt_charge",
         "currency": "HKD",
         "amount": "100.00",
         "count": 1,
@@ -157,6 +159,7 @@ def test_anonymous_summary_has_a_source_record_without_inventing_an_entity_id():
         "currency": "CNY",
         "count": 3,
         "source_type": "installment",
+        "payment_effect": "debt_charge",
     }
     resolved = resolve_source_locator_context(
         {"source_currency_totals": [row]}, "source_currency_totals.0.amount"

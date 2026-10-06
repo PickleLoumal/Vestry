@@ -2,37 +2,30 @@ import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { InstallmentTimeline } from '@/components/installments/InstallmentTimeline'
 import { Pencil } from 'lucide-react'
 
-import { AccountCardPill } from '@/components/accounts/AccountCardPill'
-import { vestryAccountPillStyle } from '@/components/accounts/VestryAccountPill'
-import type { AccountOption } from '@/components/transactions/types'
+import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
+import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
+import { defaultColorForName } from '@/features/categories/categoryTree'
 import { Button } from '@/components/ui/Button'
+import { OVERVIEW_KPI_TYPOGRAPHY_CLASS_NAME } from '@/components/ui/OverviewKpiCard'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
-import { ChevronDown, Clock03Icon } from '@hugeicons/core-free-icons'
+import { Clock03Icon, HashtagIcon, RepeatIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { ProposalGroupView, ProposalItemView } from '../../proposals/types'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { type ProposalLedgerDraftCtx, renderInstallmentDraftControl } from '../shared/controls'
 import { buildDisplayRows, buildInstallmentDisplayRows } from '../shared/displayRows'
 import { initialDraftValueForField } from '../shared/drafts'
-import { formatCellValue, itemPrimarySummary } from '../shared/formatters'
+import {
+  formatCellValue,
+  formatRelativeDueDate,
+  humanizeKey,
+  itemPrimarySummary,
+} from '../shared/formatters'
 import type { DraftValue, ProposalFieldConfig, ProposalFieldRow } from '../shared/types'
 import { finalInstallmentDueDate } from './helpers'
-
-function installmentAccountById(
-  accountsData: ProposalLedgerDraftCtx['accountsData'],
-  accountId: unknown
-): AccountOption | null {
-  if (typeof accountId !== 'string' || accountId.trim() === '') return null
-  const id = accountId.trim()
-  return (
-    accountsData?.source_accounts.find((account) => account.id === id) ??
-    accountsData?.destination_accounts.find((account) => account.id === id) ??
-    null
-  )
-}
 
 function renderPromotedInstallmentAccountCard({
   item,
@@ -46,35 +39,34 @@ function renderPromotedInstallmentAccountCard({
   ledger: ProposalLedgerDraftCtx
 }) {
   const details = item.current_revision.details
-  const account = installmentAccountById(ledger.accountsData, payload.account_id)
+  const accountId = typeof payload.account_id === 'string' ? payload.account_id.trim() : ''
+  const account =
+    ledger.accountsData?.source_accounts.find((option) => option.id === accountId) ??
+    ledger.accountsData?.destination_accounts.find((option) => option.id === accountId)
+  const accountRowValue = rows.find((row) => row.key === 'account_id')?.value
   const accountName =
-    (typeof details.account_display === 'string' && details.account_display.trim()) ||
-    account?.name ||
-    (rows.find((r) => r.key === 'account_id')?.value as string | undefined) ||
-    'Card'
+    (typeof accountRowValue === 'string' && accountRowValue.trim()) || account?.name || 'Card'
   const accountNetwork =
     account?.card_network ?? payload.account_card_network ?? details.account_card_network
-  const cardLast4 = account?.card_last4 ?? payload.card_last4 ?? details.card_last4
 
   return (
-    <AccountCardPill
-      value={accountName}
-      accountName={accountName}
-      cardLast4={typeof cardLast4 === 'string' ? cardLast4 : null}
-      network={typeof accountNetwork === 'string' ? accountNetwork : null}
-      variant="account"
-      size="sm"
-      style={vestryAccountPillStyle('sm', { selection: true })}
-      trailing={
-        <HugeiconsIcon
-          icon={ChevronDown}
-          size={10}
-          strokeWidth={1.8}
-          className="text-zinc-400"
-          aria-hidden
-        />
-      }
-    />
+    <div
+      role="group"
+      aria-label={`Account: ${accountName}`}
+      className="flex w-full min-w-0 items-center gap-2 pt-2"
+    >
+      <AccountCardThumbnail
+        account={{
+          id: accountId,
+          name: accountName,
+          card_network: typeof accountNetwork === 'string' ? accountNetwork : null,
+        }}
+        width={30}
+      />
+      <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-zinc-900">
+        {accountName}
+      </span>
+    </div>
   )
 }
 
@@ -96,54 +88,68 @@ function InstallmentCurrencyAmount({
   )
 }
 
-function installmentReadRowsWithFrequency(
-  rows: ProposalFieldRow[],
-  frequency: string
-): ProposalFieldRow[] {
-  if (rows.some((row) => row.key === 'frequency')) return rows
-  const frequencyRow: ProposalFieldRow = {
-    key: 'frequency',
-    label: 'Frequency',
-    kind: 'select',
-    value: frequency,
-  }
-  const installmentsIndex = rows.findIndex((row) => row.key === 'installments_total')
-  if (installmentsIndex < 0) return [...rows, frequencyRow]
-  return [...rows.slice(0, installmentsIndex), frequencyRow, ...rows.slice(installmentsIndex)]
-}
-
 function renderInstallmentMetaValue({
   row,
-  item,
   payload,
   currency,
   ledger,
 }: {
   row: ProposalFieldRow
-  item: ProposalItemView
   payload: Record<string, unknown>
   currency: string
   ledger: ProposalLedgerDraftCtx
 }) {
-  if (row.key === 'account_id') {
-    const details = item.current_revision.details
-    const account = installmentAccountById(ledger.accountsData, payload.account_id)
-    const accountName = account?.name ?? (typeof row.value === 'string' ? row.value : '')
-    const accountNetwork =
-      account?.card_network ?? payload.account_card_network ?? details.account_card_network
-    const cardLast4 = account?.card_last4 ?? payload.card_last4 ?? details.card_last4
+  if (row.key === 'next_due_date') {
     return (
-      <AccountCardPill
-        value={accountName}
-        accountName={accountName}
-        cardLast4={typeof cardLast4 === 'string' ? cardLast4 : null}
-        network={typeof accountNetwork === 'string' ? accountNetwork : null}
-        variant="account"
-        size="sm"
-      />
+      <time dateTime={row.value} title={row.value}>
+        {formatRelativeDueDate(row.value)}
+      </time>
     )
   }
-
+  if (row.key === 'frequency') {
+    return (
+      <span className="inline-flex items-center gap-2">
+        <span>{humanizeKey(row.value)}</span>
+        {typeof payload.installments_total === 'number' ? (
+          <Badge
+            variant="muted"
+            size="sm"
+            className="inline-flex items-center gap-1 rounded-full tabular-nums"
+            aria-label={`${payload.installments_total} installments`}
+          >
+            <HugeiconsIcon icon={RepeatIcon} size={12} strokeWidth={1.8} aria-hidden />
+            {payload.installments_total}
+          </Badge>
+        ) : null}
+      </span>
+    )
+  }
+  if (row.key === 'category_id') {
+    const categoryId = typeof payload.category_id === 'string' ? payload.category_id.trim() : ''
+    const category = ledger.categoryOptions.find((option) => option.id === categoryId)
+    return (
+      <span className="inline-flex items-center gap-2">
+        <CategoryTreeMarker
+          color={category?.color || defaultColorForName(category?.name || row.value)}
+        />
+        <span>{row.value}</span>
+      </span>
+    )
+  }
+  if (row.key === 'tags') {
+    return (
+      <span className="inline-flex items-center gap-1.5">
+        <HugeiconsIcon
+          icon={HashtagIcon}
+          size={14}
+          strokeWidth={1.7}
+          className="shrink-0 text-zinc-400"
+          aria-hidden
+        />
+        <span>{row.value}</span>
+      </span>
+    )
+  }
   const amountValue = payload[row.key]
   if (
     (row.key === 'fee_total' || row.key === 'fee_per_period') &&
@@ -185,7 +191,6 @@ export const renderInstallmentCard = (
     typeof payload.installment_amount === 'number' ? payload.installment_amount : null
   const feePerPeriod = typeof payload.fee_per_period === 'number' ? payload.fee_per_period : null
   const startDate = typeof payload.start_date === 'string' ? payload.start_date : null
-  const conversionContext = payload.conversion_context as Record<string, unknown> | undefined
   const lastPeriodDue = finalInstallmentDueDate(startDate, frequency, installmentsTotal)
 
   const policyFields = [
@@ -207,7 +212,6 @@ export const renderInstallmentCard = (
   const promotedAccountCard = !isEditing
     ? renderPromotedInstallmentAccountCard({ item, payload, rows, ledger })
     : null
-  const readRows = isEditing ? rows : installmentReadRowsWithFrequency(rows, frequency)
 
   return (
     <div className="flex flex-col gap-6 pt-2">
@@ -255,7 +259,12 @@ export const renderInstallmentCard = (
         {!isEditing ? (
           <div className="flex flex-col gap-1">
             <span className="text-[13px] font-medium text-zinc-500">Amount</span>
-            <span className="inline-flex items-baseline gap-1.5 text-[30px] font-medium leading-none tracking-tight tabular-nums text-zinc-900">
+            <span
+              className={cn(
+                'vestry-type-money inline-flex items-baseline gap-1.5 text-zinc-900',
+                OVERVIEW_KPI_TYPOGRAPHY_CLASS_NAME
+              )}
+            >
               {totalAmount !== null ? (
                 <MoneyParts
                   amount={totalAmount}
@@ -296,7 +305,7 @@ export const renderInstallmentCard = (
           className="flex flex-col divide-y divide-zinc-100"
           data-landing-divider-group="installment-meta"
         >
-          {readRows
+          {rows
             .filter(
               (r) =>
                 ![
@@ -304,6 +313,7 @@ export const renderInstallmentCard = (
                   'total_amount',
                   'currency',
                   'installment_amount',
+                  'installments_total',
                   'start_date',
                   'account_id',
                 ].includes(r.key) && !policyKeys.includes(r.key)
@@ -313,7 +323,6 @@ export const renderInstallmentCard = (
               if (displayValue === '—' || !displayValue) return null
               const displayNode = renderInstallmentMetaValue({
                 row,
-                item,
                 payload,
                 currency,
                 ledger,
@@ -324,9 +333,7 @@ export const renderInstallmentCard = (
                   key={row.key}
                   className="flex flex-row items-baseline gap-4 py-3"
                   data-landing-before-first-divider={row.key === 'frequency' ? 'true' : undefined}
-                  data-landing-first-divider-row={
-                    row.key === 'installments_total' ? 'true' : undefined
-                  }
+                  data-landing-first-divider-row={row.key === 'next_due_date' ? 'true' : undefined}
                 >
                   <span className="w-40 shrink-0 text-[13px] font-normal text-zinc-500 sm:w-44">
                     {row.label}
@@ -576,28 +583,6 @@ export const renderInstallmentCard = (
               </Button>
             </div>
           </div>
-        </div>
-      )}
-
-      {/* Conversion Context */}
-      {!isEditing && conversionContext && (
-        <div className="border-t border-zinc-100 pt-5 mt-2">
-          <p className="text-xs text-zinc-500 flex items-center gap-2">
-            <span className="size-1.5 rounded-full bg-zinc-300" />
-            Converted from statement
-            {typeof conversionContext.statement_note === 'string' ? (
-              <span className="text-zinc-700 font-medium">{conversionContext.statement_note}</span>
-            ) : (
-              ''
-            )}
-            {typeof conversionContext.statement_amount === 'number' ? (
-              <span className="tabular-nums bg-zinc-100 px-1.5 py-0.5 rounded text-zinc-600">
-                {formatCellValue('amount', conversionContext.statement_amount)}
-              </span>
-            ) : (
-              ''
-            )}
-          </p>
         </div>
       )}
     </div>

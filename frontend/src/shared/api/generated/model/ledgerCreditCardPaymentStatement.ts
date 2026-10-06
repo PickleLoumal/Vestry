@@ -20,6 +20,7 @@ export interface LedgerCreditCardPaymentStatement {
   minimum_payment_due: string
   /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
   effective_paid_amount: string
+  is_confirmed: boolean
   cycle_state: LedgerCreditCardPaymentStatementCycleState
   obligation_state: LedgerCreditCardPaymentStatementObligationState
   payment_attribution_basis: 'posting_date'

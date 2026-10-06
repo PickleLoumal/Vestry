@@ -83,17 +83,14 @@ class LedgerOnboardingApplier:
                 text(
                     """
                     INSERT INTO user_financial_profiles (
-                        owner_user_id, preferred_name, age_band,
-                        employment_status, risk_posture, primary_financial_goal,
+                        owner_user_id, preferred_name,
+                        risk_posture, primary_financial_goal,
                         onboarding_idempotency_key
                     ) VALUES (
-                        :owner, :preferred_name, :age_band,
-                        :employment_status, NULL, NULL, :key
+                        :owner, :preferred_name, NULL, NULL, :key
                     )
                     ON CONFLICT (owner_user_id) DO UPDATE SET
                         preferred_name = EXCLUDED.preferred_name,
-                        age_band = EXCLUDED.age_band,
-                        employment_status = EXCLUDED.employment_status,
                         onboarding_idempotency_key =
                             EXCLUDED.onboarding_idempotency_key,
                         updated_at = NOW()
@@ -102,8 +99,6 @@ class LedgerOnboardingApplier:
                 {
                     "owner": owner_user_id,
                     "preferred_name": draft.preferred_name,
-                    "age_band": draft.age_band,
-                    "employment_status": draft.employment_status,
                     "key": f"{idempotency_key}:profile",
                 },
             )

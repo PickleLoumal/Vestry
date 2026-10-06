@@ -34,7 +34,6 @@ def _user_contract_payload(**overrides):
         "start_date": "2026-06-18",
         "account_id": "account-1",
         "category_id": "category-1",
-        "origin": "conversation",
         "idempotency_key": "proposal:installment:user-contract",
     }
     payload.update(overrides)
@@ -42,10 +41,24 @@ def _user_contract_payload(**overrides):
 
 
 @pytest.mark.asyncio
-async def test_lifecycle_preserves_user_principal_total_through_preview_and_create() -> (  # noqa: E501
-    None
-):
-    command = InstallmentCommand.from_mapping(_user_contract_payload())
+@pytest.mark.parametrize(
+    "retired_metadata",
+    [
+        {},
+        {
+            "origin": "conversation",
+            "origin_metadata": {"obsolete": "source"},
+            "conversion_context": {"statement_amount": 2963.8},
+        },
+    ],
+    ids=["current-input", "historical-proposal"],
+)
+async def test_lifecycle_preserves_user_principal_total_through_preview_and_create(
+    retired_metadata,
+) -> None:
+    command = InstallmentCommand.from_mapping(
+        _user_contract_payload(**retired_metadata)
+    )
     preview = build_installment_preview(command)
     repository = _CapturingInstallmentRepository()
 
@@ -65,29 +78,30 @@ async def test_lifecycle_preserves_user_principal_total_through_preview_and_crea
     assert result == {"id": "installment-1"}
     assert repository.create_kwargs is not None
     assert repository.create_kwargs["contract"] == command.contract
-    assert repository.create_kwargs["origin"] == "conversation"
+    assert "origin" not in repository.create_kwargs
+    assert "origin_metadata" not in repository.create_kwargs
+    assert "origin" not in preview["summary"]
     assert repository.create_kwargs["input_amount"] == Decimal("2963.80")
 
 
-def test_statement_conversion_uses_same_create_contract_with_strict_principal() -> None:
+def test_existing_bill_uses_accounting_flags_without_source_metadata() -> None:
     command = InstallmentCommand.from_mapping(
-        _user_contract_payload(
-            origin="statement_conversion",
-            conversion_context={"statement_amount": "2963.80"},
-        )
+        _user_contract_payload(exclude_from_budget=True, exclude_from_ei=True)
     )
+    preview = build_installment_preview(command)
+    assert preview["summary"]["principal_total"] == 2963.8
+    assert preview["summary"]["exclude_from_budget"] is True
+    assert preview["summary"]["exclude_from_ei"] is True
+    assert "conversion_context" not in preview["summary"]
+    assert not hasattr(command, "conversion_context")
 
-    assert command.origin.value == "statement_conversion"
-    assert command.conversion_context is not None
-    assert command.conversion_context.statement_amount == Decimal("2963.80")
 
-    with pytest.raises(
-        ValueError,
-        match="statement_amount must equal the normalized installment principal",
-    ):
-        InstallmentCommand.from_mapping(
-            _user_contract_payload(
-                origin="statement_conversion",
-                conversion_context={"statement_amount": "2914.00"},
-            )
-        )
+def test_rest_rejects_retired_source_metadata() -> None:
+    from pydantic import ValidationError
+
+    from vestry.presentation.schemas.installments import InstallmentPreviewRequest
+
+    payload = _user_contract_payload(conversion_context={"statement_amount": 2963.8})
+    payload.pop("idempotency_key")
+    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+        InstallmentPreviewRequest.model_validate(payload)

@@ -1,5 +1,4 @@
 import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as net from 'node:net'
 import * as path from 'node:path'
@@ -119,24 +118,12 @@ export function desktopRuntimeEnvironment(
   }
 }
 
-const OPENAPI_METHODS = new Set([
-  'get',
-  'put',
-  'post',
-  'delete',
-  'options',
-  'head',
-  'patch',
-  'trace',
-])
-
 interface SidecarHealthProbe {
   reachable: boolean
   isVestry: boolean
   ready: boolean
   protocol: number | null
   buildId: string | null
-  apiRouteHash: string | null
 }
 
 export type SidecarState = 'stopped' | 'starting' | 'ready' | 'failed'
@@ -230,37 +217,14 @@ export class SidecarManager {
   async ensureReady(secretsEnv: Record<string, string | undefined>): Promise<void> {
     const apiPort = this.preferredApiPort()
     const healthUrl = `http://127.0.0.1:${apiPort}/ready`
-    let probe = await probeSidecar(healthUrl)
+    const probe = await probeSidecar(healthUrl)
     const expectedBuildId = secretsEnv.VESTRY_DESKTOP_BUILD_ID ?? null
-    const expectedApiRouteHash = this.expectedApiRouteHash()
     if (
       this.allowAttachToExisting &&
-      isCompatibleSidecar(probe, expectedBuildId, expectedApiRouteHash)
+      isCompatibleSidecar(probe, expectedBuildId)
     ) {
       this.attach(apiPort)
       return
-    }
-    if (
-      this.allowAttachToExisting &&
-      probe.isVestry &&
-      probe.protocol === DESKTOP_SIDECAR_PROTOCOL &&
-      (!expectedBuildId || probe.buildId === expectedBuildId) &&
-      expectedApiRouteHash &&
-      probe.apiRouteHash !== expectedApiRouteHash
-    ) {
-      // Uvicorn's dev reloader normally closes this gap itself. Give its new
-      // worker time to publish the updated route fingerprint before replacing
-      // the long-lived supervisor.
-      probe = await waitForCompatibleSidecar(
-        healthUrl,
-        expectedBuildId,
-        expectedApiRouteHash,
-        5_000
-      )
-      if (isCompatibleSidecar(probe, expectedBuildId, expectedApiRouteHash)) {
-        this.attach(apiPort)
-        return
-      }
     }
     const preferredPortOccupied = await isPortListening(apiPort)
     const managedSidecarPids = await findManagedSidecarPids(
@@ -288,7 +252,6 @@ export class SidecarManager {
         `--- sidecar replace ${new Date().toISOString()} port=${apiPort}` +
           ` protocol=${probe.protocol ?? 'missing'}` +
           ` build=${probe.buildId ?? 'missing'}` +
-          ` routes=${probe.apiRouteHash ?? 'missing'}` +
           ` identity=${
             managedSidecarProcessPresent || managedSidecarListener
               ? 'managed-process'
@@ -311,7 +274,7 @@ export class SidecarManager {
   async tryAttach(apiPort: number): Promise<boolean> {
     if (this.child || this.status.state === 'ready') return this.status.state === 'ready'
     const probe = await probeSidecar(`http://127.0.0.1:${apiPort}/ready`)
-    if (!isCompatibleSidecar(probe, null, this.expectedApiRouteHash())) return false
+    if (!isCompatibleSidecar(probe, null)) return false
     this.attach(apiPort)
     return true
   }
@@ -330,23 +293,6 @@ export class SidecarManager {
       `--- sidecar attach ${new Date().toISOString()} port=${apiPort} ---\n`
     )
     this.flushReady()
-  }
-
-  private expectedApiRouteHash(): string | null {
-    const contractFile = path.join(
-      this.paths.backendRoot,
-      'frontend',
-      'src',
-      'shared',
-      'api',
-      'openapi.json'
-    )
-    try {
-      return apiRouteHash(JSON.parse(fs.readFileSync(contractFile, 'utf8')))
-    } catch {
-      // Packaged builds do not ship the development OpenAPI artifact.
-      return null
-    }
   }
 
   start(secretsEnv: Record<string, string | undefined>): void {
@@ -886,7 +832,6 @@ async function probeSidecar(healthUrl: string): Promise<SidecarHealthProbe> {
           ? body.desktop_sidecar_protocol
           : null,
       buildId: typeof body.desktop_build_id === 'string' ? body.desktop_build_id : null,
-      apiRouteHash: typeof body.api_route_hash === 'string' ? body.api_route_hash : null,
     }
   } catch {
     return {
@@ -895,66 +840,21 @@ async function probeSidecar(healthUrl: string): Promise<SidecarHealthProbe> {
       ready: false,
       protocol: null,
       buildId: null,
-      apiRouteHash: null,
     }
   }
 }
 
 function isCompatibleSidecar(
   probe: SidecarHealthProbe,
-  expectedBuildId: string | null,
-  expectedApiRouteHash: string | null
+  expectedBuildId: string | null
 ): boolean {
   return (
     probe.reachable &&
     probe.isVestry &&
     probe.ready &&
     probe.protocol === DESKTOP_SIDECAR_PROTOCOL &&
-    (!expectedBuildId || probe.buildId === expectedBuildId) &&
-    (!expectedApiRouteHash || probe.apiRouteHash === expectedApiRouteHash)
+    (!expectedBuildId || probe.buildId === expectedBuildId)
   )
-}
-
-async function waitForCompatibleSidecar(
-  healthUrl: string,
-  expectedBuildId: string | null,
-  expectedApiRouteHash: string | null,
-  timeoutMs: number
-): Promise<SidecarHealthProbe> {
-  const deadline = Date.now() + timeoutMs
-  let probe = await probeSidecar(healthUrl)
-  while (
-    Date.now() < deadline &&
-    !isCompatibleSidecar(probe, expectedBuildId, expectedApiRouteHash)
-  ) {
-    await new Promise((resolve) => setTimeout(resolve, 150))
-    probe = await probeSidecar(healthUrl)
-  }
-  return probe
-}
-
-function apiRouteHash(schema: unknown): string | null {
-  if (!schema || typeof schema !== 'object') return null
-  const paths = (schema as { paths?: unknown }).paths
-  if (!paths || typeof paths !== 'object') return null
-  const routes: string[] = []
-  for (const [apiPath, rawPathItem] of Object.entries(paths)) {
-    if (!rawPathItem || typeof rawPathItem !== 'object') continue
-    for (const [method, rawOperation] of Object.entries(rawPathItem)) {
-      if (!OPENAPI_METHODS.has(method) || !rawOperation || typeof rawOperation !== 'object') {
-        continue
-      }
-      const operationId = (rawOperation as { operationId?: unknown }).operationId
-      routes.push(
-        JSON.stringify([
-          method.toUpperCase(),
-          apiPath,
-          typeof operationId === 'string' ? operationId : '',
-        ])
-      )
-    }
-  }
-  return createHash('sha256').update(routes.sort().join('\n')).digest('hex')
 }
 
 async function killListenersOnPort(port: number): Promise<void> {

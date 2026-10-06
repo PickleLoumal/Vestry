@@ -1,27 +1,41 @@
-import { InformationCircleIcon, PencilEdit02Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
 import {
-  AnimatePresence,
-  motion,
-  useAnimationControls,
-  useReducedMotion,
-} from 'framer-motion'
-import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
+  Delete02Icon,
+  InformationCircleIcon,
+  PencilEdit02Icon,
+  Upload01Icon,
+} from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import NumberFlow from '@number-flow/react'
+import { AnimatePresence, motion, useAnimationControls, useReducedMotion } from 'framer-motion'
+import {
+  type FormEvent,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react'
 
-import { VestryLogo } from '@/components/brand/VestryLogo'
+import deepseekLogoUrl from '@/assets/icons/deepseek-color.svg'
+import typesafeLogoUrl from '@/assets/icons/typesafe-color.svg'
+import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
 import { AccountLabelWithLast4 } from '@/components/accounts/AccountLabelWithLast4'
-import { DesktopApiKeysCard } from '@/components/desktop/DesktopApiKeysCard'
+import { VestryLogo } from '@/components/brand/VestryLogo'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { ArrowLeft01Icon } from '@/components/common/sharpArrowIcons'
+import { DesktopApiKeysCard } from '@/components/desktop/DesktopApiKeysCard'
+import { SubscriptionBrandMark } from '@/components/subscriptions/SubscriptionBrandMark'
 import { Button } from '@/components/ui/Button'
-import { VestrySelection } from '@/components/ui/vestry-selection-menu'
-import { AppearanceLinearSlider } from '@/components/ui/wealthsimple/AppearanceSliderParts.jsx'
-import { cn } from '@/lib/utils'
 import { UserApiError } from '@/lib/userClient'
+import { cn } from '@/lib/utils'
 import {
+  type CreateAccountMorphingDraft,
   CreateAccountMorphingFormSurface,
   type CreateAccountMorphingSubmitData,
+  createAccountFromDraft,
+  validateCreateAccountDraft,
 } from '@/pages/AccountsPage/CreateAccountMorphingForm'
 import currencyCodes from '@/shared/currency-codes.json'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
@@ -39,9 +53,6 @@ import type {
 import { NEW_USER_CHECKLIST_L2_BLUE_BACKGROUND } from '../guidance/checklistVisuals'
 import { OnboardingAccountMenu } from './OnboardingAccountMenu'
 import { OnboardingCompletionInsights } from './OnboardingCompletionInsights'
-import sourceBlankIllustration from './assets/source-blank.png'
-import sourceImportIllustration from './assets/source-import.png'
-import './onboarding-age-range.css'
 import './onboarding-typography.css'
 
 export type CsvOnboardingSource = 'csv' | 'manual'
@@ -49,7 +60,6 @@ export type CsvOnboardingSource = 'csv' | 'manual'
 export type CsvOnboardingStep =
   | 'profile-setup'
   | 'api-keys'
-  | 'source'
   | 'upload'
   | 'accounts'
   | 'manual-account'
@@ -61,8 +71,6 @@ export type CsvOnboardingStep =
 
 export type CsvOnboardingPrefill = {
   preferredName?: string
-  ageBand?: string
-  employmentStatus?: string
   fileName?: string
   dateRange?: string
   reportingCurrency?: string
@@ -77,6 +85,13 @@ export type CsvOnboardingPrefill = {
   categories?: string[]
   categoryTree?: CsvImportCategoryTreeNode[]
   accounts?: CreateAccountMorphingSubmitData[]
+  accountDrafts?: CsvOnboardingAccountDraft[]
+}
+
+export type CsvOnboardingAccountDraft = {
+  id: string
+  accountIndex?: number
+  form: CreateAccountMorphingDraft
 }
 
 export type CsvOnboardingAccountSummary = {
@@ -86,6 +101,9 @@ export type CsvOnboardingAccountSummary = {
   balance?: number
   creditLimit?: number
   cardLast4?: string | null
+  cardNetwork?: CreateAccountMorphingSubmitData['cardNetwork']
+  cardArtId?: CreateAccountMorphingSubmitData['cardArtId']
+  cardColor?: CreateAccountMorphingSubmitData['cardColor']
 }
 
 export type CsvOnboardingValues = {
@@ -93,12 +111,11 @@ export type CsvOnboardingValues = {
   preferredName: string
   profilePhoto: File | null
   accounts: CreateAccountMorphingSubmitData[]
+  accountDrafts?: CsvOnboardingAccountDraft[]
   reportingCurrency: string
   averageMonthlyIncome: string
   averageMonthlyExpenses: string
   incomeStability: string
-  ageBand: string
-  employmentStatus: string
   categories: string[]
   categoryTree: CsvImportCategoryTreeNode[]
 }
@@ -136,9 +153,21 @@ export type CsvOnboardingCategoryConfirmation = {
 
 const CURRENCY_CODES = currencyCodes as string[]
 
+const STEP_NAMES: Record<CsvOnboardingStep, string> = {
+  'profile-setup': 'Profile',
+  'api-keys': 'AI providers',
+  upload: 'Upload file',
+  accounts: 'Confirm accounts',
+  'manual-account': 'Add accounts',
+  categories: 'Categories',
+  'financial-picture': 'Cash flow',
+  profile: 'Profile',
+  review: 'Review',
+  complete: 'Complete',
+}
+
 const BASE_STEPS: CsvOnboardingStep[] = [
   'api-keys',
-  'source',
   'manual-account',
   'categories',
   'financial-picture',
@@ -148,7 +177,6 @@ const BASE_STEPS: CsvOnboardingStep[] = [
 
 const CSV_STEPS: CsvOnboardingStep[] = [
   'api-keys',
-  'source',
   'upload',
   'accounts',
   'categories',
@@ -220,8 +248,6 @@ const ONBOARDING_CATEGORY_TEMPLATES: CsvImportCategoryStrategy[] = [
   },
 ]
 
-const AGE_RANGE_OPTIONS = ['18–24', '25–34', '35–44', '45–54', '55–64', '65+'] as const
-
 const ACCOUNT_ORDINALS = [
   'first',
   'second',
@@ -250,20 +276,18 @@ function accountOrdinal(accountIndex: number) {
 
 function initialValues(
   source: CsvOnboardingSource | undefined,
-  prefill: CsvOnboardingPrefill | undefined,
-  includeProfileSetup: boolean
+  prefill: CsvOnboardingPrefill | undefined
 ): CsvOnboardingValues {
   return {
     source: source ?? 'manual',
     preferredName: prefill?.preferredName ?? '',
     profilePhoto: null,
     accounts: prefill?.accounts ?? [],
+    accountDrafts: prefill?.accountDrafts ?? [],
     reportingCurrency: prefill?.reportingCurrency ?? '',
     averageMonthlyIncome: prefill?.averageMonthlyIncome ?? '',
     averageMonthlyExpenses: prefill?.averageMonthlyExpenses ?? '',
     incomeStability: prefill?.incomeStability ?? '',
-    ageBand: prefill?.ageBand ?? (includeProfileSetup ? '25–34' : ''),
-    employmentStatus: prefill?.employmentStatus ?? '',
     categories: prefill?.categories ?? [],
     categoryTree: prefill?.categoryTree ?? [],
   }
@@ -329,65 +353,6 @@ function categoryNames(nodes: CsvImportCategoryTreeNode[]): string[] {
   return nodes.flatMap((node) => [node.name, ...categoryNames(node.children ?? [])])
 }
 
-function SelectField({
-  id,
-  label,
-  value,
-  placeholder,
-  options,
-  onChange,
-}: {
-  id: string
-  label: string
-  value: string
-  placeholder: string
-  options: readonly { value: string; label: string }[]
-  onChange: (value: string) => void
-}) {
-  return (
-    <div>
-      <FieldLabel>{label}</FieldLabel>
-      <VestrySelection
-        id={id}
-        value={value}
-        ariaLabel={label}
-        placeholder={placeholder}
-        options={[...options]}
-        onValueChange={onChange}
-        triggerClassName="onboarding-detail h-10 rounded-[10px] px-3"
-        contentClassName="min-w-[var(--radix-popover-trigger-width)]"
-      />
-    </div>
-  )
-}
-
-function AgeRangeSlider({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const selectedIndex = Math.max(
-    0,
-    AGE_RANGE_OPTIONS.indexOf(value as (typeof AGE_RANGE_OPTIONS)[number])
-  )
-  return (
-    <div className="onboarding-age-range">
-      <div className="onboarding-age-range__heading onboarding-label">
-        <label htmlFor="age-band-setup">Age</label>
-        <output htmlFor="age-band-setup">{AGE_RANGE_OPTIONS[selectedIndex]}</output>
-      </div>
-      <AppearanceLinearSlider
-        id="age-band-setup"
-        label="Age"
-        min={0}
-        max={AGE_RANGE_OPTIONS.length - 1}
-        step={1}
-        value={selectedIndex}
-        valueText={AGE_RANGE_OPTIONS[selectedIndex]}
-        background="#FBFBFC"
-        showTicks={false}
-        onChange={(index) => onChange(AGE_RANGE_OPTIONS[index])}
-      />
-    </div>
-  )
-}
-
 function StepHeading({ eyebrow, title, copy }: { eyebrow?: string; title: string; copy?: string }) {
   return (
     <div className="mb-6">
@@ -435,8 +400,8 @@ function onboardingSaveError(cause: unknown): string {
 
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: This component owns a finite, explicit onboarding state machine whose branches map one-to-one to screens.
 export function CsvOnboardingFlow({
-  initialSource,
-  initialStep = 'source',
+  initialSource = 'manual',
+  initialStep = initialSource === 'csv' ? 'upload' : 'manual-account',
   initialFile,
   includeProfileSetup = false,
   accountEmail,
@@ -453,28 +418,76 @@ export function CsvOnboardingFlow({
   const reduceMotion = useReducedMotion()
   const finishShake = useAnimationControls()
   const reviewCardRef = useRef<HTMLDivElement>(null)
-  const [source, setSource] = useState<CsvOnboardingSource | undefined>(initialSource)
-  const [sourceChoice, setSourceChoice] = useState<CsvOnboardingSource | undefined>(initialSource)
   const [step, setStep] = useState<CsvOnboardingStep>(initialStep)
+  const [previewStep, setPreviewStep] = useState<CsvOnboardingStep | null>(null)
+  const progressPreviewId = useId()
   const [prefill, setPrefill] = useState<CsvOnboardingPrefill | undefined>(initialPrefill)
   const [file, setFile] = useState<File | null>(initialFile ?? null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [editAccountNames, setEditAccountNames] = useState(false)
-  const [manualAccountFormKey, setManualAccountFormKey] = useState(0)
+  const [manualAccountFormKey, setManualAccountFormKey] = useState(() => crypto.randomUUID())
+  const [accountEditor, setAccountEditor] = useState<{
+    accountIndex?: number
+    draft?: CsvOnboardingAccountDraft
+  }>(() => ({
+    accountIndex: initialPrefill?.accountDrafts?.[0]?.accountIndex,
+    draft: initialPrefill?.accountDrafts?.[0],
+  }))
+  const [accountForm, setAccountForm] = useState<{
+    form: CreateAccountMorphingDraft
+    dirty: boolean
+  } | null>(null)
+  const activeDraftId = accountEditor.draft?.id ?? manualAccountFormKey
+  const updateAccountForm = useCallback((form: CreateAccountMorphingDraft, dirty: boolean) => {
+    setAccountForm({ form, dirty })
+  }, [])
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null)
   const profilePhotoInputRef = useRef<HTMLInputElement>(null)
   const [values, setValues] = useState<CsvOnboardingValues>(() =>
-    initialValues(initialSource, initialPrefill, includeProfileSetup)
+    initialValues(initialSource, initialPrefill)
   )
   const reportingCurrencyUnit = values.reportingCurrency || null
+  const cashFlowEntered =
+    values.averageMonthlyIncome.trim() !== '' && values.averageMonthlyExpenses.trim() !== ''
+  const cashFlowMetrics = buildFinancialMetrics(
+    values,
+    resolveReviewAccounts(
+      values,
+      values.reportingCurrency,
+      prefill?.accountSummaries,
+      prefill?.accountImportSession?.account_matches
+    ),
+    values.reportingCurrency
+  )
+  const cashFlowIndicators = [
+    { label: 'Savings rate', value: cashFlowMetrics.savingsRate, percent: true },
+    { label: 'Cash coverage', value: cashFlowMetrics.cashCoverage, percent: false },
+  ]
+  const source = values.source
+  const accountSetupStep = source === 'csv' ? 'upload' : 'manual-account'
 
   const sourceSteps = source === 'csv' ? CSV_STEPS : BASE_STEPS
   const steps: CsvOnboardingStep[] = includeProfileSetup
     ? ['profile-setup', ...sourceSteps.filter((candidate) => candidate !== 'profile')]
     : sourceSteps
   const currentIndex = Math.max(0, steps.indexOf(step))
-  const progress = step === 'complete' ? 100 : ((currentIndex + 1) / steps.length) * 100
+  const previewHasContent = [
+    'profile-setup',
+    'profile',
+    'api-keys',
+    'manual-account',
+    'accounts',
+    'categories',
+    'financial-picture',
+  ].includes(previewStep ?? '')
+  const categoryTemplate = ONBOARDING_CATEGORY_TEMPLATES.find((template) => {
+    const names = categoryNames(template.tree)
+    return (
+      names.length === values.categories.length &&
+      names.every((name, index) => name === values.categories[index])
+    )
+  })
 
   const setValue = <Key extends keyof CsvOnboardingValues>(
     key: Key,
@@ -489,12 +502,29 @@ export function CsvOnboardingFlow({
   )
 
   const goTo = async (next: CsvOnboardingStep, nextValues = values, nextPrefill = prefill) => {
+    if (busy) return
     setError(null)
+    setBusy(true)
     try {
-      await onCheckpoint?.(next, nextValues, nextPrefill)
+      const checkpointValues =
+        step === 'manual-account' ? retainAccountDraft(nextValues) : nextValues
+      await onCheckpoint?.(next, checkpointValues, nextPrefill)
+      setValues(checkpointValues)
+      if (step === 'manual-account') {
+        openAccountEditor({
+          accountIndex:
+            accountEditor.accountIndex ??
+            (checkpointValues.accounts.length > nextValues.accounts.length
+              ? checkpointValues.accounts.length - 1
+              : undefined),
+          draft: checkpointValues.accountDrafts?.find((entry) => entry.id === activeDraftId),
+        })
+      }
       setStep(next)
     } catch {
       setError('Your progress could not be saved. Try again.')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -508,60 +538,161 @@ export function CsvOnboardingFlow({
     await goTo(steps[currentIndex + 1])
   }
 
-  const chooseSource = (nextSource: CsvOnboardingSource) => {
-    setSourceChoice(nextSource)
+  const openAccountEditor = (editor: typeof accountEditor) => {
+    setAccountForm(null)
+    setAccountEditor(editor)
+    setManualAccountFormKey(crypto.randomUUID())
   }
 
-  const continueFromSource = async () => {
-    if (!sourceChoice) return
-    const sourceChanged = source !== undefined && source !== sourceChoice
-    const nextValues: CsvOnboardingValues = {
-      ...values,
-      source: sourceChoice,
-      ...(sourceChanged
-        ? {
-            accounts: [],
-            categories: [],
-            categoryTree: [],
-            reportingCurrency: '',
-            averageMonthlyIncome: '',
-            averageMonthlyExpenses: '',
-            incomeStability: undefined,
-          }
-        : {}),
+  const retainAccountDraft = (nextValues: CsvOnboardingValues): CsvOnboardingValues => {
+    const current = accountForm
+    if (!current || (!current.dirty && !accountEditor.draft)) {
+      return nextValues
     }
-    setSource(sourceChoice)
-    setValues(nextValues)
-    await goTo(sourceChoice === 'csv' ? 'upload' : 'manual-account', nextValues)
+    const remainingDrafts = (nextValues.accountDrafts ?? []).filter(
+      (entry) =>
+        entry.id !== activeDraftId &&
+        (accountEditor.accountIndex === undefined ||
+          entry.accountIndex !== accountEditor.accountIndex)
+    )
+    const reservedNames = [
+      ...nextValues.accounts.filter((_, index) => index !== accountEditor.accountIndex),
+      ...remainingDrafts.map((entry) => entry.form),
+    ].map((account) => account.name)
+    if (Object.keys(validateCreateAccountDraft(current.form, reservedNames)).length === 0) {
+      const saved =
+        accountEditor.accountIndex === undefined
+          ? undefined
+          : nextValues.accounts[accountEditor.accountIndex]
+      const account = createAccountFromDraft(
+        current.form,
+        Intl.DateTimeFormat().resolvedOptions().timeZone,
+        saved
+      )
+      return {
+        ...nextValues,
+        accounts:
+          accountEditor.accountIndex === undefined
+            ? [...nextValues.accounts, account]
+            : nextValues.accounts.map((entry, index) =>
+                index === accountEditor.accountIndex ? { ...entry, ...account } : entry
+              ),
+        accountDrafts: remainingDrafts,
+        reportingCurrency: nextValues.reportingCurrency || account.currencyCode,
+      }
+    }
+    const draft: CsvOnboardingAccountDraft = {
+      id: activeDraftId,
+      accountIndex: accountEditor.accountIndex,
+      form: current.form,
+    }
+    return {
+      ...nextValues,
+      accountDrafts: [...remainingDrafts, draft],
+    }
   }
 
-  const confirmManualAccount = async (account: CreateAccountMorphingSubmitData) => {
-    const nextValues = {
-      ...values,
-      accounts: [...values.accounts, account],
-      reportingCurrency: values.reportingCurrency || account.currencyCode,
-    }
-    setValues(nextValues)
-    await goTo(steps[currentIndex + 1], nextValues)
-  }
-
-  const confirmManualAccountAndAddAnother = async (account: CreateAccountMorphingSubmitData) => {
-    const nextValues = {
-      ...values,
-      accounts: [...values.accounts, account],
-      reportingCurrency: values.reportingCurrency || account.currencyCode,
-    }
+  const saveAccountEditor = async (
+    nextValues: CsvOnboardingValues,
+    editor: typeof accountEditor,
+    nextStep: CsvOnboardingStep = 'manual-account',
+    resetForm = true
+  ) => {
+    if (busy) return
     setBusy(true)
     setError(null)
     try {
-      await onCheckpoint?.('manual-account', nextValues, prefill)
+      await onCheckpoint?.(nextStep, nextValues, prefill)
       setValues(nextValues)
-      setManualAccountFormKey((current) => current + 1)
+      if (resetForm) openAccountEditor(editor)
+      else setAccountEditor(editor)
+      setStep(nextStep)
     } catch {
-      setError('Your account could not be saved. Try again.')
+      setError('Your progress could not be saved. Try again.')
     } finally {
       setBusy(false)
     }
+  }
+
+  const switchAccount = (editor: typeof accountEditor) =>
+    saveAccountEditor(retainAccountDraft(values), editor)
+
+  const deleteAccount = (target: typeof accountEditor) => {
+    const active =
+      target.accountIndex !== undefined
+        ? target.accountIndex === accountEditor.accountIndex
+        : target.draft?.id === activeDraftId
+    const retained = active ? values : retainAccountDraft(values)
+    const deletedIndex = target.accountIndex
+    const nextValues: CsvOnboardingValues = {
+      ...retained,
+      accounts: retained.accounts.filter((_, index) => index !== deletedIndex),
+      accountDrafts: (retained.accountDrafts ?? [])
+        .filter((entry) =>
+          deletedIndex !== undefined
+            ? entry.accountIndex !== deletedIndex
+            : entry.id !== target.draft?.id
+        )
+        .map((entry) =>
+          deletedIndex !== undefined &&
+          entry.accountIndex !== undefined &&
+          entry.accountIndex > deletedIndex
+            ? { ...entry, accountIndex: entry.accountIndex - 1 }
+            : entry
+        ),
+    }
+    const retainedIndex =
+      accountEditor.accountIndex ??
+      (retained.accounts.length > values.accounts.length ? retained.accounts.length - 1 : undefined)
+    const accountIndex =
+      deletedIndex !== undefined && retainedIndex !== undefined && retainedIndex > deletedIndex
+        ? retainedIndex - 1
+        : retainedIndex
+    const draft = nextValues.accountDrafts?.find((entry) =>
+      accountIndex !== undefined ? entry.accountIndex === accountIndex : entry.id === activeDraftId
+    )
+    return saveAccountEditor(
+      nextValues,
+      active ? {} : { accountIndex, draft },
+      'manual-account',
+      active
+    )
+  }
+
+  const confirmManualAccount = async (
+    account: CreateAccountMorphingSubmitData,
+    addAnother = false
+  ) => {
+    const nextValues: CsvOnboardingValues = {
+      ...values,
+      accounts:
+        accountEditor.accountIndex === undefined
+          ? [...values.accounts, account]
+          : values.accounts.map((saved, index) =>
+              index === accountEditor.accountIndex ? { ...saved, ...account } : saved
+            ),
+      accountDrafts: (values.accountDrafts ?? []).filter(
+        (entry) =>
+          entry.id !== accountEditor.draft?.id &&
+          (accountEditor.accountIndex === undefined ||
+            entry.accountIndex !== accountEditor.accountIndex)
+      ),
+      reportingCurrency: values.reportingCurrency || account.currencyCode,
+    }
+    await saveAccountEditor(nextValues, {}, addAnother ? 'manual-account' : steps[currentIndex + 1])
+  }
+
+  const skipManualAccount = async () => {
+    const nextValues = {
+      ...values,
+      accountDrafts: (values.accountDrafts ?? []).filter(
+        (entry) =>
+          entry.id !== accountEditor.draft?.id &&
+          (accountEditor.accountIndex === undefined ||
+            entry.accountIndex !== accountEditor.accountIndex)
+      ),
+    }
+    await saveAccountEditor(nextValues, {}, steps[currentIndex + 1])
   }
 
   const analyzeCsv = async (event: FormEvent) => {
@@ -656,14 +787,11 @@ export function CsvOnboardingFlow({
       const confirmedPrefill =
         source === 'csv' ? await onConfirmCsvCategories?.(payload) : undefined
       const nextPrefill = confirmedPrefill ? { ...prefill, ...confirmedPrefill } : prefill
-      const nextValues = valuesFromCsvPrefill(
-        {
-          ...values,
-          categories: categoryNames(payload.tree),
-          categoryTree: payload.tree,
-        },
-        nextPrefill
-      )
+      const nextValues = {
+        ...values,
+        categories: categoryNames(payload.tree),
+        categoryTree: payload.tree,
+      }
       if (confirmedPrefill) setPrefill(nextPrefill)
       setValues(nextValues)
       await goTo(steps[currentIndex + 1], nextValues, nextPrefill)
@@ -674,11 +802,206 @@ export function CsvOnboardingFlow({
     }
   }
 
+  const accountCards = [
+    ...values.accounts.map((account, accountIndex) => ({
+      accountIndex,
+      account,
+      draft: values.accountDrafts?.find((entry) => entry.accountIndex === accountIndex),
+    })),
+    ...(values.accountDrafts ?? [])
+      .filter((entry) => entry.accountIndex === undefined)
+      .map((draft) => ({
+        accountIndex: undefined,
+        account: undefined,
+        draft,
+      })),
+  ]
+  if (
+    accountCards.length > 0 &&
+    accountEditor.accountIndex === undefined &&
+    !accountEditor.draft &&
+    accountForm?.dirty
+  ) {
+    accountCards.push({
+      accountIndex: undefined,
+      account: undefined,
+      draft: { id: activeDraftId, form: accountForm.form },
+    })
+  }
+  const sidebarAccounts = accountCards.filter((entry) =>
+    entry.accountIndex !== undefined
+      ? entry.accountIndex !== accountEditor.accountIndex
+      : entry.draft?.id !== activeDraftId
+  )
+  const showNewAccountCard =
+    accountEditor.accountIndex !== undefined || Boolean(accountEditor.draft) || accountForm?.dirty
+
   return (
     <main className="onboarding-typography relative flex min-h-screen flex-col overflow-x-hidden bg-[#FBFBFC] pt-20 text-zinc-950">
-      <header className="electron-drag-region fixed inset-x-0 top-0 z-30 flex h-20 items-center justify-between gap-6 bg-[#FBFBFC] px-6 sm:px-10">
-        <VestryLogo className="electron-no-drag size-8" shape="rounded" />
-        <div className="flex min-w-0 items-center gap-5">
+      <header className="electron-drag-region fixed inset-x-0 top-0 z-30 grid h-20 grid-cols-[1fr_minmax(0,24rem)_1fr] items-center gap-6 bg-[#FBFBFC] px-6 sm:px-10">
+        <VestryLogo className="electron-no-drag size-8 shrink-0" shape="rounded" />
+        {step !== 'complete' ? (
+          <nav aria-label="Setup progress" className="electron-no-drag flex w-full max-w-sm min-w-0 gap-1.5">
+            {steps.map((candidate, index) => (
+              <div
+                key={candidate}
+                className="relative min-w-0 flex-1"
+                onMouseEnter={() => setPreviewStep(candidate)}
+                onMouseLeave={() =>
+                  setPreviewStep((current) => (current === candidate ? null : current))
+                }
+              >
+                <button
+                  type="button"
+                  aria-label={`Go to step ${index + 1}: ${STEP_NAMES[candidate]}`}
+                  aria-current={candidate === step ? 'step' : undefined}
+                  aria-describedby={
+                    previewStep === candidate && previewHasContent ? progressPreviewId : undefined
+                  }
+                  disabled={busy}
+                  onClick={() => void goTo(candidate)}
+                  onFocus={() => setPreviewStep(candidate)}
+                  onBlur={() =>
+                    setPreviewStep((current) => (current === candidate ? null : current))
+                  }
+                  className="group flex h-10 w-full items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-[#557CBE] focus-visible:ring-offset-2"
+                >
+                  <span
+                    className={cn(
+                      'h-1 w-full rounded-full transition-opacity group-hover:opacity-60',
+                      index < currentIndex
+                        ? 'bg-zinc-950'
+                        : index === currentIndex
+                          ? 'bg-[#557CBE]'
+                          : 'bg-zinc-200'
+                    )}
+                  />
+                </button>
+                {previewStep === candidate && previewHasContent ? (
+                  <div className="absolute top-full left-1/2 z-10 w-max -translate-x-1/2">
+                    <motion.div
+                      id={progressPreviewId}
+                      initial={reduceMotion ? false : { opacity: 0, y: -4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: reduceMotion ? 0 : 0.18 }}
+                      className="flex flex-col items-center gap-3 pb-3 text-center text-xs text-zinc-500"
+                    >
+                      {candidate === 'profile-setup' || candidate === 'profile' ? (
+                        <div className="flex max-w-56 items-center gap-2">
+                          <span className="onboarding-progress-avatar flex size-5 shrink-0 items-center justify-center">
+                            {avatarPreviewUrl ? (
+                              <img
+                                src={avatarPreviewUrl}
+                                alt=""
+                                className="size-full rounded-full object-cover"
+                              />
+                            ) : (
+                              <span aria-hidden className="onboarding-avatar-monogram">
+                                {values.preferredName.trim().slice(0, 1).toUpperCase() ||
+                                  accountEmail?.slice(0, 1).toUpperCase() ||
+                                  'V'}
+                              </span>
+                            )}
+                          </span>
+                          <span className="truncate font-semibold text-zinc-700">
+                            {values.preferredName.trim() || 'Your profile'}
+                          </span>
+                        </div>
+                      ) : null}
+                      {candidate === 'api-keys' ? (
+                        <div
+                          role="img"
+                          aria-label="TypeSafe and DeepSeek"
+                          className="onboarding-provider-fan onboarding-provider-fan--preview"
+                        >
+                          <SubscriptionBrandMark
+                            name="TypeSafe"
+                            iconUrl={typesafeLogoUrl}
+                            className="onboarding-provider-tile onboarding-provider-tile--typesafe"
+                          />
+                          <SubscriptionBrandMark
+                            name="DeepSeek"
+                            iconUrl={deepseekLogoUrl}
+                            className="onboarding-provider-tile onboarding-provider-tile--deepseek"
+                          />
+                        </div>
+                      ) : null}
+                      {candidate === 'manual-account' || candidate === 'accounts' ? (
+                        values.accounts.length ? (
+                          <div className="flex max-w-[min(40rem,calc(100vw-3rem))] gap-3 overflow-x-auto px-2 pt-1 pb-3">
+                            {values.accounts.map((account, accountIndex) => (
+                              <motion.div
+                                key={account.name}
+                                initial={
+                                  reduceMotion ? false : { opacity: 0, x: -accountIndex * 18, y: 4 }
+                                }
+                                animate={{ opacity: 1, x: 0, y: 0 }}
+                                transition={{
+                                  duration: reduceMotion ? 0 : 0.28,
+                                  delay: reduceMotion ? 0 : Math.min(accountIndex * 0.04, 0.2),
+                                  ease: [0.22, 1, 0.36, 1],
+                                }}
+                                className="flex w-[72px] shrink-0 flex-col items-center gap-2"
+                              >
+                                <AccountCardThumbnail
+                                  account={{
+                                    id: `onboarding-account-${accountIndex}`,
+                                    name: account.name,
+                                    card_network: account.cardNetwork,
+                                  }}
+                                  width={72}
+                                  artId={account.cardArtId ?? null}
+                                  color={account.cardColor ?? 'blue'}
+                                />
+                                <span className="w-full truncate">{account.name}</span>
+                              </motion.div>
+                            ))}
+                          </div>
+                        ) : (
+                          <p>No accounts added</p>
+                        )
+                      ) : null}
+                      {candidate === 'categories' ? (
+                        <p className="flex items-center gap-2 whitespace-nowrap text-zinc-600">
+                          <span
+                            aria-hidden
+                            className="size-1.5 shrink-0 rounded-full bg-[#557CBE]"
+                          />
+                          {categoryTemplate?.name ??
+                            (values.categories.length
+                              ? source === 'csv'
+                                ? 'Imported categories'
+                                : 'Custom categories'
+                              : 'No template selected')}
+                        </p>
+                      ) : null}
+                      {candidate === 'financial-picture' ? (
+                        <dl className="grid gap-1.5 text-left text-xs leading-4">
+                          {cashFlowIndicators.map(({ label, value, percent }) => (
+                            <div key={label} className="flex items-baseline justify-between gap-4">
+                              <dt>{label}</dt>
+                              <dd
+                                className={cn(
+                                  'whitespace-nowrap font-medium tabular-nums',
+                                  percent ? 'text-[#315990]' : 'text-[#357953]'
+                                )}
+                              >
+                                {cashFlowEntered && value !== null
+                                  ? `${(percent ? value * 100 : value).toFixed(1)}${percent ? '%' : ' months'}`
+                                  : '—'}
+                              </dd>
+                            </div>
+                          ))}
+                        </dl>
+                      ) : null}
+                    </motion.div>
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </nav>
+        ) : null}
+        <div className="col-start-3 flex min-w-0 items-center justify-end gap-5">
           {accountEmail && onLogout ? (
             <OnboardingAccountMenu email={accountEmail} onLogout={onLogout} />
           ) : values.preferredName.trim() || accountEmail ? (
@@ -689,17 +1012,216 @@ export function CsvOnboardingFlow({
         </div>
       </header>
 
-      {step !== 'complete' ? (
-        <div className="electron-no-drag fixed top-0 left-0 z-40 h-px w-full bg-zinc-100">
-          <motion.div
-            className="h-full bg-zinc-950"
-            animate={{ width: `${progress}%` }}
-            transition={{ duration: reduceMotion ? 0 : 0.35, ease: [0.22, 1, 0.36, 1] }}
-          />
-        </div>
-      ) : null}
-
       <div className="relative z-10 flex flex-1 items-center justify-center px-6 py-12 sm:py-16">
+        <AnimatePresence initial={false}>
+          {step === 'manual-account' && accountCards.length > 0 ? (
+            <motion.aside
+              key="account-sidebar"
+              initial={reduceMotion ? false : { opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: reduceMotion ? 0 : 0.2 }}
+              aria-label="Added accounts"
+              className="absolute top-12 left-1/2 flex h-44 w-[calc(100%-3rem)] max-w-sm -translate-x-1/2 flex-col sm:top-16 lg:fixed lg:top-[calc(50dvh+2.5rem)] lg:right-[calc(50%+14.5rem)] lg:left-auto lg:h-[min(36rem,calc(100dvh-12rem))] lg:w-64 lg:max-w-none lg:translate-x-0 lg:-translate-y-1/2 xl:right-[calc(50%+18rem)] xl:w-80 2xl:right-[calc(50%+20rem)]"
+            >
+              <div className="mb-5 flex shrink-0 items-center justify-between gap-4 text-zinc-500">
+                <h2 className="onboarding-copy">Added accounts</h2>
+                <span aria-label="Account count" className="onboarding-detail tabular-nums">
+                  {accountCards.length}
+                </span>
+              </div>
+              {/* Keep floating actions and card shadows inside the scrollable area. */}
+              <ul
+                aria-label="Added accounts"
+                className="-my-4 -ml-12 -mr-5 flex min-h-0 flex-1 gap-6 overflow-x-auto py-4 pl-12 pr-5 lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto"
+              >
+                <AnimatePresence initial={false} mode="popLayout">
+                  {accountCards.map((entry) => {
+                    const active =
+                      entry.accountIndex !== undefined
+                        ? entry.accountIndex === accountEditor.accountIndex
+                        : entry.draft?.id === activeDraftId
+                    const account =
+                      (active ? accountForm?.form : undefined) ??
+                      entry.draft?.form ??
+                      entry.account!
+                    const name = account.name.trim() || 'Untitled account'
+                    return (
+                      <motion.li
+                        key={
+                          entry.accountIndex === undefined
+                            ? entry.draft?.id
+                            : `account-${entry.account?.name}`
+                        }
+                        layout={reduceMotion ? false : 'position'}
+                        initial={reduceMotion ? false : { opacity: 0, x: -8 }}
+                        animate={{ opacity: 1, x: 0 }}
+                        exit={{ opacity: 0, x: -8 }}
+                        transition={{
+                          duration: reduceMotion ? 0 : 0.22,
+                          ease: [0.22, 1, 0.36, 1],
+                        }}
+                        className="group/account relative shrink-0 py-1"
+                      >
+                        <div className="pointer-events-none absolute inset-y-0 right-full flex flex-col justify-center gap-1 pr-2 opacity-0 transition-opacity group-hover/account:pointer-events-auto group-hover/account:opacity-100 group-focus-within/account:pointer-events-auto group-focus-within/account:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
+                          <button
+                            type="button"
+                            aria-label={`Edit fields for ${name}`}
+                            title="Edit"
+                            disabled={busy || active}
+                            onClick={() =>
+                              void switchAccount({
+                                accountIndex: entry.accountIndex,
+                                draft: entry.draft,
+                              })
+                            }
+                            className="flex size-7 items-center justify-center rounded-md text-zinc-500 outline-none hover:bg-zinc-100 hover:text-zinc-950 focus-visible:ring-2 focus-visible:ring-[#557CBE] disabled:cursor-default disabled:opacity-40"
+                          >
+                            <HugeiconsIcon
+                              icon={PencilEdit02Icon}
+                              size={16}
+                              strokeWidth={1.7}
+                              aria-hidden
+                            />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Delete ${name}`}
+                            title="Delete"
+                            disabled={busy}
+                            onClick={() =>
+                              void deleteAccount({
+                                accountIndex: entry.accountIndex,
+                                draft: entry.draft,
+                              })
+                            }
+                            className="flex size-7 items-center justify-center rounded-md text-zinc-500 outline-none hover:bg-zinc-100 hover:text-red-600 focus-visible:ring-2 focus-visible:ring-[#557CBE] disabled:cursor-default disabled:opacity-40"
+                          >
+                            <HugeiconsIcon
+                              icon={Delete02Icon}
+                              size={16}
+                              strokeWidth={1.7}
+                              aria-hidden
+                            />
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label={`Edit ${name}`}
+                          aria-current={active ? 'true' : undefined}
+                          disabled={busy || active}
+                          onClick={() =>
+                            void switchAccount({
+                              accountIndex: entry.accountIndex,
+                              draft: entry.draft,
+                            })
+                          }
+                          className="flex w-full items-center gap-4 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-[#557CBE] disabled:cursor-default"
+                        >
+                          <span
+                            className={cn(
+                              'relative shrink-0 [&>span:first-child]:transition-[opacity,filter] [&>span:first-child]:duration-200 motion-reduce:[&>span:first-child]:transition-none',
+                              entry.draft &&
+                                !active &&
+                                '[&>span:first-child]:opacity-40 [&>span:first-child]:grayscale'
+                            )}
+                          >
+                            <AccountCardThumbnail
+                              account={{
+                                id: entry.draft?.id ?? `onboarding-account-${entry.accountIndex}`,
+                                name,
+                                card_network: account.cardNetwork,
+                              }}
+                              width={112}
+                              artId={account.cardArtId ?? null}
+                              color={account.cardColor ?? 'blue'}
+                            />
+                            <AnimatePresence initial={false}>
+                              {entry.draft || active ? (
+                                <motion.span
+                                  aria-hidden
+                                  initial={{ opacity: 0 }}
+                                  animate={{ opacity: 1 }}
+                                  exit={{ opacity: 0 }}
+                                  transition={{ duration: reduceMotion ? 0 : 0.2 }}
+                                  className="pointer-events-none absolute -inset-1 rounded-lg border border-dashed border-zinc-300"
+                                />
+                              ) : null}
+                            </AnimatePresence>
+                          </span>
+                          <span className="min-w-0">
+                            <span className="onboarding-section-title block break-words text-zinc-950">
+                              {name}
+                            </span>
+                            <motion.span
+                              key={active ? 'editing' : entry.draft ? 'drafted' : 'saved'}
+                              initial={reduceMotion ? false : { opacity: 0 }}
+                              animate={{ opacity: 1 }}
+                              transition={{ duration: reduceMotion ? 0 : 0.2 }}
+                              className="onboarding-detail mt-1 block text-zinc-500"
+                            >
+                              {active ? (
+                                'Editing'
+                              ) : entry.draft ? (
+                                'Drafted'
+                              ) : (
+                                <MoneyParts
+                                  amount={entry.account?.openingBalance ?? 0}
+                                  currency={account.currencyCode}
+                                  options={currencyMoneyOptions(account.currencyCode)}
+                                />
+                              )}
+                            </motion.span>
+                          </span>
+                        </button>
+                      </motion.li>
+                    )
+                  })}
+                  {showNewAccountCard ? (
+                    <motion.li
+                      key="new-account"
+                      layout={reduceMotion ? false : 'position'}
+                      initial={reduceMotion ? false : { opacity: 0, x: -8 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0, x: -8 }}
+                      transition={{
+                        duration: reduceMotion ? 0 : 0.22,
+                        ease: [0.22, 1, 0.36, 1],
+                      }}
+                      className="shrink-0 py-1"
+                    >
+                      <button
+                        type="button"
+                        aria-label="New account"
+                        className="flex w-full items-center gap-4 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-[#557CBE] disabled:cursor-wait"
+                        disabled={busy}
+                        onClick={() => void switchAccount({})}
+                      >
+                        <span className="relative shrink-0 [&>span:first-child]:opacity-30 [&>span:first-child]:grayscale">
+                          <AccountCardThumbnail
+                            account={{
+                              id: 'onboarding-new-account',
+                              name: 'New account',
+                              card_network: 'generic',
+                            }}
+                            width={112}
+                            artId={null}
+                            color="blue"
+                          />
+                          <span
+                            aria-hidden
+                            className="pointer-events-none absolute -inset-1 rounded-lg border border-dashed border-zinc-300"
+                          />
+                        </span>
+                        <span className="onboarding-section-title text-zinc-500">New account</span>
+                      </button>
+                    </motion.li>
+                  ) : null}
+                </AnimatePresence>
+              </ul>
+            </motion.aside>
+          ) : null}
+        </AnimatePresence>
         <AnimatePresence mode="wait" initial={false}>
           <motion.section
             key={step}
@@ -713,24 +1235,32 @@ export function CsvOnboardingFlow({
                 ? 'max-w-none'
                 : step === 'accounts' || step === 'complete'
                   ? 'max-w-3xl'
-                  : step === 'source'
-                    ? 'max-w-2xl'
-                    : step === 'review'
-                      ? 'max-w-xl'
-                      : 'max-w-sm'
+                  : step === 'review'
+                    ? 'max-w-xl'
+                    : 'max-w-sm'
             )}
           >
             {step === 'api-keys' ? (
               <div>
+                <div aria-hidden className="onboarding-provider-fan">
+                  <SubscriptionBrandMark
+                    name="TypeSafe"
+                    iconUrl={typesafeLogoUrl}
+                    size="lg"
+                    className="onboarding-provider-tile onboarding-provider-tile--typesafe"
+                  />
+                  <SubscriptionBrandMark
+                    name="DeepSeek"
+                    iconUrl={deepseekLogoUrl}
+                    size="lg"
+                    className="onboarding-provider-tile onboarding-provider-tile--deepseek"
+                  />
+                </div>
                 <StepHeading title="Connect your AI providers" />
                 <DesktopApiKeysCard
                   appearance="onboarding"
                   onBack={includeProfileSetup ? goBack : undefined}
-                  onContinue={async () => {
-                    await onCheckpoint?.('source', values, prefill)
-                    setError(null)
-                    setStep('source')
-                  }}
+                  onContinue={goForward}
                 />
                 {error ? (
                   <p role="alert" className="onboarding-detail mt-3 text-red-600">
@@ -744,7 +1274,7 @@ export function CsvOnboardingFlow({
                 className="mx-auto w-full max-w-[320px]"
                 onSubmit={(event) => {
                   event.preventDefault()
-                  if (values.preferredName.trim() && values.employmentStatus) void goForward()
+                  if (values.preferredName.trim()) void goForward()
                 }}
               >
                 <header className="text-center">
@@ -773,7 +1303,10 @@ export function CsvOnboardingFlow({
                     type="button"
                     aria-label="Add a profile photo"
                     onClick={() => profilePhotoInputRef.current?.click()}
-                    className="group relative flex size-24 items-center justify-center overflow-hidden rounded-full border border-zinc-200 bg-white text-2xl font-medium text-zinc-400 shadow-[0_1px_2px_rgba(0,0,0,0.05),0_8px_24px_rgba(0,0,0,0.06)] outline-none transition-shadow hover:shadow-[0_1px_2px_rgba(0,0,0,0.06),0_12px_30px_rgba(0,0,0,0.09)] focus-visible:ring-2 focus-visible:ring-zinc-300"
+                    className={cn(
+                      'relative flex size-24 items-center justify-center overflow-hidden rounded-full border border-zinc-200/80 bg-white shadow-[0_2px_8px_rgba(0,0,0,0.04)] outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
+                      !avatarPreviewUrl && 'onboarding-avatar-placeholder'
+                    )}
                   >
                     {avatarPreviewUrl ? (
                       <img
@@ -782,26 +1315,20 @@ export function CsvOnboardingFlow({
                         className="size-full object-cover"
                       />
                     ) : (
-                      <span aria-hidden>
+                      <span aria-hidden className="onboarding-avatar-monogram">
                         {values.preferredName.trim().slice(0, 1).toUpperCase() ||
                           accountEmail?.slice(0, 1).toUpperCase() ||
                           'V'}
                       </span>
                     )}
-                    <HugeiconsIcon
-                      icon={PencilEdit02Icon}
-                      size={20}
-                      strokeWidth={1.7}
-                      className="absolute text-white opacity-0 drop-shadow-sm transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
-                      aria-hidden
-                    />
                   </button>
                   <button
                     type="button"
                     onClick={() => profilePhotoInputRef.current?.click()}
-                    className="onboarding-detail mt-3 text-zinc-600 transition-colors hover:text-zinc-950 focus-visible:outline-none focus-visible:underline"
+                    className="onboarding-detail mt-4 inline-flex items-center gap-1.5 text-zinc-600 transition-colors hover:text-zinc-950 focus-visible:outline-none focus-visible:underline"
                   >
-                    Add a photo
+                    <HugeiconsIcon icon={Upload01Icon} size={16} strokeWidth={1.7} aria-hidden />
+                    Upload your own
                   </button>
                 </div>
 
@@ -815,102 +1342,13 @@ export function CsvOnboardingFlow({
                     placeholder="Preferred name"
                     className={fieldClassName}
                   />
-                  <div className="mt-5">
-                    <AgeRangeSlider
-                      value={values.ageBand}
-                      onChange={(value) => setValue('ageBand', value)}
-                    />
+                  <div className="mt-8 flex justify-end">
+                    <Button type="submit" disabled={!values.preferredName.trim()}>
+                      Continue
+                    </Button>
                   </div>
-                  <div className="mt-4">
-                    <SelectField
-                      id="employment-status-setup"
-                      label="Employment"
-                      value={values.employmentStatus}
-                      placeholder="Select employment"
-                      options={[
-                        { value: 'employed', label: 'Employed' },
-                        { value: 'self_employed', label: 'Self-employed' },
-                        { value: 'student', label: 'Student' },
-                        { value: 'retired', label: 'Retired' },
-                        { value: 'not_working', label: 'Not currently working' },
-                      ]}
-                      onChange={(value) => setValue('employmentStatus', value)}
-                    />
-                  </div>
-                  <Button
-                    type="submit"
-                    disabled={!values.preferredName.trim() || !values.employmentStatus}
-                    className="mt-4 w-full"
-                  >
-                    Continue
-                  </Button>
                 </div>
               </form>
-            ) : null}
-
-            {step === 'source' ? (
-              <div>
-                <div className="mx-auto max-w-lg text-center">
-                  <StepHeading title="How would you like to start?" />
-                </div>
-                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-7">
-                  {[
-                    {
-                      value: 'csv' as const,
-                      title: 'Upload a file',
-                      description: 'Bring your existing ledger.',
-                      illustration: sourceImportIllustration,
-                    },
-                    {
-                      value: 'manual' as const,
-                      title: 'Start from blank',
-                      description: 'Build your ledger from the beginning.',
-                      illustration: sourceBlankIllustration,
-                    },
-                  ].map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() => chooseSource(option.value)}
-                      aria-pressed={sourceChoice === option.value}
-                      aria-labelledby={`source-${option.value}-title`}
-                      aria-describedby={`source-${option.value}-description`}
-                      className={cn(
-                        'group flex h-full flex-col items-center rounded-[22px] border px-6 pt-6 pb-7 text-center outline-none transition-[border-color,background-color,box-shadow,transform] active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-[#667587] focus-visible:ring-offset-2 sm:px-7 sm:pt-7 sm:pb-8',
-                        sourceChoice === option.value
-                          ? 'border-primary/35 bg-[#F8F9FA] shadow-[0_8px_24px_-12px_rgba(15,23,42,0.14),0_2px_6px_rgba(15,23,42,0.03)]'
-                          : 'border-zinc-200 bg-white hover:bg-zinc-50/60'
-                      )}
-                    >
-                      <img
-                        src={option.illustration}
-                        alt=""
-                        width={1254}
-                        height={1254}
-                        draggable={false}
-                        className="h-48 w-full shrink-0 object-contain select-none sm:h-52"
-                      />
-                      <span
-                        id={`source-${option.value}-title`}
-                        className="onboarding-section-title mt-6 block text-zinc-950"
-                      >
-                        {option.title}
-                      </span>
-                      <span
-                        id={`source-${option.value}-description`}
-                        className="onboarding-detail mt-2 block max-w-64 text-zinc-500"
-                      >
-                        {option.description}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-                <StepActions
-                  onBack={includeProfileSetup ? goBack : undefined}
-                  onContinue={continueFromSource}
-                  continueDisabled={!sourceChoice}
-                />
-              </div>
             ) : null}
 
             {step === 'upload' ? (
@@ -966,25 +1404,44 @@ export function CsvOnboardingFlow({
             ) : null}
 
             {step === 'manual-account' ? (
-              <div className="w-full">
+              <div className={cn('relative w-full', accountCards.length > 0 && 'pt-52 lg:pt-0')}>
                 <div className="mx-auto w-full max-w-[22rem]">
                   <h1 className="onboarding-title mb-1 text-zinc-950">
-                    Add your {accountOrdinal(values.accounts.length)} account
+                    {accountEditor.accountIndex !== undefined || accountEditor.draft
+                      ? 'Edit account'
+                      : `Add your ${accountOrdinal(sidebarAccounts.length)} account`}
                   </h1>
                 </div>
-                <CreateAccountMorphingFormSurface
-                  key={manualAccountFormKey}
-                  accounts={[]}
-                  reservedAccountNames={values.accounts.map((account) => account.name)}
-                  initialData={values.accounts.length === 0 ? manualAccountPrefill : undefined}
-                  reportingCurrency={values.reportingCurrency || null}
-                  timezone={Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'}
-                  onCancel={goBack}
-                  onSubmitAndAddAnother={confirmManualAccountAndAddAnother}
-                  onSkip={values.accounts.length > 0 ? goForward : undefined}
-                  navigationVariant="onboarding"
-                  onSubmit={confirmManualAccount}
-                />
+                <fieldset disabled={busy} className="min-w-0">
+                  <CreateAccountMorphingFormSurface
+                    key={manualAccountFormKey}
+                    accounts={[]}
+                    reservedAccountNames={sidebarAccounts.map(
+                      (entry) => (entry.draft?.form ?? entry.account!).name
+                    )}
+                    initialData={
+                      accountEditor.accountIndex !== undefined
+                        ? values.accounts[accountEditor.accountIndex]
+                        : values.accounts.length === 0
+                          ? manualAccountPrefill
+                          : undefined
+                    }
+                    initialDraft={accountEditor.draft?.form}
+                    onDraftChange={updateAccountForm}
+                    reportingCurrency={values.reportingCurrency || null}
+                    timezone={Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'}
+                    onCancel={goBack}
+                    onSubmitAndAddAnother={(account) => confirmManualAccount(account, true)}
+                    onSkip={values.accounts.length > 0 ? skipManualAccount : undefined}
+                    navigationVariant="onboarding"
+                    onSubmit={confirmManualAccount}
+                  />
+                </fieldset>
+                {error ? (
+                  <p role="alert" className="onboarding-detail mt-3 text-red-600">
+                    {error}
+                  </p>
+                ) : null}
               </div>
             ) : null}
 
@@ -1002,6 +1459,48 @@ export function CsvOnboardingFlow({
                   }
                 }}
               >
+                <motion.div
+                  initial={false}
+                  animate={{ opacity: cashFlowEntered ? 1 : 0 }}
+                  transition={{ duration: reduceMotion ? 0 : 0.2 }}
+                  aria-hidden={!cashFlowEntered}
+                  className="mb-6 flex flex-col items-start gap-4"
+                >
+                  {cashFlowIndicators.map(({ label, value, percent }) => (
+                    <div key={label} className="flex min-w-0 flex-col items-start gap-1">
+                      <span className="onboarding-detail text-zinc-500">{label}</span>
+                      <output
+                        aria-label={`${label}: ${value === null ? 'unavailable' : `${(percent ? value * 100 : value).toFixed(1)}${percent ? '%' : ' months'}`}`}
+                        aria-live="off"
+                        className={cn(
+                          'onboarding-cash-flow-value text-4xl font-medium tracking-tight tabular-nums',
+                          !percent && 'onboarding-cash-flow-value--coverage'
+                        )}
+                      >
+                        {cashFlowEntered && value === null ? (
+                          '—'
+                        ) : (
+                          <NumberFlow
+                            value={value ?? 0}
+                            locales="en-HK"
+                            format={{
+                              style: percent ? 'percent' : 'decimal',
+                              minimumFractionDigits: 1,
+                              maximumFractionDigits: 1,
+                            }}
+                            suffix={percent ? undefined : ' months'}
+                            animated={!reduceMotion}
+                            transformTiming={{
+                              duration: 450,
+                              easing: 'cubic-bezier(0.2, 0, 0, 1)',
+                            }}
+                            className="[font-weight:inherit] [letter-spacing:inherit] [&::part(fraction)]:text-[0.6em] [&::part(suffix)]:text-[0.6em]"
+                          />
+                        )}
+                      </output>
+                    </div>
+                  ))}
+                </motion.div>
                 <StepHeading
                   title="Establish your monthly cash flow"
                   copy={
@@ -1167,32 +1666,6 @@ export function CsvOnboardingFlow({
                       />
                     </div>
                   ) : null}
-                  {!includeProfileSetup ? (
-                    <SelectField
-                      id="age-band"
-                      label="Age range"
-                      value={values.ageBand}
-                      placeholder="Select age range"
-                      options={AGE_RANGE_OPTIONS.map((value) => ({ value, label: value }))}
-                      onChange={(value) => setValue('ageBand', value)}
-                    />
-                  ) : null}
-                  {!includeProfileSetup ? (
-                    <SelectField
-                      id="employment-status"
-                      label="Employment"
-                      value={values.employmentStatus}
-                      placeholder="Select employment"
-                      options={[
-                        { value: 'employed', label: 'Employed' },
-                        { value: 'self_employed', label: 'Self-employed' },
-                        { value: 'student', label: 'Student' },
-                        { value: 'retired', label: 'Retired' },
-                        { value: 'not_working', label: 'Not currently working' },
-                      ]}
-                      onChange={(value) => setValue('employmentStatus', value)}
-                    />
-                  ) : null}
                 </div>
                 <StepActions onBack={goBack} continueType="submit" />
               </form>
@@ -1210,6 +1683,14 @@ export function CsvOnboardingFlow({
                 error={error}
                 appearance="onboarding"
                 strategiesOverride={ONBOARDING_CATEGORY_TEMPLATES}
+                initialStrategy={categoryTemplate}
+                onStrategySelect={(strategy) =>
+                  setValues((current) => ({
+                    ...current,
+                    categories: categoryNames(strategy.tree),
+                    categoryTree: strategy.tree,
+                  }))
+                }
                 strategyContext={source === 'manual' ? 'blank' : 'csv'}
                 strategyActionLabel={
                   prefill?.accountImportSession?.category_matches?.length
@@ -1319,6 +1800,7 @@ function StepActions({
         <Button
           type={continueType}
           disabled={busy || continueDisabled}
+          aria-busy={busy}
           onClick={continueType === 'button' ? onContinue : undefined}
         >
           {continueLabel}
@@ -1348,6 +1830,15 @@ function parseOptionalReviewAmount(value: string | number | null | undefined): n
   return Number.isFinite(parsed) ? parsed : undefined
 }
 
+function monthlySavingsRate(
+  values: Pick<CsvOnboardingValues, 'averageMonthlyIncome' | 'averageMonthlyExpenses'>
+): number | null {
+  const income = parseOptionalReviewAmount(values.averageMonthlyIncome)
+  const spending = parseOptionalReviewAmount(values.averageMonthlyExpenses)
+  if (income === undefined || income <= 0 || spending === undefined) return null
+  return (income - spending) / income
+}
+
 function resolveReviewAccounts(
   values: CsvOnboardingValues,
   currency: string,
@@ -1362,6 +1853,9 @@ function resolveReviewAccounts(
       balance: account.openingBalance,
       creditLimit: parseOptionalReviewAmount(account.creditCard?.credit_limit),
       cardLast4: account.cardLast4,
+      cardNetwork: account.cardNetwork,
+      cardArtId: account.cardArtId,
+      cardColor: account.cardColor,
     }))
   }
   if (csvAccountSummaries?.length) return csvAccountSummaries
@@ -1381,7 +1875,7 @@ function liabilityPressureLabel(liabilityBalance: number, utilization: number | 
   return 'Critical'
 }
 
-function buildFinancialReviewMetrics(
+function buildFinancialMetrics(
   values: CsvOnboardingValues,
   accounts: CsvOnboardingAccountSummary[],
   currency: string
@@ -1411,12 +1905,13 @@ function buildFinancialReviewMetrics(
   const income = parseReviewAmount(values.averageMonthlyIncome)
   const spending = parseReviewAmount(values.averageMonthlyExpenses)
   const surplus = income - spending
+  const savingsRate = monthlySavingsRate(values)
   const utilization = creditLimit > 0 ? cardBalance / creditLimit : null
 
   return {
     surplus,
-    savingsRate: income > 0 ? `${((surplus / income) * 100).toFixed(1)}%` : '—',
-    cashCoverage: spending > 0 ? `${(assetBalance / spending).toFixed(1)} months` : '—',
+    savingsRate,
+    cashCoverage: spending > 0 ? assetBalance / spending : null,
     netCash: assetBalance - liabilityBalance,
     liabilityPressure: liabilityPressureLabel(liabilityBalance, utilization),
     utilization: utilization === null ? 'Not available' : `${(utilization * 100).toFixed(1)}%`,
@@ -1446,7 +1941,7 @@ export function FinancialProfileCard({
   const reduceMotion = useReducedMotion()
   const currency = values.reportingCurrency || 'HKD'
   const accounts = resolveReviewAccounts(values, currency, csvAccountSummaries, csvAccountMatches)
-  const metrics = buildFinancialReviewMetrics(values, accounts, currency)
+  const metrics = buildFinancialMetrics(values, accounts, currency)
   const displayName = values.preferredName.trim() || accountEmail?.split('@')[0] || 'Your profile'
 
   return (
@@ -1494,11 +1989,19 @@ export function FinancialProfileCard({
         />
         <MetricCell
           label="Savings rate"
-          value={<span className="onboarding-detail tabular-nums">{metrics.savingsRate}</span>}
+          value={
+            <span className="onboarding-detail tabular-nums">
+              {metrics.savingsRate === null ? '—' : `${(metrics.savingsRate * 100).toFixed(1)}%`}
+            </span>
+          }
         />
         <MetricCell
           label="Cash coverage"
-          value={<span className="onboarding-detail tabular-nums">{metrics.cashCoverage}</span>}
+          value={
+            <span className="onboarding-detail tabular-nums">
+              {metrics.cashCoverage === null ? '—' : `${metrics.cashCoverage.toFixed(1)} months`}
+            </span>
+          }
         />
         <MetricCell
           label="Net cash"
@@ -1532,7 +2035,16 @@ export function FinancialProfileCard({
         <ul>
           {accounts.map((account, index) => (
             <li key={index} className="flex items-center justify-between gap-4 py-3">
-              <div className="min-w-0">
+              <div className="flex min-w-0 items-center gap-3">
+                <AccountCardThumbnail
+                  account={{
+                    id: `onboarding-review-account-${index}`,
+                    name: account.name,
+                    card_network: account.cardNetwork ?? 'generic',
+                  }}
+                  artId={account.cardArtId ?? null}
+                  color={account.cardColor ?? 'blue'}
+                />
                 <AccountLabelWithLast4
                   last4={account.cardLast4}
                   className="onboarding-detail text-zinc-900"

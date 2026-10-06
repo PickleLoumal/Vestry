@@ -28,7 +28,7 @@ Amounts in the summary use your reporting currency. A transaction row can also s
 
 Use a preset such as **30d**, **MTD**, **Last month**, **3M**, **6M**, or **YTD**, or enter a custom range.
 
-Date boundaries follow the timezone shown in the workspace. A transaction close to midnight can move to another day or month when the profile timezone changes.
+Period boundaries use the workspace timezone. Stored transaction business dates do not shift across days when you change that timezone.
 
 Short periods load the available activity directly. Longer custom periods are paginated, so move through the pages when the visible list does not contain the entire range.
 
@@ -80,3 +80,9 @@ Credit-card repayments, Goal funding, subscription charges, installment activity
 - [Correct and protect transaction history](/docs/ledger/transactions/correct-and-protect)
 - [Transactions with Vestry Intelligence](/docs/ledger/transactions/vestry-intelligence)
 - [Troubleshoot transactions](/docs/ledger/transactions/troubleshooting)
+
+## Business dates and additional filters
+
+A transaction stores a business date, not a timestamp reinterpreted across timezones. Profile timezone determines today and selected period boundaries; changing it does not move an already stored transaction to another date.
+
+Use the account filter to narrow activity to one account and the untagged option to find records without tags. Clear these filters when investigating missing transactions.

@@ -33,6 +33,8 @@ def _evidence_descriptions(value: object, references: dict[str, str]) -> None:
             and ("value_marker" in value or "citation_marker" in value)
         ):
             fields = dict(value)
+            if value.get("display_value") is not None:
+                fields["value"] = value["display_value"]
             if marker := VALUE_LINK_RE.fullmatch(value.get("value_marker", "")):
                 fields["value"] = marker["label"]
             references[ref] = " · ".join(
@@ -97,7 +99,11 @@ def _durable_evidence(
             for key, child in value.items()
             if key not in omitted
         }
-        if cell and (marker := VALUE_LINK_RE.fullmatch(value.get("value_marker", ""))):
+        if cell and "display_value" in value:
+            projected["value"] = projected.pop("display_value")
+        elif cell and (
+            marker := VALUE_LINK_RE.fullmatch(value.get("value_marker", ""))
+        ):
             projected["value"] = marker["label"]
         return projected
     if isinstance(value, list):
@@ -179,8 +185,7 @@ class MemoryHistory:
             )
         query = (
             "SELECT meta.session_id, meta.updated_at "
-            "FROM rag_session_meta AS meta WHERE "
-            + " AND ".join(conditions)
+            "FROM rag_session_meta AS meta WHERE " + " AND ".join(conditions)
         )
         query += " ORDER BY meta.updated_at DESC"
         if candidates is not None:

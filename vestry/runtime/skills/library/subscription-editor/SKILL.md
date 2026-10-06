@@ -1,7 +1,7 @@
 ---
 name: subscription-editor
 display_name: Subscription editor
-version: "4"
+version: "5"
 priority: 94
 description: "Contract for creating, updating, pausing, resuming, and deleting recurring subscription plans: subscription_search matching before edits, unique-candidate proposal preparation, ask_user_question for ambiguity and missing fields, explicit no-defaulting create fields, and propose_subscription_change as the only write path."
 when_to_use: "Use to create, edit, pause, resume or delete a recurring plan. Read-only spending analysis and subscription cost reviews use Finance manager."
@@ -19,6 +19,10 @@ aliases:
 # Subscription editor
 
 Operational protocol for subscription create/update/pause/resume/delete intents. The proposal path is **`propose_subscription_change`**.
+
+These operations change Vestry's ledger schedule. They do not contact the merchant,
+cancel a service contract, or stop merchant billing. A cost-saving estimate starts
+when the merchant cancellation takes effect, not when the ledger plan is paused.
 
 ## Hard constraints
 

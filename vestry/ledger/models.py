@@ -1617,11 +1617,6 @@ class InstallmentModel(Base):
             name="ck_installments_fee_basis_valid",
         ),
         CheckConstraint(
-            "origin IN ('manual', 'conversation', 'statement_conversion', "
-            "'onboarding', 'csv_import', 'legacy_import')",
-            name="ck_installments_origin_valid",
-        ),
-        CheckConstraint(
             "progress_basis IN ('posted_transactions', 'historical_reported')",
             name="ck_installments_progress_basis_valid",
         ),
@@ -1677,8 +1672,6 @@ class InstallmentModel(Base):
     edit_revision: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     schedule_snapshot: Mapped[list[dict] | None] = mapped_column(JSONB, nullable=True)
     repair_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
-    origin: Mapped[str] = mapped_column(String(32), nullable=False, default="manual")
-    origin_metadata: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     progress_basis: Mapped[str] = mapped_column(
         String(32), nullable=False, default="posted_transactions"
     )

@@ -23,6 +23,8 @@ from vestry.runtime.json_types import thaw_json_value
 
 USE_TOOL_NAME = "use_tool"
 _DISCOVERY_GRANT_SOURCES = frozenset({"exact", "browse", "bm25"})
+
+
 def _normalize_schema_encoded_structures(
     value: Any,
     schema: Mapping[str, Any],
@@ -50,10 +52,7 @@ def _normalize_schema_encoded_structures(
         normalized = dict(value)
         if isinstance(properties, Mapping):
             for property_name, property_schema in properties.items():
-                if (
-                    property_name in normalized
-                    and isinstance(property_schema, Mapping)
-                ):
+                if property_name in normalized and isinstance(property_schema, Mapping):
                     normalized[property_name] = _normalize_schema_encoded_structures(
                         normalized[property_name],
                         property_schema,
@@ -75,8 +74,7 @@ def _normalize_schema_encoded_structures(
         if not isinstance(item_schema, Mapping):
             return value
         return [
-            _normalize_schema_encoded_structures(item, item_schema)
-            for item in value
+            _normalize_schema_encoded_structures(item, item_schema) for item in value
         ]
 
     return value
@@ -89,9 +87,7 @@ def _schema_error_location(error: JsonSchemaValidationError) -> tuple[Any, ...]:
     if error.validator == "required" and isinstance(error.instance, Mapping):
         required = error.validator_value
         if isinstance(required, list):
-            missing = [
-                str(field) for field in required if field not in error.instance
-            ]
+            missing = [str(field) for field in required if field not in error.instance]
             if missing:
                 location.append(missing[0])
     elif error.validator == "additionalProperties" and isinstance(
@@ -130,135 +126,73 @@ def _matching_discriminated_union_errors(
     ):
         return None
     branches = error.validator_value
-    if not isinstance(branches, list):
-        return None
-
-    branch_properties = [
-        branch.get("properties") if isinstance(branch, Mapping) else None
+    enum_fields = {
+        name
         for branch in branches
-    ]
-    enum_signatures: dict[str, set[tuple[Any, ...] | None]] = {}
-    for properties in branch_properties:
-        if not isinstance(properties, Mapping):
-            continue
-        for name, property_schema in properties.items():
-            if not isinstance(property_schema, Mapping):
-                continue
-            choices = property_schema.get("enum")
-            if isinstance(choices, list) and choices:
-                enum_signatures.setdefault(str(name), set())
-    for name, signatures in enum_signatures.items():
-        for properties in branch_properties:
-            property_schema = (
-                properties.get(name) if isinstance(properties, Mapping) else None
-            )
-            choices = (
-                property_schema.get("enum")
-                if isinstance(property_schema, Mapping)
-                else None
-            )
-            signatures.add(tuple(choices) if isinstance(choices, list) else None)
-
-    discriminator_names = {
-        name for name, signatures in enum_signatures.items() if len(signatures) > 1
+        for name, schema in branch.get("properties", {}).items()
+        if isinstance(schema, Mapping) and schema.get("enum")
     }
-    if not discriminator_names:
+    if not enum_fields:
         return None
 
-    branch_scores: dict[int, tuple[int, int, int]] = {}
-    for index, properties in enumerate(branch_properties):
-        if not isinstance(properties, Mapping):
-            continue
-        matches = 0
-        mismatches = 0
-        authored_properties = 0
-        for name in error.instance:
-            if name in properties:
-                authored_properties += 1
-        for name in discriminator_names:
-            if name not in error.instance:
-                continue
-            property_schema = properties.get(name)
-            choices = (
-                property_schema.get("enum")
-                if isinstance(property_schema, Mapping)
-                else None
-            )
-            if isinstance(choices, list) and error.instance[name] in choices:
-                matches += 1
-            else:
-                mismatches += 1
-        branch_scores[index] = (mismatches, matches, authored_properties)
-    if not branch_scores:
-        return None
-    minimum_mismatches = min(score[0] for score in branch_scores.values())
-    maximum_matches = max(
-        score[1]
-        for score in branch_scores.values()
-        if score[0] == minimum_mismatches
-    )
-    maximum_authored_properties = max(
-        score[2]
-        for score in branch_scores.values()
-        if score[0] == minimum_mismatches and score[1] == maximum_matches
-    )
-    matching_indices = {
-        index
-        for index, score in branch_scores.items()
-        if score
-        == (
-            minimum_mismatches,
-            maximum_matches,
-            maximum_authored_properties,
+    def score(branch: Mapping[str, Any]) -> tuple[int, int, int]:
+        properties = branch.get("properties", {})
+        choices = {
+            name: properties.get(name, {}).get("enum")
+            for name in enum_fields
+            if name in error.instance
+        }
+        matches = sum(
+            values is not None and error.instance[name] in values
+            for name, values in choices.items()
         )
-    }
+        return (
+            len(choices) - matches,
+            -matches,
+            -len(properties.keys() & error.instance.keys()),
+        )
+
+    scores = [score(branch) for branch in branches]
+    best = min(scores)
     return [
         child
         for child in error.context
-        if child.relative_schema_path
-        and child.relative_schema_path[0] in matching_indices
+        if child.relative_schema_path and scores[child.relative_schema_path[0]] == best
     ]
 
 
 def _most_actionable_schema_error(
     errors: list[JsonSchemaValidationError],
 ) -> JsonSchemaValidationError:
-    """Select the concrete leaf behind a union/conditional schema failure."""
-
+    """Select the authored branch and report its concrete field constraint."""
     leaves: list[JsonSchemaValidationError] = []
 
     def collect(candidate: JsonSchemaValidationError) -> None:
         if candidate.context:
             matching = _matching_discriminated_union_errors(candidate)
-            if matching == []:
-                leaves.append(candidate)
-                return
-            for child in matching if matching is not None else candidate.context:
+            for child in candidate.context if matching is None else matching:
                 collect(child)
-            return
-        leaves.append(candidate)
+        else:
+            leaves.append(candidate)
 
     for error in errors:
         collect(error)
-    if not leaves:
-        return errors[0]
-
-    validator_priority = {
-        # An authored invalid/extra field is more actionable than a different
-        # union branch's downstream missing field. Missing-field errors remain
-        # first-class when no authored field violates the selected branches.
-        "type": 0,
-        "additionalProperties": 0,
-        "enum": 0,
-        "required": 1,
-    }
-    return min(
-        leaves,
-        key=lambda candidate: (
-            validator_priority.get(str(candidate.validator), 4),
-            -len(candidate.absolute_path),
-            len(candidate.absolute_schema_path),
-        ),
+    return (
+        min(
+            leaves,
+            key=lambda candidate: (
+                # A nullable branch's type failure does not explain what is wrong
+                # with a value that matched the other branch's type.
+                candidate.validator == "type",
+                {"additionalProperties": 0, "enum": 0, "required": 1}.get(
+                    str(candidate.validator), 2
+                ),
+                -len(candidate.absolute_path),
+                len(candidate.absolute_schema_path),
+            ),
+        )
+        if leaves
+        else errors[0]
     )
 
 
@@ -384,7 +318,7 @@ def validated_discovery_grant(
     registry: ToolRegistry,
     discovered_at_turn: int,
 ) -> DiscoveredCapability | None:
-    """Bind a model-loop discovery grant to the current searchable catalog."""
+    """Retain discovery while the individual searchable tool contract is valid."""
 
     try:
         tool_ref = str(raw_grant["tool_ref"])
@@ -400,14 +334,14 @@ def validated_discovery_grant(
         or tool_def.catalog.exposure != "searchable"
         or tool_ref != tool_def.tool_ref
         or schema_digest != tool_def.schema_digest
-        or catalog_revision != registry.discovery_catalog_revision
+        or not catalog_revision
         or source not in _DISCOVERY_GRANT_SOURCES
     ):
         return None
     return DiscoveredCapability(
         tool_ref=tool_def.tool_ref,
         schema_digest=tool_def.schema_digest,
-        catalog_revision=registry.discovery_catalog_revision,
+        catalog_revision=catalog_revision,
         discovered_at_turn=discovered_at_turn,
         source=source,
     )
@@ -418,7 +352,7 @@ def reconcile_discovery_grants(
     runtime_state: ToolRuntimeState,
     registry: ToolRegistry,
 ) -> tuple[DiscoveredCapability, ...]:
-    """Keep only session discoveries that belong to the active catalog."""
+    """Keep session discoveries whose tool version and schema remain valid."""
 
     validated: list[DiscoveredCapability] = []
     for grant in runtime_state.discovered_capabilities.values():
@@ -465,10 +399,7 @@ def resolve_effective_tool_call(
         tool_def = registry.resolve_ref(tool_ref)
         if tool_def is None:
             candidate = registry.get(tool_ref)
-            if (
-                candidate is not None
-                and candidate.catalog.exposure == "searchable"
-            ):
+            if candidate is not None and candidate.catalog.exposure == "searchable":
                 tool_def = candidate
         if tool_def is None:
             raise ToolInvocationResolutionError(
@@ -511,19 +442,6 @@ def resolve_effective_tool_call(
                     "current_schema_digest": tool_def.schema_digest,
                     "input_schema": thaw_json_value(tool_def.input_schema),
                     "catalog_revision": registry.catalog_revision,
-                },
-            )
-        if grant.catalog_revision != registry.discovery_catalog_revision:
-            raise ToolInvocationResolutionError(
-                "catalog_changed",
-                (
-                    "The capability catalog changed after discovery; search again "
-                    "before calling this capability."
-                ),
-                details={
-                    "tool_ref": tool_def.tool_ref,
-                    "granted_catalog_revision": grant.catalog_revision,
-                    "current_catalog_revision": registry.discovery_catalog_revision,
                 },
             )
         provenance = grant.to_dict()

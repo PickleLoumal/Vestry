@@ -6,8 +6,10 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { LedgerCardStatementPreviewItem } from './ledgerCardStatementPreviewItem'
+import type { LedgerCardStatementReadResponseQueryScope } from './ledgerCardStatementReadResponseQueryScope'
 
 export interface LedgerCardStatementReadResponse {
   cards: LedgerCardStatementPreviewItem[]
   count: number
+  query_scope: LedgerCardStatementReadResponseQueryScope
 }

@@ -357,6 +357,14 @@ class TransactionDeleteResponse(BaseModel):
     message: str
 
 
+class TransactionRestoreRequest(BaseModel):
+    """Identity of the deleted revision to restore, never replacement economics."""
+
+    model_config = ConfigDict(strict=True)
+
+    expected_journal_entry_id: str = Field(min_length=36, max_length=36)
+
+
 # =============================================================================
 # Account Schemas (for dropdowns)
 # =============================================================================

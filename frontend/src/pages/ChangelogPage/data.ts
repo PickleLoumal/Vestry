@@ -5608,8 +5608,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     '0.2.96',
     'October 6, 2026',
     ['Memory', 'Chat', 'Analysis', 'Ledger', 'Accounts'],
-    'Current knowledge and reviewable financial work',
-    "Vestry connects a source-backed knowledge wiki with reviewable account changes and recoverable financial analysis. Browse and maintain current Memory topics, open their sources beside an answer, and work with historical card statements, exact cash-flow windows, and consistent account identity.",
+    'Current knowledge and recoverable financial work',
+    "Vestry connects a source-backed knowledge wiki with guided account setup, reviewable financial changes, and actions you can recover. Resume unfinished setup, inspect the sources behind Chat, undo supported deletions, and distinguish recorded balances, planned charges, and actual cash payments.",
     [
       group('Highlights', [
         item(
@@ -5626,6 +5626,26 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
         ),
       ]),
       group('Added', [
+        item(
+          "Resume unfinished account setup",
+          "Account drafts survive refresh and can be reopened and edited before completion. Manual setup and CSV initialization share the confirmed account data while keeping the import extraction step recoverable."
+        ),
+        item(
+          "Undo supported deletions",
+          "Undo a deleted transaction using its server-issued deletion receipt. Archived chats and Automations also provide a short recovery window, keeping their authoritative state visible after reconnect."
+        ),
+        item(
+          "A combined payment calendar",
+          "Overview brings subscription and installment due dates together, distinguishing account cash payments from charges that first become card debt. Known payments remain visible when another obligation has incomplete dates."
+        ),
+        item(
+          "Review recurring plans as a group",
+          "Subscription and installment proposals share a carousel with editable values, status, and consistent approval controls. Related transactions retain useful descriptions without repeating the group memo."
+        ),
+        item(
+          "A focused first welcome",
+          "The first welcome introduces Vestry and its privacy notice in two steps, with links to the fuller disclosures before you enter the workspace."
+        ),
         item(
           "Memory topics, groups, and dedicated settings",
           "Open Memory from the sidebar, browse topic titles and summaries by group, and maintain the topic body and sources. Organization settings show the actual stage and percentage and report completion."
@@ -5653,6 +5673,34 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
       group('Changed', [
         item(
+          "Background work follows your connection",
+          "Memory organization and scheduled Automations pause while the account is offline. Reconnection resumes durable jobs and combines missed schedule occurrences without consuming a retry for the time spent disconnected."
+        ),
+        item(
+          "Simpler installment records",
+          "Installment plans use accounting flags and journal links to describe existing debt and budget treatment. Retired origin metadata and conversion-context fields no longer appear in creation, approval, or stored plan contracts."
+        ),
+        item(
+          "Suggestions when you request them",
+          "Manual transaction entry fetches intelligent suggestions after you ask for them, keeping ordinary editing responsive and preserving the form you have already filled in."
+        ),
+        item(
+          "Analysis with consistent quantities",
+          "Named formulas support min, max, and abs, calendar periods, currency rates, and explicit period conversions. Equivalent dimensionless names retain one canonical ratio, while conflicting currency or time declarations are rejected."
+        ),
+        item(
+          "Relevant skills and goal context",
+          "Chat discovers available tools and skills individually and reads goal context when the question needs it. Explicit skill requests remain available without a classifier recommendation."
+        ),
+        item(
+          "A clearer Overview",
+          "Overview uses a consistent expert cover and avoids repeating the same spending information. Account activity and payment summaries retain their own financial scope."
+        ),
+        item(
+          "Current help and privacy disclosures",
+          "The help pages cover setup, ledger work, Chat evidence, Memory, Automations, recovery, and data handling. The in-app privacy notice follows the same descriptions of retention and external requests."
+        ),
+        item(
           "Memory publication with recovery",
           "Memory reviews candidate topics against their sources before publishing the complete wiki. Publication is atomic, failures roll back, and concurrent or cancelled work retains a recoverable organization lease."
         ),
@@ -5679,6 +5727,30 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
       group('Fixed', [
         item(
+          "Table links no longer blank Chat",
+          "Internal citation links are normalized before final publication. Historical unsupported links display their label safely, preserving the rest of the conversation and its valid evidence controls."
+        ),
+        item(
+          "Account-aware reconciliation dates",
+          "A balance correction with no explicit date uses the account owner's business date. Unexpected failures show a retryable message while their internal details remain in the service log."
+        ),
+        item(
+          "Stable desktop readiness",
+          "The desktop connection checks the required database and runtime resources before attaching, using the existing runtime identity to avoid connecting to an incompatible sidecar."
+        ),
+        item(
+          "Keep source currencies in Quant",
+          "Asset breakdowns and account evidence retain their original currency and debt or liquidity classification, allowing reporting totals to be inspected against the underlying accounts."
+        ),
+        item(
+          "Fresh avatars after replacement",
+          "Replacing a cloud avatar gives the new image its own cache version so the profile can show the uploaded image immediately."
+        ),
+        item(
+          "Recoverable setup navigation",
+          "The setup header can drag the desktop window while its controls remain clickable. The account menu supports logout, and retired restart and registration links are removed."
+        ),
+        item(
           "Account identity in transaction activity",
           "Account mentions, labels, and recent activity resolve the real account ID and show consistent card digits and date groups, including accounts with matching names."
         ),
@@ -5700,7 +5772,7 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
         ),
         item(
           "Recoverable answer authoring",
-          "Correctable attribution defects return to the active authoring loop before the canonical answer is published. Repeated revision frontiers are detected, and cancellation, steering, compaction, and replay preserve message and tool identity."
+          "Answers retain their original prose while evidence is bound for final publication. Invalid bindings receive explicit verification flags, and cancellation, steering, compaction, and replay preserve message and tool identity."
         ),
         item(
           "Conversation title lifecycle",

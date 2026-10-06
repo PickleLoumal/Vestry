@@ -67,7 +67,7 @@ Every automation has:
 - its own Automation memory;
 - a history of runs and their linked Chat sessions.
 
-Skills shape how Vestry approaches the job. Capabilities determine which tools are available. Access review confirms what those capabilities may invoke. These are related controls, but they are not interchangeable.
+Skills shape how Vestry approaches the job. Capabilities determine which tools are available. The server derives the invocation scope for selected capabilities. These are related controls, but they are not interchangeable.
 
 ## How an automation runs
 
@@ -96,7 +96,7 @@ If you review an approval request and the run later produces a terminal result, 
 
 Each Attempt uses a separate Chat, while **Automation memory** carries concise, durable context between runs.
 
-A successful Attempt must stage a memory update before it completes. Vestry appends the update only when that Attempt finishes successfully. Failed attempts can record their failure for a later retry, while an Attempt waiting for approval does not write an unfinished result into memory.
+An Attempt can stage a memory update for successful completion. The result can still be marked Succeeded if memory writing fails; that memory outcome is stored separately. Failed attempts can record their failure for a later retry, while an Attempt waiting for approval does not write an unfinished result into memory.
 
 Reset memory when the job has changed or an obsolete assumption keeps influencing later runs. Resetting memory does not delete run or Chat history.
 

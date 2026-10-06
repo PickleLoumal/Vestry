@@ -47,6 +47,8 @@ _DURATION_UNITS = {
     "days": "day",
     "week": "week",
     "weeks": "week",
+    "quarter": "quarter",
+    "quarters": "quarter",
 }
 _PERCENT_UNITS = frozenset({"%", "pct", "percent", "percentage"})
 _COUNT_UNITS = frozenset({"count", "items", "transactions"})

@@ -16,7 +16,10 @@ from collections.abc import (
 )
 from contextlib import aclosing, suppress
 from dataclasses import dataclass, field, replace
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
+
+if TYPE_CHECKING:
+    from vestry.runtime.loop.execution import AnswerEvidenceBindings
 
 import httpx
 import sentry_sdk
@@ -1552,6 +1555,7 @@ class ModelToolLoop:
         frontier_checkpoint_sink: FrontierCheckpointSink | None = None,
         frontier_guard: FrontierGuard | None = None,
         frontier_compactor: FrontierCompactor | None = None,
+        text: dict[str, Any] | None = None,
         tool_goal_complete: Callable[[], bool] | None = None,
         planning_gate_binding: (
             Callable[[], FinancialMissionBinding | None] | None
@@ -1560,7 +1564,7 @@ class ModelToolLoop:
         fresh_chain_fallback_models: tuple[str, ...] = (),
         extra_body: dict[str, Any] | None = None,
         pending_input_source: PendingTurnInputSource | None = None,
-        answer_authoring_feedback: Callable[[str], str | None] | None = None,
+        answer_evidence_bindings: AnswerEvidenceBindings | None = None,
     ) -> AsyncGenerator[RuntimeEvent, None]:
         if block_final_until_planning_complete and planning_gate_binding is None:
             raise ValueError(
@@ -1699,13 +1703,14 @@ class ModelToolLoop:
             if restored_loop_state is not None
             else 0
         )
+        answer_draft = restored_loop_state.answer_draft if restored_loop_state else None
         final_response_identity: dict[str, Any] | None = None
 
         async def _drain_pending_turn_input(
             *,
             provider_turn: int,
         ) -> list[ModelResponseItem]:
-            nonlocal repeated_frontier_count
+            nonlocal repeated_frontier_count, answer_draft
             if pending_input_source is None:
                 return []
             accepted = await pending_input_source()
@@ -1747,6 +1752,7 @@ class ModelToolLoop:
                     )
                 )
             if accepted_items:
+                answer_draft = None
                 seen_frontier_fingerprints.clear()
                 repeated_frontier_count = 0
             return accepted_items
@@ -1769,6 +1775,7 @@ class ModelToolLoop:
                 seen_frontier_fingerprints=tuple(sorted(seen_frontier_fingerprints)),
                 repeated_frontier_count=repeated_frontier_count,
                 visible_evidence_ids=tuple(sorted(visible_evidence_ids)),
+                answer_draft=answer_draft,
             )
 
         def _reset_recorded_item_ids() -> None:
@@ -2091,7 +2098,7 @@ class ModelToolLoop:
                 instructions if current_previous_response_id is None else None
             )
 
-            resolved_tools = self._resolved_tools()
+            resolved_tools = [] if answer_draft else self._resolved_tools()
             caller_disabled_tools = (
                 isinstance(tool_choice, str) and tool_choice.strip().lower() == "none"
             )
@@ -2172,6 +2179,8 @@ class ModelToolLoop:
                 "extra_body": request_extra_body,
                 "stream": True,
             }
+            if text is not None:
+                create_kwargs["text"] = text
             if current_continuation_state is not None:
                 create_kwargs["continuation_state"] = current_continuation_state
             wire_tool_schemas = [
@@ -2271,6 +2280,7 @@ class ModelToolLoop:
                 state: _AssistantItemState,
                 *,
                 phase: Literal["commentary", "final_answer"],
+                _binding_pass: bool = answer_draft is not None,
             ) -> tuple[
                 RuntimeAssistantMessageStart | RuntimeAssistantMessageDelta,
                 ...,
@@ -2282,7 +2292,10 @@ class ModelToolLoop:
                         "Assistant item cannot be reclassified after its phase "
                         "is resolved"
                     )
-                if state.published:
+                # The original answer owns the visible preview and final identity.
+                # Binding may annotate it, but its private JSON is never another
+                # answer. Keep the preview visible while verification completes.
+                if state.published or _binding_pass:
                     return ()
                 state.published = True
                 events: list[
@@ -2394,7 +2407,7 @@ class ModelToolLoop:
             def _complete_commentary_item(
                 state: _AssistantItemState,
             ) -> RuntimeAssistantMessage | None:
-                if state.completion_published:
+                if state.completion_published or not state.published:
                     return None
                 state.completed = True
                 if state.phase != "commentary":
@@ -2892,6 +2905,32 @@ class ModelToolLoop:
                             )
                         continue
                     if queue_kind == "provider_failed":
+                        if answer_draft is not None and not isinstance(
+                            queue_payload, asyncio.CancelledError
+                        ):
+                            logger.warning(
+                                "answer_binding_provider_failed",
+                                error=str(queue_payload),
+                            )
+                            yield RuntimeTextDelta(text=str(answer_draft.content))
+                            yield RuntimeCompleted(
+                                response_id=answer_draft.response_id,
+                                usage=accumulated_usage,
+                                response_items=tuple(rollout_response_items),
+                                final_response_identity=answer_draft.model_dump(
+                                    mode="json",
+                                    exclude_none=True,
+                                    include={
+                                        "response_id",
+                                        "item_id",
+                                        "output_index",
+                                        "provider_turn",
+                                        "phase",
+                                        "memory_citation",
+                                    },
+                                ),
+                            )
+                            return
                         raise queue_payload
                     item = queue_payload
                     if isinstance(item, ResponseWebSearchActivity):
@@ -3085,7 +3124,7 @@ class ModelToolLoop:
                         if reconciled is not None:
                             yield reconciled
                         state.completed = True
-                        if state.phase == "commentary":
+                        if state.phase == "commentary" and state.published:
                             ordered_rollout.note_commentary(
                                 provider_turn=turn_index,
                                 text=state.text,
@@ -3388,7 +3427,8 @@ class ModelToolLoop:
             ] = []
             for position, state in enumerate(assistant_items.values()):
                 if (
-                    state.phase != "commentary"
+                    answer_draft is not None
+                    or state.phase != "commentary"
                     or not state.text.strip()
                     or state.item_id in recorded_message_item_ids
                 ):
@@ -4048,15 +4088,26 @@ class ModelToolLoop:
                 turn_index = next_turn_index
                 continue
 
-            if selected_final_item is None:
+            if selected_final_item is None and answer_draft is None:
                 await _recover_no_provider_output(last_completed)
                 continue
 
             next_turn_index = turn_index + 1
+            binding_draft = answer_draft
             steered_input = await _drain_pending_turn_input(
                 provider_turn=next_turn_index,
             )
             if steered_input:
+                if binding_draft is not None:
+                    # Steering supersedes the original visible answer, not the
+                    # hidden binding response owned by this provider attempt.
+                    yield RuntimeAssistantMessage(
+                        item_id=binding_draft.item_id,
+                        phase="final_answer",
+                        text=str(binding_draft.content),
+                        output_index=binding_draft.output_index,
+                        status="retracted",
+                    )
                 for retraction in _assistant_preview_retractions(assistant_items):
                     yield retraction
                 (
@@ -4073,31 +4124,49 @@ class ModelToolLoop:
                 continue
 
             if selected_final_item is None:
-                raise RuntimeError("Provider completed without a final assistant item")
-
-            # A compiler diagnostic belongs to the authoring loop, like an
-            # invalid tool argument. Keep the same tools, evidence and durable
-            # frontier; the final verifier still owns publication. Fingerprints
-            # persist across resume/compaction and bound repeated revisions.
-            if answer_authoring_feedback is not None:
-                feedback = answer_authoring_feedback(selected_final_item.text)
-                if feedback:
-                    fingerprint = (
-                        "answer:" + hashlib.sha256(feedback.encode("utf-8")).hexdigest()
+                # An empty binding reply cannot restart synthesis or tools. The
+                # original survives for claim-local verification, as with an
+                # invalid JSON reply or an unavailable binding provider.
+                assert answer_draft is not None
+                final_text = str(answer_draft.content)
+            else:
+                final_text = selected_final_item.text
+            if answer_evidence_bindings is not None:
+                if answer_draft is not None:
+                    # Bind once to the durable original. A partial/invalid reply
+                    # leaves the original claims for the final verifier to report.
+                    if selected_final_item is not None:
+                        final_text = answer_evidence_bindings.apply(
+                            str(answer_draft.content), selected_final_item.text
+                        )
+                    final_response_identity = answer_draft.model_dump(
+                        mode="json",
+                        exclude_none=True,
+                        include={
+                            "response_id",
+                            "item_id",
+                            "output_index",
+                            "provider_turn",
+                            "phase",
+                            "memory_citation",
+                        },
                     )
-                    revision_count = sum(
-                        key.startswith("answer:") for key in seen_frontier_fingerprints
-                    )
-                    if (
-                        fingerprint not in seen_frontier_fingerprints
-                        and revision_count
-                        < self._progress_policy.max_repeated_frontiers
-                    ):
-                        seen_frontier_fingerprints.add(fingerprint)
-                        for retraction in _assistant_preview_retractions(
-                            assistant_items
-                        ):
-                            yield retraction
+                elif next_turn_index < self._progress_policy.max_provider_turns:
+                    feedback = answer_evidence_bindings.request(final_text)
+                    if feedback:
+                        answer_draft = response_item_from_message(
+                            role="assistant",
+                            content=final_text,
+                            memory_citation=split_citation(
+                                selected_final_item.raw_text
+                            )[1],
+                            run_id=rollout_scope,
+                            response_id=last_completed.response_id,
+                            phase="final_answer",
+                            item_id=selected_final_item.item_id,
+                            output_index=selected_final_item.output_index,
+                            provider_turn=turn_index,
+                        )
                         (
                             current_input,
                             current_previous_response_id,
@@ -4113,7 +4182,7 @@ class ModelToolLoop:
                         )
                         turn_index = next_turn_index
                         continue
-            yield RuntimeTextDelta(text=selected_final_item.text)
+            yield RuntimeTextDelta(text=final_text)
             yield RuntimeCompleted(
                 response_id=last_completed.response_id,
                 usage=accumulated_usage,

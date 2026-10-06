@@ -25,7 +25,6 @@ const INSTALLMENT: InstallmentResponse = {
   start_date: '2026-06-01',
   next_due_date: '2026-08-01',
   account_id: 'account_1',
-  origin: 'manual',
   progress_basis: 'posted_transactions',
   contract_version: 2,
   status: 'active',

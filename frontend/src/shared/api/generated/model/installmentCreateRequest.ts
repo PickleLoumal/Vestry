@@ -8,8 +8,6 @@
 import type { InstallmentAmountBasis } from './installmentAmountBasis'
 import type { InstallmentCreateRequestFrequency } from './installmentCreateRequestFrequency'
 import type { InstallmentFeeBasis } from './installmentFeeBasis'
-import type { InstallmentOrigin } from './installmentOrigin'
-import type { InstallmentStatementConversionContextRequest } from './installmentStatementConversionContextRequest'
 
 /**
  * Create exactly the contract returned by preview.
@@ -43,8 +41,6 @@ export interface InstallmentCreateRequest {
   category_id?: string | null
   source_transaction_id?: string | null
   tags?: string[]
-  origin?: InstallmentOrigin
-  conversion_context?: InstallmentStatementConversionContextRequest | null
   auto_post?: boolean
   exclude_from_budget?: boolean
   exclude_from_ei?: boolean

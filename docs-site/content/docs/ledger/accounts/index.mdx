@@ -58,9 +58,9 @@ Use a reliable bank, card, brokerage, or lender record. Record the balance in th
 
 ### Choose one as-of date
 
-The as-of date means the opening balance already represents the end-of-day position for that date. Activity dated after the snapshot builds the current balance.
+An opening snapshot records a balance at a business date and the accounting state already embedded when it was established. The current Accounts creation/editing form uses today in Profile timezone and does not provide a separate historical as-of picker.
 
-Do not enter transactions from on or before the opening date when they are already included in the source balance. Doing both duplicates their effect.
+Do not re-enter activity already included in the source balance. A newly backdated transaction or revision can still change the current balance even if its business date precedes the snapshot: it was not embedded in that snapshot's original accounting state.
 
 ### Use a consistent baseline
 
@@ -85,6 +85,8 @@ Names should distinguish the real financial relationship, for example:
 - `Home mortgage`;
 - `Visa · 4821`.
 
+Names must be unique within the ledger regardless of currency or letter case; archived non-system accounts still reserve their names. Check Archived accounts before creating a replacement with the same name.
+
 Use only the last four card digits for display. Do not store full account numbers, card numbers, credentials, PINs, or security answers in the account name or notes.
 
 ### Select the native currency
@@ -95,19 +97,13 @@ Do not choose the reporting currency merely to make consolidated totals look sim
 
 ### Add the opening snapshot
 
-Enter the source balance and its as-of date. Before saving, check:
-
-- account type;
-- currency;
-- amount;
-- date;
-- whether the amount already includes same-day activity.
+Enter the known source balance. This form uses today's profile-local date. Check type, currency, amount, and whether the source already includes same-day activity. If you need a historical baseline, do not assume an API date field means this form has a date picker; use a supported import or reviewed setup path and verify the resulting snapshot.
 
 ### Decide whether to include it in net worth
 
-Turn on **Include in net worth** when the account represents part of your personal financial position.
+New accounts are included by default. After creation, open **Edit account** to change **Include in net worth**. Excluding an account changes derived views without deleting its history.
 
-Turn it off when the account is intentionally excluded from personal net-worth reporting. This setting changes derived views; it does not delete the account or its history.
+Assets have a **Liquidity** classification and liabilities a **Debt type**. These refine the account type; an unclassified value means the subtype has not been specified, not that the balance is zero.
 
 ### Save and verify
 
@@ -171,7 +167,7 @@ Archived accounts:
 
 Restore an account before using it for new activity. Restoring makes the same account identity active again; it does not create a copy or rewrite history.
 
-Permanent deletion is a different operation. Vestry allows it only when the account has no protected financial history or active dependencies. An account with transactions, postings, statements, reconciliation history, subscriptions, installments, goals, or funding relationships must retain its identity even while archived.
+Permanent deletion is a different operation. Vestry allows it only when the account has no protected financial history or active dependencies. Transactions, postings, confirmed statements, reconciliation history, or protected dependencies can block deletion. An unconfirmed forecast alone is not the same deletion dependency as a confirmed statement. Structural editing can have broader statement protection than deletion.
 
 ## Credit-card accounts
 
@@ -189,3 +185,9 @@ Credit cards add several concepts that do not apply to a generic liability:
 A repayment preference in Vestry is planning metadata. It does not authorize Vestry to instruct a bank or move money automatically.
 
 Continue to [Credit-card accounts](/docs/ledger/accounts/credit-cards) for card configuration, then read [Credit-card statements](/docs/ledger/accounts/credit-card-statements) before interpreting an amount due or recording a repayment.
+
+## Appearance and Chat proposals
+
+Card colors and faces are display preferences saved by account identity on the current device/browser. Changing an existing account's appearance takes effect immediately; cancelling its settings editor does not undo that appearance. New-account appearance is saved after creation obtains an identity. It is not a cross-device ledger field.
+
+Chat can prepare ordinary account create, update, or delete proposals. Ask it to identify the exact account before changing it and review supported fields in the proposal. Approval remains separate, and system-account/history protections still apply.

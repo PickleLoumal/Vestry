@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -12,7 +12,6 @@ from vestry.application.services.installment_policy import (
     InstallmentFeeBasis,
     validate_installment_tenor,
 )
-from vestry.application.services.installments import InstallmentOrigin
 from vestry.ledger.currencies import normalize_currency_code
 
 InstallmentStatus = Literal["active", "completed", "cancelled", "needs_repair"]
@@ -48,27 +47,6 @@ class InstallmentDeleteResponse(BaseModel):
     deleted_transaction_count: int
 
 
-class InstallmentStatementConversionContextRequest(BaseModel):
-    model_config = ConfigDict(strict=False, extra="forbid")
-
-    statement_amount: float = Field(gt=0)
-    statement_period_start: date | None = None
-    statement_period_end: date | None = None
-    statement_note: str | None = None
-
-    @model_validator(mode="after")
-    def validate_period(self) -> InstallmentStatementConversionContextRequest:
-        if (
-            self.statement_period_start is not None
-            and self.statement_period_end is not None
-            and self.statement_period_end < self.statement_period_start
-        ):
-            raise ValueError(
-                "statement_period_end must be on or after statement_period_start"
-            )
-        return self
-
-
 class InstallmentTermsRequest(BaseModel):
     """User intent; derived accounting fields are deliberately absent."""
 
@@ -95,8 +73,6 @@ class InstallmentTermsRequest(BaseModel):
     category_id: str | None = None
     source_transaction_id: str | None = None
     tags: list[str] = Field(default_factory=list)
-    origin: InstallmentOrigin = InstallmentOrigin.MANUAL
-    conversion_context: InstallmentStatementConversionContextRequest | None = None
     auto_post: bool = False
     exclude_from_budget: bool = False
     exclude_from_ei: bool = False
@@ -121,13 +97,6 @@ class InstallmentTermsRequest(BaseModel):
             raise ValueError(
                 "first_payment_date cannot be combined with pre-existing progress"
             )
-        if self.origin is InstallmentOrigin.STATEMENT_CONVERSION:
-            if self.conversion_context is None:
-                raise ValueError(
-                    "conversion_context is required for statement_conversion origin"
-                )
-        elif self.conversion_context is not None:
-            raise ValueError("conversion_context requires statement_conversion origin")
         return self
 
 
@@ -197,14 +166,15 @@ class InstallmentResponse(BaseModel):
     final_payment_amount: float | None
     paid_amount: float
     remaining_amount: float
+    installments_remaining: int | None = None
+    remaining_principal: float | None = None
+    remaining_fee: float | None = None
     start_date: str
     next_due_date: str | None = None
     account_id: str
     category_id: str | None = None
     tags: list[str] = Field(default_factory=list)
     source_transaction_id: str | None = None
-    origin: str
-    origin_metadata: dict[str, Any] = Field(default_factory=dict)
     progress_basis: InstallmentProgressBasis
     contract_version: int
     edit_revision: int = 0
@@ -258,8 +228,6 @@ class InstallmentPreviewSummary(BaseModel):
     account_id: str
     category_id: str | None = None
     source_transaction_id: str | None = None
-    origin: str
-    conversion_context: dict[str, Any] | None = None
     auto_post: bool
     exclude_from_budget: bool
     exclude_from_ei: bool

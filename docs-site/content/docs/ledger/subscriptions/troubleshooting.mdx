@@ -87,21 +87,13 @@ Check:
 
 The normalized monthly factors are `52 ÷ 12` for weekly, `1` for monthly, `1 ÷ 3` for quarterly, and `1 ÷ 12` for yearly subscriptions.
 
-A `+` beside the total means only part of the active set was converted. **FX pending** means none of the required conversions were available.
+A `+` beside the total means only part of the active set was converted. **—** means none of the required conversions were available; it is not zero cost.
 
 ## Paid totals look incomplete
 
-Paid-this-year and lifetime-matched values depend on transactions the client can load and associate with the subscription.
+Paid-this-year and lifetime values depend on transactions carrying the subscription identity and on the history available to the client. Older or imported activity without that identity is not automatically matched by description or nearby date.
 
-Older activity can be missed when:
-
-- the description changed;
-- the charged account changed;
-- imported rows lack subscription identity;
-- amount or currency differs;
-- the available transaction window does not include the charge.
-
-Use the ledger transaction view for a complete manual investigation. Do not treat an empty matched history as proof that the provider was never paid.
+Inspect the ledger transaction view for a complete manual investigation. A failed history read can appear empty; confirm a successful read before treating **No recent charges** as an absence of payments.
 
 ## Price drift looks wrong
 
@@ -119,7 +111,7 @@ Ask Vestry to search again and identify the subscription using its name, source 
 
 ## A proposal is missing required information
 
-A new subscription proposal should contain name, amount, currency, frequency, billing anchor, account, category, tags, auto-post, and active state.
+A new subscription proposal should contain the supported creation fields: name, amount, currency, frequency, billing anchor, account, optional category/tags, and auto-post policy. Active state is an update field for an existing subscription, not an accepted creation field.
 
 Reject an incomplete or incorrectly scoped proposal. Provide the missing decision and ask Vestry to prepare a new one.
 
@@ -132,3 +124,9 @@ Pause and delete do not contact the provider. Cancel or modify the service throu
 ## Historical transactions remain after deletion
 
 This is expected. Subscription deletion removes the recurring definition only. Historical transactions and journal entries remain part of the ledger unless separately corrected through their owning workflows.
+
+## Posted-row deletion and history reads
+
+Deleting a posted subscription charge does not reopen its processed occurrence. Review the real payment and remaining rows before entering a replacement.
+
+A failed charge-history request can appear as No recent charges; confirm a successful read or inspect Transactions. A new subscription proposal does not accept active-state as a creation field; pause/resume uses the existing subscription's update workflow.

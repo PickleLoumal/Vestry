@@ -1,5 +1,6 @@
 import type { CsvImportCategoryTreeNode } from '@/features/csv-import/types'
 import type { CreateAccountMorphingSubmitData } from '@/pages/AccountsPage/CreateAccountMorphingForm'
+import type { CsvOnboardingAccountDraft } from './CsvOnboardingFlow'
 
 export const ONBOARDING_STEPS = [
   'profile-setup',
@@ -19,13 +20,12 @@ export type OnboardingStatus = 'not_started' | 'in_progress' | 'completed'
 export interface OnboardingDraft {
   source?: 'csv' | 'manual'
   preferred_name?: string
-  age_band?: string
-  employment_status?: string
   reporting_currency?: string
   average_monthly_take_home_income?: string
   average_monthly_all_in_expenses?: string
   income_stability?: string
   accounts?: CreateAccountMorphingSubmitData[]
+  manual_account_drafts?: CsvOnboardingAccountDraft[]
   categories?: CsvImportCategoryTreeNode[]
   csv_import_session_id?: string | null
 }

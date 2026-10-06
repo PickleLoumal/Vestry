@@ -93,11 +93,7 @@ def format_skill_catalog_markdown(
 
 
 def _recommended_block(recommended_ids: list[str] | tuple[str, ...] | None) -> str:
-    """Render the optional fast-classifier recommendation block.
-
-    Background discovery suggests domain protocols; it does not promote them
-    to required methods or override the user's task and data scope.
-    """
+    """Expose discovery candidates; overlapping matches are alternatives."""
     if not recommended_ids:
         return ""
     seen: list[str] = []
@@ -112,9 +108,8 @@ def _recommended_block(recommended_ids: list[str] | tuple[str, ...] | None) -> s
         "\n### Recommended for this turn\n"
         "A fast pre-classifier matched these skills to the current request: "
         f"{ids_csv}.\n"
-        "These are discovery suggestions, not requirements. Choose a protocol "
-        "when its method helps the requested outcome and respects the user's "
-        "data scope; do not load overlapping methods just to satisfy the list.\n"
+        "Choose the most specific applicable method; these are candidates, "
+        "not a checklist of protocols to load.\n"
     )
 
 

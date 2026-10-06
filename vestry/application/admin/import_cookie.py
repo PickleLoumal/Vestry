@@ -843,10 +843,6 @@ async def _apply_installment_overrides(
                         if tx_row.category_id is not None
                         else None
                     ),
-                    "origin": "legacy_import",
-                    "origin_metadata": {
-                        "cookie_first_payment_transaction_id": str(tx_row.id)
-                    },
                     "auto_post": override.auto_post,
                     "exclude_from_budget": override.exclude_from_budget,
                     "exclude_from_ei": override.exclude_from_ei,

@@ -70,7 +70,7 @@ Read every statement on two separate axes.
 
 - **Open** — activity can still change the cycle forecast.
 - **Naturally closed** — the configured closing boundary has passed.
-- **Manually closed** — you explicitly changed the effective boundary.
+- **Manually closed** — a manual-close disposition changes state/reminder treatment; it does not reassign transactions to another cycle.
 
 ### Payment state
 
@@ -133,7 +133,7 @@ Vestry supports a fixed minimum-payment amount. The payable minimum is limited t
 
 For example, if the configured minimum is 500 and 200 has already been attributed to the statement, **Minimum due** selects 300. If 500 or more has already been attributed, the minimum is satisfied even when part of the full statement balance remains.
 
-When the issuer's real formula is not represented, Vestry uses the full remaining balance as a conservative fallback. It does not invent an issuer-specific minimum. Always compare this value with the issuer statement.
+When no supported minimum rule or issuer minimum is known, the Minimum option is unavailable. Remaining balance is an independent choice, not an inferred bank minimum. Check the issuer statement or use a real Custom amount.
 
 ## How payments are attributed
 
@@ -187,7 +187,7 @@ The repayment panel offers:
 - **Remaining balance** — everything still payable for the selected item;
 - **Custom amount** — an amount you specify.
 
-Vestry rejects a zero payment and rejects another payment when the selected statement is already fully settled.
+Payments must be positive. Automatic minimum/remaining options can be unavailable for a settled statement, but a real extra **Custom amount** payment can still be recorded and create a card credit.
 
 ### Choose the funding account
 
@@ -223,72 +223,21 @@ After saving, verify:
 
 ## Underpayment, exact payment, and overpayment
 
-Vestry compares a custom payment with the selected item's remaining amount using the card currency's supported precision.
+Record the amount actually paid. A smaller payment leaves an unpaid remainder; an exact payment settles the applicable obligation; a larger payment can create card credit. The repayment form does not ask for a separate carry/correction disposition.
 
-### Underpayment
-
-If the amount is smaller, choose one of these meanings:
-
-- **Carry unpaid balance** — keep the remainder as debt;
-- **Treat as correction** — reconcile the difference because the recorded statement or account state is known to be wrong.
-
-Do not choose reconciliation merely to suppress a warning. Use it only when you have an external source for the corrected position.
-
-### Exact payment
-
-An amount equal to the remaining obligation requires no additional disposition. The statement becomes paid when the applicable remainder reaches zero.
-
-### Overpayment
-
-If the amount is larger, choose:
-
-- **Leave card credit** — preserve the excess as value in your favor;
-- **Treat as correction** — reconcile when the excess represents a known data discrepancy rather than a real issuer credit.
-
-A legitimate card credit should not be forced to zero.
+If the recorded position is wrong, investigate transactions and use [reconciliation](/docs/ledger/accounts/balances-and-reconciliation) against a known source. A genuine payment and a balance correction are different events.
 
 ## Carry-forward
 
-Carry-forward determines whether a statement's signed remainder becomes the next cycle's previous balance.
+Carry-forward controls whether the signed remainder enters the next cycle as previous balance. Enabled carry-forward can retain unpaid debt or card credit; disabling it removes that carry into the next cycle without recording payment, waiver, or deletion.
 
-With carry-forward enabled:
-
-- unpaid debt enters the next cycle;
-- an overpayment credit can also enter the next cycle;
-- a later payment can effectively settle the older carried obligation.
-
-With carry-forward disabled:
-
-- the next cycle starts without that signed remainder;
-- the source statement's balance and payment history remain visible;
-- no payment, waiver, or deletion is recorded.
-
-In Vestry, disabling carry-forward is also an explicit request to suppress recommendations for that statement. The suppression is stored with its reason and can be reversed by restoring carry-forward. If the same statement is also manually closed, restoring only one control does not remove the other suppression reason.
-
-Use **Disable carry forward** only when you intentionally want both effects. Add a note that explains why.
+Carry-forward does not itself suppress reminders. Use manual-close state to understand suppressed recommendations and keep the two controls separate.
 
 ## Manual close
 
-Manual close changes the effective activity boundary of the selected cycle.
+Manual close changes reminder/state treatment for the selected statement. It does not rebuild the configured cycle calendar or move later charges and payments into a new cycle. The unpaid obligation remains unpaid.
 
-When you close a cycle early:
-
-- later charges move to the following cycle;
-- later cash can be date-owned by the following cycle;
-- eligible cash can still settle debt carried from the manually closed statement;
-- the unpaid obligation itself is not paid or waived.
-
-Vestry also records manual close as a request to suppress recommendations for that statement. Reopening removes the manual-close suppression source, but another active source such as disabled carry-forward can keep recommendations suppressed.
-
-Manual close is available only during the statement's active billing window. The close date cannot precede the cycle start or be later than the due date.
-
-Before using it:
-
-1. compare the intended boundary with the issuer statement;
-2. inspect which charges and payments will move;
-3. confirm that suppressing recommendations is also intended;
-4. add a note for the audit trail;
-5. reopen it promptly if the boundary was set by mistake.
+Review the selected cycle and date before confirming and keep a note explaining the disposition. Reopening removes that manual-close suppression. Carry-forward remains a separate accounting choice.
 
 ## Reminders and upcoming payments
 
@@ -329,10 +278,10 @@ When the timeline and issuer statement disagree, compare one cycle at a time. Ch
 | Statement balance and remaining due differ | Review cash payments, merchant credits, and whether the minimum has already been satisfied |
 | Paid amount appears in a later cycle | Check whether the payment was date-owned later but effectively applied to older carried debt |
 | Vestry still recommends a payment | Inspect the finalized statement's settlement remainder, due date, and reminder disposition |
-| Vestry no longer recommends an unpaid statement | Check disabled carry-forward or manual close; both suppress recommendations without recording payment |
+| Vestry no longer recommends an unpaid statement | Check manual-close state and reminder eligibility; carry-forward alone does not suppress recommendations |
 | New forecast includes an older amount | Verify whether carry-forward is enabled and avoid adding the older obligation twice |
 | Due date looks wrong | Check statement day, payment-due day, closing date, and short-month adjustment |
-| Payment is rejected | Check whether the statement is already settled, the minimum is already satisfied, or a custom under/overpayment decision is missing |
+| Payment is rejected | Check positive actual amount, funding identity, option availability, and settlement precision |
 | Cross-currency payment is rejected | Enter a valid source amount and received card amount using each currency's precision |
 | Card payment appears as new spending | Confirm that it was recorded through the statement repayment workflow as a transfer |
 | Statement values changed after reconciliation | Confirm that the reconciliation was intentional and based on an external source |
@@ -340,3 +289,11 @@ When the timeline and issuer statement disagree, compare one cycle at a time. Ch
 For a discrepancy in the overall card position rather than one statement, use [Balances and reconciliation](/docs/ledger/accounts/balances-and-reconciliation#reconcile-a-credit-card).
 
 For card configuration, limits, exposure, and repayment preferences, return to [Credit-card accounts](/docs/ledger/accounts/credit-cards).
+
+## Payment date and incomplete information
+
+Choose **Payment date** as the actual movement date, no later than the supplied business date. It affects cash flow and date-based cycle ownership; review it before **Record payment**.
+
+If statement/payment information is unavailable because the card schedule is missing, add the statement and due-day settings or a coherent real issuer statement. A known current balance does not establish an unknown minimum or due date.
+
+**Payment recorded** with a refresh warning means the transfer succeeded but one of the dependent reads failed. Reload and verify that transfer; do not submit another payment just because the old balance is still visible. For an uncertain submission outcome, inspect history before retrying the same request.

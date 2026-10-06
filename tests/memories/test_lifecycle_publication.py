@@ -22,7 +22,7 @@ def summary(value):
         "# Knowledge index\n\n"
         "Open only the pages relevant to the current question. "
         "Follow links and citations when needed.\n\n"
-        "## Topics\n\n- [[topics/current|Current memory]] — " + value + "\n"
+        "## Topics\n\n- [Current memory](knowledge/topics/current.md) — " + value + "\n"
     )
 
 
@@ -149,6 +149,98 @@ async def test_consolidation_is_invisible_until_validated_publication(
     assert not (memory.files(USER).root / "old-source.md").exists()
     assert workspace_diff(memory.files(USER).root)[0] == []
     assert memory.store(USER).status()["jobs"][0]["status"] == "done"
+
+
+@pytest.mark.asyncio
+async def test_background_organization_reports_activity_through_the_catalog(
+    memory, monkeypatch
+):
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    import vestry.memories.service as module
+    from vestry.presentation.dependencies import get_current_user, providers
+    from vestry.presentation.routers.memory import router
+
+    entered, finish = asyncio.Event(), asyncio.Event()
+
+    async def worker(*, root, **_kwargs):
+        write_summary(root, "Corrected memory")
+        entered.set()
+        await finish.wait()
+
+    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr(providers, "get_memories", lambda: memory)
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=USER)
+    operation = asyncio.create_task(memory.consolidate(USER))
+    try:
+        await asyncio.wait_for(entered.wait(), 5)
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            active = (await client.get("/memory/knowledge")).json()
+            assert active["state"] == "updating"
+            assert active["organization"]["stage"] == "organizing"
+            assert active["organization"]["progress"] == 25
+            assert active["organization"]["detail"] == "Generating and updating topics"
+            assert active["organization"]["started_at"] is not None
+            finish.set()
+            assert await asyncio.wait_for(operation, 5) == "succeeded"
+            completed = (await client.get("/memory/knowledge")).json()
+            assert completed["state"] == "ready"
+            assert completed["organization"]["id"] == active["organization"]["id"]
+            assert completed["organization"]["progress"] == 100
+            assert completed["organization"]["stage"] == "completed"
+    finally:
+        finish.set()
+        await asyncio.gather(operation, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_open_online_memory_resumes_after_disconnect_without_failed_state(
+    memory, monkeypatch
+):
+    import vestry.memories.service as module
+
+    online = [USER]
+    memory._online_user_ids = lambda: tuple(online)
+    entered = asyncio.Event()
+    calls = []
+
+    async def worker(*, root, **_kwargs):
+        calls.append(root)
+        write_summary(root, "Corrected memory")
+        entered.set()
+        if len(calls) == 1:
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(module, "consolidate", worker)
+    organization = memory.schedule_consolidation(USER)
+    await asyncio.wait_for(entered.wait(), 5)
+    online.clear()
+    await memory.set_online(USER, False)
+    assert organization.stage == "queued"
+    job = next(
+        j for j in memory.store(USER).status()["jobs"] if j["job_key"] == "global"
+    )
+    assert job["status"] == "pending"
+    assert job["last_error"] is None
+    assert job["retry_remaining"] == 3
+    assert (memory.files(USER).root / "memory_summary.md").read_text() == summary(
+        "Original memory"
+    )
+    online.append(USER)
+    await memory.set_online(USER, True)
+    await asyncio.wait_for(memory._tasks[(USER, "knowledge-organization")], 5)
+    assert organization.stage == "completed"
+    assert len(calls) == 2
+    assert (memory.files(USER).root / "memory_summary.md").read_text() == summary(
+        "Corrected memory"
+    )
+    assert await memory.consolidate(USER) == "skipped_up_to_date"
+    assert len(calls) == 2
 
 
 @pytest.mark.asyncio

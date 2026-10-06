@@ -11,7 +11,6 @@ import { OverviewAutomationPreview, OverviewExpertTeam } from './OverviewAutomat
 import { OverviewKpiRow } from './OverviewKpiRow'
 import { OVERVIEW_RECENT_ACTIVITY_LIMIT, OverviewRecentActivity } from './OverviewRecentActivity'
 import { OverviewSidebar } from './OverviewSidebar'
-import { OverviewSpendingPanel } from './OverviewWealthSpendPanel'
 import { prefetchOverviewPresetData } from './overviewPeriodPrefetch'
 
 const OVERVIEW_TYPOGRAPHY_STYLE = {
@@ -123,13 +122,6 @@ export function QuantPage() {
               </div>
 
               <aside className="flex min-w-0 flex-col gap-4">
-                <OverviewSpendingPanel
-                  period={overviewPeriod}
-                  startDate={startDate}
-                  endDate={endDate}
-                  isLoading={overviewPeriodPending}
-                  baseCurrency={reportingCurrency ?? undefined}
-                />
                 {reportingCurrency ? (
                   <OverviewSidebar stacked className="min-w-0" baseCurrency={reportingCurrency} />
                 ) : null}

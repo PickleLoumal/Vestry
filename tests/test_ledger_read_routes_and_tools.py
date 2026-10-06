@@ -26,6 +26,7 @@ from vestry.orchestrator.tools.evidence import (
     _evidence_spec_for_tool,
 )
 from vestry.orchestrator.tools.handlers import ledger_reads as ledger_read_handlers
+from vestry.orchestrator.tools.model_projection import project_card_statement_for_model
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.routers import accounts, ledgers, subscriptions, transactions
 
@@ -197,7 +198,19 @@ class _FakeReadService:
         }
 
     async def accounts_summary(self):
-        return {"accounts": [], "count": 0, "credit_card_repayment_summaries": []}
+        return {
+            "query_scope": scope_payload_with_fingerprint(
+                {
+                    "ledger_id": "ledger-test",
+                    "entity_scope": "ledger:ledger-test",
+                    "as_of": "2026-06-10",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
+            "accounts": [],
+            "count": 0,
+            "credit_card_repayment_summaries": [],
+        }
 
     async def subscriptions_summary(self, **_kwargs):
         return {
@@ -211,7 +224,18 @@ class _FakeReadService:
         }
 
     async def card_statement_preview(self, **_kwargs):
-        return {"cards": [], "count": 0}
+        return {
+            "query_scope": scope_payload_with_fingerprint(
+                {
+                    "ledger_id": "ledger-test",
+                    "entity_scope": "ledger:ledger-test",
+                    "as_of": "2026-06-10",
+                    "timezone": "Asia/Hong_Kong",
+                }
+            ),
+            "cards": [],
+            "count": 0,
+        }
 
     async def credit_card_payment_options(self, **_kwargs):
         scope = _card_payment_scope()
@@ -528,7 +552,10 @@ def test_ledger_read_tools_register_as_read_only() -> None:
 
 
 @pytest.mark.asyncio
-async def test_payment_options_lists_finalized_debt_and_open_cycle_as_payable() -> None:
+@pytest.mark.parametrize("account_id", [None, "card-1"])
+async def test_payment_options_lists_finalized_debt_and_open_cycle_as_payable(
+    account_id,
+) -> None:
     from vestry.application.services.ledger_reads import LedgerReadService
 
     class _Accounts:
@@ -600,7 +627,7 @@ async def test_payment_options_lists_finalized_debt_and_open_cycle_as_payable() 
         statement_repo=_Statements(),
         today_provider=lambda: date(2026, 6, 10),
         market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
-    ).credit_card_payment_options(account_id="card-1")
+    ).credit_card_payment_options(account_id=account_id)
 
     statements = result["cards"][0]["payable_statements"]
     assert [row["statement_id"] for row in statements] == ["closed-1", "open-1"]
@@ -652,6 +679,7 @@ async def test_payment_options_read_materializes_statement_and_funding_evidence(
                                 "reminder_reason": "user_suppressed",
                                 "recommendation_allowed": False,
                                 "payment_eligible": True,
+                                "is_confirmed": False,
                                 "payment_snapshot_fingerprint": "a" * 64,
                             }
                         ],
@@ -699,7 +727,7 @@ async def test_payment_options_read_materializes_statement_and_funding_evidence(
     labels = [entry["item"]["label"] for entry in output["evidence"]]
     assert "HSBC Pulse remaining due" in labels
     assert "HSBC Pulse minimum payment due" in labels
-    assert "HSBC current available account balance" in labels
+    assert "HSBC current ledger account balance" in labels
     statement_evidence = next(
         entry["item"]
         for entry in output["evidence"]
@@ -715,8 +743,10 @@ async def test_payment_options_read_materializes_statement_and_funding_evidence(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("horizon_days", [0, 30])
 async def test_upcoming_tool_passes_source_filter_to_canonical_query(
     monkeypatch,
+    horizon_days,
 ) -> None:
     captured_kwargs: list[dict[str, object]] = []
 
@@ -736,7 +766,7 @@ async def test_upcoming_tool_passes_source_filter_to_canonical_query(
     )["ledger_upcoming_payments_read"](
         {
             "as_of": "2026-06-10",
-            "horizon_days": 30,
+            "horizon_days": horizon_days,
             "include_overdue": False,
             "source_types": ["subscription", "installment"],
         }
@@ -745,7 +775,7 @@ async def test_upcoming_tool_passes_source_filter_to_canonical_query(
     assert captured_kwargs == [
         {
             "as_of": date(2026, 6, 10),
-            "horizon_days": 30,
+            "horizon_days": horizon_days,
             "include_overdue": False,
             "source_types": ["subscription", "installment"],
         }
@@ -819,6 +849,14 @@ async def test_card_statement_read_materializes_forecast_evidence(monkeypatch) -
     class _FakeCardStatementReadService:
         async def card_statement_preview(self, **_kwargs):
             return {
+                "query_scope": scope_payload_with_fingerprint(
+                    {
+                        "ledger_id": "ledger-test",
+                        "entity_scope": "ledger:ledger-test",
+                        "as_of": "2026-06-10",
+                        "timezone": "Asia/Hong_Kong",
+                    }
+                ),
                 "cards": [
                     {
                         "account_id": "card-1",
@@ -829,6 +867,12 @@ async def test_card_statement_read_materializes_forecast_evidence(monkeypatch) -
                         "forecast": {
                             "statement_amount": 1200.0,
                             "new_charges": 300.0,
+                            "previous_balance": 1000.0,
+                            "payments_credits": 0.0,
+                            "statement_balance": 1300.0,
+                            "paid_amount": 100.0,
+                            "excluded_carry_amount": 0.0,
+                            "balance_correction_amount": 0.0,
                             "cycle_start": "2026-05-18",
                             "cycle_end": "2026-06-18",
                             "due_date": "2026-07-02",
@@ -879,20 +923,50 @@ async def test_card_statement_read_materializes_forecast_evidence(monkeypatch) -
         "Credit-card statement preview count",
         "HSBC Pulse HKD next statement forecast",
         "HSBC Pulse HKD open-cycle new charges",
+        "HSBC Pulse HKD open-cycle carried balance",
+        "HSBC Pulse HKD open-cycle credits",
+        "HSBC Pulse HKD open-cycle statement balance",
+        "HSBC Pulse HKD open-cycle paid amount",
+        "HSBC Pulse HKD open-cycle excluded carry",
+        "HSBC Pulse HKD open-cycle balance correction",
         "HSBC Pulse HKD pending statement remaining due",
+        "HSBC Pulse HKD pending statement balance",
+        "HSBC Pulse HKD pending statement paid amount",
     ]
     first_item = output["evidence"][1]["item"]
     assert first_item["evidence_id"].startswith("ev_run-card_")
     assert first_item["display_value"] == "1,200.00 HKD"
     assert first_item["locator"] == "cards.0.forecast.statement_amount"
     assert first_item["metadata"]["source_record_key"] == "card-1"
-    pending_item = output["evidence"][3]["item"]
+    pending_item = next(
+        entry["item"]
+        for entry in output["evidence"]
+        if entry["item"]["locator"] == "cards.0.pending_statement.remaining_due"
+    )
     assert pending_item["metadata"]["source_record_key"] == "statement-1"
+    view = project_card_statement_for_model(output)["cards"][0]
+    for section, field, display in [
+        ("pending_statement", "remaining_due", "88.50 HKD"),
+        ("forecast", "remaining_balance_including_carry", "1,200.00 HKD"),
+        ("forecast", "new_charges", "300.00 HKD"),
+        ("forecast", "excluded_carry_amount", "0.00 HKD"),
+    ]:
+        cell = view[section][field]
+        assert cell["value_marker"] == f"[{display}](value:{cell['ref']})"
+        assert "display_value" not in cell
     assert [item.display_value for item in attribution_run.freeze().evidence] == [
         "1",
         "1,200.00 HKD",
         "300.00 HKD",
+        "1,000.00 HKD",
+        "0.00 HKD",
+        "1,300.00 HKD",
+        "100.00 HKD",
+        "0.00 HKD",
+        "0.00 HKD",
         "88.50 HKD",
+        "100.00 HKD",
+        "11.50 HKD",
     ]
 
 
@@ -908,6 +982,7 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
                 "obligations": [
                     {
                         "source_type": "subscription",
+                        "payment_effect": "debt_charge",
                         "source_id": "sub-spotify",
                         "occurrence_key": ("subscription:sub-spotify:rev-1:2026-06-12"),
                         "name": "Spotify Premium",
@@ -939,6 +1014,7 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
                     },
                     {
                         "source_type": "subscription",
+                        "payment_effect": "debt_charge",
                         "source_id": "sub-icloud",
                         "occurrence_key": ("subscription:sub-icloud:rev-1:2026-06-15"),
                         "name": "iCloud+",
@@ -970,6 +1046,7 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
                     },
                     {
                         "source_type": "installment",
+                        "payment_effect": "debt_charge",
                         "source_id": "inst-phone",
                         "occurrence_key": "installment:inst-phone:5",
                         "name": "Phone installment",
@@ -994,6 +1071,8 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
                             "installments_total": 12,
                             "installments_paid": 4,
                             "remaining_payments": 8,
+                            "exclude_from_budget": False,
+                            "exclude_from_ei": False,
                             "original_amount": 6000.0,
                             "total_amount": 6000.0,
                             "fee_per_period": 5.0,
@@ -1002,6 +1081,7 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
                     },
                     {
                         "source_type": "card_statement",
+                        "payment_effect": "cash_payment",
                         "source_id": "statement-1",
                         "occurrence_key": "card_statement:statement-1:2026-06-11",
                         "name": "Amex statement",
@@ -1043,6 +1123,7 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
                 "source_currency_totals": [
                     {
                         "source_type": "subscription",
+                        "payment_effect": "debt_charge",
                         "currency": "CNY",
                         "amount": 47.41,
                         "count": 2,
@@ -1083,7 +1164,7 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
 
     snapshot = attribution_run.freeze()
     by_label = {item.label: item for item in snapshot.evidence}
-    spotify = by_label["Spotify Premium due (2026-06-12)"]
+    spotify = by_label["Spotify Premium debt charge (2026-06-12)"]
     assert spotify.metadata["entity_type"] == "subscription"
     assert spotify.metadata["source_id"] == "sub-spotify"
     assert spotify.metadata["source_record_key"] == (
@@ -1103,17 +1184,17 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
     assert spotify.metadata["scope_fingerprint"] == expected_scope["scope_fingerprint"]
     assert spotify.metadata["raw_fields"]["name"] == "Spotify Premium"
 
-    installment = by_label["Phone installment due (2026-06-16)"]
+    installment = by_label["Phone installment debt charge (2026-06-16)"]
     assert installment.metadata["entity_type"] == "installment"
     assert installment.metadata["payment_number"] == 5
     assert installment.metadata["remaining_payments"] == 8
 
-    statement = by_label["Amex statement due (2026-06-11)"]
+    statement = by_label["Amex statement cash payment (2026-06-11)"]
     assert statement.metadata["entity_type"] == "statement"
     assert statement.metadata["statement_id"] == "statement-1"
     assert statement.metadata["minimum_payment_due"] == "70.0"
 
-    total = by_label["Upcoming subscription total (CNY)"]
+    total = by_label["Known subscription debt charge total (CNY)"]
     assert total.kind == "calculation"
     assert total.quantity is not None
     assert total.quantity.aggregation == "sum"
@@ -1131,8 +1212,8 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
         for snapshot_item in snapshot.evidence
         if snapshot_item.evidence_id in formula.input_evidence_ids
     } == {
-        "Spotify Premium due (2026-06-12)",
-        "iCloud+ due (2026-06-15)",
+        "Spotify Premium debt charge (2026-06-12)",
+        "iCloud+ debt charge (2026-06-15)",
     }
 
 
@@ -1209,6 +1290,14 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
 
         async def accounts_summary(self):
             return {
+                "query_scope": scope_payload_with_fingerprint(
+                    {
+                        "ledger_id": "ledger-test",
+                        "entity_scope": "ledger:ledger-test",
+                        "as_of": "2026-06-10",
+                        "timezone": "Asia/Hong_Kong",
+                    }
+                ),
                 "accounts": [
                     {
                         "id": "acct-1",
@@ -1280,6 +1369,14 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
 
         async def card_statement_preview(self, **_kwargs):
             return {
+                "query_scope": scope_payload_with_fingerprint(
+                    {
+                        "ledger_id": "ledger-test",
+                        "entity_scope": "ledger:ledger-test",
+                        "as_of": "2026-06-10",
+                        "timezone": "Asia/Hong_Kong",
+                    }
+                ),
                 "cards": [
                     {
                         "account_id": "card-1",
@@ -1304,6 +1401,7 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
                 "obligations": [
                     {
                         "source_type": "subscription",
+                        "payment_effect": "debt_charge",
                         "source_id": "sub-1",
                         "occurrence_key": "subscription:sub-1:rev-1:2026-06-12",
                         "name": "Netflix",
@@ -1346,6 +1444,7 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
                 "source_currency_totals": [
                     {
                         "source_type": "subscription",
+                        "payment_effect": "debt_charge",
                         "currency": "HKD",
                         "amount": 88.0,
                         "count": 1,
@@ -1411,10 +1510,13 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
     labels = [item.label for item in evidence]
     assert "Matched transaction count" in labels
     assert "Coffee expense (2026-06-10)" in labels
-    assert "HSBC Pulse HKD account balance" in labels
+    assert (
+        "HSBC Pulse HKD signed balance including unposted installment commitments"
+        in labels
+    )
     assert "Netflix subscription amount" in labels
     assert "HSBC Pulse HKD next statement forecast" in labels
-    assert "Netflix due (2026-06-12)" in labels
+    assert "Netflix debt charge (2026-06-12)" in labels
     recent_item = next(
         item for item in evidence if item.label == "Coffee expense (2026-06-10)"
     )
@@ -1433,10 +1535,10 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
         for key, value in expected_transaction_metadata.items()
     )
     for label in (
-        "HSBC Pulse HKD account balance",
+        "HSBC Pulse HKD signed balance including unposted installment commitments",
         "Netflix subscription amount",
         "HSBC Pulse HKD next statement forecast",
-        "Netflix due (2026-06-12)",
+        "Netflix debt charge (2026-06-12)",
     ):
         item = next(item for item in evidence if item.label == label)
         assert item.metadata["account_id"] in {"acct-1", "card-1"}

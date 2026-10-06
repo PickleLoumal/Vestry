@@ -7,9 +7,7 @@
  */
 import type { InstallmentAmountBasis } from './installmentAmountBasis'
 import type { InstallmentFeeBasis } from './installmentFeeBasis'
-import type { InstallmentOrigin } from './installmentOrigin'
 import type { InstallmentPreviewRequestFrequency } from './installmentPreviewRequestFrequency'
-import type { InstallmentStatementConversionContextRequest } from './installmentStatementConversionContextRequest'
 
 /**
  * Preview the authoritative contract and schedule without writing.
@@ -43,8 +41,6 @@ export interface InstallmentPreviewRequest {
   category_id?: string | null
   source_transaction_id?: string | null
   tags?: string[]
-  origin?: InstallmentOrigin
-  conversion_context?: InstallmentStatementConversionContextRequest | null
   auto_post?: boolean
   exclude_from_budget?: boolean
   exclude_from_ei?: boolean

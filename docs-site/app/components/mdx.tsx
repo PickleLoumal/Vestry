@@ -141,7 +141,7 @@ function WelcomeGrid({ children }: { children?: ReactNode }) {
 function BetaInviteLink() {
   return (
     <a className="vestry-beta-invite-link" href="/beta">
-      <span>Join the beta</span>
+      <span>Beta access information</span>
       <span aria-hidden>↗</span>
     </a>
   );

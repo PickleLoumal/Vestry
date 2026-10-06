@@ -1688,8 +1688,9 @@ export const LiveEvidenceInline = memo(function LiveEvidenceInline({
   const label = evidence.map((item) => evidenceDisplayLabel(item)).join(', ')
   if (kind === 'value' && text !== undefined) {
     const item = evidence[0]
-    // The resolved reference owns the preview value. Authored-label validation
-    // belongs to the canonical compiler; previews never claim verification.
+    // A known source is not yet a validated binding. Preserve the authored
+    // quantity until the compiler checks its sign, unit and value; otherwise
+    // a bad link can briefly flip an amount before finalization rejects it.
     return (
       <EvidencePopover
         evidence={[item]}
@@ -1705,7 +1706,7 @@ export const LiveEvidenceInline = memo(function LiveEvidenceInline({
         allowInitialOpen={false}
       >
         <span data-evidence-id={item.evidence_id} data-claim-status="pending">
-          {evidenceDisplayValue(item)}
+          {text}
         </span>
       </EvidencePopover>
     )
@@ -1976,9 +1977,7 @@ const previewInlineVisibleText = (
   evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>
 ): string => {
   if (node.type === 'link' && node.url?.toLowerCase().startsWith('value:')) {
-    const text = valueAnnotationText(node)
-    const item = evidenceByReference.get(node.url.slice(6))?.item
-    return item ? evidenceDisplayValue(item) : text
+    return valueAnnotationText(node)
   }
   if (node.type === 'text') {
     return previewTextVisibleValue(node.value ?? '', evidenceByReference)
@@ -2491,7 +2490,16 @@ const renderInline = (inline: InlineNode, context: RenderContext, path: string):
     )
   }
   if (inline.type === 'link') {
-    if (!isSafeHref(inline.href)) throw new ProtocolViolation(`Unsafe answer link "${inline.href}"`)
+    // Historical documents can contain unresolved authoring URLs. Keep their
+    // visible label, without navigation or inferred evidence, rather than
+    // allowing one unsafe link to crash the entire conversation.
+    if (!isSafeHref(inline.href)) {
+      return (
+        <Marked key={path} marks={inline.marks}>
+          {inline.text}
+        </Marked>
+      )
+    }
     return (
       <Marked key={path} marks={inline.marks}>
         <a

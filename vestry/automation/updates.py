@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import (
     AbstractAsyncContextManager,
     AsyncExitStack,
@@ -62,6 +62,14 @@ class AutomationUpdatesSubscribe(BaseModel):
     schema_version: Literal[1] = 1
     type: Literal["automation_updates_subscribe"] = "automation_updates_subscribe"
     access_token: str | None = None
+    online: bool = False
+
+
+class BackgroundWorkActivity(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    type: Literal["background_work_activity"] = "background_work_activity"
+    online: bool
 
 
 class AutomationUpdatesReady(BaseModel):
@@ -105,6 +113,35 @@ class AutomationUpdateBus:
         self._listener_lock = asyncio.Lock()
         self._listener_scope: AsyncExitStack | None = None
         self._listener_connection: Connection | None = None
+        self._online_subscriptions: set[asyncio.Queue] = set()
+        self._presence_listener: Callable[[str, bool], Awaitable[None]] | None = None
+        self._presence_lock = asyncio.Lock()
+
+    def online_user_ids(self) -> tuple[str, ...]:
+        """Reuse authenticated App connections as the background-work boundary."""
+        return tuple(
+            owner
+            for owner, queues in self._subscribers.items()
+            if queues & self._online_subscriptions
+        )
+
+    def set_presence_listener(
+        self, listener: Callable[[str, bool], Awaitable[None]]
+    ) -> None:
+        self._presence_listener = listener
+
+    async def set_online(
+        self, subscription: asyncio.Queue, *, user_id: str, online: bool
+    ) -> None:
+        async with self._presence_lock:
+            before = user_id in self.online_user_ids()
+            if online:
+                self._online_subscriptions.add(subscription)
+            else:
+                self._online_subscriptions.discard(subscription)
+            after = user_id in self.online_user_ids()
+            if before != after and self._presence_listener is not None:
+                await self._presence_listener(user_id, after)
 
     @staticmethod
     def _disconnect(
@@ -237,6 +274,7 @@ class AutomationUpdateBus:
             await self._ensure_listener()
             yield queue
         finally:
+            await self.set_online(queue, user_id=user_id, online=False)
             subscribers.discard(queue)
             if not subscribers:
                 self._subscribers.pop(user_id, None)

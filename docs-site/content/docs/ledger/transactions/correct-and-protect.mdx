@@ -39,20 +39,18 @@ After deletion, verify:
 
 ## Understand managed transactions
 
-Some rows are generated or governed by another financial feature. Vestry blocks a direct edit or deletion when it would break that feature's lifecycle or evidence.
+Permissions depend on the source of the row.
 
-| Transaction source | Where to make the change |
+| Source | Direct correction boundary |
 | --- | --- |
-| Credit-card repayment | Credit-card account or statement workflow |
-| Goal contribution or release | Associated Goal |
-| Installment charge or fee | Installment plan |
-| Transaction preserved as installment source evidence | Associated installment and confirmation snapshot |
-| Subscription-generated charge | Subscription |
-| Balance reconciliation | Account reconciliation |
+| Card repayment or Goal movement | Use the owning statement/Goal workflow |
+| Installment-generated payment/fee or protected purchase source | Use the installment's reviewed lifecycle; source evidence remains protected |
+| Subscription-generated charge | Description, category, tags, and analysis exclusions can be edited; deletion is allowed, but accounting fields remain protected |
+| Balance reconciliation | Cannot be edited; delete the incorrect adjustment and reconcile again against the correct source |
 
-A managed row can still be visible in Transactions. Depending on the row and client state, an action may also appear before the backend checks ownership. If saving or deletion is refused, do not work around it by creating an opposite transaction. Open the owning feature and correct the source record.
+Changing the future subscription definition does not correct an already posted charge. Deleting such a charge voids the financial row but retains the processed occurrence binding, so auto-post does not recreate that period automatically.
 
-Installment source evidence remains protected after a plan is completed or cancelled.
+If an action is refused, read its ownership/version error and use the indicated owner rather than creating an opposite transaction.
 
 ## Read managed activity in totals
 
@@ -78,3 +76,9 @@ Prefer the smallest correction that matches reality:
 - reconcile only against a known source balance.
 
 This preserves the connection between account history, budgets, evidence, subscriptions, installments, Goals, and later Vestry Intelligence analysis.
+
+## Short-lived Undo
+
+A supported manual create/edit or single-item Chat transaction approval can provide **View** and **Undo** in its five-second success notification. Availability depends on an exact execution receipt and, for edits, a restorable before snapshot.
+
+Undo targets that accounting revision. A later change can make it conflict; reload and inspect the current record instead of expecting a blanket rollback. The notification is not a permanent recovery history.

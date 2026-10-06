@@ -209,13 +209,18 @@ def test_calendar_month_ranges_are_not_financial_quantities():
         "2026年7月到9月",
         "2026年7、8、9月",
         "2026年7月1日至8月31日",
+        "每月 2 日",
+        "每月18–23日",  # noqa: RUF001
+        "每月1、15号",
+        "on the 2nd of each month",
+        "the 25th of every month",
     ):
         parsed = parse_visible_quantities(f"{calendar}支出 100 HKD")
         assert len(parsed) == 1
         assert parsed[0].surface == "100 HKD"
     for duration in ("7-8个月", "7至8个月", "7-8 HKD", "7-8天"):
         assert len(parse_visible_quantities(duration)) == 2
-    for quantity in ("2026 HKD", "7.2%", "2026年7.2%"):
+    for quantity in ("2026 HKD", "7.2%", "2026年7.2%", "每月2日元", "2日内付款"):
         assert parse_visible_quantities(quantity)
     for ordinal in (
         "第1步",

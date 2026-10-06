@@ -14,6 +14,7 @@ from vestry.application.services.ledger_read_contract import (
     validate_ledger_read_tool_result,
 )
 from vestry.application.services.ledger_reads import LedgerReadService
+from vestry.attribution.scope import scope_payload_with_fingerprint
 from vestry.domain.entities.transaction import Transaction, TransactionType
 from vestry.ledger.transaction_query import (
     LedgerTransactionQueryPage,
@@ -183,9 +184,7 @@ class _SubscriptionRepo:
                     occurrence = dict(item)
                     due_date = date.fromisoformat(str(occurrence["due_date"]))
                     if occurrence.get("status") != "posted":
-                        occurrence["status"] = (
-                            "overdue" if due_date < as_of else "due"
-                        )
+                        occurrence["status"] = "overdue" if due_date < as_of else "due"
                     if start <= due_date <= end:
                         occurrences.append(occurrence)
                 continue
@@ -605,6 +604,7 @@ async def test_accounts_summary_includes_credit_card_repayment_forecast() -> Non
                 "card_network": "visa",
                 "credit_card": {
                     "payment_due_day": 25,
+                    "installment_outstanding_amount": 250.0,
                     "next_statement_amount": 1200.0,
                     "next_statement_cycle_end": "2026-06-18",
                 },
@@ -619,6 +619,8 @@ async def test_accounts_summary_includes_credit_card_repayment_forecast() -> Non
     assert summary["amount_kind"] == "open_cycle_forecast"
     assert summary["recommendation_allowed"] is False
     account = out["accounts"][0]
+    assert account["current_balance"] == -1200.0
+    assert account["installment_outstanding_amount"] == 250.0
     assert account["opening_balance_as_of"] == "2026-05-04"
     assert account["last_activity_date"] == "2026-06-09"
 
@@ -750,6 +752,10 @@ async def test_card_statement_preview_uses_pure_forecast() -> None:
                     "payment_due_day": 25,
                     "next_statement_amount": 1200.0,
                     "next_statement_new_charges": 300.0,
+                    "next_statement_previous_balance": 1000.0,
+                    "next_statement_payments_credits": 0.0,
+                    "next_statement_balance": 1300.0,
+                    "next_statement_paid_amount": 100.0,
                     "next_statement_cycle_start": "2026-05-18",
                     "next_statement_cycle_end": "2026-06-18",
                 },
@@ -759,6 +765,13 @@ async def test_card_statement_preview_uses_pure_forecast() -> None:
     validate_ledger_read_tool_result("ledger_card_statement_read", out)
 
     assert out["cards"][0]["forecast"]["statement_amount"] == 1200.0
+    forecast = out["cards"][0]["forecast"]
+    assert (
+        forecast["previous_balance"]
+        + forecast["new_charges"]
+        - forecast["payments_credits"]
+    ) == forecast["statement_balance"]
+    assert forecast["statement_balance"] - forecast["paid_amount"] == 1200.0
     assert out["cards"][0]["pending_statement"] is None
     assert out["cards"][0]["card_network"] == "visa"
     assert out["cards"][0]["card_last4"] == "4242"
@@ -806,6 +819,9 @@ async def test_upcoming_payments_merges_installments_and_subscriptions() -> None
                 "next_due_date": "2026-06-09",
                 "account_id": "card-1",
                 "status": "active",
+                "category_id": "cat-cloud",
+                "exclude_from_budget": True,
+                "exclude_from_ei": True,
             }
         ],
         accounts=[
@@ -816,7 +832,7 @@ async def test_upcoming_payments_merges_installments_and_subscriptions() -> None
                 "currency_code": "HKD",
                 "card_network": "visa",
                 "card_last4": "9876",
-                "credit_card": {"statement_day": 14, "payment_due_day": 8},
+                "credit_card": {"statement_day": 18, "payment_due_day": 25},
             }
         ],
         categories=[
@@ -835,8 +851,20 @@ async def test_upcoming_payments_merges_installments_and_subscriptions() -> None
         "subscription",
     ]
     assert out["source_currency_totals"] == [
-        {"source_type": "installment", "currency": "HKD", "amount": 1000.0, "count": 2},
-        {"source_type": "subscription", "currency": "HKD", "amount": 56.0, "count": 2},
+        {
+            "source_type": "installment",
+            "payment_effect": "debt_charge",
+            "currency": "HKD",
+            "amount": 1000.0,
+            "count": 2,
+        },
+        {
+            "source_type": "subscription",
+            "payment_effect": "debt_charge",
+            "currency": "HKD",
+            "amount": 56.0,
+            "count": 2,
+        },
     ]
     assert out["query_scope"] == {
         "ledger_id": "ledger-test",
@@ -855,12 +883,20 @@ async def test_upcoming_payments_merges_installments_and_subscriptions() -> None
     assert installment["occurrence_key"] == "installment:ins-1:5:2026-06-09"
     assert installment["status"] == "overdue"
     assert installment["account_name"] == "Visa"
+    assert installment["account_type"] == "credit_card"
     assert installment["card_network"] == "visa"
     assert installment["card_last4"] == "9876"
     assert installment["detail_snapshot"]["remaining_payments"] == 8
+    assert installment["detail_snapshot"]["exclude_from_budget"] is True
+    assert installment["detail_snapshot"]["exclude_from_ei"] is True
+    assert installment["detail_snapshot"]["category_id"] == "cat-cloud"
     assert installment["detail_snapshot"]["source_transaction_id"] is None
+    assert "projected_payment_due_date" not in installment
     assert subscription["occurrence_key"] == ("subscription:sub-1:rev-1:2026-06-12")
     assert subscription["status"] == "upcoming"
+    assert subscription["projected_statement_date"] == "2026-06-18"
+    assert subscription["projected_payment_due_date"] == "2026-06-25"
+    assert second_installment["projected_payment_due_date"] == "2026-07-25"
     assert "day_of_month" not in subscription["detail_snapshot"]["schedule"]
     assert subscription["detail_snapshot"]["tags"] == ["Fixed Expenses"]
     assert subscription["detail_snapshot"]["category_name"] == "Cloud services"
@@ -907,6 +943,7 @@ async def test_upcoming_installment_uses_contract_remainder_for_final_period() -
                 "name": "JPY card",
                 "type": "credit_card",
                 "currency_code": "JPY",
+                "credit_card": {"statement_day": 18, "payment_due_day": 25},
             }
         ],
     ).upcoming_payments(as_of=date(2026, 6, 10), horizon_days=80, include_overdue=True)
@@ -915,6 +952,7 @@ async def test_upcoming_installment_uses_contract_remainder_for_final_period() -
     assert out["source_currency_totals"] == [
         {
             "source_type": "installment",
+            "payment_effect": "debt_charge",
             "currency": "JPY",
             "amount": 1001.0,
             "count": 3,
@@ -967,11 +1005,18 @@ async def test_upcoming_subscription_uses_payable_schedule_not_calendar_history(
         include_overdue=True,
         source_types=["subscription"],
     )
-    assert [
-        (item["due_date"], item["status"]) for item in out["obligations"]
-    ] == [("2026-10-23", "overdue"), ("2026-11-23", "upcoming")]
+    assert [(item["due_date"], item["status"]) for item in out["obligations"]] == [
+        ("2026-10-23", "overdue"),
+        ("2026-11-23", "upcoming"),
+    ]
     assert out["source_currency_totals"] == [
-        {"source_type": "subscription", "currency": "HKD", "amount": 216.0, "count": 2}
+        {
+            "source_type": "subscription",
+            "payment_effect": "debt_charge",
+            "currency": "HKD",
+            "amount": 216.0,
+            "count": 2,
+        }
     ]
 
 
@@ -1179,6 +1224,10 @@ async def test_upcoming_payments_keeps_naturally_closed_active_statement() -> No
     assert second["occurrence_key"] == ("card_statement:closed-100:2026-06-15")
     assert second["status"] == "upcoming"
     assert second["amount"] == 100.0
+    response = LedgerUpcomingPaymentsReadResponse.model_validate(out)
+    assert response.obligations[1].detail_snapshot.amount_kind == (
+        "incremental_statement_remaining_due"
+    )
 
 
 @pytest.mark.asyncio
@@ -1430,6 +1479,14 @@ def test_ledger_accounts_contract_rejects_count_drift() -> None:
         validate_ledger_read_tool_result(
             "ledger_accounts_read",
             {
+                "query_scope": scope_payload_with_fingerprint(
+                    {
+                        "ledger_id": "ledger-test",
+                        "entity_scope": "ledger:ledger-test",
+                        "as_of": "2026-06-10",
+                        "timezone": "Asia/Hong_Kong",
+                    }
+                ),
                 "accounts": [],
                 "count": 1,
                 "credit_card_repayment_summaries": [],
@@ -1487,6 +1544,7 @@ def test_credit_card_payment_options_contract_accepts_its_own_json_dump() -> Non
                         "reminder_reason": "open_cycle_forecast",
                         "recommendation_allowed": False,
                         "payment_eligible": True,
+                        "is_confirmed": False,
                         "payment_snapshot_fingerprint": "a" * 64,
                     }
                 ],
@@ -1519,6 +1577,14 @@ def test_credit_card_payment_options_contract_accepts_its_own_json_dump() -> Non
 
 def test_ledger_materialized_contract_owns_evidence_summary_and_identity() -> None:
     producer = {
+        "query_scope": scope_payload_with_fingerprint(
+            {
+                "ledger_id": "ledger-test",
+                "entity_scope": "ledger:ledger-test",
+                "as_of": "2026-06-10",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
         "accounts": [],
         "count": 0,
         "credit_card_repayment_summaries": [],
@@ -1544,3 +1610,169 @@ def test_ledger_materialized_contract_owns_evidence_summary_and_identity() -> No
                 "tool_name": "ledger_subscriptions_read",
             },
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("include_known", [False, True])
+async def test_repair_needed_plan_is_reported_as_an_unknown_obligation(include_known):
+    from tests.test_installment_read_tool import plan
+
+    broken = plan("needs_repair")
+    broken["repair_reason"] = "Missing fee schedule"
+    rows = [broken, plan("completed"), plan("cancelled")]
+    if include_known:
+        known = plan("active")
+        known.update(total_amount=300.0, installment_amount=100.0, installments_total=3)
+        rows.append(known)
+    out = await _service(
+        installments=rows,
+        accounts=[{"id": "card", "name": "Card", "type": "credit_card"}],
+    ).upcoming_payments(
+        as_of=date(2029, 1, 1),
+        horizon_days=0,
+        source_types=["installment"],
+    )
+    response = LedgerUpcomingPaymentsReadResponse.model_validate(out)
+    assert response.count == int(include_known)
+    assert response.availability.state == (
+        "partial" if include_known else "unavailable"
+    )
+    assert [(i.source_id, i.code) for i in response.availability.issues] == [
+        ("needs_repair", "installment_needs_repair"),
+    ]
+    assert "Missing fee schedule" in response.availability.issues[0].reason
+
+
+@pytest.mark.asyncio
+async def test_cash_and_debt_charge_totals_remain_separate_through_evidence():
+    from vestry.agents.ledger.evidence import extract_upcoming_payments_read_evidence
+
+    subscriptions = [
+        {
+            "id": account,
+            "name": account,
+            "amount": amount,
+            "currency": "HKD",
+            "account_id": account,
+            "active": True,
+            "schedule": {
+                "frequency": "monthly",
+                "revision_id": "rev",
+                "subscription_date": "2026-06-10",
+                "effective_from": "2026-06-10",
+                "timezone": "Asia/Hong_Kong",
+            },
+            "pause_intervals": [],
+            "occurrence_bindings": [],
+        }
+        for account, amount in [
+            ("bank", 100),
+            ("card", 200),
+            ("loan", 300),
+            ("missing", 400),
+        ]
+    ]
+    out = await _service(
+        subscriptions=subscriptions,
+        accounts=[
+            {"id": name, "name": name, "type": kind}
+            for name, kind in [
+                ("bank", "asset"),
+                ("card", "credit_card"),
+                ("loan", "liability"),
+            ]
+        ],
+    ).upcoming_payments(
+        as_of=date(2026, 6, 10), horizon_days=0, source_types=["subscription"]
+    )
+    response = LedgerUpcomingPaymentsReadResponse.model_validate(out)
+    assert {r.payment_effect: r.amount for r in response.source_currency_totals} == {
+        "cash_payment": 100,
+        "debt_charge": 500,
+    }
+    assert response.availability.state == "partial"
+    assert response.availability.issues[0].source_id == "missing"
+    evidence = extract_upcoming_payments_read_evidence(out)
+    totals = [
+        e
+        for e in evidence
+        if e.locator.startswith("source_currency_totals")
+        and e.locator.endswith(".amount")
+    ]
+    assert len(totals) == 2
+    debt = next(e for e in totals if e.metadata["payment_effect"] == "debt_charge")
+    assert len(debt.derivation.inputs) == 2
+
+
+@pytest.mark.asyncio
+async def test_upcoming_statement_state_uses_query_date_not_service_clock() -> None:
+    service = _service(
+        accounts=[
+            {
+                "id": "card",
+                "name": "Card",
+                "type": "credit_card",
+                "currency_code": "HKD",
+                "credit_card": {"statement_day": 18, "payment_due_day": 25},
+            }
+        ]
+    )
+    dates = []
+
+    class Statements:
+        async def list_statements(self, _account_id, *, as_of):
+            dates.append(as_of)
+            return []
+
+    service._statement_repo = Statements()
+    await service.upcoming_payments(
+        as_of=date(2026, 5, 1), horizon_days=20, source_types=["card_statement"]
+    )
+    assert dates == [date(2026, 5, 1)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("has_known_statement", [True, False])
+async def test_payment_options_preserve_known_cards_with_missing_calendar(
+    has_known_statement,
+):
+    cards = [
+        {
+            "id": "known",
+            "name": "Known",
+            "type": "credit_card",
+            "currency_code": "HKD",
+            "credit_card": {"statement_day": 18, "payment_due_day": 25},
+        },
+        {
+            "id": "missing",
+            "name": "Missing calendar",
+            "type": "credit_card",
+            "currency_code": "HKD",
+            "credit_card": {},
+        },
+    ]
+    known = {
+        "id": "statement",
+        "closing_date": "2026-05-18",
+        "due_date": "2026-06-25",
+        "statement_balance": "100",
+        "settlement_remaining_due": "100",
+        "minimum_payment_due": "10",
+        "effective_paid_amount": "0",
+        "is_confirmed": True,
+        "cycle_state": "naturally_closed",
+        "obligation_state": "unpaid",
+    }
+    service = _service(
+        accounts=cards,
+        statements_by_account={"known": [known] if has_known_statement else []},
+    )
+    result = await service.credit_card_payment_options()
+    assert result["availability"]["state"] == (
+        "partial" if has_known_statement else "unavailable"
+    )
+    assert result["availability"]["issues"][0]["source_id"] == "missing"
+    assert len(result["cards"][0]["payable_statements"]) == int(has_known_statement)
+    if has_known_statement:
+        assert result["cards"][0]["payable_statements"][0]["remaining_due"] == 100.0

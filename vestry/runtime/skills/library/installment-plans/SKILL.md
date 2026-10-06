@@ -1,10 +1,10 @@
 ---
 name: installment-plans
 display_name: Installment plans
-version: "1"
+version: "2"
 priority: 95
 description: "Intake and proposal contract for credit-card and merchant installment plans: manual plan creation vs statement-level conversion, required commercial fields, strict no-defaulting policy, bank-preset tenors, and ask_user_question-gated field collection ending in exactly one propose_installment call."
-when_to_use: "Use when the user wants to set up, record, or convert an installment plan — wording like installment, 分期, 分期付款, 账单分期, staged payments, statement conversion, or likely-typoed installation in a payment-plan context."
+when_to_use: "Use only to create an installment plan or convert a statement to installments. Existing-plan inventory, remaining principal/fees and payment coverage use ledger read tools."
 allowed_tools:
   - Skill
   - ask_user_question
@@ -32,7 +32,7 @@ Operational protocol for turning an installment intent into one safe `propose_in
 Distinguish **manual plan creation** from **statement-level conversion**:
 
 - **Manual plan creation** — the user is recording a purchase or contract that is repaid in installments (merchant plan, card purchase installment, personal contract).
-- **Statement-level conversion** — this is the same create lifecycle with `origin=statement_conversion`, not a separate settle action. Capture the statement principal as `conversion_context.statement_amount`; an optional statement date range and note may add context but cannot replace the amount. `start_date` is always the first contractual due date; add `first_payment_date` only when payment 1 should be posted atomically during creation.
+- **Statement-level conversion** — this is the same create lifecycle, not a separate settle action. Use `amount_basis=principal_total` and `amount` for the existing principal. Set `exclude_from_budget=true` and `exclude_from_ei=true` when the original purchase is already recorded. These accounting choices do not require a source classification, another principal amount, or statement notes. `start_date` is always the first contractual due date; add `first_payment_date` only when payment 1 should be posted atomically during creation.
 
 ## Required fields (manual setup)
 

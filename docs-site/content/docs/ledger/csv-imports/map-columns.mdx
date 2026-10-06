@@ -88,3 +88,9 @@ A mapping suggestion is reviewed at the import level. Accepting it restarts depe
 Do not reanalyze a partially committed session. Once some rows have posted, use the remaining review and recovery flow instead.
 
 Next, [confirm accounts and categories](/docs/ledger/csv-imports/accounts-and-categories).
+
+## Structural samples versus row analysis
+
+Mapping examines a bounded structural sample. When optional initial AI analysis is enabled, uncertain or complex rows can also be selected in bounded batches with raw and normalized fields, issues, duplicate markers, decoding context, prior suggestions, and known ledger accounts. If every row is uncertain, every row can be selected; batching does not mean only a sample leaves the device.
+
+User-selected Intelligence Resolve is a further stage with its own selected rows. Review these three scopes separately when deciding what data to send.

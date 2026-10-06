@@ -7,6 +7,7 @@ import { VESTRY_WS_SUBPROTOCOL, apiWebSocketUrl } from '@/shared/api/websocket'
 import { type QueryClient, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { z } from 'zod'
+import { toast } from 'sonner'
 import { automationKeys, invalidateAutomationProjection, invalidateAutomationState } from './hooks'
 
 const AutomationProjectionChangedSchema = z.object({
@@ -118,6 +119,7 @@ export function AutomationUpdatesBridge() {
             JSON.stringify({
               schema_version: 1,
               type: 'automation_updates_subscribe',
+              online: navigator.onLine,
               ...(accessToken ? { access_token: accessToken } : {}),
             })
           )
@@ -162,6 +164,9 @@ export function AutomationUpdatesBridge() {
     void connect()
     return () => {
       disposed = true
+      window.removeEventListener('online', updateActivity)
+      window.removeEventListener('offline', updateActivity)
+      toast.dismiss('background-work-offline')
       if (reconnectTimer) clearTimeout(reconnectTimer)
       clearHeartbeatDeadline()
       socket?.close()

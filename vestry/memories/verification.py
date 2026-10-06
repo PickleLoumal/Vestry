@@ -1,6 +1,7 @@
 """Review changed knowledge against cited sources before publication."""
 
 import json
+import time
 from contextlib import suppress
 from pathlib import Path
 
@@ -11,11 +12,16 @@ from vestry.infrastructure.clients.responses_types import (
 )
 from vestry.runtime.loop.model_loop import _response_terminal_disposition
 
-from .wiki import WikiPage
+from .wiki import WikiOrganization, WikiPage
 
 
 async def verify_knowledge(
-    *, root: Path, pages: list[WikiPage], client, model: str
+    *,
+    root: Path,
+    pages: list[WikiPage],
+    client,
+    model: str,
+    organization: WikiOrganization | None = None,
 ) -> None:
     if not pages:
         return
@@ -119,11 +125,15 @@ async def verify_knowledge(
     )
     result, completion = "", None
     async for event in stream:
+        if organization:
+            organization.updated_at = time.time()
         if isinstance(event, ResponseAssistantMessageDelta):
             result += event.text
         elif isinstance(event, ResponseAssistantMessageDone) and not result:
             result = event.text
         elif isinstance(event, ResponseCompleted):
+            if organization:
+                organization.model_responses += 1
             completion = event
             break
     if completion is None or _response_terminal_disposition(completion) != "completed":

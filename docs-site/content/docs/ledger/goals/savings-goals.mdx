@@ -60,11 +60,11 @@ From **Goals**, select **New goal** to open the independent creation page at `/g
 4. Choose Virtual account or Existing account.
 5. Confirm the plan currency and optional target amount.
 6. For an existing binding, choose an eligible account in the same currency and decide whether to include its account balance.
-7. Select **Create goal**.
+7. Select **Confirm**.
 
 Goal creation and funding binding are separately idempotent steps. If the Goal record is created but the binding cannot complete, the creation page offers **Retry funding** and the created Goal remains available.
 
-New Goals are Active immediately. Creating a funding plan does not post an initial contribution; use **Add funds** after the funding account is bound.
+New Goals are Active immediately. Creating a funding plan does not post an initial contribution; use **Deposit** after the funding account is bound.
 
 ## Set a target or remain open-ended
 
@@ -85,14 +85,14 @@ The Goal workspace shows:
 - funding-account name;
 - current funded amount;
 - target amount when one exists;
-- Add funds and Release funds actions;
+- Deposit and Withdraw actions;
 - binding controls when they are actionable.
 
 For an existing account, inspect its ordinary transactions when the amount is unexpected. For a virtual account, inspect Goal contributions, releases, and outstanding funding sources.
 
 ## Change or remove a binding
 
-Use **Change binding** to replace the current funding account, or **Remove binding** to leave the funding plan without an active account.
+Use **Change account** to replace the current funding account, or **Unlink account** to leave the funding plan without an active account.
 
 Before the action is accepted, Vestry checks the current Goal definition and binding revision. The selected account must still be eligible and cannot be owned by another active Goal.
 
@@ -111,3 +111,9 @@ A virtual account records the real source behind each contribution. Each source 
 These rows explain the current balance and eventual archive returns. They do not add another asset to net worth.
 
 Continue to [Funding, releases, and archive](/docs/ledger/goals/funding-and-archive) for money movement and closure.
+
+## Creation currency and current action labels
+
+The new-Goal page fixes funding currency to the ledger reporting currency; it has no separate currency picker. Existing-account choices are real assets in that currency. Select **Confirm**, and use **Retry funding** on the already created Goal when binding fails.
+
+The funding panel uses **Deposit**, **Withdraw**, **Change account**, and **Unlink account**. These retain the contribution/release and binding semantics described above.

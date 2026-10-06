@@ -237,6 +237,7 @@ class AssetBreakdownItem(BaseModel):
 
     account_id: str | None = None
     account_type: Literal["asset", "liability", "credit_card"] | None = None
+    account_currency: str | None = None
     liquidity_class: LiquidityClass | None = None
     debt_class: DebtClass | None = None
     name: str
