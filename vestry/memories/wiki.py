@@ -65,6 +65,11 @@ class WikiOrganization(BaseModel):
         "failed",
         "cancelled",
     ] = "queued"
+    detail: str | None = None
+    started_at: float | None = None
+    updated_at: float | None = None
+    model_responses: int = Field(default=0, ge=0)
+    tool_calls: int = Field(default=0, ge=0)
 
 
 class WikiCatalog(BaseModel):
@@ -237,7 +242,7 @@ def rebuild_index(root: Path) -> None:
     for group in sorted({p.id.split("/")[0] for p in items}):
         lines += [f"## {group.title()}", ""]
         lines += [
-            f"- [[{p.id}|{p.title}]] — {p.summary}"
+            f"- [{p.title}](knowledge/{p.id}.md) — {p.summary}"
             for p in items
             if p.id.startswith(group + "/")
         ]

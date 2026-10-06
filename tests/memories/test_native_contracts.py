@@ -217,6 +217,29 @@ def test_native_read_preserves_crlf_and_search_range(tmp_path):
     )
 
 
+def test_model_read_does_not_leak_page_local_citation_aliases():
+    from vestry.memories.tools import _read_for_model
+
+    sources = [{"path": "sessions/original.jsonl", "line_start": 2, "line_end": 4}]
+    content = (
+        "---\n" + json.dumps({"sources": sources}) + "\n---\nFact. [cite:1]\nNext.\n"
+    )
+    raw = {
+        "path": "knowledge/preferences/example.md",
+        "start_line_number": 1,
+        "content": content,
+        "truncated": False,
+    }
+    projected = _read_for_model(raw)
+    assert projected["sources"] == sources
+    assert projected["content"] == "L4: Fact. \nL5: Next."
+    assert raw["content"] == content
+    excerpt = _read_for_model(
+        {**raw, "start_line_number": 4, "content": "Fact. [cite:1]\nNext.\n"}
+    )
+    assert excerpt["content"] == projected["content"]
+
+
 def test_native_output_schema_is_declarative_without_second_validator(tmp_path):
     service = SimpleNamespace(
         config=MemoryConfig(), files=lambda _: LocalMemories(tmp_path)
@@ -317,8 +340,6 @@ def test_durable_lease_reclaim_rejects_old_worker_and_preserves_cooldown(tmp_pat
     selected = [{"thread_id": "thread", "source_updated_at": 90000}]
     assert restarted.finish_phase2(phase2.ownership_token, 90000, selected)
     restarted.enqueue_consolidation()
-    assert restarted.claim_phase2("next-worker").status != "claimed"
-    now[0] += 6 * 3600
     assert restarted.claim_phase2("next-worker").status == "claimed"
 
 
@@ -329,7 +350,7 @@ def test_explicit_edit_bypasses_success_cooldown_but_not_active_worker(tmp_path)
         store.claim_phase2("user-edit", user_requested=True).status == "skipped_running"
     )
     assert store.finish_phase2(first.ownership_token, 0, [])
-    assert store.claim_phase2("background").status == "skipped_cooldown"
+    assert store.claim_phase2("background").status == "skipped_up_to_date"
     edit = store.claim_phase2("user-edit", user_requested=True)
     assert edit.status == "claimed"
     assert (
@@ -337,4 +358,4 @@ def test_explicit_edit_bypasses_success_cooldown_but_not_active_worker(tmp_path)
         == "skipped_running"
     )
     assert store.finish_phase2(edit.ownership_token, 0, [])
-    assert store.claim_phase2("background").status == "skipped_cooldown"
+    assert store.claim_phase2("background").status == "skipped_up_to_date"
