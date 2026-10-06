@@ -107,6 +107,10 @@ from vestry.ledger.services.credit_card_statements import (
     classify_payment,
     resolve_payment_amount,
 )
+from vestry.ledger.subscription_recurrence import (
+    SubscriptionScheduleRevision,
+    project_schedule,
+)
 from vestry.ledger.tag_query import (
     extract_business_tag_from_stored,
     normalize_transaction_tags_for_write,
@@ -909,29 +913,18 @@ async def _resolve_installment_references(
 ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     resolved_arguments = dict(arguments)
     repo = LedgerTransactionRepository(market_data_provider=market_data_provider)
-    accounts: list[dict[str, Any]] = []
-    categories: list[dict[str, Any]] = []
-
-    async def _load_reference_rows() -> tuple[
-        list[dict[str, Any]], list[dict[str, Any]]
-    ]:
-        nonlocal accounts, categories
-        if not accounts:
-            accounts = await repo.get_all_accounts()
-        if not categories:
-            categories = await repo.get_categories()
-        return accounts, categories
-
     account_reference = str(arguments.get("account_id") or "").strip()
+    category_reference = str(arguments.get("category_id") or "").strip()
+    # UUIDs still need ledger rows for the proposal's human-readable details.
+    accounts = await repo.get_all_accounts() if account_reference else []
+    categories = await repo.get_categories() if category_reference else []
+
     if account_reference and not _is_uuid_reference(account_reference):
-        accounts, categories = await _load_reference_rows()
         matched_account = _match_account_reference(account_reference, accounts)
         if matched_account is not None and matched_account.get("id"):
             resolved_arguments["account_id"] = str(matched_account["id"])
 
-    category_reference = str(arguments.get("category_id") or "").strip()
     if category_reference and not _is_uuid_reference(category_reference):
-        accounts, categories = await _load_reference_rows()
         matched_category = _match_category_reference(
             category_reference,
             categories,
@@ -1508,24 +1501,64 @@ async def _budget_plan_revision_content(
     )
 
 
+def _subscription_create_details(
+    payload: dict[str, Any],
+    *,
+    accounts: list[dict[str, Any]],
+    categories: list[dict[str, Any]],
+) -> dict[str, Any]:
+    schedule = payload["schedule"]
+    subscription_date = date.fromisoformat(schedule["subscription_date"])
+    projection = project_schedule(
+        subscription_id="preview",
+        revisions=(
+            SubscriptionScheduleRevision(
+                revision_id="preview",
+                subscription_date=subscription_date,
+                effective_from=subscription_date,
+                effective_until=None,
+                timezone=schedule["timezone"],
+                frequency=schedule["frequency"],
+            ),
+        ),
+        posted_due_dates=set(),
+        as_of=date.fromisoformat(payload["as_of"]),
+    )
+    account_id = str(payload["account_id"])
+    category_id = str(payload.get("category_id") or "")
+    return {
+        "name": str(payload.get("name") or ""),
+        "currency": str(payload.get("currency") or ""),
+        "schedule": to_jsonable_python(schedule),
+        "as_of": payload["as_of"],
+        "next_due_date": (
+            projection.next_due.due_date.isoformat() if projection.next_due else None
+        ),
+        "account_id": account_id,
+        "account_display": _account_display_name(account_id, accounts),
+        "category_id": category_id,
+        "category_display": _category_display_name(category_id, categories),
+        "source_url": payload.get("source_url"),
+    }
+
+
 async def _subscription_revision_content(
     payload: dict[str, Any],
     previous_revision,
+    *,
+    market_data_provider: MarketDataProvider,
 ) -> ProposalRevisionContent:
+    repo = LedgerTransactionRepository(market_data_provider=market_data_provider)
+    accounts = await repo.get_all_accounts()
+    categories = await repo.get_categories() if payload.get("category_id") else []
     summary = str(
         payload.get("name") or previous_revision.summary or "Subscription"
     ).strip()
     return ProposalRevisionContent(
         summary=summary or "Subscription",
-        details={
-            "name": str(payload.get("name") or ""),
-            "currency": str(payload.get("currency") or ""),
-            "schedule": to_jsonable_python(payload.get("schedule")),
-            "as_of": str(payload.get("as_of") or ""),
-            "account_id": str(payload.get("account_id") or ""),
-            "category_id": str(payload.get("category_id") or ""),
-            "source_url": payload.get("source_url"),
-        },
+        details=_subscription_create_details(
+            payload, accounts=accounts, categories=categories
+        ),
         impact_snapshot={"monthly_commitment": payload.get("amount")},
     )
 
@@ -1612,7 +1645,6 @@ def _build_installment_display_details(
         "name": str(payload.get("name") or ""),
         "currency": str(payload.get("currency") or ""),
         "frequency": str(payload.get("frequency") or "monthly"),
-        "origin": str(payload.get("origin") or ""),
         "repayment_total": payload.get("total_amount"),
         "principal_total": payload.get("original_amount"),
         "installments_total": payload.get("installments_total"),
@@ -1628,7 +1660,6 @@ def _build_installment_display_details(
         "category_id": category_id,
         "category_display": _category_display_name(category_id, categories),
         "tags_display": _format_tags_line(payload.get("tags")),
-        "conversion_context": dict(payload.get("conversion_context") or {}),
     }
 
 
@@ -2454,6 +2485,10 @@ async def _normalize_installment_payload(
     market_data_provider: MarketDataProvider,
 ) -> dict[str, Any]:
     payload = dict(payload)
+    # Old proposal revisions may still carry the retired source metadata.
+    payload.pop("origin", None)
+    payload.pop("origin_metadata", None)
+    payload.pop("conversion_context", None)
     if not payload.get("start_date") and payload.get("first_due_date"):
         # Read-only compatibility for proposal snapshots created before the
         # canonical lifecycle; no current tool schema exposes first_due_date.
@@ -2471,11 +2506,10 @@ async def _normalize_installment_payload(
         str(payload.get("account_id") or ""),
         market_data_provider=market_data_provider,
     )
-    is_statement_conversion = bool(payload.get("conversion_context"))
-    if (
-        not is_statement_conversion
-        and not str(payload.get("category_id") or "").strip()
-    ):
+    linked_purchase = bool(payload.get("source_transaction_id"))
+    exclude_from_budget = linked_purchase or bool(payload.get("exclude_from_budget"))
+    exclude_from_ei = linked_purchase or bool(payload.get("exclude_from_ei"))
+    if not exclude_from_ei and not str(payload.get("category_id") or "").strip():
         raise ValueError("category_id is required")
     if str(payload.get("category_id") or "").strip():
         await _assert_category_exists(
@@ -2485,26 +2519,15 @@ async def _normalize_installment_payload(
         )
     date.fromisoformat(str(payload["start_date"]))
     normalized = _normalize_installment_amounts(payload)
-    source_already_recorded = (
-        bool(payload.get("source_transaction_id")) or is_statement_conversion
-    )
     normalized.update(
         {
             "tags": (
                 _normalize_required_installment_tags(payload.get("tags"))
-                if not is_statement_conversion
+                if not exclude_from_ei
                 else list(payload.get("tags") or [])
             ),
-            # A linked source transaction already represents the purchase.
-            # Unlinked manual plans still need their scheduled payments to
-            # contribute to budget and expense/income reporting.
-            "exclude_from_budget": source_already_recorded,
-            "exclude_from_ei": source_already_recorded,
-            "origin": (
-                "statement_conversion"
-                if is_statement_conversion
-                else str(payload.get("origin") or "conversation")
-            ),
+            "exclude_from_budget": exclude_from_budget,
+            "exclude_from_ei": exclude_from_ei,
             "idempotency_key": str(
                 payload.get("idempotency_key")
                 or f"proposal:installment:{uuid.uuid4().hex}"
@@ -3388,7 +3411,10 @@ def create_default_proposal_service(
                 market_data_provider=market_data_provider,
             ),
             "save_budget_plan": _budget_plan_revision_content,
-            "create_subscription": _subscription_revision_content,
+            "create_subscription": partial(
+                _subscription_revision_content,
+                market_data_provider=market_data_provider,
+            ),
             "update_subscription": partial(
                 _subscription_update_revision_content,
                 market_data_provider=market_data_provider,
@@ -3749,14 +3775,6 @@ def create_ledger_proposal_tools(
             parameters={
                 "type": "object",
                 "properties": {
-                    "memo": {
-                        "type": "string",
-                        "description": (
-                            "1-3 short English sentences for the proposal card Memo (CFO-style): "
-                            "what this batch does, assumptions, budget-tag rationale, or what to verify. "
-                            "Do not repeat the line-item table; the UI shows rows separately."
-                        ),
-                    },
                     "items": {
                         "type": "array",
                         "minItems": 1,
@@ -3910,14 +3928,6 @@ def create_ledger_proposal_tools(
                             "Fixed Expenses, Daily Expenses, or Unexpected Expenses. "
                             "Use the exact canonical label. "
                             "Extra strings are allowed as free-form labels."
-                        ),
-                    },
-                    "memo": {
-                        "type": "string",
-                        "description": (
-                            "1-3 short English sentences for the proposal card Memo (CFO-style): "
-                            "what this entry does, assumptions, budget-tag rationale, or what to verify. "
-                            "Do not repeat the line-item table."
                         ),
                     },
                 },
@@ -4163,8 +4173,9 @@ def create_ledger_proposal_tools(
                 "not a purchase or signing date. Do not default currency/frequency/category/tags; "
                 "ask first. `next_due_date` is derived from the first due anchor, frequency, "
                 "and paid count; do not ask the user for it. "
-                "Statement conversion is the same create action with "
-                "`conversion_context`; `start_date` remains the first contractual due "
+                "Existing card debt uses the same create action: set "
+                "`exclude_from_budget` and `exclude_from_ei` to true to avoid counting "
+                "the purchase twice. `start_date` remains the first contractual due "
                 "date and `first_payment_date` optionally records payment 1 atomically. "
                 "Use bank-style preset tenors only: 3 / 6 / 12 / "
                 "24. When details are missing, use ask_user_question for every missing installment "
@@ -4231,15 +4242,6 @@ def create_ledger_proposal_tools(
                     },
                     "tags": {"type": "array", "items": {"type": "string"}},
                     "source_transaction_id": {"type": "string"},
-                    "conversion_context": {
-                        "type": "object",
-                        "properties": {
-                            "statement_amount": {"type": "number"},
-                            "statement_period_start": {"type": "string"},
-                            "statement_period_end": {"type": "string"},
-                            "statement_note": {"type": "string"},
-                        },
-                    },
                     "auto_post": {
                         "type": "boolean",
                         "default": False,
@@ -4249,16 +4251,14 @@ def create_ledger_proposal_tools(
                         "type": "boolean",
                         "default": False,
                         "description": (
-                            "Derived by Vestry: true when an original source transaction or "
-                            "statement conversion already represents the principal."
+                            "Set true when the purchase is already included in the budget."
                         ),
                     },
                     "exclude_from_ei": {
                         "type": "boolean",
                         "default": False,
                         "description": (
-                            "Derived by Vestry: true when an original source transaction or "
-                            "statement conversion already represents the principal."
+                            "Set true when the purchase is already included in income/expense statistics."
                         ),
                     },
                     "notes": {"type": "string"},
@@ -4645,7 +4645,7 @@ def create_ledger_proposal_tools(
             session_id=context.session_id,
             actor=context.actor,
             title=title,
-            summary=_proposal_group_memo_from_arguments(arguments),
+            summary="",
             entries=entries,
         )
         summary = (
@@ -4810,13 +4810,14 @@ def create_ledger_proposal_tools(
             session_id=session_id or _current_runtime_context().session_id,
             actor=actor or _current_runtime_context().actor,
         )
+        # Previously prepared tool calls may still carry the retired group memo.
         txn_args = {k: v for k, v in arguments.items() if k != "memo"}
         entry = await _validate_and_build_transaction_entry(txn_args)
         doc = await proposal_service.create_group_transaction_batch(
             session_id=context.session_id,
             actor=context.actor,
             title="1 transaction ready",
-            summary=_proposal_group_memo_from_arguments(arguments),
+            summary="",
             entries=[entry],
         )
         return grouped_tool_result(
@@ -5225,17 +5226,9 @@ def create_ledger_proposal_tools(
             "impact_snapshot": {"monthly_commitment": normalized.get("amount")},
             "summary": str(normalized.get("name") or "Subscription").strip()
             or "Subscription",
-            "details": {
-                "name": str(normalized.get("name") or ""),
-                "currency": str(normalized.get("currency") or ""),
-                "schedule": to_jsonable_python(normalized.get("schedule")),
-                "as_of": normalized.get("as_of"),
-                "account_id": account_id,
-                "account_display": _account_display_name(account_id, accounts),
-                "category_id": category_id,
-                "category_display": _category_display_name(category_id, categories),
-                "source_url": normalized.get("source_url"),
-            },
+            "details": _subscription_create_details(
+                normalized, accounts=accounts, categories=categories
+            ),
         }
 
     async def propose_category_change(
@@ -5336,47 +5329,15 @@ def create_ledger_proposal_tools(
             arguments,
             market_data_provider=market_data_provider,
         )
-        if (
-            resolved_arguments.get("amount") is None
-            and resolved_arguments.get("total_amount") is None
-        ):
-            raise ValueError("amount_basis and amount are required")
-        if not str(resolved_arguments.get("frequency") or "").strip():
-            raise ValueError("frequency is required")
-        await _assert_account_exists(
-            str(resolved_arguments.get("account_id") or ""),
-            market_data_provider=market_data_provider,
-        )
-        if resolved_arguments.get("category_id"):
-            await _assert_category_exists(
-                str(resolved_arguments["category_id"]),
-                market_data_provider=market_data_provider,
-                expected_type="expense",
-            )
         resolved_arguments = await _normalize_installment_payload(
             resolved_arguments,
             market_data_provider=market_data_provider,
         )
-        is_statement_conversion = (
-            resolved_arguments.get("origin") == "statement_conversion"
-        )
         action_type = "create_installment"
         kind = "create_installment"
-        title = (
-            "1 installment conversion ready"
-            if is_statement_conversion
-            else "1 installment ready"
-        )
-        group_summary = (
-            "Review and approve the installment conversion in the proposal card."
-            if is_statement_conversion
-            else "Review and approve the installment in the proposal card."
-        )
-        tool_summary = (
-            "Create installment conversion proposal"
-            if is_statement_conversion
-            else "Create installment proposal"
-        )
+        title = "1 installment ready"
+        group_summary = "Review and approve the installment in the proposal card."
+        tool_summary = "Create installment proposal"
         details = _build_installment_display_details(
             resolved_arguments, accounts=_accounts, categories=_categories
         )

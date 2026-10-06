@@ -258,8 +258,6 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
         exclude_from_ei: bool = False,
         notes: str | None = None,
         idempotency_key: str,
-        origin: str = "manual",
-        origin_metadata: dict[str, Any] | None = None,
         progress_basis: str = "posted_transactions",
         first_payment_date: date | None = None,
         first_payment_idempotency_key: str | None = None,
@@ -285,16 +283,6 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                     "installments_paid must be between 0 and installments_total - 1"
                 )
             normalized_frequency = normalize_frequency(frequency)
-            normalized_origin = origin.strip().lower()
-            if normalized_origin not in {
-                "manual",
-                "conversation",
-                "statement_conversion",
-                "onboarding",
-                "csv_import",
-                "legacy_import",
-            }:
-                raise ValueError("origin is not supported")
             normalized_progress_basis = progress_basis.strip().lower()
             if normalized_progress_basis not in {
                 "posted_transactions",
@@ -378,8 +366,6 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 fee_amount=fee_amount,
                 contract_version=2,
                 repair_reason=None,
-                origin=normalized_origin,
-                origin_metadata=dict(origin_metadata or {}),
                 progress_basis=normalized_progress_basis,
                 start_date=start_date,
                 next_due_date=expected_next_due_date,
@@ -559,13 +545,9 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             row.source_transaction_id
         ):
             raise ValueError("The original source transaction cannot be changed")
-        # Origin and conversion context describe creation, not the amendment.
-        # Preserve them on the row; validate the new prospective terms independently.
         command = InstallmentCommand.from_mapping(
             {
                 **terms,
-                "origin": "manual",
-                "conversion_context": None,
                 "idempotency_key": "amendment-preview",
             }
         )
@@ -1107,6 +1089,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 Decimal(0),
             )
         remaining_amount = max(row.total_amount - paid_amount, Decimal("0"))
+        remaining_schedule = schedule[row.installments_paid :]
         return {
             "id": self._uuid_str(row.id),
             "name": row.name,
@@ -1142,8 +1125,6 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 for entry in schedule
             ],
             "repair_reason": row.repair_reason,
-            "origin": getattr(row, "origin", "legacy_import"),
-            "origin_metadata": dict(getattr(row, "origin_metadata", {}) or {}),
             "progress_basis": getattr(
                 row,
                 "progress_basis",
@@ -1163,6 +1144,27 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             ),
             "paid_amount": float(paid_amount),
             "remaining_amount": float(remaining_amount),
+            "installments_remaining": len(remaining_schedule) if schedule else None,
+            "remaining_principal": (
+                float(
+                    sum(
+                        (Decimal(entry["principal"]) for entry in remaining_schedule),
+                        Decimal(0),
+                    )
+                )
+                if schedule
+                else None
+            ),
+            "remaining_fee": (
+                float(
+                    sum(
+                        (Decimal(entry["fee"]) for entry in remaining_schedule),
+                        Decimal(0),
+                    )
+                )
+                if schedule
+                else None
+            ),
             "start_date": row.start_date.isoformat(),
             "next_due_date": row.next_due_date.isoformat()
             if row.next_due_date

@@ -40,7 +40,6 @@ function installment(
     start_date: '2026-08-01',
     next_due_date: '2026-08-01',
     account_id: `account-${id}`,
-    origin: 'manual',
     progress_basis: 'posted_transactions',
     contract_version: 2,
     status: 'active',
@@ -70,12 +69,12 @@ describe('InstallmentStatRail', () => {
   it('does not present an unconverted foreign amount as reporting currency', () => {
     render(
       <InstallmentStatRail
-        installments={[installment('JPY plan', 'JPY', 1000, 3000)]}
+        installments={[installment('Unavailable FX plan', 'XTS', 1000, 3000)]}
         baseCurrency="HKD"
       />
     )
 
-    expect(screen.getAllByText('FX pending')).toHaveLength(2)
+    expect(screen.getAllByText('—')).toHaveLength(2)
     expect(screen.queryByLabelText('1,000.00 HKD')).not.toBeInTheDocument()
   })
 })

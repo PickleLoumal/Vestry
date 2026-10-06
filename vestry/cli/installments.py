@@ -163,7 +163,6 @@ def create_installment(
                 "category_id": category_id,
                 "source_transaction_id": source_transaction_id,
                 "tags": tag or [],
-                "origin": "manual",
                 "auto_post": auto_post,
                 "exclude_from_budget": exclude_from_budget,
                 "exclude_from_ei": exclude_from_ei,

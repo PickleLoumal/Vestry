@@ -155,7 +155,6 @@ export function InstallmentConfirmationSheet({
                   <SummaryRow label="Name" value={summary.name} />
                   <SummaryRow label="Account" value={accountLabel ?? summary.account_id} />
                   <SummaryRow label="Category" value={categoryLabel ?? 'Uncategorized'} />
-                  <SummaryRow label="Origin" value={summary.origin.replaceAll('_', ' ')} />
                   <SummaryRow label="Tenor" value={`${summary.installments_total} periods`} />
                   <SummaryRow label="First due" value={formatDate(summary.start_date)} />
                   <SummaryRow label="Next due" value={formatDate(summary.next_due_date)} />
@@ -177,17 +176,6 @@ export function InstallmentConfirmationSheet({
                   <SummaryRow
                     label="Auto post"
                     value={summary.auto_post ? 'Enabled' : 'Disabled'}
-                  />
-                  <SummaryRow
-                    label="Statement principal"
-                    value={
-                      summary.conversion_context?.statement_amount != null
-                        ? formatMoney(
-                            Number(summary.conversion_context.statement_amount),
-                            summary.currency
-                          )
-                        : '—'
-                    }
                   />
                   <SummaryRow label="Notes" value={summary.notes ?? '—'} />
                 </div>
@@ -242,15 +230,9 @@ export function InstallmentConfirmationSheet({
               aria-busy={isSubmitting}
             >
               {isSubmitting ? (
-                <>
-                  <Spinner data-icon="inline-start" className="text-primary-foreground" />
-                  Creating…
-                </>
-              ) : mode === 'edit' ? (
-                'Save changes'
-              ) : (
-                'Create installment'
-              )}
+                <Spinner data-icon="inline-start" className="text-primary-foreground" aria-hidden />
+              ) : null}
+              {mode === 'edit' ? 'Save changes' : 'Create installment'}
             </Button>
           </CardFooter>
         </Card>

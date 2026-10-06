@@ -114,7 +114,7 @@ describe('InstallmentCreateForm', () => {
     )
   })
 
-  it('requires statement principal before accepting statement metadata', async () => {
+  it('previews existing debt using accounting flags without source metadata', async () => {
     const onPreview = vi.fn()
     const user = userEvent.setup()
     render(
@@ -127,21 +127,29 @@ describe('InstallmentCreateForm', () => {
           amount_basis: 'repayment_total',
           amount: 3000,
           fee_basis: 'none',
-          conversion_context: {},
           currency: 'HKD',
           installments_total: 3,
           start_date: '2026-08-01',
           account_id: 'acct-card',
+          exclude_from_budget: true,
+          exclude_from_ei: true,
         }}
         onClose={vi.fn()}
         onPreview={onPreview}
       />
     )
 
-    await user.type(screen.getByLabelText('Statement note'), 'July statement')
+    expect(screen.queryByLabelText('Statement note')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Preview contract' }))
 
-    expect(await screen.findByText(/require a statement principal amount/i)).toBeInTheDocument()
-    expect(onPreview).not.toHaveBeenCalled()
+    await waitFor(() => expect(onPreview).toHaveBeenCalledTimes(1))
+    expect(onPreview).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amount: 3000,
+        exclude_from_budget: true,
+        exclude_from_ei: true,
+      })
+    )
+    expect(onPreview.mock.calls[0][0]).not.toHaveProperty('conversion_context')
   })
 })
