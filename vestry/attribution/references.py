@@ -58,6 +58,7 @@ def _map_model_references(
     local_names: Mapping[str, str] | None = None,
 ) -> Any:
     if isinstance(value, Mapping):
+        recipe = value.get("results", value)
         if isinstance(value.get("cmd"), str):
             # A shell program is opaque code. Keep its variable/file names and
             # rebind sources through the existing named-input contract instead
@@ -69,19 +70,24 @@ def _map_model_references(
                 for item in value.get("inputs", [])
             ]
             bound_names = {
-                item["name"] for item in inputs if isinstance(item, Mapping)
-                and isinstance(item.get("name"), str)
+                item["name"]
+                for item in inputs
+                if isinstance(item, Mapping) and isinstance(item.get("name"), str)
             }
-            if isinstance(value.get("results"), Mapping):
-                for reference in sorted(model_references_in(value["results"])):
+            if isinstance(recipe, Mapping) and "values" in recipe:
+                for reference in sorted(
+                    model_references_in({"values": recipe["values"]})
+                ):
                     if reference not in bound_names:
-                        inputs.append({
-                            "name": reference, "selection": "value",
-                            "evidence_ref": reference,
-                        })
+                        inputs.append(
+                            {
+                                "name": reference,
+                                "selection": "value",
+                                "evidence_ref": reference,
+                            }
+                        )
                         bound_names.add(reference)
             value = {**value, "inputs": inputs}
-        recipe = value.get("results", value)
         if local_names is None and isinstance(recipe, Mapping):
             values = recipe.get("values", [] if "cmd" in value else None)
             if isinstance(values, (list, tuple)):
@@ -89,12 +95,14 @@ def _map_model_references(
                 # run refs. Alpha-rename vN-shaped locals so remapping a source
                 # into that ordinal cannot capture a different operand.
                 names = {
-                    item["key"] for item in values
+                    item["key"]
+                    for item in values
                     if isinstance(item, Mapping) and isinstance(item.get("key"), str)
                 }
                 inputs = value.get("inputs", [])
                 names.update(
-                    item["name"] for item in inputs
+                    item["name"]
+                    for item in inputs
                     if isinstance(item, Mapping) and isinstance(item.get("name"), str)
                 )
                 names.difference_update(
@@ -102,9 +110,8 @@ def _map_model_references(
                 )
                 local_names = {name: name for name in names}
                 for name in sorted(names):
-                    if (
-                        "cmd" not in value
-                        and MODEL_EVIDENCE_REFERENCE_RE.fullmatch(name)
+                    if "cmd" not in value and MODEL_EVIDENCE_REFERENCE_RE.fullmatch(
+                        name
                     ):
                         renamed = "local_" + name
                         while renamed in names:
@@ -113,10 +120,13 @@ def _map_model_references(
                         local_names[name] = renamed
         return {
             key: _map_model_references(
-                item, replace,
+                item,
+                replace,
                 field=(
-                    "operand" if key == "name" and field == "inputs"
-                    else "definition" if key == "key" and field == "values"
+                    "operand"
+                    if key == "name" and field == "inputs"
+                    else "definition"
+                    if key == "key" and field == "values"
                     else key
                 ),
                 local_names=local_names,
@@ -188,9 +198,7 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, st
     }
     quantity = item.get("quantity")
     if isinstance(quantity, Mapping):
-        # A quantitative cell has one identity and one copyable annotation.
-        # Source citations can be composed from ref; repeating both marker
-        # syntaxes and a formula-only alias on every cell adds no information.
+        # The model selects identity; the renderer owns numeric typography.
         cell.pop("citation_marker")
         cell.update(
             value_marker=value_anchor(reference, cell["value"]),
@@ -221,9 +229,7 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, st
             if quantity.get("dimension") == "scalar":
                 cell["dimension"] = "unspecified"
                 cell["unit"] = "unspecified"
-            if (
-                quantity.get("per_unit") is None
-            ):
+            if quantity.get("per_unit") is None:
                 cell["per_unit"] = "unspecified_in_literal_text"
         if isinstance(metadata, Mapping) and metadata.get("ledger_id"):
             cell["ledger_id"] = str(metadata["ledger_id"])

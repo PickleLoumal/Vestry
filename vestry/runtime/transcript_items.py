@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, TypeAdapter, field_validator, model_validator
 
-from vestry.attribution.anchors import value_anchor
+from vestry.attribution.anchors import artifact_anchor, proposal_anchor, value_anchor
 from vestry.attribution.contracts import (
     AnswerBlock,
     AnswerDocument,
@@ -39,6 +39,7 @@ from vestry.attribution.contracts import (
     TextInline,
     ThematicBreakBlock,
 )
+from vestry.memories.citations import MemoryCitation
 from vestry.runtime.contracts import (
     FrozenJsonObject,
     FrozenJsonValue,
@@ -46,8 +47,6 @@ from vestry.runtime.contracts import (
     RuntimeModel,
 )
 from vestry.runtime.json_types import thaw_json_value
-
-from vestry.memories.citations import MemoryCitation
 
 ModelMessageRole = Literal["system", "developer", "user", "assistant"]
 ModelMessagePhase = Literal["commentary", "final_answer"]
@@ -83,7 +82,9 @@ class ModelResponseItem(RuntimeModel):
             or not isinstance(self.content, tuple)
             or not self.content
         ):
-            raise ValueError("structured message content is only valid for input messages")
+            raise ValueError(
+                "structured message content is only valid for input messages"
+            )
         for part in self.content:
             if not isinstance(part, Mapping):
                 raise ValueError("structured user content must contain objects")
@@ -488,7 +489,16 @@ def _inline_markdown(
     evidence_references: Mapping[str, str] | None = None,
     citation_references: Mapping[str, tuple[str, ...]] | None = None,
 ) -> str:
-    parts: list[str] = []
+    parts: list[tuple[str, tuple[str, ...]]] = []
+
+    def append(text: str, marks: tuple[str, ...] = ()) -> None:
+        if not text:
+            return
+        if parts and parts[-1][1] == marks:
+            parts[-1] = (parts[-1][0] + text, marks)
+        else:
+            parts.append((text, marks))
+
     for inline in inlines:
         if isinstance(inline, TextInline):
             if "code" in inline.marks:
@@ -497,7 +507,7 @@ def _inline_markdown(
             else:
                 text = _escape_markdown_text(inline.text, table_cell=table_cell)
                 marks = inline.marks
-            parts.append(_marked_markdown(text, marks))
+            append(text, marks)
         elif isinstance(inline, LinkInline):
             label = _escape_markdown_text(inline.text, table_cell=table_cell)
             href = inline.href.replace("\\", "\\\\").replace(")", "\\)")
@@ -506,20 +516,18 @@ def _inline_markdown(
                 if inline.title
                 else ""
             )
-            parts.append(_marked_markdown(f"[{label}]({href}{title})", inline.marks))
+            append(f"[{label}]({href}{title})", inline.marks)
         elif isinstance(inline, InlineMath):
-            parts.append(f"${inline.value}$")
+            append(f"${inline.value}$")
         elif isinstance(inline, SoftBreakInline):
-            parts.append(" " if table_cell else "\n")
+            append(" " if table_cell else "\n")
         elif isinstance(inline, HardBreakInline):
-            parts.append("<br>" if table_cell else "  \n")
+            append("<br>" if table_cell else "  \n")
         elif isinstance(inline, EvidenceValueInline):
             reference = (evidence_references or {}).get(inline.evidence_id)
             value = evidence_values.get(inline.evidence_id, inline.evidence_id)
             if reference is not None:
-                parts.append(
-                    _marked_markdown(value_anchor(reference, value), inline.marks)
-                )
+                append(value_anchor(reference), inline.marks)
                 continue
             if "code" in inline.marks:
                 rendered = _inline_code_markdown(value, table_cell=table_cell)
@@ -527,12 +535,12 @@ def _inline_markdown(
             else:
                 rendered = _escape_markdown_text(value, table_cell=table_cell)
                 marks = inline.marks
-            parts.append(_marked_markdown(rendered, marks))
+            append(rendered, marks)
         elif isinstance(inline, TerminalCitationInline):
             references = (citation_references or {}).get(inline.citation_group_id)
             if references:
-                parts.append(f"[cite:{','.join(references)}]")
-    return "".join(parts)
+                append(f"[cite:{','.join(references)}]")
+    return "".join(_marked_markdown(text, marks) for text, marks in parts)
 
 
 def _indent_markdown(value: str, prefix: str, continuation: str) -> str:
@@ -549,6 +557,7 @@ def _blocks_markdown(
     *,
     evidence_references: Mapping[str, str] | None = None,
     citation_references: Mapping[str, tuple[str, ...]] | None = None,
+    structured_refs: bool = False,
 ) -> str:
     def render_inlines(
         inlines: tuple[InlineNode, ...], *, table_cell: bool = False
@@ -567,6 +576,7 @@ def _blocks_markdown(
             evidence_values,
             evidence_references=evidence_references,
             citation_references=citation_references,
+            structured_refs=structured_refs,
         )
 
     rendered_blocks: list[str] = []
@@ -622,8 +632,10 @@ def _blocks_markdown(
                 "> ",
                 "> ",
             )
-        elif isinstance(block, ProposalRefBlock | ArtifactRefBlock):
-            rendered = ""
+        elif isinstance(block, ProposalRefBlock):
+            rendered = proposal_anchor(block.group_id) if structured_refs else ""
+        elif isinstance(block, ArtifactRefBlock):
+            rendered = artifact_anchor(block.artifact_id) if structured_refs else ""
         else:
             rendered = ""
         if rendered:

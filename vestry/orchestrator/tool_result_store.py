@@ -341,6 +341,7 @@ def _project_model_evidence(
                 reference, canonical_evidence[reference].model_dump(mode="json")
             )
             output["value_marker"] = cell["value_marker"]
+            output.pop("display_value", None)
         # Retained tool history uses the same display contract as fresh output.
         # Only authoring cells lose copies; business payloads keep their values.
         output.pop("formula_value", None)
@@ -381,6 +382,7 @@ def _project_model_evidence(
         for name in (
             "account_id",
             "account_type",
+            "account_currency",
             "liquidity_class",
             "debt_class",
             "included_in_liquid_assets",

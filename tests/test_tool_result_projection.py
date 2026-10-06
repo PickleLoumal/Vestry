@@ -247,9 +247,7 @@ def test_evidence_catalog_preserves_matcher_scope_facets() -> None:
     assert "aggregation=monthly" in catalog
     assert "scenario=forecast" in catalog
     assert "[GBP 2,046.58](value:v1)" in catalog
-    assert "copy the value_marker" in catalog
-    assert "without also typing its number or unit" in catalog
-    assert "Use prose or a real Markdown table" in catalog
+    assert "GBP 2,046.58" in catalog
 
 
 def test_saved_nested_analysis_projection_cleans_only_owned_numeric_copies():
@@ -259,27 +257,31 @@ def test_saved_nested_analysis_projection_cleans_only_owned_numeric_copies():
     marker = "[5,757.91 HKD/month](value:v2)"
     output = {
         "result": {
-            "values": [{
-                "evidence_ref": "v2",
-                "value_marker": marker,
-                "formula_value": exact,
-                "value": exact,
-                "currency": "HKD",
-                "per_unit": "month",
-                "temporal_scope": "2026-07",
-                "calculation": {
-                    "expression": "x0 - x1",
-                    "inputs": [{"evidence_ref": "v1"}],
-                    "operands": [{
-                        "evidence_ref": "v1",
-                        "field": "monthly_income",
-                        "decimal_value": "33038.000000",
-                        "canonical_unit": "HKD",
-                        "per_unit": "month",
-                        "temporal_scope": "2026-07",
-                    }],
-                },
-            }],
+            "values": [
+                {
+                    "evidence_ref": "v2",
+                    "value_marker": marker,
+                    "formula_value": exact,
+                    "value": exact,
+                    "currency": "HKD",
+                    "per_unit": "month",
+                    "temporal_scope": "2026-07",
+                    "calculation": {
+                        "expression": "x0 - x1",
+                        "inputs": [{"evidence_ref": "v1"}],
+                        "operands": [
+                            {
+                                "evidence_ref": "v1",
+                                "field": "monthly_income",
+                                "decimal_value": "33038.000000",
+                                "canonical_unit": "HKD",
+                                "per_unit": "month",
+                                "temporal_scope": "2026-07",
+                            }
+                        ],
+                    },
+                }
+            ],
         },
         "business": [
             {"value": "keep", "formula_value": "business-formula"},
@@ -505,6 +507,7 @@ def test_prepare_tool_result_persist_evidence_only_no_bare_number_leak(
     )["value"]
     assert fetched["evidence"][0]["ref"] == "v1"
     assert fetched["evidence"][0]["value_marker"] == "[HKD 163,850](value:v1)"
+    assert "display_value" not in fetched["evidence"][0]
     assert "evidence_id" not in json.dumps(fetched)
     assert "report" not in fetched
 
@@ -605,8 +608,17 @@ def test_deep_scan_keeps_composite_metrics_and_source_balance_facts() -> None:
     labels = {item.get("label") for item in enriched.get("evidence", [])}
     assert "Zero-Income Emergency Coverage (3-mo)" in labels
     assert "Net-Burn Runway (3-mo)" in labels
-    assert {"Liquid Assets", "Net Worth", "Total Assets", "Total Liabilities"} <= labels
-    balance = [e for e in enriched["evidence"] if e["label"] == "Liquid Assets"]
+    assert {
+        "Liquid Assets (Ledger Classification)",
+        "Net Worth",
+        "Total Assets",
+        "Total Liabilities",
+    } <= labels
+    balance = [
+        e
+        for e in enriched["evidence"]
+        if e["label"] == "Liquid Assets (Ledger Classification)"
+    ]
     assert len(balance) == 1
     assert balance[0]["locator"] == (
         "report.metrics.net_worth.financial_structure.liquid_assets"
@@ -891,10 +903,10 @@ async def test_budget_plan_handler_preserves_meaning_through_compact_projection(
     assert prepared.model_output["scope"]["source_revision"] == "revision-test"
     assert prepared.model_output["totals"]["budget"]["ref"].startswith("v")
     budget = prepared.model_output["totals"]["budget"]
-    assert budget["per_unit"] == "month"
-    assert "HKD/month" in budget["value_marker"]
+    assert budget.get("per_unit") is None
+    assert "HKD/month" not in budget["value_marker"]
     category = prepared.model_output["categories"][0]["metrics"]["budget"]
-    assert category["per_unit"] == "month"
+    assert category.get("per_unit") is None
     assert "planned_monthly_spending" not in prepared.model_output["totals"]
     assert prepared.model_output["categories"] == [
         {
@@ -1369,6 +1381,7 @@ def test_merchant_spending_projection_uses_canonical_aggregates_and_value_refs()
         assert cell["value_marker"] == value_anchor(
             cell["ref"], source_values[cell["ref"]]
         )
+        assert "display_value" not in cell
         assert "value" not in cell
         assert "formula_value" not in cell
         assert "decimal_value" not in cell
@@ -1385,3 +1398,4 @@ def test_merchant_spending_projection_uses_canonical_aggregates_and_value_refs()
         assert cell["value_marker"] == value_anchor(
             cell["ref"], source_values[cell["ref"]]
         )
+        assert "display_value" not in cell

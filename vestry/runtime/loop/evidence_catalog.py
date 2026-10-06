@@ -138,12 +138,8 @@ def _catalog_line(
         qualifiers.append(f"entity={literal_key.entity_id}")
         if literal_key.period_id:
             qualifiers.append(f"period_id={literal_key.period_id}")
-    description = (
-        item.label if scope is not None else f"{item.label} = {item.display_value}"
-    )
-    return f"- copy={marker}; {description}; " + "; ".join(
-        qualifiers
-    )
+    display = marker if item.quantity else f"{item.display_value} {marker}"
+    return f"- {item.label}: {display}; " + "; ".join(qualifiers)
 
 
 def _record_catalog_line(
@@ -215,34 +211,16 @@ def project_evidence_catalog(
         lines.append((line, (item.evidence_id,)))
     if not lines:
         return EvidenceCatalogProjection(text="", evidence_ids=frozenset())
-    prelude = [
-        "## AVAILABLE ATTRIBUTION EVIDENCE",
-        (
-            "For every producer-backed quantitative value in the final draft, "
-            "copy the value_marker shown on its catalog line, such as "
-            "[29,513.65 HKD/month](value:v7). Copy the visible value and its source "
-            "together; their agreement is checked. "
-            "Repeat the marker at each use, without also typing its number or unit. "
-            "Use prose or a real "
-            "Markdown table. Attach [cite:vN,...] to visible factual text in the "
-            "same paragraph or table cell. A value annotation already exposes "
-            "its source; do not add a citation-only column. "
-            "Select one reference per value marker."
-        ),
-    ]
+    prelude = ["## AVAILABLE ATTRIBUTION EVIDENCE"]
     if record_candidates:
         prelude.append(
             "Producer record fields keep their own vN refs. When presenting a "
             "record, keep its scoped fields together and author every visible "
-            "quantity with that field's complete value_marker."
+            "quantity using that field's value_marker link in place of the "
+            "quantity, including counts. The link already displays the value."
         )
-    footer = (
-        "FINAL AUTHORING CHECK: copy the complete [visible value](value:vN) "
-        "or [cite:vN] markers "
-        "exactly as shown. Never shorten either form to [vN]."
-    )
     return EvidenceCatalogProjection(
-        text="\n".join((*prelude, *(line for line, _ids in lines), footer)),
+        text="\n".join((*prelude, *(line for line, _ids in lines))),
         evidence_ids=frozenset(
             evidence_id
             for _line, line_evidence_ids in lines

@@ -76,7 +76,8 @@ playground are adapters over the same run semantics.
 Analysis commands select immutable evidence with `{name, selection, evidence_ref}`.
 The host exposes a per-command `VESTRY_INPUTS_JSON` map from each name to its
 projected file path; the file's `data` owns the selected scalar, row, or full
-result. Names never select data by display-label matching. Files persist across
+result. These files contain producer primitives and records, not the model's
+display/evidence cells. Names never select data by display-label matching. Files persist across
 commands; the name map is rebuilt from each invocation's inputs and participates
 in the request hash. The default working directory is already the writable
 workspace; scratch files use the private `TMPDIR`.
@@ -94,6 +95,9 @@ stays in host snapshots and bindings; the model can discover other persisted
 files through the workspace manifest rather than receiving it after every call.
 
 Program outputs declare numeric values with dimensions and calculation methods.
+The declarative recipe selects source values by expression; the host computes
+the value and derived identity. A literal expression supplies a simulation
+parameter. It does not require a second authored value or derived-kind field.
 The host binds their input manifests and execution receipts. A model-authored
 scope-relation enum does not establish comparability and is ignored at output
 ingestion. Its historical serialized field remains solely for receipt hash
@@ -125,8 +129,10 @@ model-facing handle and does not create a new evidence record or proof.
 
 Tool projections share one evidence cell contract: a qualitative item has
 `ref`, `value`, and `citation_marker`; a typed quantity has `ref`, `value_marker`,
-and its canonical quantity identity. The marker is the only numeric display in
-the model projection; formulas resolve references to exact host-owned Decimals.
+and its canonical quantity identity. The complete `value_marker` link carries
+the producer-owned display and reference in one occurrence. The model projection
+does not repeat it as `display_value` or a raw numeric value. Reference-only
+markers remain readable on historical paths. Formulas resolve references to exact host-owned Decimals.
 Quantitative cells and calculation operands do not repeat raw numeric values.
 Published analysis outputs use these same references; command-local recipe keys
 do not become public aliases.
@@ -280,6 +286,11 @@ credit-card statement; the projection does not become a new source of truth.
 Every obligation carries a stable source identity, occurrence identity, due
 date, account identity, exact currency quantity, and a source-specific detail
 snapshot. A future obligation has no transaction ID until it is posted.
+For model reads, scheduled card charges and cash repayments are separate groups.
+An occurrence appears once, with its own amount and date; the full installment
+contract belongs to the plan-inventory read. The account-inventory model view
+owns balances; finalized bills, payments and open-cycle forecasts belong to the
+statement read. A derived statement retains its confirmation state in that view.
 
 ## Obligation query scope
 

@@ -29,6 +29,11 @@ VALUE_LINK_RE = re.compile(
     r"\[(?P<label>(?:\\.|[^\[\]\\\n])*)\]\(value:(?P<reference>[^()\s]+)\)",
     re.IGNORECASE,
 )
+# Citation URLs are authoring references, never navigable answer links.
+CITATION_LINK_RE = re.compile(
+    r"\[(?P<label>(?:\\.|[^\[\]\\\n])*)\]\(cite:(?P<reference>[^()\s]+)\)",
+    re.IGNORECASE,
+)
 AUTHORING_TOKEN_RE = re.compile(
     f"(?:{VALUE_LINK_RE.pattern})|(?:{MARKER_RE.pattern})", re.IGNORECASE
 )
@@ -64,10 +69,12 @@ def artifact_anchor(artifact_id: str) -> str:
     return f"[artifact:{_validated_reference_id(artifact_id, kind='artifact')}]"
 
 
-def value_anchor(alias: str, display: str) -> str:
-    """Keep the authored quantity and its source identity in one Markdown link."""
+def value_anchor(alias: str, display: str | None = None) -> str:
+    """Select the canonical display, or bind an explicitly authored label."""
     if re.fullmatch(r"[A-Za-z0-9_.-]+", alias) is None:
         raise ValueError("Invalid value annotation reference")
+    if display is None:
+        return f"[value:{alias}]"
     if not display or "\n" in display or "\r" in display:
         raise ValueError("Value annotations require a nonempty inline display")
     label = re.sub(r"([\\\[\]])", r"\\\1", display)

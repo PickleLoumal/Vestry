@@ -97,6 +97,7 @@ def test_subscription_projection_groups_alias_with_cadence(tool_name: str) -> No
 
     assert projected["subscriptions"][0]["frequency"] == "monthly"
     assert charge["value_marker"] == f"[148.00 HKD/month](value:{charge['ref']})"
+    assert "display_value" not in charge
     assert charge["per_unit"] == "month"
     assert projected["count"]["value_marker"] == (
         f"[1](value:{projected['count']['ref']})"
@@ -116,17 +117,10 @@ def test_subscription_projection_groups_alias_with_cadence(tool_name: str) -> No
     assert evidence_item.quantity.decimal_value == Decimal("148.00")
     assert evidence_item.quantity.per_unit == "month"
     assert evidence_item.quantity.entity_scope == "subscription:sub-adobe"
-    projected_total = projected["frequency_currency_totals"][0]
-    assert projected_total["active"] is True
-    assert projected_total["frequency"] == "monthly"
-    assert projected_total["currency"] == "HKD"
-    assert projected_total["count"]["value_marker"] == (
-        f"[1](value:{projected_total['count']['ref']})"
-    )
-    assert projected_total["amount"]["ref"].startswith("v")
-    assert projected_total["amount"]["value_marker"] == (
-        f"[148.00 HKD/month](value:{projected_total['amount']['ref']})"
-    )
+    # One cost basis per subscription in the model view. Group totals remain
+    # in the canonical snapshot for programmatic reconciliation.
+    assert "frequency_currency_totals" not in projected
+    assert source["frequency_currency_totals"][0]["amount"] == 148.0
     assert "formula_value" not in json.dumps(projected)
     assert "decimal_value" not in json.dumps(projected)
     assert evidence_item.quantity is not None
