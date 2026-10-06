@@ -1,5 +1,5 @@
 import { toastIcons } from '@/components/ui/toast-icons'
-import { Button } from '@/components/ui/button'
+import { Button } from '@/components/ui/Button'
 import { toast } from 'sonner'
 
 export function showTransactionDeletedToast(description: string, undo: () => Promise<void>) {

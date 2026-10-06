@@ -29,7 +29,7 @@ import {
 } from '@/components/transactions/review-detail'
 import type { TransactionResponse, TransactionType } from '@/components/transactions/types'
 import { isBalanceReconciliationTransaction } from '@/components/transactions/types'
-import { Button } from '@/components/ui/button'
+import { Button } from '@/components/ui/Button'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import {
   VestrySelectionMenuContent,
