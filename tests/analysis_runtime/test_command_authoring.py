@@ -1888,3 +1888,70 @@ async def test_compound_rates_survive_publication_and_source_proof(
     )
     assert rejected.status == "failed"
     assert "FORMULA_INPUT_PROOF_FAILED" in rejected.evidence[0].reason_codes
+
+
+@pytest.mark.parametrize(
+    "current,previous,minimum,maximum,spread",
+    [
+        ("17000", "24000", "17000", "24000", "7000"),
+        ("25000", "24000", "24000", "25000", "1000"),
+        ("24000", "24000", "24000", "24000", "0"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_source_extrema_and_magnitudes_survive_native_receipt_and_graph(
+    runtime, current, previous, minimum, maximum, spread
+):
+    from vestry.attribution.anchors import value_anchor
+    from vestry.attribution.compiler import AnswerAttributor
+    from vestry.attribution.tool_evidence import observations_to_evidence
+    from vestry.attribution.validation import validate_attribution
+    from vestry.orchestrator.tools.analysis_workspace import (
+        _analysis_evidence,
+        _tool_output,
+    )
+
+    context = _calculation_context(current, previous, per_unit="month")
+    recipes = [
+        {"key": "minimum", "expression": "min(current, previous)"},
+        {"key": "maximum", "expression": "max(current, previous)"},
+        {"key": "spread", "expression": "maximum-minimum"},
+        {"key": "decrease_magnitude", "expression": "abs(current-previous)"},
+    ]
+    result = await _execute_calculation(runtime, context, recipes)
+    assert result.status == "succeeded", result.error_message
+    assert [v.value for v in result.values] == [minimum, maximum, spread, spread]
+    assert all(v.currency == "HKD" and v.per_unit == "month" for v in result.values)
+    restored = runtime.store.terminal_result(result.workspace_id, result.execution_id)
+    assert restored == result
+    handles = context.attribution_run.ingest_tool_result(
+        call_id="calculation",
+        tool_name="analysis_exec",
+        drafts=observations_to_evidence(
+            _analysis_evidence(_tool_output(restored, chat_session_id="chat")),
+            source_revision="calculation",
+        ),
+    )
+    graph = context.attribution_run.freeze()
+    raw = "\n\n".join(
+        h.display_value.split()[0] + ": " + value_anchor(h.alias, h.display_value)
+        for h in handles
+    )
+    answer = AnswerAttributor.compile(raw_markdown=raw, evidence=graph)
+    report = validate_attribution(
+        document=answer.document, attribution=answer.attribution
+    )
+    # The standalone labels above must not introduce unauthored numbers.
+    assert [i.code for i in report.issues] == ["BARE_QUANTITY"] * 4
+    raw = "\n\n".join(
+        key + ": " + value_anchor(h.alias, h.display_value)
+        for key, h in zip(
+            ("Minimum", "Maximum", "Spread", "Magnitude"), handles, strict=True
+        )
+    )
+    answer = AnswerAttributor.compile(raw_markdown=raw, evidence=graph)
+    report = validate_attribution(
+        document=answer.document, attribution=answer.attribution
+    )
+    assert report.is_valid and not report.issues, report.issues
+    assert report.checked_formula_count == 4

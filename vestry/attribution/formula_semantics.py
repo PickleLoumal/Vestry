@@ -712,6 +712,24 @@ def infer_formula_quantity_signature(
             and not node.keywords
         ):
             return visit(node.args[0], expected)
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and not node.keywords
+        ):
+            if node.func.id == "abs" and len(node.args) == 1:
+                return visit(node.args[0], expected)
+            if node.func.id in {"min", "max"} and len(node.args) >= 2:
+                signatures = [visit(arg, expected) for arg in node.args]
+                result = signatures[0]
+                if not all(
+                    quantity_signatures_compatible(result, item)
+                    for item in signatures[1:]
+                ):
+                    raise ValueError(
+                        "Extrema require the same quantity identity for every operand"
+                    )
+                return result
         if isinstance(node, ast.BinOp):
             if isinstance(node.op, (ast.Mult, ast.Div)):
                 return infer_multiplicative_signature(node, expected)
@@ -838,6 +856,16 @@ def evaluate_decimal_expression(
                 raise ValueError("round decimal places are outside formula precision")
             quantum = Decimal(1).scaleb(-places)
             return visit(node.args[0]).quantize(quantum, rounding=rounding)
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and not node.keywords
+        ):
+            if node.func.id == "abs" and len(node.args) == 1:
+                return abs(visit(node.args[0]))
+            if node.func.id in {"min", "max"} and len(node.args) >= 2:
+                operands = [visit(arg) for arg in node.args]
+                return (min if node.func.id == "min" else max)(operands)
         if isinstance(node, ast.BinOp):
             left = visit(node.left)
             right = visit(node.right)

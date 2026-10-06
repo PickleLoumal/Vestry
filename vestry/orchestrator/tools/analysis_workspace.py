@@ -1308,7 +1308,7 @@ def make_analysis_tool_defs(
             "unit=month. Structured producer quantities retain their complete "
             "identities. "
             "do not repeat source numbers or write a second calculation in Python. "
-            "Arithmetic supports +, -, *, /, parentheses and round(expression, places). "
+            "Arithmetic supports +, -, *, /, parentheses, round(expression, places), abs(expression), min(a,b,...) and max(a,b,...). Extremum operands must share units and cadence. "
             "Currency alone preserves source cadence. Declare per_unit when a numeric factor "
             "represents time (month/year for a rate, null for a total), or bind a duration ref. "
             "For example, 6 * monthly_expense - liquid_assets with currency=HKD "

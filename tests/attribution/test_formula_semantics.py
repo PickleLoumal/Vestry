@@ -8,6 +8,7 @@ from vestry.attribution.contracts import CanonicalQuantity
 from vestry.attribution.formula_semantics import (
     contextual_quantity_signatures,
     declared_quantity_signature,
+    evaluate_decimal_expression,
     infer_formula_quantity_signature,
     quantity_signature,
 )
@@ -771,3 +772,62 @@ def test_declared_percentage_constrains_unknown_user_amount_cadence():
         expression, (text, monthly), (False, False), output_unit="percent"
     )
     assert infer_formula_quantity_signature(expression, structured)[0] == "duration"
+
+
+EXPENSE = ("currency", "CNY", "CNY", "month", "cash_flow_amount")
+
+
+def test_observed_cashflow_extrema_use_every_source():
+    inputs = tuple(Decimal(x) for x in ("18000", "24000", "17000"))
+    for expression, expected in [
+        ("min(x0,x1,x2)", "17000"),
+        ("max(x0,x1,x2)", "24000"),
+        ("max(x0,x1,x2)-min(x0,x1,x2)", "7000"),
+    ]:
+        result, used, _ = evaluate_decimal_expression(expression, inputs)
+        assert result == Decimal(expected)
+        assert used == frozenset({0, 1, 2})
+        assert infer_formula_quantity_signature(expression, (EXPENSE,) * 3) == EXPENSE
+
+
+def test_income_expense_contributions_and_change_magnitude():
+    change, used, _ = evaluate_decimal_expression(
+        "x0-x1", (Decimal("-2400"), Decimal("-300"))
+    )
+    assert change == Decimal("-2100")
+    assert used == frozenset({0, 1})
+    assert evaluate_decimal_expression(
+        "abs(x0-x1)", (Decimal("-2400"), Decimal("-300"))
+    )[0] == Decimal("2100")
+    assert infer_formula_quantity_signature("abs(x0-x1)", (EXPENSE, EXPENSE)) == EXPENSE
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        ("currency", "HKD", "HKD", "month", None),
+        ("currency", "CNY", "CNY", None, None),
+        ("percentage", "percent", None, None, None),
+    ],
+)
+def test_extrema_cannot_compare_incompatible_units(other):
+    with pytest.raises(ValueError, match="same quantity identity"):
+        infer_formula_quantity_signature("min(x0,x1)", (EXPENSE, other))
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "min(x0)",
+        "max()",
+        "abs(x0,x1)",
+        "min(x0,x1,key=x2)",
+        "x0.copy_abs()",
+        "eval(x0)",
+    ],
+)
+def test_whitelist_rejects_unsupported_calls(expression):
+    with pytest.raises(ValueError):
+        evaluate_decimal_expression(
+            expression, (Decimal("1"), Decimal("2"), Decimal("3"))
+        )
