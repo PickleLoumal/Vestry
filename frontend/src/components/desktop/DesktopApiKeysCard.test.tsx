@@ -122,7 +122,7 @@ describe('DesktopApiKeysCard', () => {
     await user.click(screen.getByRole('button', { name: 'Continue' }))
     expect(screen.getByRole('status', { name: 'Verifying key' })).toBeInTheDocument()
     expect(input).toBeDisabled()
-    const submit = screen.getByRole('button', { name: 'Verifying…' })
+    const submit = screen.getByRole('button', { name: 'Continue' })
     expect(submit).toBeDisabled()
     await user.click(submit)
     expect(api.put).toHaveBeenCalledOnce()

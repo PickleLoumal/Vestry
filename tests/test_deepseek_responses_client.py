@@ -1584,7 +1584,10 @@ async def test_http_retry_is_bounded_and_preserves_provider_error(
     assert captured.value.provider_request_id == "req_rate_limited"
     assert captured.value.retry_after_seconds == 1.5
     assert "sk-secret123456789" in str(captured.value)
-    assert captured.value.response_body["error"]["message"] == "retry with sk-secret123456789"
+    assert (
+        captured.value.response_body["error"]["message"]
+        == "retry with sk-secret123456789"
+    )
     assert isinstance(captured.value.__cause__, httpx.HTTPStatusError)
     assert request_count == 3
     assert sleep_delays == [1.5, 1.5]
