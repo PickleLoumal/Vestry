@@ -5,7 +5,6 @@ import {
   DashboardSpeed01Icon,
   Home03Icon,
   Layers01Icon,
-  PackageOpenIcon,
   PencilEdit02Icon,
   Target02Icon,
   TransactionIcon,
@@ -73,7 +72,6 @@ const WORKSPACE_ROUTE_PRESENTATIONS: WorkspaceRoutePresentation[] = [
     icon: WorkflowCircle06Icon,
     matches: (path) => path.startsWith('/automations'),
   },
-  { label: 'Plugins', icon: PackageOpenIcon, matches: (path) => path.startsWith('/plugins') },
   {
     label: 'Memory',
     icon: Book03Icon,

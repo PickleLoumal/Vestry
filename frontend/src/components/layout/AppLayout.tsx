@@ -43,7 +43,6 @@ import {
   LogoutSquare01Icon,
   Menu01Icon,
   MoreHorizontalIcon,
-  PackageOpenIcon,
   PencilEdit02Icon,
   Settings02Icon,
   Target02Icon,
@@ -346,11 +345,6 @@ function buildSidebarSections({
           href: '/automations',
           icon: WorkflowCircle06Icon,
           badgeCount: unreadAutomationRuns,
-        },
-        {
-          text: 'Plugins',
-          href: '/plugins',
-          icon: PackageOpenIcon,
         },
         {
           text: 'Memory',

@@ -99,7 +99,7 @@ export function hasPersistedOverrides(slots: Pick<ModelSlotApi, 'source'>[] | un
 function toDraft(slots: ModelSlotApi[]): DraftSlot[] {
   // Chat turns are selected in the chat composer, not on this settings page.
   return slots
-    .filter((slot) => slot.slot !== 'chat_default')
+    .filter((slot) => slot.slot !== 'chat_default' && slot.slot !== 'genui')
     .map((slot) => {
       if (slot.provider === 'typesafe')
         return {
