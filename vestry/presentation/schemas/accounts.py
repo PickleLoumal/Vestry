@@ -119,6 +119,16 @@ class CreditCardProfileResponse(CreditCardProfileInput):
         None,
         description="Inclusive start date for the open statement cycle",
     )
+    next_statement_previous_balance: float | None = Field(None, allow_inf_nan=False)
+    next_statement_payments_credits: float | None = Field(None, allow_inf_nan=False)
+    next_statement_balance: float | None = Field(None, allow_inf_nan=False)
+    next_statement_paid_amount: float | None = Field(None, allow_inf_nan=False)
+    next_statement_excluded_carry_amount: float | None = Field(
+        None, allow_inf_nan=False
+    )
+    next_statement_balance_correction_amount: float | None = Field(
+        None, allow_inf_nan=False
+    )
     next_statement_cycle_end: str | None = Field(
         None,
         description="Statement closing date for the open cycle",

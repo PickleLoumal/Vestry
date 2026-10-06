@@ -301,7 +301,13 @@ async def test_upcoming_total_does_not_add_overlapping_closing_snapshots(card_ca
         source_types=["card_statement"],
     )
     assert result["source_currency_totals"] == [
-        {"source_type": "card_statement", "currency": "HKD", "amount": 800, "count": 1}
+        {
+            "source_type": "card_statement",
+            "payment_effect": "cash_payment",
+            "currency": "HKD",
+            "amount": 800,
+            "count": 1,
+        }
     ]
     assert result["obligations"][0]["status"] == "overdue"
     assert (await c["accounts"].get_account_by_id(c["card"]))[

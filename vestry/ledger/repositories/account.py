@@ -1422,6 +1422,16 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                         )
                     ),
                     "next_statement_new_charges": float(draft.new_charges),
+                    "next_statement_previous_balance": float(draft.previous_balance),
+                    "next_statement_payments_credits": float(draft.payments_credits),
+                    "next_statement_balance": float(draft.statement_balance),
+                    "next_statement_paid_amount": float(draft.paid_amount),
+                    "next_statement_excluded_carry_amount": float(
+                        draft.excluded_carry_amount
+                    ),
+                    "next_statement_balance_correction_amount": float(
+                        draft.balance_correction_amount
+                    ),
                     "next_statement_cycle_start": draft.cycle.cycle_start.isoformat(),
                     "next_statement_cycle_end": draft.cycle.closing_date.isoformat(),
                 }
@@ -1551,6 +1561,17 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 if statement_summary is not None
                 else None
             ),
+            **{
+                field: statement_summary.get(field) if statement_summary else None
+                for field in (
+                    "next_statement_previous_balance",
+                    "next_statement_payments_credits",
+                    "next_statement_balance",
+                    "next_statement_paid_amount",
+                    "next_statement_excluded_carry_amount",
+                    "next_statement_balance_correction_amount",
+                )
+            },
             "next_statement_cycle_start": (
                 statement_summary.get("next_statement_cycle_start")
                 if statement_summary is not None
