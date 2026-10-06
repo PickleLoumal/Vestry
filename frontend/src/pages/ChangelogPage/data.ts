@@ -5603,4 +5603,122 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
     ]
   ),
 
+
+  release(
+    '0.2.96',
+    'October 6, 2026',
+    ['Memory', 'Chat', 'Analysis', 'Ledger', 'Accounts'],
+    'Current knowledge and reviewable financial work',
+    "Vestry connects a source-backed knowledge wiki with reviewable account changes and recoverable financial analysis. Browse and maintain current Memory topics, open their sources beside an answer, and work with historical card statements, exact cash-flow windows, and consistent account identity.",
+    [
+      group('Highlights', [
+        item(
+          "A source-backed knowledge wiki",
+          "Organize your conversations into current topics with summaries, linked pages, and original sources. Edit, regroup, or delete a topic; deleted topics stay deleted when Memory is organized again."
+        ),
+        item(
+          "Account changes reviewed in Chat",
+          "Ask Vestry to create, edit, or delete an account and review the proposed values before approval. Account forms and Chat share validation, exact amounts, and protections for records with financial history."
+        ),
+        item(
+          "Historical statements and real payment dates",
+          "Confirmed and paid credit-card statements retain their historical facts. Cash payments use their actual posting date, while refunds and credits remain separately identifiable."
+        ),
+      ]),
+      group('Added', [
+        item(
+          "Memory topics, groups, and dedicated settings",
+          "Open Memory from the sidebar, browse topic titles and summaries by group, and maintain the topic body and sources. Organization settings show the actual stage and percentage and report completion."
+        ),
+        item(
+          "Memory sources in workspace tabs",
+          "Open a cited Memory topic in its own workspace tab without leaving the answer. Source lists show readable titles, and original conversations remain available for inspection."
+        ),
+        item(
+          "Search your current knowledge",
+          "Global search now covers current Memory titles, bodies, and aliases. Results open the topic directly; unavailable Memory is reported explicitly rather than appearing as an empty result."
+        ),
+        item(
+          "Exact cash-flow comparison windows",
+          "Compare cash flow over explicit start and end dates, including incomplete months. Confirmed onboarding income and spending estimates remain separate from recorded transactions."
+        ),
+        item(
+          "Custom account artwork",
+          "Choose gallery artwork or upload an image for an account card. Preview and list cards retain their proportions, while cancelled or superseded uploads clean up temporary results."
+        ),
+        item(
+          "DeepSeek Flash and Pro choices",
+          "Choose the current DeepSeek Flash or Pro profile and reasoning effort in Chat and Automations. Existing preferences migrate to the supported choices, using credentials owned by the signed-in user."
+        ),
+      ]),
+      group('Changed', [
+        item(
+          "Memory publication with recovery",
+          "Memory reviews candidate topics against their sources before publishing the complete wiki. Publication is atomic, failures roll back, and concurrent or cancelled work retains a recoverable organization lease."
+        ),
+        item(
+          "Independent analysis results survive partial errors",
+          "Analysis accepts named variables, Unicode identifiers, and forward references. If one result is invalid, independent valid results remain available with their evidence; errors identify the affected values and dependencies."
+        ),
+        item(
+          "Canonical financial evidence",
+          "Displayed quantities, formulas, and source records share one canonical identity. Foreign-exchange precision and historical verification limits remain attached across follow-up questions."
+        ),
+        item(
+          "Consistent action and notification feedback",
+          "Buttons retain their action labels while busy, and saves, copies, approvals, archives, and failures use consistent notification icons and presentation. Existing permission and submission behavior remains authoritative."
+        ),
+        item(
+          "Issuer-owned minimum card payments",
+          "Account creation, editing, and Chat proposals no longer save account-level automatic-payment or fixed minimum-payment preferences. Minimum due comes from confirmed issuer statements; an unknown minimum is not replaced with the full balance."
+        ),
+        item(
+          "Private beta invitation schedule",
+          "Invitation pages include the eight-week beta calendar, interview dates, recipient-specific letters, and the latest public Apple Silicon download. Website deployment remains a separate operation."
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          "Account identity in transaction activity",
+          "Account mentions, labels, and recent activity resolve the real account ID and show consistent card digits and date groups, including accounts with matching names."
+        ),
+        item(
+          "Actionable goal validation",
+          "Incomplete goals identify the specific name, metric, boundary, observation window, or funding-account error. Correct the highlighted fields before a creation request is sent."
+        ),
+        item(
+          "Statement settlement and reminder boundaries",
+          "Future-dated payments and mismatched target statements are rejected. Manual dismissal suppresses reminders without rewriting balances, and repeated payment submissions preserve the same settlement."
+        ),
+        item(
+          "Accurate query filters and totals",
+          "Currency exclusions and income, expense, and budget flags now follow the same ledger query contract. Reporting totals distinguish a page of results from the full matching set."
+        ),
+        item(
+          "Table citations with meaningful context",
+          "Table evidence retains the row axis, column heading, and surrounding section. Adjacent units are checked consistently, and identifiers without units are not mistaken for financial values."
+        ),
+        item(
+          "Recoverable answer authoring",
+          "Correctable attribution defects return to the active authoring loop before the canonical answer is published. Repeated revision frontiers are detected, and cancellation, steering, compaction, and replay preserve message and tool identity."
+        ),
+        item(
+          "Conversation title lifecycle",
+          "New and resumed conversations use their persisted title context. Failed or cancelled title work keeps the actual failure and releases background tasks."
+        ),
+        item(
+          "Structured suggestions within provider limits",
+          "Suggestions use structured criteria over current Memory and ledger facts, with bounded input sizes and fact counts. Cancelled research closes its tasks and tool pool, and provider failures retain useful context."
+        ),
+        item(
+          "CSV preview and export from the workspace",
+          "CSV proposals open with their original proposal identity, adapt to the actual sidebar width, and export the proposal data. Empty and cancelled previews remain explicit."
+        ),
+        item(
+          "Opt-in diagnostic delivery and retry",
+          "When crash reporting is enabled, diagnostics retain the original exception chain, request and response context, input attachments, and desktop backend logs. Offline delivery can retry later; diagnostic content may include raw headers, bodies, and uploaded data."
+        ),
+      ]),
+    ],
+  ),
 ]
