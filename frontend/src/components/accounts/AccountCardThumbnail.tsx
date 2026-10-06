@@ -9,7 +9,7 @@ import './account-card-face.css'
 
 /** Compact account appearance, backed by the same preferences as the full card. */
 export function AccountCardThumbnail({ account, width = 30, artId, color }: {
-  account: Pick<AccountResponse, 'id' | 'name' | 'card_network'>
+  account: Pick<AccountResponse, 'id' | 'name'> & { card_network?: string | null }
   width?: number
   artId?: string | null
   color?: AccountCardColor

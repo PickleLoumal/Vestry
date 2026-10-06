@@ -10,9 +10,11 @@ import type { AccountChatMention } from './types'
 export function AccountMentionPill({
   mention,
   disabled = false,
+  labelClassName,
 }: {
   mention: AccountChatMention
   disabled?: boolean
+  labelClassName?: string
 }) {
   const [selection, setSelection] = useState<AccountCardSelection | null>(null)
   const [opening, setOpening] = useState(false)
@@ -73,7 +75,7 @@ export function AccountMentionPill({
             width={24}
           />
         </span>
-        <span className="min-w-0 max-w-[16rem] truncate font-semibold">{label}</span>
+        <span className={cn('min-w-0 max-w-[16rem] truncate font-semibold', labelClassName)}>{label}</span>
         <VestryAccountLast4 cardLast4={cardLast4} />
       </button>
       <AccountCardDialog selection={selection} onClose={() => setSelection(null)} />

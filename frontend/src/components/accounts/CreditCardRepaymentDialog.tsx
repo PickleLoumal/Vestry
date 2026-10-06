@@ -1,4 +1,6 @@
 import type { AccountOption } from '@/components/transactions/types'
+import { VestryDatePicker } from '@/components/ui/VestryDatePicker'
+import { AccountMentionPill } from '@/pages/ChatPage/mentions/AccountMentionPill'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { formatCurrencyAmountForWire } from '@/shared/currencyMoney'
 import {
@@ -264,11 +266,12 @@ export function CreditCardRepaymentDialog({
                     {settled ? (
                       <dl>
                         <PaymentSummaryRow label="Pay from">
-                          {sourceAccount?.name}
+                          {sourceAccount && (
+                            <AccountMentionPill labelClassName="font-normal" mention={{ type: 'account', id: sourceAccount.id, label_snapshot: sourceAccount.name, card_network: sourceAccount.card_network, card_last4: sourceAccount.card_last4 }} />
+                          )}
                         </PaymentSummaryRow>
                         <PaymentSummaryRow label="Pay to">
-                          {cardAccount.name}
-                          {cardAccount.card_last4 ? ` •••• ${cardAccount.card_last4}` : ''}
+                          <AccountMentionPill labelClassName="font-normal" mention={{ type: 'account', id: cardAccount.id, label_snapshot: cardAccount.name, card_network: cardAccount.card_network, card_last4: cardAccount.card_last4 }} />
                         </PaymentSummaryRow>
                         <PaymentSummaryRow label="Account debit">
                           <PaymentMoney
@@ -334,18 +337,16 @@ export function CreditCardRepaymentDialog({
                             Choose the amount the card receives
                           </PaymentPreset>
                         </div>
-                        <label className="mt-4 flex flex-col gap-2 text-sm text-zinc-500">
-                          Payment date
-                          <input
-                            type="date"
+                        <div className="mt-4 flex items-center justify-between gap-2 text-sm text-zinc-500">
+                          <span>Payment date</span>
+                          <VestryDatePicker
+                            ariaLabel="Payment date"
                             value={actualPaymentDate}
-                            max={paymentDate}
-                            onChange={(event) => setActualPaymentDate(event.target.value)}
+                            maximumValue={paymentDate}
+                            onChange={setActualPaymentDate}
                             disabled={pending}
-                            required
-                            className="rounded-lg border bg-white px-3 py-2 text-zinc-900"
                           />
-                        </label>
+                        </div>
                         {crossCurrency && (
                           <div className="mt-4 border-t border-black/[0.08] pt-4">
                             <label className="flex flex-col gap-2 text-sm text-zinc-500">

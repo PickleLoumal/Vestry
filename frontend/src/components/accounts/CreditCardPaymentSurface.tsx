@@ -1,5 +1,6 @@
 // Live-data adapter around the source-restored Credit card payment primitives.
 import { AccountIdentityMenuContent } from '@/components/accounts/AccountIdentityPicker'
+import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import type { AccountOption } from '@/components/transactions/types'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
@@ -205,7 +206,7 @@ export function PaymentPreset({
 }
 export function PaymentCompletion({ accountName }: { accountName: string }) {
   return (
-    <div className="vestry-credit-payment" aria-live="polite">
+    <div className="vestry-credit-payment font-sans" aria-live="polite">
       <PaymentSuccess accountName={accountName} />
     </div>
   )
@@ -288,7 +289,7 @@ export function PaymentTimeline({
 
 export function PaymentSummaryRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-5 py-[9px] text-sm">
+    <div className="vestry-type-normal flex items-center justify-between gap-5 py-[9px] font-sans">
       <dt className="shrink-0 font-normal text-zinc-950">{label}</dt>
       <dd className="min-w-0 text-right text-zinc-500 [overflow-wrap:anywhere]">{children}</dd>
     </div>
@@ -357,13 +358,21 @@ export function PaymentFundingAccount({
                 <span style={{ minWidth: 0 }}>
                   <span
                     style={{
-                      display: 'block',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
                       fontSize: 14,
                       fontWeight: 500,
                       color: '#0D0D0D',
                       letterSpacing: '-0.01em',
                     }}
                   >
+                    {account && (
+                      <AccountCardThumbnail
+                        account={{ id: account.id, name: account.name, card_network: account.card_network ?? null }}
+                        width={24}
+                      />
+                    )}
                     {account?.name ??
                       (accounts.length ? 'Choose an account' : 'No funding accounts')}
                   </span>

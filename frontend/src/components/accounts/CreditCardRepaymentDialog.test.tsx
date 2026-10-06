@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router'
 import { CreditCardRepaymentDialog } from './CreditCardRepaymentDialog'
 
 function setup(currency = 'HKD') {
@@ -13,6 +14,7 @@ function setup(currency = 'HKD') {
   })
   const submit = vi.fn().mockResolvedValue({ remainingAmount: 678 })
   render(
+    <MemoryRouter>
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
@@ -48,6 +50,7 @@ function setup(currency = 'HKD') {
         onSubmit={submit}
       />
     </QueryClientProvider>
+    </MemoryRouter>
   )
   return { preview, submit }
 }
@@ -55,7 +58,8 @@ describe('server-owned statement payment', () => {
   it('records the exact preview and selected payment date with one submission', async () => {
     const { preview, submit } = setup()
     fireEvent.change(screen.getByLabelText('Payment amount in HKD'), { target: { value: '800' } })
-    fireEvent.change(screen.getByLabelText('Payment date'), { target: { value: '2026-09-26' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Payment date' }))
+    fireEvent.click(screen.getByRole('button', { name: /Saturday, September 26th, 2026/ }))
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Record payment' })))
     expect(preview).toHaveBeenCalledWith({
       mode: 'custom',
