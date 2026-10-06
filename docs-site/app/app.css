@@ -199,6 +199,30 @@ body {
   height: auto;
 }
 
+.vestry-wordmark-hero .ws-hero {
+  position: relative;
+  overflow: hidden;
+  background: #0d0d0d;
+}
+
+.vestry-wordmark-hero canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+
+.vestry-wordmark-hero .ws-hero__fallback {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(716px, 78.3%);
+  transform: translate(-50%, -50%);
+  transition: opacity 80ms linear;
+}
+
 .vestry-welcome-page {
   max-width: 1080px;
 }
@@ -209,6 +233,7 @@ body {
 
 .vestry-welcome-page .vestry-docs-body > p:first-child {
   max-width: 800px;
+  margin-bottom: 40px;
 }
 
 .vestry-docs-body .vestry-beta-invite-link {

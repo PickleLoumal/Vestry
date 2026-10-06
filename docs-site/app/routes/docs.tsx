@@ -22,6 +22,7 @@ import { baseOptions } from "@/lib/layout.shared";
 import { getPageImagePath } from "@/lib/shared";
 import { getPageMarkdownUrl, source } from "@/lib/source";
 import type { Route } from "./+types/docs";
+import { WebGLHero } from "../../../frontend/src/components/welcome/LeviathanHero";
 
 export async function loader({ params }: Route.LoaderArgs) {
   const slugs = params["*"].split("/").filter((v) => v.length > 0);
@@ -35,12 +36,6 @@ export async function loader({ params }: Route.LoaderArgs) {
     imagePath: getPageImagePath(page.slugs, page.locale),
     heroImage: (() => {
       const slug = page.slugs.join("/");
-      if (slug === "") {
-        return {
-          alt: "Vestry Intelligence reviewing recent spending with the ledger and transaction evidence visible",
-          src: "/images/vestry-welcome.png",
-        };
-      }
       if (slug === "vestry-intelligence/evidence") {
         return {
           alt: "Vestry Evidence view showing cited values, supporting evidence, and calculation inputs",
@@ -96,7 +91,11 @@ const clientLoader = browserCollections.docs.createClientLoader({
         <meta property="og:image" content={imagePath} />
         <DocsTitle className="vestry-docs-title">{frontmatter.title}</DocsTitle>
         <DocsPageActions markdownUrl={markdownUrl} />
-        {heroImage ? (
+        {isWelcome ? (
+          <figure className="vestry-page-hero vestry-wordmark-hero">
+            <WebGLHero label="Leviathanvestry¹" />
+          </figure>
+        ) : heroImage ? (
           <figure className="vestry-page-hero">
             <img src={heroImage.src} alt={heroImage.alt} />
           </figure>
