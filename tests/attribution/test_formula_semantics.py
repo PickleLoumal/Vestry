@@ -6,6 +6,8 @@ import pytest
 
 from vestry.attribution.contracts import CanonicalQuantity
 from vestry.attribution.formula_semantics import (
+    contextual_quantity_signatures,
+    declared_quantity_signature,
     infer_formula_quantity_signature,
     quantity_signature,
 )
@@ -13,6 +15,98 @@ from vestry.attribution.tool_evidence import (
     EvidenceObservation,
     observation_to_evidence,
 )
+
+
+@pytest.mark.parametrize(
+    "unit", ["day", "percent", "percentage_point", "count", "ratio", "rate", "scalar"]
+)
+def test_every_quantity_family_retains_its_declared_denominator(unit):
+    assert declared_quantity_signature(unit=unit, per_unit="months")[3] == "month"
+
+
+@pytest.mark.parametrize("expression", ["x0*x1", "x1*x0", "x0/(1/x1)"])
+def test_named_calendar_convention_converts_runway_without_erasing_units(expression):
+    months = ("duration", "month", None, None, "coverage")
+    days_per_month = ("duration", "day", None, "month", None)
+    assert infer_formula_quantity_signature(expression, (months, days_per_month))[
+        :4
+    ] == (
+        "duration",
+        "day",
+        None,
+        None,
+    )
+    assert (
+        infer_formula_quantity_signature("x0*2", (days_per_month,))[:4]
+        == days_per_month[:4]
+    )
+    with pytest.raises(ValueError, match="Unresolved product units"):
+        infer_formula_quantity_signature(
+            "x0*x1", (months, ("duration", "day", None, None, None))
+        )
+
+
+def test_annual_interest_keeps_frequency_and_percentage_scale():
+    cash = ("currency", "CNY", "CNY", None, "loan_principal")
+    apr = ("percentage", "percent", None, "year", None)
+    year = ("duration", "year", None, None, None)
+    assert infer_formula_quantity_signature("x0*x1/100", (cash, apr))[:4] == (
+        "currency",
+        "CNY",
+        "CNY",
+        "year",
+    )
+    assert (
+        infer_formula_quantity_signature("x0*x1*x2/100", (cash, apr, year))[:4]
+        == cash[:4]
+    )
+    assert infer_formula_quantity_signature("x0/2", (apr,))[:4] == apr[:4]
+    assert infer_formula_quantity_signature("x0/12", (apr,), output_per_unit="month")[
+        :4
+    ] == (
+        "percentage",
+        "percent",
+        None,
+        "month",
+    )
+    assert infer_formula_quantity_signature("x0*x1", (apr, year))[:4] == (
+        "percentage",
+        "percent",
+        None,
+        None,
+    )
+    with pytest.raises(ValueError, match="percentage scale"):
+        infer_formula_quantity_signature("x0*x1", (cash, apr))
+
+
+def test_raw_rate_cadence_is_interpreted_only_by_explicit_source_copy():
+    percent = CanonicalQuantity(
+        decimal_value=Decimal("6"), dimension="percentage", canonical_unit="percent"
+    )
+    raw = contextual_quantity_signatures(
+        "x0", (percent,), (True,), output_unit="percent", output_per_unit="year"
+    )
+    structured = contextual_quantity_signatures(
+        "x0", (percent,), (False,), output_unit="percent", output_per_unit="year"
+    )
+    assert raw[0][3] == "year"
+    assert structured[0][3] is None
+    assert percent.per_unit is None
+    # The same fee cannot acquire frequency from a dimensional result.
+    cash = CanonicalQuantity(
+        decimal_value=Decimal("100"),
+        dimension="currency",
+        canonical_unit="CNY",
+        currency="CNY",
+    )
+    signatures = contextual_quantity_signatures(
+        "x0*x1/100",
+        (cash, percent),
+        (False, True),
+        output_currency="CNY",
+        output_per_unit="year",
+    )
+    assert signatures[1][3] is None
 
 
 def test_execution_and_persisted_scalar_quantities_have_one_identity():
@@ -80,6 +174,44 @@ def test_literal_hundred_does_not_change_currency_into_percentage():
 
 
 @pytest.mark.parametrize(
+    "expression",
+    [
+        "(x0-x1)/x0*100",
+        "100*(x0-x1)/x0",
+        "(x0-x1)/x0/0.01",
+        "((x0-x1)/x0-(x0-x2)/x0)*100",
+    ],
+)
+def test_declared_percent_preserves_source_bound_scalar_ratios(expression):
+    scalar = ("scalar", "1", None, None, None)
+    percent = ("percentage", "percent", None, None, None)
+    assert (
+        infer_formula_quantity_signature(
+            expression, (scalar, scalar, scalar), output_signature=percent
+        )
+        == percent
+    )
+    # A quotient of text quantities does not acquire economic meaning or
+    # percentage scaling unless the author declares that output identity.
+    assert (
+        infer_formula_quantity_signature(expression, (scalar, scalar, scalar)) == scalar
+    )
+
+
+@pytest.mark.parametrize("expression", ["x0*100", "x0/x1", "x0/100"])
+def test_percent_declaration_cannot_replace_missing_ratio_or_scale(expression):
+    scalar = ("scalar", "1", None, None, None)
+    assert (
+        infer_formula_quantity_signature(
+            expression,
+            (scalar, scalar),
+            output_signature=("percentage", "percent", None, None, None),
+        )
+        == scalar
+    )
+
+
+@pytest.mark.parametrize(
     ("other", "repair", "wrong_repair"),
     [
         (("scalar", "1", None, None, None), "source reference", "same duration"),
@@ -107,16 +239,26 @@ def test_additive_failure_directs_repair_to_the_mismatched_dimension(
 
 @pytest.mark.parametrize(
     "expression",
-    ["x0 - 3000", "9000 - x0", "x0 - 3000 * 3", "x0 + (-3000)",
-     "x0 - round(3000.10, 0)"],
+    [
+        "x0 - 3000",
+        "9000 - x0",
+        "x0 - 3000 * 3",
+        "x0 + (-3000)",
+        "x0 - round(3000.10, 0)",
+    ],
 )
 def test_explicit_simulation_infers_literal_currency_but_keeps_source_identity(
     expression,
 ):
     money = ("currency", "HKD", "HKD", "month", "cash_flow_amount")
-    assert infer_formula_quantity_signature(
-        expression, (money,), simulation_literals=True,
-    ) == money
+    assert (
+        infer_formula_quantity_signature(
+            expression,
+            (money,),
+            simulation_literals=True,
+        )
+        == money
+    )
     with pytest.raises(ValueError, match="different identities"):
         infer_formula_quantity_signature(expression, (money,))
 
@@ -133,7 +275,9 @@ def test_simulation_cannot_coerce_a_source_into_a_compatible_literal(other):
     money = ("currency", "HKD", "HKD", "month", "cash_flow_amount")
     with pytest.raises(ValueError, match="different identities"):
         infer_formula_quantity_signature(
-            "x0 - x1", (money, other), simulation_literals=True,
+            "x0 - x1",
+            (money, other),
+            simulation_literals=True,
         )
 
 
@@ -373,7 +517,7 @@ def test_fx_conversion_preserves_duration_denominator() -> None:
 
 
 def test_mismatched_fx_pair_still_fails() -> None:
-    with pytest.raises(ValueError, match=r"Unresolved product units.*USD.*HKD.*CNY"):
+    with pytest.raises(ValueError, match="Unresolved product units") as error:
         infer_formula_quantity_signature(
             "x0 * x1",
             (
@@ -381,6 +525,8 @@ def test_mismatched_fx_pair_still_fails() -> None:
                 ("currency", "HKD", "HKD", "CNY", "fx_rate"),
             ),
         )
+
+    assert all(unit in str(error.value) for unit in ("USD", "HKD", "CNY"))
 
 
 def test_multiplicative_chain_reduces_matching_duration_dimensions() -> None:

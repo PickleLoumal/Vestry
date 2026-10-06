@@ -776,11 +776,20 @@ async def test_authored_output_unit_cannot_relabel_source_arithmetic(runtime):
             "expression": "current * 100",
         },
     )
-    assert result.status == "succeeded", result.error_message
-    assert result.values[0].currency == "HKD"
-    assert result.values[0].unit is None
-    assert result.values[0].value == "4210.00"
-    assert result.receipt is not None
+    assert result.error_code == "analysis_result_invalid"
+    assert "Declared output identity" in result.error_message
+    assert not result.values and result.receipt is None
+
+    corrected = await _execute_calculation(
+        runtime,
+        _calculation_context(),
+        {"key": "amount", "currency": "HKD", "expression": "current * 100"},
+    )
+    assert corrected.status == "succeeded", corrected.error_message
+    assert corrected.values[0].currency == "HKD"
+    assert corrected.values[0].unit is None
+    assert corrected.values[0].value == "4210.00"
+    assert corrected.receipt is not None
 
 
 @pytest.mark.asyncio
@@ -965,7 +974,7 @@ async def test_source_ratio_clears_redundant_currency_declaration(runtime):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("unit", ["HKD/month", "HKD/月", "HKD/year"])
+@pytest.mark.parametrize("unit", ["HKD/month", "HKD/月"])
 async def test_explicit_compound_unit_has_the_same_quantity_contract(runtime, unit):
     result = await _execute_calculation(
         runtime,
@@ -980,6 +989,26 @@ async def test_explicit_compound_unit_has_the_same_quantity_contract(runtime, un
     assert result.values[0].value == "-9.10"
     assert result.values[0].currency == "HKD"
     assert result.values[0].per_unit == "month"
+
+
+@pytest.mark.asyncio
+async def test_annual_output_requires_the_actual_calendar_conversion(runtime):
+    recipe = {"key": "net", "unit": "HKD/year", "expression": "current - previous"}
+    rejected = await _execute_calculation(
+        runtime, _calculation_context(per_unit="month"), recipe
+    )
+    assert rejected.error_code == "analysis_result_invalid"
+    assert "Declared output identity" in rejected.error_message
+    assert not rejected.values
+
+    recipe["expression"] = "(current - previous) * 12"
+    converted = await _execute_calculation(
+        runtime, _calculation_context(per_unit="month"), recipe
+    )
+    assert converted.status == "succeeded", converted.error_message
+    assert converted.values[0].value == "-109.20"
+    assert converted.values[0].currency == "HKD"
+    assert converted.values[0].per_unit == "year"
 
 
 @pytest.mark.asyncio
@@ -1090,7 +1119,7 @@ async def test_source_calculation_rejects_false_proofs_before_publication(
 async def test_formula_result_replaces_a_wrong_handwritten_output(runtime):
     value = _mean_recipe()
     value["value"] = "999999.99"
-    value["currency"] = "USD"
+    value["currency"] = "HKD"
     result = await _execute_calculation(runtime, _calculation_context(), value)
     assert result.status == "succeeded", result.error_message
     assert result.values[0].value == "46.65"
@@ -1707,6 +1736,143 @@ async def test_scenario_parameters_replay_through_the_canonical_source_proof(run
     # Matching arithmetic is not a substitute for the original parameter proof.
     corrupted = json.loads(json.dumps(output))
     corrupted["values"][0]["value"] = "12"
+    tampered = ToolResultSnapshot.capture(
+        interaction_id="calculation",
+        user_id="user",
+        session_id="chat",
+        run_id="calculation",
+        call_id="scenario",
+        tool_name="analysis_exec",
+        arguments=prepared.snapshot_arguments,
+        payload=corrupted,
+    )
+    rejected = verify_answer_snapshot(
+        answer, interaction_id="calculation", source_snapshots=(tampered,)
+    )
+    assert rejected.status == "failed"
+    assert "FORMULA_INPUT_PROOF_FAILED" in rejected.evidence[0].reason_codes
+
+
+@pytest.mark.parametrize(
+    "values, expected, unit",
+    [
+        (
+            [
+                {"key": "months", "kind": "simulation", "value": "2", "unit": "month"},
+                {
+                    "key": "convention",
+                    "kind": "simulation",
+                    "value": "30",
+                    "unit": "day",
+                    "per_unit": "month",
+                },
+                {"key": "days", "expression": "months * convention", "unit": "day"},
+            ],
+            "60",
+            "day",
+        ),
+        (
+            [
+                {
+                    "key": "apr",
+                    "kind": "simulation",
+                    "value": "6",
+                    "unit": "percent",
+                    "per_unit": "year",
+                },
+                {
+                    "key": "principal",
+                    "kind": "simulation",
+                    "value": "30000",
+                    "currency": "CNY",
+                },
+                {"key": "horizon", "kind": "simulation", "value": "1", "unit": "year"},
+                {
+                    "key": "interest",
+                    "expression": "principal * apr / 100 * horizon",
+                    "currency": "CNY",
+                },
+            ],
+            "1800",
+            "CNY",
+        ),
+    ],
+)
+@pytest.mark.asyncio
+async def test_compound_rates_survive_publication_and_source_proof(
+    runtime, values, expected, unit
+):
+    from vestry.attribution.anchors import value_anchor
+    from vestry.attribution.compiler import AnswerAttributor
+    from vestry.attribution.posthoc_verification import verify_answer_snapshot
+    from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
+    from vestry.orchestrator.tools.analysis_workspace import (
+        _tool_output,
+        make_analysis_tool_defs,
+    )
+
+    context = _calculation_context()
+    prepared = await _prepare_analysis_exec(
+        {
+            "results": {
+                "values": values,
+            }
+        },
+        context,
+    )
+    result = await runtime.analysis_exec(prepared.handler_arguments["request"])
+    assert result.status == "succeeded", result.error_message
+    restored = runtime.store.terminal_result(result.workspace_id, result.execution_id)
+    assert restored == result
+    tool, _ = make_analysis_tool_defs(runtime)
+    output = attach_tool_evidence(
+        "analysis_exec", _tool_output(restored, chat_session_id="chat"), tool.evidence
+    )
+    run = AttributionRun.open(run_id="calculation", session_id="chat")
+    handles = run.ingest_tool_result(
+        call_id="scenario",
+        tool_name="analysis_exec",
+        drafts=tuple(
+            EvidenceDraft.model_validate_json(json.dumps(d)) for d in output["evidence"]
+        ),
+    )
+    graph = run.freeze()
+    assert all(
+        e.metadata["analysis_value_kind"] == "simulation" for e in graph.evidence
+    )
+    assert all(
+        e.source_authority == "parametric_unattributed" and e.confidence is None
+        for e in graph.evidence[:2]
+    )
+    assert restored.values[-1].value == expected
+    assert (restored.values[-1].currency or restored.values[-1].unit) == unit
+    for value, handle, evidence in zip(values, handles, graph.evidence, strict=True):
+        if value.get("per_unit"):
+            assert "/" + value["per_unit"] in handle.display_value
+            assert evidence.quantity.per_unit == value["per_unit"]
+    anchor = value_anchor(handles[-1].alias, handles[-1].display_value)
+    answer = AnswerAttributor.compile(
+        raw_markdown=f"Conditional result: {anchor}.",
+        evidence=graph,
+    )
+    snapshot = ToolResultSnapshot.capture(
+        interaction_id="calculation",
+        user_id="user",
+        session_id="chat",
+        run_id="calculation",
+        call_id="scenario",
+        tool_name="analysis_exec",
+        arguments=prepared.snapshot_arguments,
+        payload=output,
+    )
+    verified = verify_answer_snapshot(
+        answer, interaction_id="calculation", source_snapshots=(snapshot,)
+    )
+    assert verified.status == "passed", verified
+    assert verified.evidence[0].verified_confidence == 1.0
+    # Matching arithmetic is not a substitute for the original parameter proof.
+    corrupted = json.loads(json.dumps(output))
+    corrupted["values"][0]["value"] = "123456"
     tampered = ToolResultSnapshot.capture(
         interaction_id="calculation",
         user_id="user",

@@ -1231,7 +1231,7 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
             )
             continue
         try:
-            result, used, has_additive_operation = evaluate_decimal_expression(
+            result, used, _ = evaluate_decimal_expression(
                 formula.expression,
                 tuple(item.decimal_value for item in quantities if item is not None),
                 precision=formula.precision,
@@ -1274,46 +1274,45 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
                 ),
                 evidence_id=formula.output_evidence_id,
             )
-        if has_additive_operation:
-            input_signatures = contextual_quantity_signatures(
+        input_signatures = contextual_quantity_signatures(
+            formula.expression,
+            tuple(item.quantity for item in inputs),
+            tuple(
+                bool(item.metadata.get("source_text_locator")) for item in inputs
+            ),
+            output_unit=output.quantity.canonical_unit,
+            output_currency=output.quantity.currency,
+            output_per_unit=output.quantity.per_unit,
+        )
+        output_signature = quantity_signature(output.quantity)
+        try:
+            inferred_signature = infer_formula_quantity_signature(
                 formula.expression,
-                tuple(item.quantity for item in inputs),
-                tuple(
-                    bool(item.metadata.get("source_text_locator")) for item in inputs
-                ),
-                output_unit=output.quantity.canonical_unit,
-                output_currency=output.quantity.currency,
+                input_signatures,
+                simulation_literals=output.metadata.get("analysis_value_kind")
+                == "simulation",
                 output_per_unit=output.quantity.per_unit,
+                output_signature=output_signature,
             )
-            output_signature = quantity_signature(output.quantity)
-            try:
-                inferred_signature = infer_formula_quantity_signature(
-                    formula.expression,
-                    input_signatures,
-                    simulation_literals=output.metadata.get("analysis_value_kind")
-                    == "simulation",
-                    output_per_unit=output.quantity.per_unit,
-                    output_signature=output_signature,
-                )
-            except ValueError as exc:
+        except ValueError as exc:
+            issues.add(
+                "FORMULA_QUANTITY_IDENTITY_MISMATCH",
+                f"Formula {formula.formula_id} mixes quantity identities: {exc}.",
+                evidence_id=formula.output_evidence_id,
+            )
+        else:
+            if not quantity_signatures_compatible(
+                inferred_signature,
+                output_signature,
+            ):
                 issues.add(
                     "FORMULA_QUANTITY_IDENTITY_MISMATCH",
-                    f"Formula {formula.formula_id} mixes quantity identities: {exc}.",
+                    (
+                        f"Formula {formula.formula_id} output quantity identity "
+                        "does not match its dimensionally inferred result."
+                    ),
                     evidence_id=formula.output_evidence_id,
                 )
-            else:
-                if not quantity_signatures_compatible(
-                    inferred_signature,
-                    output_signature,
-                ):
-                    issues.add(
-                        "FORMULA_QUANTITY_IDENTITY_MISMATCH",
-                        (
-                            f"Formula {formula.formula_id} output quantity identity "
-                            "does not match its dimensionally inferred result."
-                        ),
-                        evidence_id=formula.output_evidence_id,
-                    )
 
     _detect_formula_cycles(outputs, issues)
     for item in evidence.values():

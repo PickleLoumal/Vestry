@@ -800,6 +800,8 @@ def _analysis_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
             "1",
         }:
             display_value = f"{display_value} {value.unit}"
+        if not value.currency and value.per_unit:
+            display_value = f"{display_value}/{value.per_unit}"
         observations.append(
             EvidenceObservation(
                 source="calc",
@@ -1042,7 +1044,9 @@ def _exec_schema() -> dict[str, Any]:
         "For a percent result use percent (15 means 15%); differences between "
         "percent values are published in percentage points (pp). "
         "for other non-money quantities use scalar, month, day or count. "
-        "Currency and cadence can be inferred from bound arithmetic."
+        "Explicit units are constraints. Raw text with unspecified units/cadence needs "
+        "source-bound interpreted rows in the same batch; do not relabel structured "
+        "producer quantities."
     )
     derivation = definitions.pop("AnalysisDerivation")
     derivation["properties"]["inputs"].pop("minItems", None)
@@ -1292,7 +1296,17 @@ def make_analysis_tool_defs(
             "values[].key entries in this batch, including forward references. "
             "A unique published key from an earlier call in this run also resolves "
             "its original source; use vN when a key was reused. "
-            "The host supplies value, currency and units; "
+            "The host computes the exact value and checks source units; explicit "
+            "output units are constraints. Unspecified raw-text units/cadence "
+            "are unknown, not dimensionless measurements. Interpret raw source "
+            "amounts in source-derived rows in the SAME batch, then bind their "
+            "names: "
+            '{"key":"cash_amount","currency":"CNY","per_unit":null,'
+            '"expression":"v1"} and '
+            '{"key":"monthly_expense","currency":"CNY","per_unit":"month",'
+            '"expression":"v2"}; coverage uses cash_amount/monthly_expense, '
+            "unit=month. Structured producer quantities retain their complete "
+            "identities. "
             "do not repeat source numbers or write a second calculation in Python. "
             "Arithmetic supports +, -, *, /, parentheses and round(expression, places). "
             "Currency alone preserves source cadence. Declare per_unit when a numeric factor "
@@ -1305,6 +1319,9 @@ def make_analysis_tool_defs(
             "duration ref when available. An annual rate divided "
             "by 12 converts to per_unit=month; a monthly rate multiplied by 12 "
             "converts to per_unit=year. Rates added together must share a cadence. "
+            "per_unit also applies to non-money rates: percent/year and day/month. "
+            "Bind a named day/month convention before converting months to days; "
+            "principal * annual_percent / 100 is money/year, then multiply by a year duration for money. "
             "An explicitly kind=simulation formula may include inline monetary assumptions; "
             "additive constants inherit the source amount's currency and cadence. "
             "For a separately citable assumption, publish kind=simulation with value and currency or unit; monthly "

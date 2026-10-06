@@ -3,9 +3,8 @@ from __future__ import annotations
 from decimal import Decimal
 
 from vestry.agents.guardian import GuardianAgent
-from vestry.attribution.compiler import AnswerAttributor
-from vestry.attribution.run import AttributionRun
 from vestry.attribution.anchors import value_anchor
+from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import (
     AttributedAnswer,
     AttributionGraphSnapshot,
@@ -14,6 +13,7 @@ from vestry.attribution.contracts import (
     EvidenceValueInline,
     FormulaRecord,
 )
+from vestry.attribution.run import AttributionRun
 
 
 def _quantity(value: str, *, currency: str = "HKD") -> CanonicalQuantity:
@@ -72,25 +72,42 @@ def _replace_graph(
     graph = answer.attribution
     values = graph.model_dump(exclude={"graph_hash"})
     values.update(updates)
-    from vestry.attribution.identity import evidence_content_fingerprint
     from vestry.attribution.contracts import EvidenceItem
+    from vestry.attribution.identity import evidence_content_fingerprint
+
     values["evidence"] = tuple(
-        (item if isinstance(item, EvidenceItem) else EvidenceItem.model_validate(item)).model_copy(
-            update={"fingerprint": evidence_content_fingerprint(item)}
-        )
+        (
+            item
+            if isinstance(item, EvidenceItem)
+            else EvidenceItem.model_validate(item)
+        ).model_copy(update={"fingerprint": evidence_content_fingerprint(item)})
         for item in values["evidence"]
     )
-    from vestry.attribution.identity import formula_record_id
     from vestry.attribution.contracts import DecimalExpressionFormulaRecord
+    from vestry.attribution.identity import formula_record_id
+
     formulas = tuple(
-        item if isinstance(item, DecimalExpressionFormulaRecord) else DecimalExpressionFormulaRecord.model_validate(item)
+        item
+        if isinstance(item, DecimalExpressionFormulaRecord)
+        else DecimalExpressionFormulaRecord.model_validate(item)
         for item in values["formulas"]
     )
     formula_ids = {item.formula_id: formula_record_id(item) for item in formulas}
-    values["formulas"] = tuple(item.model_copy(update={"formula_id": formula_ids[item.formula_id]}) for item in formulas)
+    values["formulas"] = tuple(
+        item.model_copy(update={"formula_id": formula_ids[item.formula_id]})
+        for item in formulas
+    )
     values["edges"] = tuple(
-        edge.model_copy(update={"formula_id": formula_ids.get(edge.formula_id, edge.formula_id)})
-        if hasattr(edge, "model_copy") else {**edge, "formula_id": formula_ids.get(edge.get("formula_id"), edge.get("formula_id"))}
+        edge.model_copy(
+            update={"formula_id": formula_ids.get(edge.formula_id, edge.formula_id)}
+        )
+        if hasattr(edge, "model_copy")
+        else {
+            **edge,
+            "formula_id": formula_ids.get(
+                edge.get("formula_id"), edge.get("formula_id")
+            ),
+        }
         for edge in values["edges"]
     )
     replacement = AttributionGraphSnapshot.create(**values)
@@ -283,10 +300,20 @@ def test_guardian_evaluates_formula_with_exact_decimal_arithmetic() -> None:
 
 
 def test_guardian_formula_rounds_decimal_results_explicitly() -> None:
+    days = _draft("Days", "30.00", display_value="30 day").model_copy(
+        update={
+            "quantity": CanonicalQuantity(
+                decimal_value=Decimal("30"), dimension="duration", canonical_unit="day"
+            )
+        }
+    )
+    daily = _draft("Daily budget", "666.67", display_value="666.67 HKD/day").model_copy(
+        update={"quantity": _quantity("666.67").model_copy(update={"per_unit": "day"})}
+    )
     answer, _ = _compile(
         _draft("Budget", "20000.00"),
-        _draft("Days", "30.00"),
-        _draft("Daily budget", "666.67"),
+        days,
+        daily,
     )
     budget_id, days_id, output_id = (
         item.evidence_id for item in answer.attribution.evidence
@@ -310,6 +337,81 @@ def test_guardian_formula_rounds_decimal_results_explicitly() -> None:
     report = GuardianAgent().validate(rounded)
 
     assert report.is_valid is True
+
+
+def test_division_cannot_turn_period_totals_into_months() -> None:
+    answer, _ = _compile(
+        _draft("Cash", "50000"),
+        _draft("Period spending", "12000"),
+        EvidenceDraft(
+            source="calc",
+            kind="fact",
+            label="Mislabeled coverage",
+            display_value="4.17 month",
+            quantity=CanonicalQuantity(
+                decimal_value=Decimal("4.166666666666666666666666667"),
+                dimension="duration",
+                canonical_unit="month",
+            ),
+            source_revision="calc-v1",
+            locator="coverage",
+        ),
+    )
+    cash, expense, output = answer.attribution.evidence
+    output = output.model_copy(update={"kind": "calculation"})
+    formula = FormulaRecord(
+        formula_id="period-coverage",
+        output_evidence_id=output.evidence_id,
+        input_evidence_ids=(cash.evidence_id, expense.evidence_id),
+        expression="x0/x1",
+        evaluator_version="decimal-expression-v1",
+    )
+    report = GuardianAgent().validate(
+        _replace_graph(answer, evidence=(cash, expense, output), formulas=(formula,))
+    )
+    assert "FORMULA_QUANTITY_IDENTITY_MISMATCH" in {
+        issue.code for issue in report.issues
+    }
+
+
+def test_unscaled_ratio_cannot_be_persisted_as_percent() -> None:
+    answer, _ = _compile(
+        _draft("Cash", "50000"),
+        _draft("Spending", "12000"),
+        EvidenceDraft(
+            source="calc",
+            kind="fact",
+            label="Unscaled ratio",
+            display_value="4.17%",
+            quantity=CanonicalQuantity(
+                decimal_value=Decimal("4.166666666666666666666666667"),
+                dimension="percentage",
+                canonical_unit="percent",
+            ),
+            source_revision="calc-v1",
+            locator="ratio",
+        ),
+    )
+    cash, expense, output = answer.attribution.evidence
+    output = output.model_copy(update={"kind": "calculation"})
+    report = GuardianAgent().validate(
+        _replace_graph(
+            answer,
+            evidence=(cash, expense, output),
+            formulas=(
+                FormulaRecord(
+                    formula_id="unscaled-percent",
+                    output_evidence_id=output.evidence_id,
+                    input_evidence_ids=(cash.evidence_id, expense.evidence_id),
+                    expression="x0/x1",
+                    evaluator_version="decimal-expression-v1",
+                ),
+            ),
+        )
+    )
+    assert "FORMULA_QUANTITY_IDENTITY_MISMATCH" in {
+        issue.code for issue in report.issues
+    }
 
 
 def test_guardian_quantizes_formula_result_to_canonical_display_precision() -> None:

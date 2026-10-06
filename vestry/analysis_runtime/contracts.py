@@ -562,6 +562,28 @@ def _materialize_analysis_value(
         raise ValueError(
             f"{exc}; source operand identities: {json.dumps(identities)}"
         ) from exc
+    expected = declared_quantity_signature(
+        unit=result.get("unit") or ("currency" if result.get("currency") else "scalar"),
+        currency=result.get("currency"), per_unit=result.get("per_unit"),
+    )
+    actual = quantity_signature_payload(signature)
+    declared = {
+        **({"unit": expected[1]} if result.get("unit") else {}),
+        **({"currency": expected[2]} if result.get("currency") else {}),
+        **({"per_unit": expected[3]} if "per_unit" in result else {}),
+    }
+    if any(actual[field] != identity for field, identity in declared.items()):
+        raise ValueError(
+            "Declared output identity conflicts with source arithmetic: "
+            + json.dumps({"declared": declared, "inferred": actual,
+                "operands": [quantity_signature_payload(s) for s in signatures]})
+            + ". Raw text without a unit or cadence is untyped. Bind source-derived "
+            "amounts/rates with their interpreted currency and cadence in the same "
+            "batch before dividing them; cash / monthly expense has month units, "
+            "but a ratio of period totals does not. Bind a duration assumption "
+            "for period conversions. Do not retry an unchanged expression or "
+            "relabel its result."
+        )
     dimension, unit, currency, per_unit, measure = signature
     # The expression owns its exact value and quantity identity together.
     # Authoring a different unit cannot relabel or convert source arithmetic.

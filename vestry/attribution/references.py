@@ -213,6 +213,18 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, st
             if value is not None:
                 cell[target] = str(value)
         metadata = item.get("metadata")
+        if (
+            isinstance(metadata, Mapping) and metadata.get("source_text_locator")
+        ) or item.get("source_text_locator"):
+            # Literal text retains its original quantity; unknown units are
+            # exposed only in the model view, never as measured dimensionless data.
+            if quantity.get("dimension") == "scalar":
+                cell["dimension"] = "unspecified"
+                cell["unit"] = "unspecified"
+            if (
+                quantity.get("per_unit") is None
+            ):
+                cell["per_unit"] = "unspecified_in_literal_text"
         if isinstance(metadata, Mapping) and metadata.get("ledger_id"):
             cell["ledger_id"] = str(metadata["ledger_id"])
         if isinstance(metadata, Mapping):

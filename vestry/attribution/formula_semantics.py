@@ -66,7 +66,7 @@ def quantity_signature(quantity: CanonicalQuantity | None) -> QuantitySignature 
         quantity.dimension,
         normalize_visible_unit(quantity.canonical_unit),
         quantity.currency,
-        quantity.per_unit,
+        normalize_visible_unit(quantity.per_unit),
         quantity.measure,
     )
 
@@ -104,9 +104,7 @@ def contextual_quantity_signatures(
         for quantity, is_text in zip(quantities, text_sources, strict=True)
     )
     unknown_frequency = tuple(
-        is_text
-        and quantity.dimension in {"scalar", "currency"}
-        and quantity.per_unit is None
+        is_text and quantity.per_unit is None
         for quantity, is_text in zip(quantities, text_sources, strict=True)
     )
     currencies = {item[2] for item in signatures if item and item[0] == "currency"}
@@ -133,12 +131,27 @@ def contextual_quantity_signatures(
             if signature is not None and signature[0] == "duration"
         )
     resolved = []
+    # An explicit source-copy row can interpret a literal's missing cadence
+    # for any quantity family. Arithmetic involving percentages must not
+    # silently make a one-time fee annual merely because money is annual.
+    direct_cadence = (
+        len(signatures) == 1
+        and expression.strip() == "x0"
+        and output_per_unit is not None
+        and signatures[0] is not None
+        and normalize_visible_unit(output_unit) == signatures[0][1]
+    )
     for signature, scalar, unknown in zip(
         signatures, untyped, unknown_frequency, strict=True
     ):
         if scalar and currency:
             signature = ("currency", currency, currency, None, None)
-        if signature and signature[0] == "currency" and unknown and len(periods) == 1:
+        if (
+            signature
+            and unknown
+            and len(periods) == 1
+            and (signature[0] == "currency" or direct_cadence)
+        ):
             signature = (*signature[:3], next(iter(periods)), signature[4])
         resolved.append(signature)
     return tuple(resolved)
@@ -152,6 +165,7 @@ def declared_quantity_signature(
 ) -> QuantitySignature:
     normalized_unit = normalize_visible_unit(unit)
     normalized_currency = currency.strip().upper() if currency else None
+    per_unit = normalize_visible_unit(per_unit)
     if normalized_unit == "currency":
         if not normalized_currency:
             raise ValueError("currency output requires an ISO currency")
@@ -163,17 +177,17 @@ def declared_quantity_signature(
             None,
         )
     if normalized_unit in {"percent", "percentage_point"}:
-        return ("percentage", normalized_unit, None, None, None)
-    if normalized_unit in {"day", "days", "month", "months", "year", "years"}:
+        return ("percentage", normalized_unit, None, per_unit, None)
+    if normalized_unit in {"day", "week", "month", "quarter", "year"}:
         canonical_duration = normalized_unit.removesuffix("s")
-        return ("duration", canonical_duration, None, None, None)
+        return ("duration", canonical_duration, None, per_unit, None)
     if normalized_unit == "count":
-        return ("count", "count", None, None, None)
+        return ("count", "count", None, per_unit, None)
     if normalized_unit in {"ratio", "multiple", "x"}:
-        return ("ratio", normalize_visible_unit(normalized_unit), None, None, None)
+        return ("ratio", normalized_unit, None, per_unit, None)
     if normalized_unit in {"rate", "bps", "basis_points"}:
-        return ("rate", normalize_visible_unit(normalized_unit), None, None, None)
-    return SCALAR_QUANTITY_SIGNATURE
+        return ("rate", normalized_unit, None, per_unit, None)
+    return ("scalar", "1", None, per_unit, None)
 
 
 def quantity_signatures_compatible(
@@ -184,12 +198,8 @@ def quantity_signatures_compatible(
         return True
     if left is None or right is None:
         return False
-    if left[:4] == right[:4] and (left[4] is None or right[4] is None):
-        return True
-    return (
-        left[0] in DIMENSIONLESS_QUANTITY_DIMENSIONS
-        and right[0] in DIMENSIONLESS_QUANTITY_DIMENSIONS
-    )
+    # Percent, scalar and ratio identities do not share a numeric scale.
+    return left[:4] == right[:4] and (left[4] is None or right[4] is None)
 
 
 def quantity_signature_payload(signature: QuantitySignature) -> dict[str, str | None]:
@@ -412,16 +422,9 @@ def infer_formula_quantity_signature(
             dimension, unit, currency, per_unit, _measure = signature
             if dimension == "percentage" or _measure == "ratio_to_percentage":
                 percentage_power += direction
-            if dimension in DIMENSIONLESS_QUANTITY_DIMENSIONS:
-                continue
-            if dimension == "duration":
-                add_power(duration_powers, unit, direction)
-                duration_examples.setdefault(unit, []).append((signature, direction))
-                continue
-
-            base_key = (dimension, unit, currency)
-            add_power(base_powers, base_key, direction)
-            base_examples.setdefault(base_key, []).append((signature, direction))
+            # A denominator belongs to every quantity family, including
+            # days/month and percent/year. Process it before numerator branches
+            # so a dimensionless numerator cannot erase its time dimension.
             if per_unit is not None:
                 if _CURRENCY_CODE_RE.fullmatch(per_unit):
                     # A currency-valued per_unit marks an FX-style conversion
@@ -435,6 +438,16 @@ def infer_formula_quantity_signature(
                     )
                 else:
                     add_power(duration_powers, per_unit, -direction)
+            if dimension in DIMENSIONLESS_QUANTITY_DIMENSIONS:
+                continue
+            if dimension == "duration":
+                add_power(duration_powers, unit, direction)
+                duration_examples.setdefault(unit, []).append((signature, direction))
+                continue
+
+            base_key = (dimension, unit, currency)
+            add_power(base_powers, base_key, direction)
+            base_examples.setdefault(base_key, []).append((signature, direction))
 
         if percentage_power > 0:
             percentage_power = max(0, percentage_power + min(literal_percent_scale, 0))
@@ -452,7 +465,9 @@ def infer_formula_quantity_signature(
         duration_powers = {
             unit: power for unit, power in duration_powers.items() if power
         }
-        if percentage_power and (base_powers or duration_powers):
+        if percentage_power and (
+            base_powers or any(power > 0 for power in duration_powers.values())
+        ):
             raise ValueError(
                 "percentage scale must be converted to a ratio before applying "
                 "it to a dimensional quantity"
@@ -496,6 +511,29 @@ def infer_formula_quantity_signature(
                 "currency or period; copying their numbers is not a source binding."
             )
 
+        def converted_cadence(per_unit: str) -> str:
+            # The same exact authored scale applies to every rate family.
+            # Calendar and day-based conventions remain separate: no fixed
+            # day count is inferred for a month or year.
+            expected_period = expected[3] if expected is not None else output_per_unit
+            periods = {
+                "month": ("calendar", 1),
+                "quarter": ("calendar", 3),
+                "year": ("calendar", 12),
+                "day": ("day", 1),
+                "week": ("day", 7),
+            }
+            source_period = periods.get(per_unit)
+            target_period = periods.get(expected_period)
+            if (
+                source_period
+                and target_period
+                and source_period[0] == target_period[0]
+                and literal_scale == Fraction(target_period[1], source_period[1])
+            ):
+                return expected_period
+            return per_unit
+
         if not base_powers:
             if not duration_powers:
                 if (
@@ -509,10 +547,24 @@ def infer_formula_quantity_signature(
                     return expected
                 # A dimensionless ratio explicitly scaled by 100 has the same
                 # percentage identity inline as when published in a prior row.
+                # Raw text inputs can be scalar: retain an explicitly declared
+                # percent for a source-bound quotient, including ratio differences.
                 # Multiplying money (or a plain scalar) by 100 is not a ratio.
                 scaled_ratio = literal_percent_scale == 1 and (
                     bool(base_examples or duration_examples)
                     or any(s[0] in {"ratio", "rate"} for s, _ in factors)
+                    or (
+                        expected is not None
+                        and expected[0] == "percentage"
+                        and any(
+                            isinstance(part, ast.BinOp)
+                            and isinstance(part.op, ast.Div)
+                            and expression_variables(
+                                ast.get_source_segment(expression, part.right)
+                            )
+                            for part in ast.walk(node)
+                        )
+                    )
                 )
                 if percentage_power == 1 or scaled_ratio:
                     units = {s[1] for s, _ in factors if s[0] == "percentage"}
@@ -523,11 +575,38 @@ def infer_formula_quantity_signature(
                     )
                     return ("percentage", unit, None, None, None)
                 return SCALAR_QUANTITY_SIGNATURE
-            if len(duration_powers) != 1:
+            numerators = [unit for unit, power in duration_powers.items() if power == 1]
+            denominators = [
+                unit for unit, power in duration_powers.items() if power == -1
+            ]
+            if len(numerators) + len(denominators) != len(duration_powers):
                 invalid()
-            duration_unit, power = next(iter(duration_powers.items()))
-            if power != 1:
+            if len(numerators) > 1 or len(denominators) > 1:
                 invalid()
+            per_unit = converted_cadence(denominators[0]) if denominators else None
+            if not numerators:
+                if percentage_power == 1:
+                    units = {s[1] for s, _ in factors if s[0] == "percentage"}
+                    unit = (
+                        "percentage_point"
+                        if units == {"percentage_point"}
+                        else "percent"
+                    )
+                    return ("percentage", unit, None, per_unit, None)
+                if percentage_power:
+                    invalid()
+                dimensionless_sources = [
+                    s
+                    for s, direction in factors
+                    if direction > 0 and s[0] in {"ratio", "rate"}
+                ]
+                numerator = (
+                    dimensionless_sources[0]
+                    if len(dimensionless_sources) == 1
+                    else SCALAR_QUANTITY_SIGNATURE
+                )
+                return (*numerator[:3], per_unit, numerator[4])
+            duration_unit = numerators[0]
             measure = next(
                 (
                     signature[4]
@@ -536,7 +615,7 @@ def infer_formula_quantity_signature(
                 ),
                 None,
             )
-            return ("duration", duration_unit, None, None, measure)
+            return ("duration", duration_unit, None, per_unit, measure)
 
         # A quotient of currency amounts is the same target/source identity
         # as a quoted FX rate; retain both units for subsequent conversions.
@@ -564,27 +643,7 @@ def infer_formula_quantity_signature(
             duration_unit, duration_power = next(iter(duration_powers.items()))
             if duration_power != -1:
                 invalid()
-            per_unit = duration_unit
-            # A declared or additive peer cadence supplies the target unit;
-            # the authored arithmetic must contain the exact conversion scale.
-            # Calendar months and years convert exactly. Days and weeks do too;
-            # no fixed day count is assumed for a month or year.
-            periods = {
-                "month": ("calendar", 1),
-                "quarter": ("calendar", 3),
-                "year": ("calendar", 12),
-                "day": ("day", 1),
-                "week": ("day", 7),
-            }
-            source_period = periods.get(per_unit)
-            target_period = periods.get(expected_period)
-            if (
-                source_period
-                and target_period
-                and source_period[0] == target_period[0]
-                and literal_scale == Fraction(target_period[1], source_period[1])
-            ):
-                per_unit = expected_period
+            per_unit = converted_cadence(duration_unit)
 
         elif base_key[0] == "currency" and has_duration_divisor:
             # A declared output cadence types an untyped divisor as a duration.

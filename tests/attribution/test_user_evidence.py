@@ -12,6 +12,45 @@ from vestry.attribution.user_evidence import (
 
 
 @pytest.mark.parametrize(
+    "query", ["现金50000", "现金50000 CNY", "年利率6%", "按30天计算"]
+)
+def test_model_projection_distinguishes_unknown_text_from_measured_scalars(query):
+    from vestry.attribution.references import model_evidence_cell
+
+    (draft,) = user_quantity_evidence(query)
+    item = draft.model_dump(mode="json")
+    before = draft.quantity.model_dump(mode="json")
+    cell = model_evidence_cell("v1", item)
+    assert cell["per_unit"] == "unspecified_in_literal_text"
+    if draft.quantity.dimension == "scalar":
+        assert cell["dimension"] == "unspecified"
+        assert cell["unit"] == "unspecified"
+    else:
+        assert cell["dimension"] == draft.quantity.dimension
+        assert cell["unit"] == draft.quantity.canonical_unit
+    assert item["quantity"] == before
+
+
+def test_structured_scalar_and_period_total_retain_complete_model_identities():
+    from vestry.attribution.references import model_evidence_cell
+
+    for dimension, unit in (("scalar", "1"), ("currency", "HKD")):
+        item = {
+            "quantity": {
+                "dimension": dimension,
+                "canonical_unit": unit,
+                "per_unit": None,
+            },
+            "display_value": "1",
+            "metadata": {},
+        }
+        cell = model_evidence_cell("v1", item)
+        assert cell["dimension"] == dimension
+        assert cell["unit"] == unit
+        assert "per_unit" not in cell
+
+
+@pytest.mark.parametrize(
     "query",
     [
         "本月预算16000",

@@ -101,6 +101,167 @@ def _scope() -> AnalysisWorkspaceScope:
     )
 
 
+def test_user_text_savings_rate_keeps_percent_through_materialization():
+    files = tuple(
+        AnalysisDataBinding.from_data_file(
+            AnalysisDataFile.from_json(
+                source_id=f"user-{name}",
+                relative_path=f"{name}.json",
+                data={"amount": value},
+                metadata={
+                    "selection": "value",
+                    "selected_locator": "amount",
+                    "quantity_evidence": [
+                        {
+                            "evidence_id": f"user-{name}",
+                            "locator": "amount",
+                            "source_text_locator": "/user-query/text",
+                            "quantity": {
+                                "decimal_value": value,
+                                "dimension": "scalar",
+                                "canonical_unit": "scalar",
+                            },
+                        }
+                    ],
+                },
+            )
+        )
+        for name, value in (("income", "24000"), ("expense", "15000"))
+    )
+    values, local, errors = materialize_analysis_values(
+        [
+            {
+                "key": "savings_rate",
+                "unit": "percent",
+                "derivation": {"expression": "(income-expense)/income*100"},
+            }
+        ],
+        data_files=files,
+        input_paths={"income": "income.json", "expense": "expense.json"},
+        require_source_derivations=True,
+    )
+    assert not errors
+    assert values[0]["value"] == "37.500"
+    assert values[0]["unit"] == "percent"
+    quantity = local["savings_rate"]["quantity"]
+    assert quantity["dimension"] == "percentage"
+    assert quantity["canonical_unit"] == "percent"
+
+
+def test_raw_cash_coverage_requires_source_bound_cadence_before_publication():
+    files = tuple(
+        AnalysisDataBinding.from_data_file(
+            AnalysisDataFile.from_json(
+                source_id=name,
+                relative_path=f"{name}.json",
+                data={"amount": value},
+                metadata={
+                    "selection": "value",
+                    "selected_locator": "amount",
+                    "quantity_evidence": [
+                        {
+                            "evidence_id": name,
+                            "locator": "amount",
+                            "source_text_locator": "/user-query/text",
+                            "quantity": {
+                                "decimal_value": value,
+                                "dimension": "scalar",
+                                "canonical_unit": "scalar",
+                            },
+                        }
+                    ],
+                },
+            )
+        )
+        for name, value in (("cash", "50000"), ("expense", "12000"))
+    )
+    paths = {"cash": "cash.json", "expense": "expense.json"}
+    values, _, errors = materialize_analysis_values(
+        [
+            {
+                "key": "coverage",
+                "unit": "month",
+                "derivation": {"expression": "cash/expense"},
+            }
+        ],
+        data_files=files,
+        input_paths=paths,
+        require_source_derivations=True,
+    )
+    assert not values
+    assert errors and "Declared output identity" in str(errors)
+
+    values, local, errors = materialize_analysis_values(
+        [
+            {
+                "key": "cash_amount",
+                "currency": "CNY",
+                "per_unit": None,
+                "derivation": {"expression": "cash"},
+            },
+            {
+                "key": "monthly_expense",
+                "currency": "CNY",
+                "per_unit": "month",
+                "derivation": {"expression": "expense"},
+            },
+            {
+                "key": "coverage",
+                "unit": "month",
+                "derivation": {"expression": "cash_amount/monthly_expense"},
+            },
+        ],
+        data_files=files,
+        input_paths=paths,
+        require_source_derivations=True,
+    )
+    assert not errors
+    assert len(values) == 3
+    assert local["coverage"]["quantity"]["dimension"] == "duration"
+    assert local["coverage"]["quantity"]["canonical_unit"] == "month"
+    assert local["cash_amount"]["quantity"]["per_unit"] is None
+    assert local["monthly_expense"]["quantity"]["per_unit"] == "month"
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        {"currency": "USD"},
+        {"currency": "HKD", "per_unit": None},
+        {"unit": "day"},
+    ],
+)
+def test_explicit_output_identity_cannot_relabel_a_structured_source(output):
+    data = AnalysisDataFile.from_json(
+        source_id="monthly-charge",
+        relative_path="charge.json",
+        data={"amount": "90"},
+        metadata={
+            "selection": "value",
+            "selected_locator": "amount",
+            "quantity_evidence": [
+                {
+                    "evidence_id": "charge",
+                    "locator": "amount",
+                    "quantity": {
+                        "decimal_value": "90",
+                        "dimension": "currency",
+                        "canonical_unit": "HKD",
+                        "currency": "HKD",
+                        "per_unit": "month",
+                    },
+                }
+            ],
+        },
+    )
+    values, _, errors = materialize_analysis_values(
+        [{"key": "relabeled", **output, "derivation": {"expression": "charge"}}],
+        data_files=(AnalysisDataBinding.from_data_file(data),),
+        input_paths={"charge": "charge.json"},
+    )
+    assert not values and errors
+
+
 def test_request_hash_covers_unified_exec_and_projected_data() -> None:
     data = AnalysisDataFile.from_bytes(
         source_id="ledger-csv",
@@ -393,3 +554,64 @@ def test_successful_result_cannot_rebind_artifact_content_to_another_receipt() -
             duration_ms=0,
             exit_code=0,
         )
+
+
+@pytest.mark.parametrize("text_source", [True, False])
+def test_annual_literal_rate_requires_explicit_bound_interpretation(text_source):
+    metadata = {
+        "selection": "value",
+        "selected_locator": "amount",
+        "quantity_evidence": [
+            {
+                "evidence_id": "rate",
+                "locator": "amount",
+                "quantity": {
+                    "decimal_value": "6",
+                    "dimension": "percentage",
+                    "canonical_unit": "percent",
+                },
+            }
+        ],
+    }
+    if text_source:
+        metadata["quantity_evidence"][0]["source_text_locator"] = "/user-query/text"
+    data = AnalysisDataFile.from_json(
+        source_id="rate",
+        relative_path="rate.json",
+        data={"amount": "6"},
+        metadata=metadata,
+    )
+    values, local, errors = materialize_analysis_values(
+        [
+            {
+                "key": "apr",
+                "unit": "percent",
+                "per_unit": "year",
+                "derivation": {"expression": "rate"},
+            },
+            {
+                "key": "principal",
+                "kind": "simulation",
+                "value": "30000",
+                "currency": "CNY",
+            },
+            {"key": "horizon", "kind": "simulation", "value": "1", "unit": "year"},
+            {
+                "key": "interest",
+                "currency": "CNY",
+                "derivation": {"expression": "principal*apr/100*horizon"},
+            },
+        ],
+        data_files=(AnalysisDataBinding.from_data_file(data),),
+        input_paths={"rate": "rate.json"},
+        require_source_derivations=True,
+    )
+    if text_source:
+        assert not errors, errors
+        assert len(values) == 4
+        assert values[-1]["value"] == "1800"
+        assert local["apr"]["quantity"]["per_unit"] == "year"
+        assert local["interest"]["quantity"]["per_unit"] is None
+    else:
+        assert errors and "Declared output identity" in str(errors)
+        assert not any(v["key"] in {"apr", "interest"} for v in values)
