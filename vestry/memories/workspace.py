@@ -5,7 +5,7 @@ import re
 import shutil
 import subprocess
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
@@ -42,10 +42,13 @@ def valid_summary(summary: str) -> bool:
 def validate_artifacts(root: Path) -> None:
     removed = remove_symlinks(root)
     if removed:
-        raise ValueError(f"removed {removed} symbolic links from consolidated memory workspace")
+        raise ValueError(
+            f"removed {removed} symbolic links from consolidated memory workspace"
+        )
     if not valid_summary((root / "memory_summary.md").read_text()):
         raise ValueError("invalid knowledge index")
     from .wiki import validate_wiki
+
     validate_wiki(root)
 
 
@@ -58,12 +61,16 @@ def sync_summaries(root: Path, selected: list[dict], *, enabled_threads=None) ->
                 source.unlink()
                 (directory / (source.stem + ".md")).unlink(missing_ok=True)
     for row in selected:
-        updated = datetime.fromtimestamp(row["source_updated_at"], timezone.utc).isoformat()
-        body = (f"thread_id: {row['thread_id']}\nupdated_at: {updated}\n"
-                f"rollout_path: {row['rollout_path']}\ncwd: {row['cwd']}\n")
+        updated = datetime.fromtimestamp(row["source_updated_at"], UTC).isoformat()
+        body = (
+            f"thread_id: {row['thread_id']}\nupdated_at: {updated}\n"
+            f"rollout_path: {row['rollout_path']}\ncwd: {row['cwd']}\n"
+        )
         if row.get("git_branch") is not None:
             body += f"git_branch: {row['git_branch']}\n"
-        (directory / f"{row['thread_id']}.md").write_text(body + "\n" + row["rollout_summary"] + "\n")
+        (directory / f"{row['thread_id']}.md").write_text(
+            body + "\n" + row["rollout_summary"] + "\n"
+        )
         source = Path(row["rollout_path"])
         if source.is_file() and not source.is_symlink():
             shutil.copyfile(source, root / "sessions" / f"{row['thread_id']}.jsonl")
@@ -85,16 +92,30 @@ def migrate_workspace(root: Path) -> None:
         summary.unlink()
 
 
-def _git(root: Path, *args: str, input: bytes | None = None, index: Path | None = None) -> bytes:
+def _git(
+    root: Path, *args: str, input: bytes | None = None, index: Path | None = None
+) -> bytes:
     # The baseline is an internal memory directory, never the user's project repository.
-    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
-    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
-               GIT_AUTHOR_NAME="Codex", GIT_AUTHOR_EMAIL="noreply@openai.com",
-               GIT_COMMITTER_NAME="Codex", GIT_COMMITTER_EMAIL="noreply@openai.com")
+    env = {
+        key: value for key, value in os.environ.items() if not key.startswith("GIT_")
+    }
+    env.update(
+        GIT_CONFIG_NOSYSTEM="1",
+        GIT_CONFIG_GLOBAL=os.devnull,
+        GIT_AUTHOR_NAME="Codex",
+        GIT_AUTHOR_EMAIL="noreply@openai.com",
+        GIT_COMMITTER_NAME="Codex",
+        GIT_COMMITTER_EMAIL="noreply@openai.com",
+    )
     if index is not None:
         env["GIT_INDEX_FILE"] = str(index.resolve())
-    return subprocess.run(["git", "-C", str(root), *args], input=input, env=env,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True).stdout
+    return subprocess.run(
+        ["git", "-C", str(root), *args],
+        input=input,
+        env=env,
+        capture_output=True,
+        check=True,
+    ).stdout
 
 
 def _snapshot_index(root: Path, index: Path) -> None:
@@ -109,9 +130,20 @@ def _snapshot_index(root: Path, index: Path) -> None:
             if not path.is_file():
                 continue
             mode = "100755" if path.stat().st_mode & 0o111 else "100644"
-            oid = _git(root, "hash-object", "-w", "--no-filters", "--", str(path.resolve())).strip()
-            entries.append(mode.encode() + b" " + oid + b"\t" + os.fsencode(path.relative_to(root)) + b"\0")
-    _git(root, "update-index", "-z", "--index-info", input=b"".join(entries), index=index)
+            oid = _git(
+                root, "hash-object", "-w", "--no-filters", "--", str(path.resolve())
+            ).strip()
+            entries.append(
+                mode.encode()
+                + b" "
+                + oid
+                + b"\t"
+                + os.fsencode(path.relative_to(root))
+                + b"\0"
+            )
+    _git(
+        root, "update-index", "-z", "--index-info", input=b"".join(entries), index=index
+    )
 
 
 def reset_baseline(root: Path) -> None:
@@ -123,8 +155,18 @@ def reset_baseline(root: Path) -> None:
         _snapshot_index(root, git_dir / "index")
         tree = _git(root, "write-tree").decode().strip()
         if tree != _git(root, "rev-parse", "HEAD^{tree}").decode().strip():
-            commit = _git(root, "commit-tree", tree, "-p", parent,
-                          input=b"Update maintained knowledge\n").decode().strip()
+            commit = (
+                _git(
+                    root,
+                    "commit-tree",
+                    tree,
+                    "-p",
+                    parent,
+                    input=b"Update maintained knowledge\n",
+                )
+                .decode()
+                .strip()
+            )
             _git(root, "update-ref", "HEAD", commit)
             _git(root, "read-tree", "--reset", "HEAD")
         return
@@ -135,8 +177,19 @@ def reset_baseline(root: Path) -> None:
     _git(root, "init", "--quiet")
     _snapshot_index(root, git_dir / "index")
     tree = _git(root, "write-tree").decode().strip()
-    commit = _git(root, "commit-tree", tree,
-                  input=b"Initialize Codex git baseline\n\nCo-authored-by: Codex <noreply@openai.com>\n").decode().strip()
+    commit = (
+        _git(
+            root,
+            "commit-tree",
+            tree,
+            input=(
+                b"Initialize Codex git baseline\n\n"
+                b"Co-authored-by: Codex <noreply@openai.com>\n"
+            ),
+        )
+        .decode()
+        .strip()
+    )
     _git(root, "update-ref", "HEAD", commit)
     _git(root, "read-tree", "--reset", "HEAD")
 
@@ -158,13 +211,37 @@ def workspace_diff(root: Path) -> tuple[list[tuple[str, str]], str]:
     index = root / ".git/phase2-index"
     try:
         _snapshot_index(root, index)
-        raw = _git(root, "diff", "--cached", "--no-renames", "--name-status", "-z", "HEAD", index=index).split(b"\0")
-        changes = [(raw[n].decode(), os.fsdecode(raw[n + 1])) for n in range(0, len(raw) - 1, 2)]
+        raw = _git(
+            root,
+            "diff",
+            "--cached",
+            "--no-renames",
+            "--name-status",
+            "-z",
+            "HEAD",
+            index=index,
+        ).split(b"\0")
+        changes = [
+            (raw[n].decode(), os.fsdecode(raw[n + 1]))
+            for n in range(0, len(raw) - 1, 2)
+        ]
         # Original sessions are read by cited lines. Repeating whole transcripts
         # here buries the distilled changes and sends the same evidence twice.
-        diff = _git(root, "diff", "--cached", "--no-renames", "--no-ext-diff", "--no-textconv",
-                    "--text", "--unified=3", "HEAD", "--", ".", ":(exclude)sessions",
-                    index=index).decode("utf-8", errors="replace")
+        diff = _git(
+            root,
+            "diff",
+            "--cached",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--text",
+            "--unified=3",
+            "HEAD",
+            "--",
+            ".",
+            ":(exclude)sessions",
+            index=index,
+        ).decode("utf-8", errors="replace")
         # gix/similar's memory diff omits blob object IDs.
         diff = re.sub(r"^index [^\n]*\n", "", diff, flags=re.MULTILINE)
         return changes, diff
@@ -173,18 +250,25 @@ def workspace_diff(root: Path) -> tuple[list[tuple[str, str]], str]:
 
 
 def write_workspace_diff(root: Path, changes: list[tuple[str, str]], diff: str) -> None:
-    body = ("# Memory Workspace Diff\n\n"
-            "Generated by Codex before Phase 2 memory consolidation. Read this file first and do not edit it.\n\n"
-            "## Status\n")
+    body = (
+        "# Memory Workspace Diff\n\n"
+        "Generated by Codex before Phase 2 memory consolidation. Read this file first and do not edit it.\n\n"
+        "## Status\n"
+    )
     if not changes:
         body += "- none\n"
     else:
-        body += "".join(f"- {status} {path}\n" for status, path in changes) + "\n## Diff\n\n```diff\n"
+        body += (
+            "".join(f"- {status} {path}\n" for status, path in changes)
+            + "\n## Diff\n\n```diff\n"
+        )
         encoded = diff.encode()
         bounded = encoded[:WORKSPACE_DIFF_MAX_BYTES].decode("utf-8", errors="ignore")
         body += bounded + ("" if bounded.endswith("\n") else "\n")
         if len(encoded) > WORKSPACE_DIFF_MAX_BYTES:
-            body += f"\n[workspace diff truncated at {WORKSPACE_DIFF_MAX_BYTES} bytes]\n"
+            body += (
+                f"\n[workspace diff truncated at {WORKSPACE_DIFF_MAX_BYTES} bytes]\n"
+            )
         body += "```\n"
     (root / DIFF_FILE).write_text(body)
 

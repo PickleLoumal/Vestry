@@ -18,9 +18,12 @@ USER = "lifecycle-test-owner"
 
 
 def summary(value):
-    return ("# Knowledge index\n\n"
-            "Open only the pages relevant to the current question. Follow links and citations when needed.\n\n"
-            "## Topics\n\n- [[topics/current|Current memory]] — " + value + "\n")
+    return (
+        "# Knowledge index\n\n"
+        "Open only the pages relevant to the current question. "
+        "Follow links and citations when needed.\n\n"
+        "## Topics\n\n- [[topics/current|Current memory]] — " + value + "\n"
+    )
 
 
 def write_summary(root, value):
@@ -30,14 +33,25 @@ def write_summary(root, value):
         encode_page,
         rebuild_index,
     )
+
     target = root / "knowledge/topics/current.md"
     target.parent.mkdir(parents=True, exist_ok=True)
     source = root / "sessions/test.jsonl"
     if not source.exists():
         source.write_text("Original fixture evidence\n")
-    meta = WikiMetadata(id="topics/current", title="Current memory", summary=value,
-                        sources=[WikiSource(path="sessions/test.jsonl", line_start=1,
-                                            line_end=1, label="Test conversation")])
+    meta = WikiMetadata(
+        id="topics/current",
+        title="Current memory",
+        summary=value,
+        sources=[
+            WikiSource(
+                path="sessions/test.jsonl",
+                line_start=1,
+                line_end=1,
+                label="Test conversation",
+            )
+        ],
+    )
     target.write_text(encode_page(meta, value + " [cite:1]"))
     rebuild_index(root)
 
@@ -57,8 +71,10 @@ def memory(tmp_path, monkeypatch):
         config=MemoryConfig(),
         parent_policy="disabled",
     )
+
     async def review(**_kwargs):
         return None
+
     monkeypatch.setattr(module, "verify_knowledge", review)
     monkeypatch.setattr(
         service, "history", lambda _: SimpleNamespace(enabled_threads=enabled_threads)
@@ -88,6 +104,7 @@ async def test_consolidation_is_invisible_until_validated_publication(
 
     written, finish = asyncio.Event(), asyncio.Event()
     from vestry.memories.wiki import WikiOrganization
+
     organization = WikiOrganization(id="publication-test")
     publish = module.publish_workspace
 
@@ -106,7 +123,9 @@ async def test_consolidation_is_invisible_until_validated_publication(
         await finish.wait()
 
     monkeypatch.setattr(module, "consolidate", worker)
-    operation = asyncio.create_task(memory.consolidate(USER, user_requested=True, organization=organization))
+    operation = asyncio.create_task(
+        memory.consolidate(USER, user_requested=True, organization=organization)
+    )
     try:
         await asyncio.wait_for(written.wait(), 5)
         assert organization.stage == "organizing"
@@ -141,6 +160,7 @@ async def test_failed_consolidation_has_no_visible_side_effect_and_can_retry(
 
     written = asyncio.Event()
     from vestry.memories.wiki import WikiOrganization
+
     organization = WikiOrganization(id="failure-test")
 
     async def failing_worker(*, root, **_kwargs):
@@ -153,7 +173,9 @@ async def test_failed_consolidation_has_no_visible_side_effect_and_can_retry(
             await asyncio.Event().wait()
 
     monkeypatch.setattr(module, "consolidate", failing_worker)
-    operation = asyncio.create_task(memory.consolidate(USER, user_requested=True, organization=organization))
+    operation = asyncio.create_task(
+        memory.consolidate(USER, user_requested=True, organization=organization)
+    )
     await asyncio.wait_for(written.wait(), 5)
     if failure == "cancel":
         operation.cancel()
@@ -171,7 +193,10 @@ async def test_failed_consolidation_has_no_visible_side_effect_and_can_retry(
         write_summary(root, "Corrected memory")
 
     monkeypatch.setattr(module, "consolidate", retry_worker)
-    assert await asyncio.wait_for(memory.consolidate(USER, user_requested=True), 5) == "succeeded"
+    assert (
+        await asyncio.wait_for(memory.consolidate(USER, user_requested=True), 5)
+        == "succeeded"
+    )
     assert (root / "memory_summary.md").read_text() == summary("Corrected memory")
     assert memory.store(USER).status()["jobs"][0]["status"] == "done"
 
@@ -298,16 +323,21 @@ async def test_publication_failure_restores_sources_and_allows_exact_retry(
 @pytest.mark.asyncio
 async def test_no_new_input_does_not_run_the_generator_again(memory, monkeypatch):
     import vestry.memories.service as module
+
     calls = 0
+
     async def worker(*, root, **_kwargs):
         nonlocal calls
         calls += 1
         write_summary(root, "Corrected memory")
+
     monkeypatch.setattr(module, "consolidate", worker)
     assert await memory.consolidate(USER, user_requested=True) == "succeeded"
     assert await memory.consolidate(USER, user_requested=True) == "succeeded"
     assert calls == 1
-    assert (memory.files(USER).root / "incoming.md").read_text() == "New fixture observation"
+    assert (
+        memory.files(USER).root / "incoming.md"
+    ).read_text() == "New fixture observation"
 
 
 def test_explicit_retry_bypasses_failure_backoff_without_stealing_running_lease(
@@ -332,9 +362,11 @@ async def test_concurrent_topic_edits_preserve_both_pages(memory, monkeypatch):
     import threading
 
     from vestry.memories import wiki
+
     first_started, finish_first = threading.Event(), threading.Event()
     original = wiki.save_page
     calls = 0
+
     def save(root, request, page_id=None):
         nonlocal calls
         calls += 1
@@ -342,14 +374,31 @@ async def test_concurrent_topic_edits_preserve_both_pages(memory, monkeypatch):
             first_started.set()
             assert finish_first.wait(5)
         return original(root, request, page_id)
+
     monkeypatch.setattr(wiki, "save_page", save)
-    first = asyncio.create_task(memory.edit_page(USER, wiki.WikiWrite(
-        title="First topic", summary="First fact", group="topics", body="First fact",
-    )))
+    first = asyncio.create_task(
+        memory.edit_page(
+            USER,
+            wiki.WikiWrite(
+                title="First topic",
+                summary="First fact",
+                group="topics",
+                body="First fact",
+            ),
+        )
+    )
     assert await asyncio.to_thread(first_started.wait, 5)
-    second = asyncio.create_task(memory.edit_page(USER, wiki.WikiWrite(
-        title="Second topic", summary="Second fact", group="topics", body="Second fact",
-    )))
+    second = asyncio.create_task(
+        memory.edit_page(
+            USER,
+            wiki.WikiWrite(
+                title="Second topic",
+                summary="Second fact",
+                group="topics",
+                body="Second fact",
+            ),
+        )
+    )
     await asyncio.sleep(0.05)
     assert calls == 1
     finish_first.set()
@@ -362,7 +411,11 @@ async def test_concurrent_topic_edits_preserve_both_pages(memory, monkeypatch):
         second.cancel()
         await asyncio.gather(first, second, return_exceptions=True)
     root = memory.files(USER).root
-    assert {p.title for p in wiki.pages(root)} == {"Current memory", "First topic", "Second topic"}
+    assert {p.title for p in wiki.pages(root)} == {
+        "Current memory",
+        "First topic",
+        "Second topic",
+    }
     assert not (root / "extensions/ad_hoc").exists()
 
 

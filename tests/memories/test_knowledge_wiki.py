@@ -47,13 +47,24 @@ def test_many_independent_subjects_and_bidirectional_links(tmp_path):
 def test_topic_edit_and_forget_need_no_hash_or_revision_handshake(tmp_path):
     ensure_layout(tmp_path)
     original = write(tmp_path, "Test project", "projects", "Old marker")
-    read = LocalMemories(tmp_path).read(ReadArguments(
-        path=f"knowledge/{original.id}.md", line_offset=2, max_lines=1,
-    ))
+    read = LocalMemories(tmp_path).read(
+        ReadArguments(
+            path=f"knowledge/{original.id}.md",
+            line_offset=2,
+            max_lines=1,
+        )
+    )
     assert "revision" not in read
-    updated = wiki.save_page(tmp_path, wiki.WikiWrite(
-        title=original.title, summary="New marker", group="projects", body="New marker",
-    ), original.id)
+    updated = wiki.save_page(
+        tmp_path,
+        wiki.WikiWrite(
+            title=original.title,
+            summary="New marker",
+            group="projects",
+            body="New marker",
+        ),
+        original.id,
+    )
     assert updated.body.startswith("New marker")
     assert "Old marker" not in updated.body
     wiki.delete_page(tmp_path, updated.id)
@@ -130,10 +141,14 @@ def test_forget_removes_links_and_prevents_recreation(tmp_path):
     assert "Person" in wiki.page(tmp_path, linked.id).body
     controls = wiki.read_control(tmp_path)
     path = wiki.page_path(tmp_path, original.id)
-    path.write_text(wiki.encode_page(
-        wiki.WikiMetadata(**original.model_dump(include=set(wiki.WikiMetadata.model_fields))),
-        original.body,
-    ))
+    path.write_text(
+        wiki.encode_page(
+            wiki.WikiMetadata(
+                **original.model_dump(include=set(wiki.WikiMetadata.model_fields))
+            ),
+            original.body,
+        )
+    )
     wiki.enforce_controls(tmp_path, controls)
     assert not path.exists(), "Background generation cannot reverse a forget request"
     restored = write(tmp_path, "Person", "entities", "New explicit user statement")
@@ -303,9 +318,15 @@ async def test_organization_returns_accepted_and_shutdown_cancels_owned_work(
             client.post("/memory/knowledge/rebuild", headers={"x-vestry-user": "1"}), 1
         )
         catalog = (await client.get("/memory/knowledge")).json()
-        repeated = await client.post("/memory/knowledge/rebuild", headers={"x-vestry-user": "1"})
+        repeated = await client.post(
+            "/memory/knowledge/rebuild", headers={"x-vestry-user": "1"}
+        )
     assert response.status_code == 202
-    assert response.json() == {"id": service.organization("alice").id, "progress": 0, "stage": "queued"}
+    assert response.json() == {
+        "id": service.organization("alice").id,
+        "progress": 0,
+        "stage": "queued",
+    }
     assert repeated.json()["id"] == response.json()["id"]
     assert catalog["state"] == "updating"
     assert catalog["organization"] == response.json()

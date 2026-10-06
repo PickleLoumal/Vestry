@@ -42,6 +42,7 @@ router = APIRouter(prefix="/memory", tags=["Memory"])
 @router.get("/knowledge", response_model=wiki.WikiCatalog)
 def memory_knowledge(current_user: CurrentUser = Depends(get_current_user)):
     from vestry.presentation.dependencies.providers import get_memories
+
     service = get_memories()
     root = service.files(str(current_user.id)).root
     items = wiki.pages(root)
@@ -52,48 +53,85 @@ def memory_knowledge(current_user: CurrentUser = Depends(get_current_user)):
     state = "ready" if items else "empty"
     if migration:
         state = "migration_needed"
-    if (organization and organization.stage in {"queued", "preparing", "organizing", "reviewing", "publishing"}) or (job and job["status"] == "running"):
+    if (
+        organization
+        and organization.stage
+        in {"queued", "preparing", "organizing", "reviewing", "publishing"}
+    ) or (job and job["status"] == "running"):
         state = "updating"
-    elif (organization and organization.stage in {"failed", "cancelled"}) or (job and job.get("last_error")):
+    elif (organization and organization.stage in {"failed", "cancelled"}) or (
+        job and job.get("last_error")
+    ):
         state = "failed"
-    return wiki.WikiCatalog(pages=items, state=state,
-                           updated_at=max((p.updated_at for p in items), default=None),
-                           organization=organization, **wiki.preferences(root).model_dump())
+    return wiki.WikiCatalog(
+        pages=items,
+        state=state,
+        updated_at=max((p.updated_at for p in items), default=None),
+        organization=organization,
+        **wiki.preferences(root).model_dump(),
+    )
 
 
-@router.put("/knowledge/preferences", response_model=wiki.WikiPreferences,
-            dependencies=[Depends(require_user_write_header)])
-async def update_memory_preferences(request: wiki.WikiPreferences,
-                                    current_user: CurrentUser = Depends(get_current_user)):
+@router.put(
+    "/knowledge/preferences",
+    response_model=wiki.WikiPreferences,
+    dependencies=[Depends(require_user_write_header)],
+)
+async def update_memory_preferences(
+    request: wiki.WikiPreferences, current_user: CurrentUser = Depends(get_current_user)
+):
     from vestry.presentation.dependencies.providers import get_memories
-    return await get_memories().edit_page(str(current_user.id), None, preferences=request)
+
+    return await get_memories().edit_page(
+        str(current_user.id), None, preferences=request
+    )
 
 
-@router.post("/knowledge/rebuild", status_code=202, response_model=wiki.WikiOrganization,
-             dependencies=[Depends(require_user_write_header)])
-async def rebuild_memory_knowledge(current_user: CurrentUser = Depends(get_current_user)):
+@router.post(
+    "/knowledge/rebuild",
+    status_code=202,
+    response_model=wiki.WikiOrganization,
+    dependencies=[Depends(require_user_write_header)],
+)
+async def rebuild_memory_knowledge(
+    current_user: CurrentUser = Depends(get_current_user),
+):
     from vestry.presentation.dependencies.providers import get_memories
+
     return get_memories().schedule_consolidation(str(current_user.id))
 
 
-@router.post("/knowledge", response_model=wiki.WikiPage,
-             dependencies=[Depends(require_user_write_header)])
-async def create_memory_page(request: wiki.WikiWrite,
-                             current_user: CurrentUser = Depends(get_current_user)):
+@router.post(
+    "/knowledge",
+    response_model=wiki.WikiPage,
+    dependencies=[Depends(require_user_write_header)],
+)
+async def create_memory_page(
+    request: wiki.WikiWrite, current_user: CurrentUser = Depends(get_current_user)
+):
     return await _write_memory_page(current_user, request)
 
 
-@router.put("/knowledge/{page_id:path}", response_model=wiki.WikiPage,
-            dependencies=[Depends(require_user_write_header)])
-async def update_memory_page(page_id: str, request: wiki.WikiWrite,
-                             current_user: CurrentUser = Depends(get_current_user)):
+@router.put(
+    "/knowledge/{page_id:path}",
+    response_model=wiki.WikiPage,
+    dependencies=[Depends(require_user_write_header)],
+)
+async def update_memory_page(
+    page_id: str,
+    request: wiki.WikiWrite,
+    current_user: CurrentUser = Depends(get_current_user),
+):
     return await _write_memory_page(current_user, request, page_id)
 
 
 async def _write_memory_page(current_user, request, page_id=None):
     from vestry.presentation.dependencies.providers import get_memories
+
     try:
-        return await get_memories().edit_page(str(current_user.id), request, page_id=page_id)
+        return await get_memories().edit_page(
+            str(current_user.id), request, page_id=page_id
+        )
     except wiki.WikiConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except FileNotFoundError as exc:
@@ -102,13 +140,16 @@ async def _write_memory_page(current_user, request, page_id=None):
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-@router.delete("/knowledge/{page_id:path}", dependencies=[Depends(require_user_write_header)])
-async def delete_memory_page(page_id: str,
-                             current_user: CurrentUser = Depends(get_current_user)):
+@router.delete(
+    "/knowledge/{page_id:path}", dependencies=[Depends(require_user_write_header)]
+)
+async def delete_memory_page(
+    page_id: str, current_user: CurrentUser = Depends(get_current_user)
+):
     from vestry.presentation.dependencies.providers import get_memories
+
     try:
-        await get_memories().edit_page(str(current_user.id), None,
-            page_id=page_id)
+        await get_memories().edit_page(str(current_user.id), None, page_id=page_id)
     except wiki.WikiConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except FileNotFoundError as exc:
@@ -134,19 +175,23 @@ class MemoryFileResponse(ReadOutput):
     source: MemoryFileSource | None = None
 
 
-async def _memory_file_source(service, user_id: str, path: str) -> MemoryFileSource | None:
+async def _memory_file_source(
+    service, user_id: str, path: str
+) -> MemoryFileSource | None:
     """Read provenance from committed chat history; never infer it from a slug."""
     if not path.startswith(("sessions/", "extensions/ad_hoc/notes/")):
         return None
     thread_id = turn_id = None
     async with service.runtime._connection() as connection:
         if path.startswith("sessions/"):
-            header = await asyncio.to_thread(service.files(user_id).read,
-                ReadArguments(path=path, max_lines=1))
+            header = await asyncio.to_thread(
+                service.files(user_id).read, ReadArguments(path=path, max_lines=1)
+            )
             thread_id = json.loads(header["content"])["payload"]["id"]
         elif path.startswith("extensions/ad_hoc/notes/"):
             filename = PurePosixPath(path).name
-            rows = await connection.fetch("""SELECT call.thread_id, call.turn_id, call.payload
+            rows = await connection.fetch(
+                """SELECT call.thread_id, call.turn_id, call.payload
                 FROM chat_protocol_records call WHERE call.user_id=$1 AND call.record_kind='context_marker'
                 AND call.payload->'item'->>'effective_tool_name'='memories_add_ad_hoc_note'
                 AND strpos(call.payload->'item'->>'arguments', $2)>0
@@ -157,7 +202,9 @@ async def _memory_file_source(service, user_id: str, path: str) -> MemoryFileSou
                     AND result.payload->'params'->>'status'='success'
                     AND result.payload->'params'->>'call_id'=call.payload->'item'->>'call_id')
                 ORDER BY call.created_at DESC""",
-                user_id, filename)
+                user_id,
+                filename,
+            )
             for row in rows:
                 item = json.loads(row["payload"])["item"]
                 try:
@@ -169,19 +216,29 @@ async def _memory_file_source(service, user_id: str, path: str) -> MemoryFileSou
                     break
         if thread_id is None:
             return None
-        row = await connection.fetchrow("""SELECT meta.title, record.payload, record.created_at
+        row = await connection.fetchrow(
+            """SELECT meta.title, record.payload, record.created_at
             FROM chat_protocol_records record JOIN rag_session_meta meta
             ON meta.user_id=record.user_id AND meta.session_id=record.thread_id
             WHERE record.user_id=$1 AND record.thread_id=$2
             AND ($3::text IS NULL OR record.turn_id=$3)
             AND record.record_kind='context_marker' AND record.payload->'item'->>'role'='user'
-            ORDER BY record.sequence LIMIT 1""", user_id, thread_id, turn_id)
+            ORDER BY record.sequence LIMIT 1""",
+            user_id,
+            thread_id,
+            turn_id,
+        )
     if row is None:
         return None
     from vestry.runtime.transcript_items import model_message_text
+
     request = model_message_text(json.loads(row["payload"])["item"]["content"])
-    return MemoryFileSource(thread_id=thread_id, title=row["title"] or request,
-                            request=request, created_at=row["created_at"])
+    return MemoryFileSource(
+        thread_id=thread_id,
+        title=row["title"] or request,
+        request=request,
+        created_at=row["created_at"],
+    )
 
 
 @router.get("/files", response_model=ListOutput)
@@ -194,8 +251,10 @@ def list_memory_files(
     from vestry.presentation.dependencies.providers import get_memories
 
     try:
-        return get_memories().files(str(current_user.id)).list(
-            ListArguments(path=path, cursor=cursor, max_results=max_results)
+        return (
+            get_memories()
+            .files(str(current_user.id))
+            .list(ListArguments(path=path, cursor=cursor, max_results=max_results))
         )
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -214,8 +273,9 @@ async def read_memory_file(
 
     try:
         service = get_memories()
-        result = await asyncio.to_thread(service.files(str(current_user.id)).read,
-            ReadArguments(path=path, line_offset=line_offset, max_lines=max_lines)
+        result = await asyncio.to_thread(
+            service.files(str(current_user.id)).read,
+            ReadArguments(path=path, line_offset=line_offset, max_lines=max_lines),
         )
         source = await _memory_file_source(service, str(current_user.id), path)
         return {**result, "source": source}
@@ -231,14 +291,27 @@ async def memory_status(
     min_consolidated_threads: int = Query(default=20, ge=1, le=4096),
 ) -> dict:
     from vestry.presentation.dependencies.providers import get_memories
-    return await get_memories().readiness(str(current_user.id), min_consolidated_threads)
+
+    return await get_memories().readiness(
+        str(current_user.id), min_consolidated_threads
+    )
 
 
-@router.put("/threads/{thread_id}/mode", dependencies=[Depends(require_user_write_header)])
-async def set_memory_mode(thread_id: UUID, body: MemoryModeRequest,
-                          current_user: CurrentUser = Depends(get_current_user)) -> dict:
+@router.put(
+    "/threads/{thread_id}/mode", dependencies=[Depends(require_user_write_header)]
+)
+async def set_memory_mode(
+    thread_id: UUID,
+    body: MemoryModeRequest,
+    current_user: CurrentUser = Depends(get_current_user),
+) -> dict:
     from vestry.presentation.dependencies.providers import get_memories
-    if not await get_memories().history(str(current_user.id)).set_mode(str(thread_id), body.mode):
+
+    if (
+        not await get_memories()
+        .history(str(current_user.id))
+        .set_mode(str(thread_id), body.mode)
+    ):
         raise HTTPException(status_code=404, detail="Thread not found")
     return {}
 
@@ -246,6 +319,7 @@ async def set_memory_mode(thread_id: UUID, body: MemoryModeRequest,
 @router.post("/reset", dependencies=[Depends(require_user_write_header)])
 async def reset_memories(current_user: CurrentUser = Depends(get_current_user)) -> dict:
     from vestry.presentation.dependencies.providers import get_memories
+
     await get_memories().reset(str(current_user.id))
     return {}
 
@@ -318,8 +392,6 @@ def _dream_evaluation_to_response(evaluation) -> DreamProfileEvaluationResponse:
         created_at=evaluation.created_at,
         committed_at=evaluation.committed_at,
     )
-
-
 
 
 @router.get("/dream/profile", response_model=DreamProfileResponse)

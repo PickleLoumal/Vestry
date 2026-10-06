@@ -1,7 +1,7 @@
 """Port of codex-rs/ext/memories/src/local and its filesystem contracts."""
 
-from pathlib import Path
 import re
+from pathlib import Path
 from typing import Any
 
 from .contracts import ListArguments, ReadArguments, SearchArguments
@@ -27,8 +27,14 @@ class LocalMemories:
             current /= part
             if current.is_symlink():
                 raise ValueError(f"path '{relative}' must not be a symlink")
-            if current.exists() and index + 1 < len(path.parts) and not current.is_dir():
-                raise ValueError(f"path '{relative}' traverses a non-directory component")
+            if (
+                current.exists()
+                and index + 1 < len(path.parts)
+                and not current.is_dir()
+            ):
+                raise ValueError(
+                    f"path '{relative}' traverses a non-directory component"
+                )
         return current
 
     @staticmethod
@@ -38,7 +44,9 @@ class LocalMemories:
         try:
             start = 0 if cursor is None else int(cursor)
         except ValueError as exc:
-            raise ValueError(f"cursor '{cursor}' must be a non-negative integer") from exc
+            raise ValueError(
+                f"cursor '{cursor}' must be a non-negative integer"
+            ) from exc
         if start < 0 or start > 2**64 - 1:
             raise ValueError(f"cursor '{cursor}' must be a non-negative integer")
         if start > len(items):
@@ -60,16 +68,25 @@ class LocalMemories:
             raise FileNotFoundError(f"path '{args.path or ''}' was not found")
         paths = [start] if start.is_file() else self._entries(start)
         entries = [
-            {"path": path.relative_to(self.root).as_posix(),
-             "entry_type": "directory" if path.is_dir() else "file"}
+            {
+                "path": path.relative_to(self.root).as_posix(),
+                "entry_type": "directory" if path.is_dir() else "file",
+            }
             for path in paths
-            if not path.name.startswith(".") and not path.is_symlink()
+            if not path.name.startswith(".")
+            and not path.is_symlink()
             and (path.is_dir() or path.is_file())
         ]
-        limit = 2000 if args.max_results is None else max(1, min(args.max_results, 2000))
+        limit = (
+            2000 if args.max_results is None else max(1, min(args.max_results, 2000))
+        )
         entries, cursor = self._page(entries, args.cursor, limit)
-        return {"path": relative, "entries": entries,
-                "next_cursor": cursor, "truncated": cursor is not None}
+        return {
+            "path": relative,
+            "entries": entries,
+            "next_cursor": cursor,
+            "truncated": cursor is not None,
+        }
 
     def read(self, args: ReadArguments) -> dict[str, Any]:
         path = self.scoped_path(args.path)
@@ -85,12 +102,18 @@ class LocalMemories:
         if offset > len(starts):
             raise ValueError("line_offset exceeds file length")
         start = starts[offset - 1]
-        end_index = offset - 1 + args.max_lines if args.max_lines is not None else len(starts)
+        end_index = (
+            offset - 1 + args.max_lines if args.max_lines is not None else len(starts)
+        )
         end = starts[end_index] if end_index < len(starts) else len(text)
         selected = text[start:end]
         content = truncate_text(selected, 20_000, tokens=True)
-        return {"path": args.path, "start_line_number": offset, "content": content,
-                "truncated": end < len(text) or content != selected}
+        return {
+            "path": args.path,
+            "start_line_number": offset,
+            "content": content,
+            "truncated": end < len(text) or content != selected,
+        }
 
     def search(self, args: SearchArguments) -> dict[str, Any]:
         queries = [query.strip() for query in args.queries]
@@ -100,7 +123,11 @@ class LocalMemories:
 
         def prepare(text: str) -> str:
             text = text if case_sensitive else text.lower()
-            return "".join(char for char in text if char.isalnum()) if args.normalized else text
+            return (
+                "".join(char for char in text if char.isalnum())
+                if args.normalized
+                else text
+            )
 
         prepared = [prepare(query) for query in queries]
         if any(not query for query in prepared):
@@ -127,48 +154,73 @@ class LocalMemories:
                 continue
             # Rust str::lines splits only LF/CRLF and drops one trailing empty line.
             lines = text.split("\n")
-            lines = [line.removesuffix("\r") if index < len(lines) - 1 else line
-                     for index, line in enumerate(lines)]
+            lines = [
+                line.removesuffix("\r") if index < len(lines) - 1 else line
+                for index, line in enumerate(lines)
+            ]
             if lines and lines[-1] == "":
                 lines.pop()
-            if path.is_relative_to(self.root / "knowledge") and lines and lines[0] == "---":
+            if (
+                path.is_relative_to(self.root / "knowledge")
+                and lines
+                and lines[0] == "---"
+            ):
                 try:
                     header_end = lines.index("---", 1)
                 except ValueError:
                     continue
                 # Preserve source line numbers while excluding provenance metadata.
-                lines[:header_end + 1] = [""] * (header_end + 1)
+                lines[: header_end + 1] = [""] * (header_end + 1)
             flags = [[query in prepare(line) for query in prepared] for line in lines]
             windows = []
             for first, row in enumerate(flags):
-                if mode["type"] == "any" and any(row):
-                    windows.append((first, first, row))
-                elif mode["type"] == "all_on_same_line" and all(row):
+                if (mode["type"] == "any" and any(row)) or (
+                    mode["type"] == "all_on_same_line" and all(row)
+                ):
                     windows.append((first, first, row))
                 elif mode["type"] == "all_within_lines" and any(row):
                     found = [False] * len(queries)
-                    for last in range(first, min(len(lines), first + mode["line_count"])):
-                        found = [a or b for a, b in zip(found, flags[last], strict=True)]
+                    for last in range(
+                        first, min(len(lines), first + mode["line_count"])
+                    ):
+                        found = [
+                            a or b for a, b in zip(found, flags[last], strict=True)
+                        ]
                         if all(found):
                             windows.append((first, last, found))
                             break
             for index, (first, last, matched) in enumerate(windows):
                 if mode["type"] == "all_within_lines" and any(
-                    index != other and first <= left and last >= right and (first, last) != (left, right)
+                    index != other
+                    and first <= left
+                    and last >= right
+                    and (first, last) != (left, right)
                     for other, (left, right, _) in enumerate(windows)
                 ):
                     continue
                 content_start = max(0, first - (args.context_lines or 0))
                 content_end = min(len(lines), last + (args.context_lines or 0) + 1)
-                matches.append({
-                    "path": path.relative_to(self.root).as_posix(),
-                    "match_line_number": first + 1,
-                    "content_start_line_number": content_start + 1,
-                    "content": "\n".join(lines[content_start:content_end]),
-                    "matched_queries": [query for query, found in zip(queries, matched, strict=True) if found],
-                })
+                matches.append(
+                    {
+                        "path": path.relative_to(self.root).as_posix(),
+                        "match_line_number": first + 1,
+                        "content_start_line_number": content_start + 1,
+                        "content": "\n".join(lines[content_start:content_end]),
+                        "matched_queries": [
+                            query
+                            for query, found in zip(queries, matched, strict=True)
+                            if found
+                        ],
+                    }
+                )
         matches.sort(key=lambda item: (item["path"], item["match_line_number"]))
         limit = 200 if args.max_results is None else max(1, min(args.max_results, 200))
         matches, cursor = self._page(matches, args.cursor, limit)
-        return {"queries": queries, "match_mode": mode, "path": args.path,
-                "matches": matches, "next_cursor": cursor, "truncated": cursor is not None}
+        return {
+            "queries": queries,
+            "match_mode": mode,
+            "path": args.path,
+            "matches": matches,
+            "next_cursor": cursor,
+            "truncated": cursor is not None,
+        }

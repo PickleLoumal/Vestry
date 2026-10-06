@@ -55,7 +55,16 @@ class WikiWrite(BaseModel):
 class WikiOrganization(BaseModel):
     id: str
     progress: int = Field(default=0, ge=0, le=100)
-    stage: Literal["queued", "preparing", "organizing", "reviewing", "publishing", "completed", "failed", "cancelled"] = "queued"
+    stage: Literal[
+        "queued",
+        "preparing",
+        "organizing",
+        "reviewing",
+        "publishing",
+        "completed",
+        "failed",
+        "cancelled",
+    ] = "queued"
 
 
 class WikiCatalog(BaseModel):
