@@ -48,7 +48,7 @@ describe('TransactionCard category identity', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Delete transaction' }))
     expect(deleteTransaction).not.toHaveBeenCalled()
     await userEvent.click(screen.getByRole('button', { name: 'Delete transaction' }))
-    expect(deleteTransaction).toHaveBeenCalledExactlyOnceWith('tx-reconciliation')
+    expect(deleteTransaction).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'tx-reconciliation' }))
   })
 
   it('renders the resolved category icon on the light-blue rounded-square mark', () => {
@@ -104,10 +104,10 @@ describe('TransactionCard category identity', () => {
     ],
     [
       'installment adjustment',
-      'installment',
-      { type: 'expense', entry_kind: 'installment_adjustment' },
-      'bg-[#F3EFF7]',
-      'text-[#766887]',
+      'installment_adjustment',
+      { type: 'expense', entry_kind: 'installment_adjustment', installment_kind: 'adjustment' },
+      'bg-[#EEF2F8]',
+      'text-[#506B95]',
     ],
   ] as const)(
     'renders the %s mark in the shared rounded-square geometry',

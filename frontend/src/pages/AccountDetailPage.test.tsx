@@ -159,7 +159,7 @@ describe('AccountDetailPage', () => {
   })
 
   it.each([
-    ['reconciliation', { type: 'transfer', entry_kind: 'reconciliation' }],
+    ['reconciliation', { type: 'transfer', entry_kind: 'reconciliation' }, true],
     [
       'subscription charge',
       {
@@ -167,10 +167,13 @@ describe('AccountDetailPage', () => {
         entry_kind: 'subscription_charge',
         subscription_id: 'sub-1',
       },
+      true,
     ],
+    ['payment', { type: 'transfer', entry_kind: 'transfer' }, false],
+    ['expense', { type: 'expense', entry_kind: 'expense' }, false],
   ])(
-    'opens a %s in account activity and allows deletion without editing amounts',
-    async (_label, source) => {
+    'opens a %s in account activity and deletes it only after confirmation',
+    async (_label, source, accountingReadOnly) => {
       accountHooks.transactions = [
         transactionFixture({
           ...source,
@@ -190,14 +193,16 @@ describe('AccountDetailPage', () => {
           name: 'Review transaction: Historical transaction',
         })
       )
-      expect(screen.getByRole('button', { name: 'Edit amount' })).toBeDisabled()
+      const amountButton = screen.getByRole('button', { name: 'Edit amount' })
+      if (accountingReadOnly) expect(amountButton).toBeDisabled()
+      else expect(amountButton).toBeEnabled()
       const deleteButton = screen.getByRole('button', {
         name: 'Delete transaction',
       })
       await userEvent.click(deleteButton)
       expect(accountHooks.deleteTransaction.mutateAsync).not.toHaveBeenCalled()
       await userEvent.click(deleteButton)
-      expect(accountHooks.deleteTransaction.mutateAsync).toHaveBeenCalledExactlyOnceWith('tx-1')
+      expect(accountHooks.deleteTransaction.mutateAsync).toHaveBeenCalledExactlyOnceWith(accountHooks.transactions[0])
       expect(accountHooks.updateTransaction.mutateAsync).not.toHaveBeenCalled()
     }
   )
@@ -703,10 +708,11 @@ describe('AccountDetailPage', () => {
     expect(screen.queryByText('Overdue')).not.toBeInTheDocument()
     expect(screen.getAllByLabelText('282.00 CNY').length).toBeGreaterThan(0)
     await openStatementBreakdown()
-    expect(within(screen.getByRole('dialog')).getByText('Reminders ended')).toBeInTheDocument()
+    expect(within(screen.getByRole('dialog')).getByText('Manually closed')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reopen statement' })).toBeVisible()
   })
 
-  it('does not offer manual close for an expired historical statement', async () => {
+  it('offers manual close for an expired historical statement', async () => {
     Object.assign(accountHooks.account, {
       name: 'Alipay Huabei',
       type: 'credit_card',
@@ -736,7 +742,7 @@ describe('AccountDetailPage', () => {
             cycle_state: 'naturally_closed',
             obligation_state: 'unpaid',
             reminder_state: 'overdue',
-            manual_close_actionable: false,
+            manual_close_actionable: true,
           }),
         ])
       }
@@ -754,7 +760,8 @@ describe('AccountDetailPage', () => {
     renderAccountDetailPage()
 
     expect(await screen.findByRole('heading', { name: 'Statement April 2026' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Close statement' })).not.toBeInTheDocument()
+    await openStatementBreakdown('Statement April 2026')
+    expect(screen.getByRole('button', { name: 'Close statement' })).toBeVisible()
   })
 
   it('manually closes a statement from statement details', async () => {
@@ -803,7 +810,7 @@ describe('AccountDetailPage', () => {
     renderAccountDetailPage()
     await openStatementBreakdown()
 
-    await userEvent.click(await screen.findByRole('button', { name: 'End reminders' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Close statement' }))
 
     expect(customFetch).toHaveBeenCalledWith('/accounts/acct_cash/statements/stmt-1/manual-close', {
       method: 'PATCH',
@@ -1178,7 +1185,7 @@ describe('AccountDetailPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Close statement payment' }))
     await openStatementBreakdown()
     expect(screen.queryByRole('button', { name: 'Disable carry forward' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'End reminders' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Close statement' })).toBeVisible()
     expect(screen.getByRole('dialog').querySelector('details')).toBeNull()
   })
 

@@ -255,13 +255,10 @@ export const TransactionCard = memo(function TransactionCard({
     if (!confirm('Delete this transaction?')) return
 
     try {
-      await deleteTransaction.mutateAsync(transaction.id)
-      toast.success('删除成功', {
-        description: transaction.description,
-      })
+      await deleteTransaction.mutateAsync(transaction)
     } catch (error) {
       console.error('Failed to delete transaction:', error)
-      toast.error(error instanceof Error ? error.message : '删除失败，请重试。')
+      toast.error(error instanceof Error ? error.message : 'Could not delete transaction.')
     }
   }
 

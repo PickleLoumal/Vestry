@@ -4,10 +4,11 @@ import {
   getReadUpcomingPaymentsLedgersUpcomingPaymentsGetQueryKey,
 } from '@/shared/api/generated/endpoints/ledgers/ledgers'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { renderHook, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { type ReactNode, createElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PERIOD_PRESET_OPTIONS } from './PeriodSelector'
+import { toast } from 'sonner'
 import { getPeriodDates } from './periodRange'
 
 const apiMocks = vi.hoisted(() => ({ customFetch: vi.fn() }))
@@ -21,6 +22,7 @@ import {
   undoUpdatedTransaction,
   quantKeys,
   useBookkeepingSuggestions,
+  useDeleteTransaction,
   useQuantOverviewPeriod,
   useTransactionSummary,
   useTransactionsList,
@@ -88,6 +90,116 @@ function queryWrapper({ children }: { children: ReactNode }) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return createElement(QueryClientProvider, { client: queryClient }, children)
 }
+
+describe('useDeleteTransaction', () => {
+  beforeEach(() => apiMocks.customFetch.mockReset())
+
+  it('deletes a payment and refreshes transaction, account and statement data', async () => {
+    apiMocks.customFetch.mockResolvedValue({ success: true })
+    const queryClient = new QueryClient()
+    const keys = [['transactions'], ['/accounts/'], ['accounts', 'card-1', 'statements']]
+    for (const key of keys) queryClient.setQueryData(key, [])
+    const { result } = renderHook(() => useDeleteTransaction(), {
+      wrapper: ({ children }) =>
+        createElement(QueryClientProvider, { client: queryClient }, children),
+    })
+
+    await result.current.mutateAsync({
+      id: 'payment-1',
+      journal_entry_id: 'journal-1',
+      description: 'Payment',
+    })
+
+    expect(apiMocks.customFetch).toHaveBeenCalledWith(
+      '/transactions/payment-1?expected_journal_entry_id=journal-1',
+      { method: 'DELETE' }
+    )
+    for (const key of keys) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
+  })
+
+  it('rejects an unsuccessful deletion instead of reporting success', async () => {
+    apiMocks.customFetch.mockResolvedValue({ success: false, message: 'Transaction not found' })
+    const { result } = renderHook(() => useDeleteTransaction(), { wrapper: queryWrapper })
+
+    await expect(
+      result.current.mutateAsync({ id: 'missing', journal_entry_id: 'journal-1', description: '' })
+    ).rejects.toThrow('Transaction not found')
+  })
+
+  it('keeps Undo working after the deleted row unmounts and prevents duplicate requests', async () => {
+    const notify = vi.spyOn(toast, 'success')
+    const dismiss = vi.spyOn(toast, 'dismiss')
+    const queryClient = new QueryClient()
+    apiMocks.customFetch.mockResolvedValueOnce({ success: true })
+    const { result, unmount } = renderHook(() => useDeleteTransaction(), {
+      wrapper: ({ children }) =>
+        createElement(QueryClientProvider, { client: queryClient }, children),
+    })
+    await act(async () => {
+      await result.current.mutateAsync({
+        id: 'payment-1',
+        journal_entry_id: 'journal-1',
+        description: 'Payment',
+      })
+    })
+    const notification = notify.mock.calls.find(([title]) => title === 'Transaction deleted')?.[1]
+    unmount()
+    queryClient.setQueryData(['accounts', 'card-1', 'statements'], [])
+    const restore = deferred<{ success: boolean }>()
+    apiMocks.customFetch.mockReturnValueOnce(restore.promise)
+    render(notification?.cancel as ReactNode)
+    const undo = screen.getByRole('button', { name: 'Undo' })
+    fireEvent.click(undo)
+    fireEvent.click(undo)
+    expect(undo).toBeDisabled()
+    expect(undo).toHaveTextContent('Undo')
+    expect(apiMocks.customFetch).toHaveBeenCalledTimes(2)
+    expect(apiMocks.customFetch).toHaveBeenLastCalledWith('/transactions/payment-1/restore', {
+      method: 'POST',
+      body: { expected_journal_entry_id: 'journal-1' },
+    })
+    await act(async () => restore.resolve({ success: true }))
+    expect(queryClient.getQueryState(['accounts', 'card-1', 'statements'])?.isInvalidated).toBe(
+      true
+    )
+    expect(notify).toHaveBeenCalledWith('Transaction restored', { icon: toastIcons.undo })
+    expect(dismiss).toHaveBeenCalled()
+    notify.mockRestore()
+    dismiss.mockRestore()
+  })
+
+  it('reports restore failure without claiming success and allows retry', async () => {
+    const notify = vi.spyOn(toast, 'success')
+    const error = vi.spyOn(toast, 'error')
+    apiMocks.customFetch.mockResolvedValueOnce({ success: true })
+    const { result } = renderHook(() => useDeleteTransaction(), { wrapper: queryWrapper })
+    await act(async () => {
+      await result.current.mutateAsync({
+        id: 'tx-1',
+        journal_entry_id: 'journal-1',
+        description: 'Lunch',
+      })
+    })
+    const notification = notify.mock.calls.find(([title]) => title === 'Transaction deleted')?.[1]
+    render(notification?.cancel as ReactNode)
+    apiMocks.customFetch.mockRejectedValueOnce(new Error('Network unavailable'))
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() =>
+      expect(error).toHaveBeenCalledWith('Could not undo deletion', {
+        description: 'Network unavailable',
+      })
+    )
+    expect(notify).not.toHaveBeenCalledWith('Transaction restored', { icon: toastIcons.undo })
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled()
+    apiMocks.customFetch.mockResolvedValueOnce({ success: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() =>
+      expect(notify).toHaveBeenCalledWith('Transaction restored', { icon: toastIcons.undo })
+    )
+    notify.mockRestore()
+    error.mockRestore()
+  })
+})
 
 describe('invalidateLedgerDerivedQueries', () => {
   beforeEach(() => {
@@ -275,7 +387,7 @@ describe('useQuantOverviewPeriod', () => {
 
     await prefetchOverviewPresetData(queryClient, 'Asia/Hong_Kong', 5)
 
-    expect(apiMocks.customFetch).toHaveBeenCalledTimes(PERIOD_PRESET_OPTIONS.length * 3)
+    expect(apiMocks.customFetch).toHaveBeenCalledTimes(PERIOD_PRESET_OPTIONS.length * 2)
     for (const option of PERIOD_PRESET_OPTIONS) {
       const range = getPeriodDates(option.value, 'Asia/Hong_Kong')
       if (!range) throw new Error(`Expected a range for ${option.value}`)
@@ -289,6 +401,34 @@ describe('useQuantOverviewPeriod', () => {
 describe('useBookkeepingSuggestions', () => {
   beforeEach(() => {
     apiMocks.customFetch.mockReset()
+  })
+
+  it('keeps manual suggestions idle across input changes and invalidation until refetched', async () => {
+    apiMocks.customFetch.mockResolvedValue({})
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children)
+    const { result, rerender } = renderHook(
+      ({ query }) =>
+        useBookkeepingSuggestions({ query, amount: null, type: 'expense', enabled: false }),
+      { wrapper, initialProps: { query: 'Morning coffee' } }
+    )
+    rerender({ query: 'Client lunch' })
+    await act(async () => {
+      await client.invalidateQueries()
+    })
+    expect(apiMocks.customFetch).not.toHaveBeenCalled()
+    await act(async () => {
+      await result.current.refetch()
+    })
+    expect(apiMocks.customFetch).toHaveBeenCalledTimes(1)
+    expect(apiMocks.customFetch.mock.calls[0][1].body).toBe(
+      JSON.stringify({ query: 'Client lunch', amount: null, transaction_type: 'expense' })
+    )
+    await act(async () => {
+      await client.invalidateQueries()
+    })
+    expect(apiMocks.customFetch).toHaveBeenCalledTimes(1)
   })
 
   it('requests suggestions for a single character before an amount is entered', async () => {

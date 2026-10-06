@@ -60,6 +60,7 @@ from vestry.presentation.schemas.transactions import (
     TransactionDeleteResponse,
     TransactionListResponse,
     TransactionResponse,
+    TransactionRestoreRequest,
     TransactionSummaryResponse,
     TransactionUpdateRequest,
 )
@@ -634,6 +635,23 @@ async def update_transaction(
         result = await service.revise(transaction_id, payload)
         if result.get("success"):
             result["message"] = "Transaction updated successfully"
+        return TransactionCreateResponse.model_validate(result, strict=False)
+    except ValueError as exc:
+        raise _transaction_mutation_http_exception(exc) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@router.post("/{transaction_id}/restore", dependencies=[Depends(get_current_user)])
+async def restore_transaction(
+    transaction_id: str,
+    request: TransactionRestoreRequest,
+) -> TransactionCreateResponse:
+    try:
+        result = await _get_transaction_module().restore(
+            transaction_id,
+            expected_journal_entry_id=request.expected_journal_entry_id,
+        )
         return TransactionCreateResponse.model_validate(result, strict=False)
     except ValueError as exc:
         raise _transaction_mutation_http_exception(exc) from exc
