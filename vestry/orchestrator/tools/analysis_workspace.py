@@ -87,7 +87,7 @@ from vestry.orchestrator.tool_outcome import (
 from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.runtime.contracts import ArtifactPayload
 
-_ANALYSIS_EXEC_CONTRACT_VERSION = "60"
+_ANALYSIS_EXEC_CONTRACT_VERSION = "61"
 _ANALYSIS_CONTROL_CONTRACT_VERSION = "44"
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
@@ -1133,11 +1133,14 @@ def _exec_schema() -> dict[str, Any]:
                 "type": "array",
                 "description": (
                     "For values, source vN identifiers in expressions bind automatically. "
+                    "Batch value keys are local expression variables, not external "
+                    "inputs; never declare those keys in this outer inputs array. "
                     "For shell programs list numeric evidence refs, e.g. "
                     "['v1','v2']; those exact names are the expression variables. "
                     "No second name/locator declaration is needed for scalars. "
                     "For general file analysis, an object binds a named value, "
                     "record or full result to a file. "
+                    "Every file-binding object requires name, selection and evidence_ref. "
                     "$VESTRY_INPUTS_JSON maps each name to its immutable JSON file path. "
                     "A results.json expression resolves these names directly; no "
                     "file-reading or duplicate calculation code is needed. For "
@@ -1325,6 +1328,8 @@ def make_analysis_tool_defs(
             "In values, vN identifiers resolve actual evidence directly; no repeated "
             "inputs list is needed. Names also resolve named files and other "
             "values[].key entries in this batch, including forward references. "
+            "Batch keys stay in expressions and must not be listed in outer inputs; "
+            "outer input objects bind external evidence files only. "
             "A unique published key from an earlier call in this run also resolves "
             "its original source; use vN when a key was reused. "
             "The host supplies value, currency and units; "

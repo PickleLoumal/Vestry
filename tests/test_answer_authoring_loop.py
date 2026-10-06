@@ -358,3 +358,70 @@ async def test_binding_service_error_keeps_nonblank_answer_for_final_verifier():
     final = next(e for e in events if isinstance(e, RuntimeCompleted))
     assert final.final_response_identity["response_id"] == "draft"
     assert binder.request(draft) is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", [None, "final_answer"])
+async def test_public_runtime_keeps_final_draft_private_while_binding_is_pending(phase):
+    from types import SimpleNamespace
+
+    from tests.test_loop_execution import _execution_context
+    from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+    from vestry.runtime.loop.execution import _RuntimeEventCollector
+
+    binder = _binder()
+    draft = "Expense: 100 HKD."
+    binding_started = asyncio.Event()
+    release_binding = asyncio.Event()
+
+    class WaitingClient(_FakeResponsesClient):
+        async def create(self, **kwargs):
+            if self.create_calls:
+                binding_started.set()
+                await release_binding.wait()
+            return await super().create(**kwargs)
+
+    client = WaitingClient(
+        streams=[
+            _stream(draft, "draft", phase),
+            _stream(_selection(binder, draft), "binding", phase),
+        ]
+    )
+    context = _execution_context()
+    collector = _RuntimeEventCollector(
+        context=context,
+        activity=SimpleNamespace(work=lambda *_args, **_kwargs: None),
+        attribution_run=AttributionRun.open(
+            run_id=context.request.run_id, session_id=context.request.session_id
+        ),
+        source_snapshot_tasks={},
+        mission_planning_gate=None,
+        tool_runtime_state=ToolRuntimeState(),
+    )
+    task = asyncio.create_task(
+        collector.collect(
+            ModelToolLoop(client=client).run(
+                model="test", input="Explain.", answer_evidence_bindings=binder
+            ),
+            recommended_skill_ids=(),
+        )
+    )
+    try:
+        await asyncio.wait_for(binding_started.wait(), timeout=2)
+        assert not task.done()
+        assert not any(
+            getattr(e, "phase", None) == "final_answer" for e in context.emitter.events
+        )
+        assert not any(e.event == "answer_document" for e in context.emitter.events)
+        release_binding.set()
+        result = await asyncio.wait_for(task, timeout=2)
+        assert binder.request(result.draft_markdown) is None
+        assert result.final_response_identity["item_id"] == "draft-item"
+        assert not any(
+            getattr(e, "phase", None) == "final_answer" for e in context.emitter.events
+        )
+    finally:
+        release_binding.set()
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)

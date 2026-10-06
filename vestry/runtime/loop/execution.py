@@ -1091,6 +1091,10 @@ class _RuntimeEventCollector:
         self._draft_chunks.append(event.text)
 
     def _assistant_start(self, event: RuntimeAssistantMessageStart) -> None:
+        # Final prose is a private synthesis draft until evidence binding and
+        # verification finish. The engine publishes its canonical document.
+        if event.phase == "final_answer":
+            return
         self._assistant_raw_chunks[event.item_id] = []
         self._assistant_output_indices[event.item_id] = event.output_index
         self._context.emitter.emit(
@@ -1102,6 +1106,8 @@ class _RuntimeEventCollector:
         )
 
     def _assistant_delta(self, event: RuntimeAssistantMessageDelta) -> None:
+        if event.phase == "final_answer":
+            return
         if event.item_id not in self._assistant_raw_chunks:
             self._assistant_start(
                 RuntimeAssistantMessageStart(
@@ -1124,6 +1130,8 @@ class _RuntimeEventCollector:
         )
 
     def _assistant_message(self, event: RuntimeAssistantMessage) -> None:
+        if event.phase == "final_answer":
+            return
         raw_chunks = self._assistant_raw_chunks.pop(event.item_id, [])
         output_index = self._assistant_output_indices.pop(
             event.item_id,
