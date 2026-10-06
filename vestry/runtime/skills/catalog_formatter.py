@@ -95,10 +95,8 @@ def format_skill_catalog_markdown(
 def _recommended_block(recommended_ids: list[str] | tuple[str, ...] | None) -> str:
     """Render the optional fast-classifier recommendation block.
 
-    A background discovery pass (Layer 3) pre-classifies which skills best
-    match this turn. These are pre-matched to the request, so loading them
-    falls under blocking rule 2 — not an optional hint. The model may skip a
-    recommendation only when the request clearly does not involve its purpose.
+    Background discovery suggests domain protocols; it does not promote them
+    to required methods or override the user's task and data scope.
     """
     if not recommended_ids:
         return ""
@@ -114,11 +112,9 @@ def _recommended_block(recommended_ids: list[str] | tuple[str, ...] | None) -> s
         "\n### Recommended for this turn\n"
         "A fast pre-classifier matched these skills to the current request: "
         f"{ids_csv}.\n"
-        "These count as matched skills under blocking rule 1: loading the "
-        "relevant one(s) via `Skill` is a BLOCKING REQUIREMENT before you "
-        "produce user-visible conclusions. Skip a recommended skill only when "
-        "the request clearly "
-        "does not involve its purpose.\n"
+        "These are discovery suggestions, not requirements. Choose a protocol "
+        "when its method helps the requested outcome and respects the user's "
+        "data scope; do not load overlapping methods just to satisfy the list.\n"
     )
 
 
@@ -191,11 +187,11 @@ be loaded with the **`Skill`** tool before you apply them to user-visible conclu
 
 ### Blocking rules
 
-1. When the user's request matches **any** listed skill's purpose, invoking that
-`Skill` is a **BLOCKING REQUIREMENT** before you produce user-visible
-conclusions. Call **`Skill`** for that id, then follow that protocol for tool
-choice. Never claim a skill's method or framework without having called `Skill`
-for its id this turn.
+1. Load a skill explicitly requested by the user. Otherwise choose a skill
+when its specific method helps the requested outcome; shared keywords and
+classifier suggestions do not require loading a protocol. Before applying a
+chosen skill's method, load it with **`Skill`** and follow its applicable scope.
+Never claim a method or framework without having loaded its protocol this turn.
 2. **Never** claim you applied a skill protocol if you did not successfully call
 `Skill` for that id in this turn.
 3. After each `Skill` returns, follow the loaded protocol.

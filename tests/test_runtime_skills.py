@@ -114,7 +114,9 @@ def test_skill_runtime_section_injects_recommended_ids() -> None:
     assert "inv-stock-eval" in section
     assert "fs-dcf-model" in section
     recommended_block = section.split("Recommended for this turn", 1)[1]
-    assert "BLOCKING REQUIREMENT" in recommended_block
+    assert "discovery suggestions, not requirements" in recommended_block
+    assert "BLOCKING REQUIREMENT" not in recommended_block
+    assert "Load a skill explicitly requested by the user" in section
     assert "fact-citation" not in recommended_block
 
 
