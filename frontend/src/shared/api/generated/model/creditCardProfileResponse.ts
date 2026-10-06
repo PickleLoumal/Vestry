@@ -32,6 +32,12 @@ export interface CreditCardProfileResponse {
   next_statement_new_charges?: number | null
   /** Inclusive start date for the open statement cycle */
   next_statement_cycle_start?: string | null
+  next_statement_previous_balance?: number | null
+  next_statement_payments_credits?: number | null
+  next_statement_balance?: number | null
+  next_statement_paid_amount?: number | null
+  next_statement_excluded_carry_amount?: number | null
+  next_statement_balance_correction_amount?: number | null
   /** Statement closing date for the open cycle */
   next_statement_cycle_end?: string | null
 }

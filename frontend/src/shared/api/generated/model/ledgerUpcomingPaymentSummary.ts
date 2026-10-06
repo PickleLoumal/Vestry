@@ -5,10 +5,12 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { LedgerUpcomingPaymentSummaryPaymentEffect } from './ledgerUpcomingPaymentSummaryPaymentEffect'
 
 export interface LedgerUpcomingPaymentSummary {
   source_type: string
   currency: string
+  payment_effect: LedgerUpcomingPaymentSummaryPaymentEffect
   amount: number
   count: number
 }

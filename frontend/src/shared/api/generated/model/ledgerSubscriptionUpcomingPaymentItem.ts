@@ -7,6 +7,7 @@
  */
 import type { LedgerSubscriptionObligationDetail } from './ledgerSubscriptionObligationDetail'
 import type { LedgerSubscriptionUpcomingPaymentItemCardNetwork } from './ledgerSubscriptionUpcomingPaymentItemCardNetwork'
+import type { LedgerSubscriptionUpcomingPaymentItemPaymentEffect } from './ledgerSubscriptionUpcomingPaymentItemPaymentEffect'
 import type { LedgerSubscriptionUpcomingPaymentItemStatus } from './ledgerSubscriptionUpcomingPaymentItemStatus'
 
 export interface LedgerSubscriptionUpcomingPaymentItem {
@@ -14,6 +15,10 @@ export interface LedgerSubscriptionUpcomingPaymentItem {
   account_name: string
   card_network: LedgerSubscriptionUpcomingPaymentItemCardNetwork
   card_last4?: string | null
+  account_type?: string | null
+  payment_effect: LedgerSubscriptionUpcomingPaymentItemPaymentEffect
+  projected_statement_date?: string | null
+  projected_payment_due_date?: string | null
   source_id: string
   occurrence_key: string
   name: string

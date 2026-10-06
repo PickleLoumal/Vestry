@@ -6,6 +6,8 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { LedgerAccountReadItemCardNetwork } from './ledgerAccountReadItemCardNetwork'
+import type { LedgerAccountReadItemDebtClass } from './ledgerAccountReadItemDebtClass'
+import type { LedgerAccountReadItemLiquidityClass } from './ledgerAccountReadItemLiquidityClass'
 import type { LedgerAccountRepaymentSummary } from './ledgerAccountRepaymentSummary'
 
 export interface LedgerAccountReadItem {
@@ -14,8 +16,12 @@ export interface LedgerAccountReadItem {
   type: string
   currency_code: string
   current_balance: number
+  /** Unposted installment commitments in the account currency. For credit cards, current_balance is posted ledger balance minus this amount; net-worth asset breakdowns use posted balances and carry installments separately as liabilities. */
+  installment_outstanding_amount?: number | null
   opening_balance_as_of?: string | null
   account_role?: string | null
+  liquidity_class?: LedgerAccountReadItemLiquidityClass
+  debt_class?: LedgerAccountReadItemDebtClass
   include_net_worth: boolean
   is_system?: boolean
   system_purpose?: 'goal_funding' | null

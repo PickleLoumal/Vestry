@@ -81,6 +81,12 @@ export const uploadCsvImportsCsvPost = async (
 ): Promise<CsvImportSessionResponse> => {
   const formData = new FormData()
   formData.append(`file`, bodyUploadCsvImportsCsvPost.file)
+  if (bodyUploadCsvImportsCsvPost.initialization_only !== undefined) {
+    formData.append(
+      `initialization_only`,
+      bodyUploadCsvImportsCsvPost.initialization_only.toString()
+    )
+  }
   if (bodyUploadCsvImportsCsvPost.ai_enabled !== undefined) {
     formData.append(`ai_enabled`, bodyUploadCsvImportsCsvPost.ai_enabled.toString())
   }

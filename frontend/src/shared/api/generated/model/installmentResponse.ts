@@ -6,7 +6,6 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { InstallmentResponseFrequency } from './installmentResponseFrequency'
-import type { InstallmentResponseOriginMetadata } from './installmentResponseOriginMetadata'
 import type { InstallmentResponseProgressBasis } from './installmentResponseProgressBasis'
 import type { InstallmentResponseStatus } from './installmentResponseStatus'
 import type { InstallmentScheduleItem } from './installmentScheduleItem'
@@ -30,14 +29,15 @@ export interface InstallmentResponse {
   final_payment_amount: number | null
   paid_amount: number
   remaining_amount: number
+  installments_remaining?: number | null
+  remaining_principal?: number | null
+  remaining_fee?: number | null
   start_date: string
   next_due_date?: string | null
   account_id: string
   category_id?: string | null
   tags?: string[]
   source_transaction_id?: string | null
-  origin: string
-  origin_metadata?: InstallmentResponseOriginMetadata
   progress_basis: InstallmentResponseProgressBasis
   contract_version: number
   edit_revision?: number

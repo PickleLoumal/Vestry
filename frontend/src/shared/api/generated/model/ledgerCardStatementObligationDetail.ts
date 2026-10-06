@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { LedgerCardStatementObligationDetailAmountKind } from './ledgerCardStatementObligationDetailAmountKind'
 
 export interface LedgerCardStatementObligationDetail {
   statement_id: string
@@ -19,5 +20,5 @@ export interface LedgerCardStatementObligationDetail {
   cycle_state?: string | null
   obligation_state?: string | null
   reminder_reason?: string | null
-  amount_kind: 'settlement_remaining_due'
+  amount_kind: LedgerCardStatementObligationDetailAmountKind
 }

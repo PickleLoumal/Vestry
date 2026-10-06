@@ -92,6 +92,13 @@
       "source_override": null,
       "summary": "Credit-card payment options"
     },
+    "ledger_installments_read": {
+      "extractors": [
+        "extract_installments_read_evidence"
+      ],
+      "source_override": null,
+      "summary": "Ledger installment plans"
+    },
     "ledger_merchant_spending_summary": {
       "extractors": [
         "extract_merchant_spending_summary_evidence"
@@ -243,6 +250,7 @@
     "ledger_card_statement_read",
     "ledger_categories_read",
     "ledger_credit_card_payment_options_read",
+    "ledger_installments_read",
     "ledger_merchant_spending_summary",
     "ledger_subscriptions_read",
     "ledger_transactions_query",
@@ -293,6 +301,7 @@
     "ledger_card_statement_read",
     "ledger_categories_read",
     "ledger_credit_card_payment_options_read",
+    "ledger_installments_read",
     "ledger_merchant_spending_summary",
     "ledger_subscriptions_read",
     "ledger_transactions_query",
@@ -400,14 +409,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "56",
+        "contract_version": "60",
         "exposure": "direct",
         "namespace": "analysis",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:55f5d15bd18ce8f000ff0cbcd11ae0f0235c6b20a72534f7bc1c5e5b68816fa8",
-        "tool_ref": "analysis_exec@56"
+        "schema_digest": "sha256:3745c17e0713583e5bac582ad27b71c2c7b96576d3ae73afefd979f52818539a",
+        "tool_ref": "analysis_exec@60"
       },
       "display": {
         "activity_surface": "work",
@@ -441,7 +450,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Publish source calculations with results, or run installed languages and CLIs with cmd in the Chat session's persistent analysis workspace. The host reads bound source values and computes exact Decimal results. Stdout/stderr are diagnostics, not published values. Complete example (replace example refs with actual tool refs): {\"results\":{\"values\":[{\"key\":\"change_percent\",\"unit\":\"percent\",\"expression\":\"(v1-v2)/v2*100\"}]}}. The example is a tool call. A program instead writes only its results object to $VESTRY_RESULTS_PATH: {\"values\":[{\"key\":\"change_percent\", \"unit\":\"percent\",\"expression\":\"(v1-v2)/v2*100\"}]}, without an outer results key. In results, vN identifiers resolve actual evidence directly; no repeated inputs list is needed. Names also resolve named files and other values[].key entries in this batch, including forward references. A unique published key from an earlier call in this run also resolves its original source; use vN when a key was reused. The host computes the exact value and checks source units; explicit output units are constraints. Unspecified raw-text units/cadence are unknown, not dimensionless measurements. Interpret raw source amounts in source-derived rows in the SAME batch, then bind their names: {\"key\":\"cash_amount\",\"currency\":\"CNY\",\"per_unit\":null,\"expression\":\"v1\"} and {\"key\":\"monthly_expense\",\"currency\":\"CNY\",\"per_unit\":\"month\",\"expression\":\"v2\"}; coverage uses cash_amount/monthly_expense, unit=month. Structured producer quantities retain their complete identities. do not repeat source numbers or write a second calculation in Python. Arithmetic supports +, -, *, /, parentheses, round(expression, places), abs(expression), min(a,b,...) and max(a,b,...). Extremum operands must share units and cadence. Currency alone preserves source cadence. Declare per_unit when a numeric factor represents time (month/year for a rate, null for a total), or bind a duration ref. For example, 6 * monthly_expense - liquid_assets with currency=HKD is a six-month reserve gap; assets / (quarter_expense / 3) with unit=month is coverage in months; balance + 1 * monthly_net advances a balance by one month. A total divided by a period count with per_unit=month is a monthly average or allocation. Bind a returned duration ref when available. An annual rate divided by 12 converts to per_unit=month; a monthly rate multiplied by 12 converts to per_unit=year. Rates added together must share a cadence. per_unit also applies to non-money rates: percent/year and day/month. Bind a named day/month convention before converting months to days; principal * annual_percent / 100 is money/year, then multiply by a year duration for money. An explicitly kind=simulation formula may include inline monetary assumptions; additive constants inherit the source amount's currency and cadence. For a separately citable assumption, publish kind=simulation with value and currency or unit; monthly assumptions also set per_unit=month. Their dependent results retain the scenario identity. Currency is an ISO 4217 code; non-money uses unit (percent, scalar, month, count). Percent values store 15, not 0.15: divide a percent input by 100 before applying it to money, or multiply a ratio by 100 and declare unit=percent. General file analysis reads json.load(open(paths['name']))['data'], where paths=json.loads(os.environ['VESTRY_INPUTS_JSON']). This map is per command; To derive from a field in a record/result file, bind it once in that value: expression:'x0/2', inputs:[{name:'rows',locator:'items.0.amount'}]. immutable files persist in $VESTRY_DATA_DIR. The manifest lists attachments and other data. The working directory is already $VESTRY_WORKSPACE_DIR. Generated files are declared in the same JSON's artifacts array with artifact_id, relative_path and mime_type. Observations describe program outputs without asserting financial derivation proof. Preserve full precision and consistent aggregation inputs; display rounding is automatic. Chain dependent shell steps with && so failures retain their exit status.",
+        "description": "Publish source calculations with values, or run installed languages and CLIs with cmd in the Chat session's persistent analysis workspace. The host reads bound source values and computes exact Decimal results. Stdout/stderr are diagnostics, not published values. Complete example (replace example refs with actual tool refs): {\"values\":[{\"key\":\"change_percent\",\"unit\":\"percent\",\"expression\":\"(v1-v2)/v2*100\"}]}. A program can write the same values/artifacts object to $VESTRY_RESULTS_PATH. In values, vN identifiers resolve actual evidence directly; no repeated inputs list is needed. Names also resolve named files and other values[].key entries in this batch, including forward references. A unique published key from an earlier call in this run also resolves its original source; use vN when a key was reused. The host supplies value, currency and units; do not repeat source numbers or write a second calculation in Python. Arithmetic supports +, -, *, /, parentheses and round(expression, places), abs(expression), min(a,b,...) and max(a,b,...). Extremum operands must share units and cadence. Declare one output unit when needed: HKD is an amount, HKD/month is a monthly rate, percent stores 15 for 15%, and month is a duration. Omit unit to inherit the source calculation's units. Time conversions belong in the expression: total / 3 with unit=HKD/month gives a three-month average; monthly_cost * 6 with unit=HKD gives six months of spending. To compare one calendar month's amount with a monthly rate, use amount / 1 with unit=HKD/month. Use /12 or *12 for annual/monthly conversions, and a bound FX rate for currency conversion. Assets / monthly_cost with unit=month gives coverage. Use kind=simulation for hypothetical monetary assumptions or an assumed days-per-month conversion. A literal expression creates a separately citable assumption, e.g. {key:'income', expression:'0', unit:'HKD/month'}. Dependent calculations retain their scenario identity. Divide percent inputs by 100 before applying them to money; multiply a ratio by 100 and use unit=percent to publish a percentage. General file analysis reads json.load(open(paths['name']))['data'], where paths=json.loads(os.environ['VESTRY_INPUTS_JSON']). These are raw JSON values, not model-facing evidence cells: status is a string and numeric fields are scalars. This map is per command; To derive from a field in a record/result file, bind it once in that value: expression:'x0/2', inputs:[{name:'rows',locator:'items.0.amount'}]. Immutable files and Chat attachments are listed in $VESTRY_DATA_DIR/_manifest.json. The working directory is already $VESTRY_WORKSPACE_DIR. Write generated files in $VESTRY_OUTPUTS_DIR and declare them in the same JSON's artifacts array with artifact_id, relative_path and mime_type. Observations describe program outputs without asserting financial derivation proof. Preserve full precision and consistent aggregation inputs; display rounding is automatic. Chain dependent shell steps with && so failures retain their exit status.",
         "name": "analysis_exec",
         "parameters": {
           "$defs": {
@@ -524,20 +533,6 @@
                   "default": null,
                   "title": "Aggregation"
                 },
-                "currency": {
-                  "anyOf": [
-                    {
-                      "maxLength": 3,
-                      "minLength": 3,
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "default": null,
-                  "title": "Currency"
-                },
                 "entity_id": {
                   "anyOf": [
                     {
@@ -607,13 +602,10 @@
                   "type": "string"
                 },
                 "kind": {
-                  "default": "derived",
+                  "description": "Set only for a hypothetical scenario. Omit for source calculations; the host derives their kind. A literal expression is an assumption.",
                   "enum": [
-                    "derived",
-                    "simulation",
-                    "observation"
+                    "simulation"
                   ],
-                  "title": "Kind",
                   "type": "string"
                 },
                 "label": {
@@ -630,20 +622,6 @@
                   "default": null,
                   "title": "Label"
                 },
-                "per_unit": {
-                  "anyOf": [
-                    {
-                      "maxLength": 128,
-                      "minLength": 1,
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "default": null,
-                  "title": "Per Unit"
-                },
                 "period_id": {
                   "anyOf": [
                     {
@@ -657,17 +635,6 @@
                   ],
                   "default": null,
                   "title": "Period Id"
-                },
-                "precision": {
-                  "default": 28,
-                  "minimum": 1,
-                  "title": "Precision",
-                  "type": "integer"
-                },
-                "rounding_mode": {
-                  "default": "ROUND_HALF_EVEN",
-                  "title": "Rounding Mode",
-                  "type": "string"
                 },
                 "scenario_id": {
                   "anyOf": [
@@ -709,16 +676,13 @@
                     }
                   ],
                   "default": null,
-                  "description": "For a percent result use percent (15 means 15%); differences between percent values are published in percentage points (pp). for other non-money quantities use scalar, month, day or count. Explicit units are constraints. Raw text with unspecified units/cadence needs source-bound interpreted rows in the same batch; do not relabel structured producer quantities.",
+                  "description": "Output unit: HKD for an amount, HKD/month for a monthly rate, percent (15 means 15%), month, day, count or scalar. Omit to inherit units from the expression. A unit does not convert source currency or cadence; include the conversion in the expression.",
                   "title": "Unit"
-                },
-                "value": {
-                  "title": "Value",
-                  "type": "string"
                 }
               },
               "required": [
-                "key"
+                "key",
+                "expression"
               ],
               "title": "AnalysisValue",
               "type": "object"
@@ -733,20 +697,33 @@
             },
             {
               "required": [
-                "results"
+                "values"
+              ]
+            },
+            {
+              "required": [
+                "artifacts"
               ]
             }
           ],
           "properties": {
+            "artifacts": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/AnalysisArtifactRegistration"
+              },
+              "title": "Artifacts",
+              "type": "array"
+            },
             "cmd": {
-              "description": "For file analysis or other programs pass a shell command in the persistent workspace. For source calculations use results. Use relative paths or $TMPDIR for scratch files; /tmp is not writable on macOS. Programs write the recipe object {values: [...], artifacts: [...]} directly to $VESTRY_RESULTS_PATH, without an outer results key. Stdout is diagnostic, not a published calculation result.",
+              "description": "For file analysis or other programs pass a shell command in the persistent workspace. For source calculations use values. Use relative paths or $TMPDIR for scratch files; /tmp is not writable on macOS. Programs write the recipe object {values: [...], artifacts: [...]} directly to $VESTRY_RESULTS_PATH, without an outer results key. Stdout is diagnostic, not a published calculation result.",
               "maxLength": 1048576,
               "minLength": 1,
               "type": "string"
             },
             "inputs": {
               "default": [],
-              "description": "For results, source vN identifiers in expressions bind automatically. For shell programs list numeric evidence refs, e.g. ['v1','v2']; those exact names are the expression variables. No second name/locator declaration is needed for scalars. For general file analysis, an object binds a named value, record or full result to a file. $VESTRY_INPUTS_JSON maps each name to its immutable JSON file path. A results.json expression resolves these names directly; no file-reading or duplicate calculation code is needed. For general file analysis, read the file's 'data' member: value selects the canonical scalar, record selects its row, result selects the full tool result. Use result for transaction lists. Do not match display labels.",
+              "description": "For values, source vN identifiers in expressions bind automatically. For shell programs list numeric evidence refs, e.g. ['v1','v2']; those exact names are the expression variables. No second name/locator declaration is needed for scalars. For general file analysis, an object binds a named value, record or full result to a file. $VESTRY_INPUTS_JSON maps each name to its immutable JSON file path. A results.json expression resolves these names directly; no file-reading or duplicate calculation code is needed. For general file analysis, read the file's 'data' member, containing raw JSON scalars/records, not the displayed evidence cells: value selects the canonical scalar, record selects its row, result selects the full tool result. Use result for transaction lists. Do not match display labels.",
               "items": {
                 "anyOf": [
                   {
@@ -795,30 +772,6 @@
               "minimum": 1,
               "type": "integer"
             },
-            "results": {
-              "additionalProperties": false,
-              "description": "Publish source-bound calculations directly, without shell code. If cmd is also supplied, publish this recipe after it succeeds.",
-              "properties": {
-                "artifacts": {
-                  "default": [],
-                  "items": {
-                    "$ref": "#/$defs/AnalysisArtifactRegistration"
-                  },
-                  "title": "Artifacts",
-                  "type": "array"
-                },
-                "values": {
-                  "default": [],
-                  "items": {
-                    "$ref": "#/$defs/AnalysisValue"
-                  },
-                  "title": "Values",
-                  "type": "array"
-                }
-              },
-              "title": "AnalysisStructuredOutput",
-              "type": "object"
-            },
             "shell": {
               "description": "Shell path or name; omit to use the configured default.",
               "type": "string"
@@ -827,6 +780,15 @@
               "default": false,
               "description": "Allocate a PTY for interactive stdin; otherwise stdin is closed.",
               "type": "boolean"
+            },
+            "values": {
+              "default": [],
+              "description": "Publish source-bound calculations directly, without shell code. If cmd is also supplied, publish this recipe after it succeeds.",
+              "items": {
+                "$ref": "#/$defs/AnalysisValue"
+              },
+              "title": "Values",
+              "type": "array"
             },
             "workdir": {
               "default": ".",
@@ -1261,14 +1223,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "6",
+        "contract_version": "7",
         "exposure": "direct",
         "namespace": "budget",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:5e7cb2b81aba8c1c62d07a4c7e39cc85f8e374142d83ca0320b24d29395ccd1d",
-        "tool_ref": "budget_get_plan@6"
+        "tool_ref": "budget_get_plan@7"
       },
       "display": {
         "activity_surface": "work",
@@ -1302,7 +1264,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read the canonical authored monthly budget definition at a stated as-of date. Returns source identity plus complete category and budget-tag allocations, but no spend, utilization, pace, forecast, or historical statistics. Use this before approval-gated replacement proposals; use budget_analyze_execution for current-month performance and budget_history_read plus analysis_exec for historical fit. All planned amounts are spending rates per calendar month, with the selected plan month retained as their scope. Repeating this allocation in future months is a scenario, not a saved plan.",
+        "description": "Read the canonical authored monthly budget definition at a stated as-of date. Returns source identity plus complete category and budget-tag allocations, but no spend, utilization, pace, forecast, or historical statistics. Use this before approval-gated replacement proposals; use budget_analyze_execution for current-month performance and budget_history_read plus analysis_exec for historical fit. Allocations are amounts for the selected calendar month. Repeating this allocation in future months is a scenario, not a saved plan.",
         "name": "budget_get_plan",
         "parameters": {
           "additionalProperties": false,
@@ -1697,14 +1659,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
-        "tool_ref": "ledger_accounts_read@1"
+        "tool_ref": "ledger_accounts_read@2"
       },
       "display": {
         "activity_surface": "work",
@@ -1738,7 +1700,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read-only: list the user's ledger accounts and credit-card repayment summaries. A profile_forecast is an open-cycle forecast, never an amount currently due or overdue; only an actionable pending_statement may support repayment advice. Use this for 'what accounts do I have' and 'when is my next card repayment'. Do not use quant_account_snapshot unless the user asks about one specific mentioned account.",
+        "description": "Read-only account inventory and balance reconciliation. A card's signed_balance_including_unposted_installments is its signed posted balance minus unposted_installment_commitments; those commitments are already included in this balance, but not in pending_statement. Positive card balances are ledger credit positions, negative balances are debt; neither is a credit limit. liquidity_class is the stored asset classification; unclassified does not establish accessible cash. A goal binding does not by itself restrict the whole account balance. Net-worth asset breakdowns use posted balances and carry installments separately as liabilities; these are different balance bases. For obligations due within a date window, use ledger_upcoming_payments_read with horizon_days and source_types: total installment commitments are not that window's payments. ledger_card_statement_read owns finalized bills, payments and unbilled forecasts.",
         "name": "ledger_accounts_read",
         "parameters": {
           "additionalProperties": false,
@@ -1752,14 +1714,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "3",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:1e10839c019409649a584a5965ee079287432029dffc840ff1059f6914df063c",
-        "tool_ref": "ledger_card_statement_read@1"
+        "tool_ref": "ledger_card_statement_read@3"
       },
       "display": {
         "activity_surface": "work",
@@ -1793,7 +1755,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read-only: preview next credit-card statement amounts. The main result is the open-cycle forecast (next_statement_amount/new charges/cycle dates); actionable finalized statements may be included separately. Statements that are settled or explicitly reminder-suppressed by manual close are omitted from that actionable field. Use this for 'how much is my next card bill'.",
+        "description": "Read recorded credit-card bills and the open cycle as of today. Omit account_id for all cards. pending_statement contains the billed amount, paid amount and remaining due. is_confirmed=false means a derived ledger record, not bank confirmation. Settled and manually reminder-suppressed statements are omitted from this actionable field. forecast contains the open cycle's current balance and recorded movements. It does not include charges that have not posted yet. Its remaining balance includes carry; it is not new debt or an additional confirmed cash repayment. Do not add it to older bills. The saved result retains carry, corrections and settlement components for reconciliation when a separate forecast scenario is requested.",
         "name": "ledger_card_statement_read",
         "parameters": {
           "additionalProperties": false,
@@ -1872,14 +1834,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "3",
+        "contract_version": "5",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:1657a29916ad43148f999f00f6601cbb2356d83e48893f41c209349c3ba1d1c2",
-        "tool_ref": "ledger_credit_card_payment_options_read@3"
+        "schema_digest": "sha256:d1ee81d775027661730028fe9e0ed69b3a2dfe520ab8445e9643e93cbaf65a87",
+        "tool_ref": "ledger_credit_card_payment_options_read@5"
       },
       "display": {
         "activity_surface": "work",
@@ -1913,13 +1875,13 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read-only intake for paying a credit-card statement through chat. Returns exact payable statement IDs and eligible asset funding account IDs. Finalized unpaid statements and the accruing open cycle are both payable; an open-cycle entry (cycle_state='open', obligation_state='forecast') supports mid-cycle prepayment of any amount. Reminder suppression remains visible but does not erase a finalized unpaid obligation. Call this before propose_credit_card_payment; do not guess IDs, currencies, remaining balances, or funding accounts.",
+        "description": "Select a recorded statement and asset funding account for propose_credit_card_payment. Omit account_id for all cards. These are payment choices, not additive cash obligations: both old closed bills and the open cycle may contain carried balances. remaining_due deducts applied payments but does not remove carry overlap between statements. For payment-window totals, use ledger_upcoming_payments_read, which removes that overlap. is_confirmed distinguishes issuer confirmation from derived ledger bills. Reminder suppression does not erase debt.",
         "name": "ledger_credit_card_payment_options_read",
         "parameters": {
           "additionalProperties": false,
           "properties": {
             "account_id": {
-              "description": "Required credit-card account id.",
+              "description": "Optional card account id; omit for all cards.",
               "type": "string"
             },
             "as_of": {
@@ -1928,9 +1890,68 @@
             }
           },
           "required": [
-            "as_of",
-            "account_id"
+            "as_of"
           ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
+      }
+    },
+    {
+      "aliases": [],
+      "catalog": {
+        "contract_version": "4",
+        "exposure": "searchable",
+        "namespace": "ledger",
+        "permission_class": "read",
+        "provider_compatibility": [],
+        "readiness": "ready",
+        "schema_digest": "sha256:2788a49f852bcef4070e55a7899e5237195742fbfab4d34c1eeb6944e15bdac9",
+        "tool_ref": "ledger_installments_read@4"
+      },
+      "display": {
+        "activity_surface": "work",
+        "capability_kind": "read",
+        "collapse_kind": "read",
+        "group": "ledger",
+        "interaction_kind": "none",
+        "result_kind": "text",
+        "result_surface": "work",
+        "user_facing_name": "Ledger Installments Read"
+      },
+      "evidence": {
+        "default_summary": "Ledger installment plans",
+        "extractors": [
+          "extract_installments_read_evidence"
+        ],
+        "source_override": null
+      },
+      "is_native": false,
+      "name": "ledger_installments_read",
+      "permission": {
+        "decision": "allow",
+        "reason": null,
+        "rule_id": null
+      },
+      "results": {
+        "fetch_tool_name": "tool_result_fetch",
+        "model_view": "evidence_only",
+        "never_persist": true,
+        "persist_above_chars": null,
+        "reference_kind": "json_ref"
+      },
+      "spec": {
+        "description": "Read all installment contracts and their persisted schedule progress; active_only defaults to false. Includes completed, cancelled and needs-repair plans, remaining principal, fees, amount and period count. progress_basis identifies posted entries or reported history. schedule_status describes this schedule, not cash settlement. A completed card installment schedule does not prove that its card bills have been paid. next_scheduled_date is the account charge date, not the card repayment date. Concurrent remaining installment counts are not elapsed months. Fee/principal ratios cover each plan's own tenor, not comparable annual borrowing costs. Early-settlement terms are not in this read. For card-funded plans: remaining_schedule_amount is unposted debt. It is already included in the total account balance. It is excluded from finalized statement remaining due. Adding it to that statement forms debt across different due dates, not duplicate debt and not cash due now. Adding it again to the total account balance doubles it. Inventory totals need no upcoming-payment window. The saved result contains each full schedule and recorded progress amounts/periods for historical reconciliation and custom calculations.",
+        "name": "ledger_installments_read",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "active_only": {
+              "default": false,
+              "type": "boolean"
+            }
+          },
           "type": "object"
         },
         "strict": false,
@@ -2086,7 +2107,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read-only: list recurring subscriptions and conservative duplicate groups. Use this for 'what subscriptions do I have' and 'which subscriptions are duplicated' instead of subscription_search unless the user is preparing a subscription edit. Each current recurring charge is returned beside its cadence and evidence ref. The ledger amount is not an external annual-plan quote: an exact annual offer requires its own evidence-producing source before analysis_exec may use it.",
+        "description": "Read subscription records, recurring charges with their cadence and evidence refs, and possible duplicate groups. active and auto_post control the Vestry schedule only; pausing it does not cancel a merchant contract or stop the merchant charging. Planned charges are not proof of cancellation terms or future annual offers. For renewal dates use ledger_upcoming_payments_read.",
         "name": "ledger_subscriptions_read",
         "parameters": {
           "additionalProperties": false,
@@ -2298,14 +2319,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "3",
+        "contract_version": "7",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:6f1601eb88ede120dfaaf032c20bce411f91cada89d07258d988b3dd125b3bed",
-        "tool_ref": "ledger_upcoming_payments_read@3"
+        "schema_digest": "sha256:0527ed7aec7d5c9003bab873f379a6aa5c854eb1fbd442d636534e2904c56752",
+        "tool_ref": "ledger_upcoming_payments_read@7"
       },
       "display": {
         "activity_surface": "work",
@@ -2339,7 +2360,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read-only query over canonical upcoming obligations projected from installments, subscriptions, and actionable finalized credit-card statements. It filters and sorts source-owned records, preserves each source and occurrence identity, and returns attributable totals by source type and currency. Open-cycle forecasts, settled statements, and statements explicitly reminder-suppressed by manual close are excluded. Never infer an overdue recommendation for an excluded statement. Defaults to overdue plus the next 7 days. Use this for 'what payments are due in the next 7 days'.",
+        "description": "Read-only query over canonical upcoming obligations projected from installments, subscriptions, and actionable finalized credit-card statements. Each source has dated occurrences; unchanged plan details appear once. Installment detail includes category and budget/income exclusion flags. It preserves each source and occurrence identity, and returns attributable totals by source type and currency for the returned known obligations. When availability is partial, totals exclude the listed missing sources; they are not the complete liability. A zero count with missing sources means no known rows, not confirmation that nothing is due. The date for installments and subscriptions is their scheduled account charge; when account_type is credit_card, it is a debt addition on the charge date. projected_statement_date and projected_payment_due_date use the card's billing calendar, assuming that charge posts on schedule. cash_payments and scheduled_debt_charges are separate event types, not one cash-flow total. Open-cycle forecasts, settled statements, and statements explicitly reminder-suppressed by manual close are excluded. Never infer an overdue recommendation for an excluded statement. Query horizon_days for the requested payment window (up to a year), including cash coverage and repayment planning. Defaults to overdue plus the next 7 days. Filter source_types to the obligations requested; subscriptions are separate from credit-card and installment debt.",
         "name": "ledger_upcoming_payments_read",
         "parameters": {
           "additionalProperties": false,
@@ -2359,7 +2380,7 @@
               "type": "boolean"
             },
             "source_types": {
-              "description": "Optional source filter. Omit to query all canonical obligation sources.",
+              "description": "Select the obligation sources requested. Card and installment debt uses ['card_statement','installment']; include subscription for subscription or all-obligation questions.",
               "items": {
                 "enum": [
                   "subscription",
@@ -2372,7 +2393,8 @@
             }
           },
           "required": [
-            "as_of"
+            "as_of",
+            "source_types"
           ],
           "type": "object"
         },
@@ -5286,14 +5308,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "4",
+        "contract_version": "5",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:fa3d177ef10c3f0fda88875b3fa4c7bb752cac4d5f7115d39589b15d115eb636",
-        "tool_ref": "propose_installment@4"
+        "schema_digest": "sha256:a4b12e36cdb33776d6523e46df4515e809566d7045fb96538805c80c1a09b9e2",
+        "tool_ref": "propose_installment@5"
       },
       "display": {
         "activity_surface": "work",
@@ -5325,7 +5347,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare an installment plan proposal (installment / 分期 / 分期付款; users may typo this as installation in finance chat) that requires explicit user approval before execution. Support both manual plan creation and statement-level conversion. Always preserve the meaning of the user's amount with `amount_basis`: `repayment_total` means the amount already includes all fees; `repayment_per_period` means one ordinary payment already includes its fee; `principal_total` means total principal before fees; `principal_per_period` means principal in one ordinary period. `amount` is interpreted only according to that basis. Supply either `fee_basis=total` with the one total fee, or `fee_basis=per_period` with the one ordinary-period fee. Use `fee_basis=none` only when the contract has no fee. `fee_amount` is interpreted only by `fee_basis`. `regular_payment_amount` is optional and must only confirm an amount explicitly given by the user; Vestry derives it otherwise. Manual setup needs `name`, `amount_basis`, `amount`, `currency`, `frequency`, `installments_total`, `start_date`, `account_id`, `category_id`, and `tags`. `start_date` is the first contractual due date, not a purchase or signing date. Do not default currency/frequency/category/tags; ask first. `next_due_date` is derived from the first due anchor, frequency, and paid count; do not ask the user for it. Statement conversion is the same create action with `conversion_context`; `start_date` remains the first contractual due date and `first_payment_date` optionally records payment 1 atomically. Use bank-style preset tenors only: 3 / 6 / 12 / 24. When details are missing, use ask_user_question for every missing installment intake field, including name, computed amount/date options, and finite account/category/tag choices. For name, offer sensible title suggestions and rely on the UI custom input for free-form names. Never ask installment intake fields in a plain-text reply.",
+        "description": "Prepare an installment plan proposal (installment / 分期 / 分期付款; users may typo this as installation in finance chat) that requires explicit user approval before execution. Support both manual plan creation and statement-level conversion. Always preserve the meaning of the user's amount with `amount_basis`: `repayment_total` means the amount already includes all fees; `repayment_per_period` means one ordinary payment already includes its fee; `principal_total` means total principal before fees; `principal_per_period` means principal in one ordinary period. `amount` is interpreted only according to that basis. Supply either `fee_basis=total` with the one total fee, or `fee_basis=per_period` with the one ordinary-period fee. Use `fee_basis=none` only when the contract has no fee. `fee_amount` is interpreted only by `fee_basis`. `regular_payment_amount` is optional and must only confirm an amount explicitly given by the user; Vestry derives it otherwise. Manual setup needs `name`, `amount_basis`, `amount`, `currency`, `frequency`, `installments_total`, `start_date`, `account_id`, `category_id`, and `tags`. `start_date` is the first contractual due date, not a purchase or signing date. Do not default currency/frequency/category/tags; ask first. `next_due_date` is derived from the first due anchor, frequency, and paid count; do not ask the user for it. Existing card debt uses the same create action: set `exclude_from_budget` and `exclude_from_ei` to true to avoid counting the purchase twice. `start_date` remains the first contractual due date and `first_payment_date` optionally records payment 1 atomically. Use bank-style preset tenors only: 3 / 6 / 12 / 24. When details are missing, use ask_user_question for every missing installment intake field, including name, computed amount/date options, and finite account/category/tag choices. For name, offer sensible title suggestions and rely on the UI custom input for free-form names. Never ask installment intake fields in a plain-text reply.",
         "name": "propose_installment",
         "parameters": {
           "additionalProperties": false,
@@ -5356,34 +5378,17 @@
               "description": "Canonical parent or child expense category id.",
               "type": "string"
             },
-            "conversion_context": {
-              "properties": {
-                "statement_amount": {
-                  "type": "number"
-                },
-                "statement_note": {
-                  "type": "string"
-                },
-                "statement_period_end": {
-                  "type": "string"
-                },
-                "statement_period_start": {
-                  "type": "string"
-                }
-              },
-              "type": "object"
-            },
             "currency": {
               "type": "string"
             },
             "exclude_from_budget": {
               "default": false,
-              "description": "Derived by Vestry: true when an original source transaction or statement conversion already represents the principal.",
+              "description": "Set true when the purchase is already included in the budget.",
               "type": "boolean"
             },
             "exclude_from_ei": {
               "default": false,
-              "description": "Derived by Vestry: true when an original source transaction or statement conversion already represents the principal.",
+              "description": "Set true when the purchase is already included in income/expense statistics.",
               "type": "boolean"
             },
             "fee_amount": {
@@ -5835,7 +5840,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:34980e64d0c2bbb256a04377a1de4108f36625ec09b28bcf89e4b4312776fab5",
+        "schema_digest": "sha256:3d03e07c2932a539d8c1c903bc4fddec607d228e0234785f1771dfbd0e738446",
         "tool_ref": "propose_transaction@4"
       },
       "display": {
@@ -5892,10 +5897,6 @@
             },
             "destination_account_id": {
               "description": "Canonical destination account id, or the exact ledger account name shown in the bookkeeping schema.",
-              "type": "string"
-            },
-            "memo": {
-              "description": "1-3 short English sentences for the proposal card Memo (CFO-style): what this entry does, assumptions, budget-tag rationale, or what to verify. Do not repeat the line-item table.",
               "type": "string"
             },
             "settled_amount": {
@@ -6242,7 +6243,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:742ea192178f6f9cf7cb93dd37b4ccd204e45fd2d6e8653bd9cad3fc54021501",
+        "schema_digest": "sha256:68db885ea54e9aa891ed56b7968078b70944a608088e46367d15090ecd583b5b",
         "tool_ref": "propose_transactions@4"
       },
       "display": {
@@ -6342,10 +6343,6 @@
               },
               "minItems": 1,
               "type": "array"
-            },
-            "memo": {
-              "description": "1-3 short English sentences for the proposal card Memo (CFO-style): what this batch does, assumptions, budget-tag rationale, or what to verify. Do not repeat the line-item table; the UI shows rows separately.",
-              "type": "string"
             }
           },
           "required": [
@@ -6535,7 +6532,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Canonical point-in-time ledger balances in reporting currency: net worth, assets, liabilities and classified liquid assets. One observation cannot establish growth.",
+        "description": "Canonical point-in-time ledger balances in reporting currency: net worth, assets, liabilities, ledger-classified liquid assets and classified cash. Ledger liquidity includes unclassified accounts; it does not establish withdrawable funds. One observation cannot establish growth.",
         "name": "quant_get_balance",
         "parameters": {
           "additionalProperties": false,
