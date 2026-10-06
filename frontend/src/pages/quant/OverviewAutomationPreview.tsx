@@ -285,7 +285,10 @@ function AutomationExpertCover({ backgroundIndex }: { backgroundIndex: number })
   return (
     <div className="w-full shrink-0 p-3 pb-0" aria-hidden>
       <div
-        className="h-36 rounded-[18px] bg-zinc-100 bg-cover bg-center bg-no-repeat shadow-[0_4px_12px_-8px_rgba(0,0,0,0.18)]"
+        className={cn(
+          EXPERT_SURFACE_RADIUS_CLASS,
+          'h-36 bg-zinc-100 bg-cover bg-center bg-no-repeat shadow-[0_4px_12px_-8px_rgba(0,0,0,0.18)]'
+        )}
         style={{ backgroundImage: `url("${background}")` }}
       />
     </div>
@@ -593,12 +596,13 @@ function ExpertAutomationCard({
         data-expert-card
         className={cn(
           EXPERT_CARD_WIDTH_CLASS,
+          EXPERT_SURFACE_RADIUS_CLASS,
           'shrink-0 snap-start overflow-hidden',
           OVERVIEW_OUTER_CARD_SHADOW_CLASS
         )}
       >
         <div className="w-full p-3 pb-0">
-          <Skeleton className="h-36 w-full rounded-[18px]" />
+          <Skeleton className={cn(EXPERT_SURFACE_RADIUS_CLASS, 'h-36 w-full')} />
         </div>
         <div className="flex min-h-48 flex-col p-4">
           <div className="space-y-2">
@@ -621,6 +625,7 @@ function ExpertAutomationCard({
       data-expert-card
       className={cn(
         EXPERT_CARD_WIDTH_CLASS,
+        EXPERT_SURFACE_RADIUS_CLASS,
         'group shrink-0 snap-start overflow-hidden transition-[transform,box-shadow] duration-200 ease-out hover:-translate-y-px hover:shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_6px_18px_rgba(0,0,0,0.06)]',
         OVERVIEW_OUTER_CARD_SHADOW_CLASS
       )}
@@ -628,7 +633,10 @@ function ExpertAutomationCard({
       <button
         type="button"
         onClick={() => onOpen?.(item)}
-        className="flex h-full w-full origin-center flex-col rounded-[18px] text-left transition-transform duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-inset active:scale-[0.98]"
+        className={cn(
+          EXPERT_SURFACE_RADIUS_CLASS,
+          'flex h-full w-full origin-center flex-col text-left transition-transform duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-inset active:scale-[0.98]'
+        )}
         aria-label={`Open ${title}`}
       >
         <AutomationExpertCover backgroundIndex={backgroundIndex} />
@@ -718,7 +726,7 @@ export function OverviewExpertTeamView({
   if (isLoading) {
     return (
       <section className={cn('min-w-0', className)} aria-labelledby="expert-team-heading">
-        <Skeleton className="h-[15rem] rounded-[18px]" />
+        <Skeleton className={cn(EXPERT_SURFACE_RADIUS_CLASS, 'h-[15rem]')} />
       </section>
     )
   }
@@ -741,6 +749,7 @@ export function OverviewExpertTeamView({
         ))}
         <VestryCard
           className={cn(
+            EXPERT_SURFACE_RADIUS_CLASS,
             'w-48 shrink-0 snap-start border border-dashed border-border',
             OVERVIEW_OUTER_CARD_SHADOW_CLASS
           )}
@@ -751,7 +760,10 @@ export function OverviewExpertTeamView({
                 'Help me create another financial expert for my Overview. Ask what role it should own, then choose the right skills and schedule for its Automation.'
               )
             )}`}
-            className="group flex h-full min-h-[19rem] flex-col items-center justify-center gap-3 rounded-[18px] text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+            className={cn(
+              EXPERT_SURFACE_RADIUS_CLASS,
+              'group flex h-full min-h-[19rem] flex-col items-center justify-center gap-3 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset'
+            )}
           >
             <HugeiconsIcon
               icon={PlusSignIcon}
@@ -858,7 +870,9 @@ export function OverviewAutomationPreviewView({
     return (
       <section className={cn('space-y-6', className)} aria-label="Automation overview">
         <Skeleton className="h-[20rem] rounded-[22px]" />
-        {showExpertTeam ? <Skeleton className="h-[15rem] rounded-[18px]" /> : null}
+        {showExpertTeam ? (
+          <Skeleton className={cn(EXPERT_SURFACE_RADIUS_CLASS, 'h-[15rem]')} />
+        ) : null}
       </section>
     )
   }
