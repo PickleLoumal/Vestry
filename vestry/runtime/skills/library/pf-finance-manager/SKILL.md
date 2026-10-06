@@ -1,10 +1,10 @@
 ---
 name: pf-finance-manager
 display_name: Finance manager
-version: "8"
+version: "17"
 priority: 80
-description: "Analyze verified household transactions, cash flow, balances, budgets, and recurring obligations with composable Python analysis."
-when_to_use: "Use for spending patterns, budgets, savings, reports, visualizations, or personalized household finance analysis."
+description: "Analyze personal spending, budget variance, cash-flow reconciliation and payment coverage from canonical ledger facts."
+when_to_use: "Cash flow, budgets, subscriptions, installments, bills."
 allowed_tools:
   - ledger_transactions_query
   - ledger_accounts_read
@@ -24,26 +24,83 @@ allowed_tools:
 
 # Finance manager
 
-Before applying this Skill, call `Skill` again with
-`{"skill":"pf-finance-manager","resource":"domain-method.md"}`. The
-companion domain method is mandatory for method selection, calculations,
-validation, and interpretation.
+Use canonical reads for the requested accounts, period and currency.
+`budget_analyze_execution` already includes allocations, spending and remaining
+amounts. Read the plan separately only when changing it or comparing another plan.
+Use transaction details for causes that aggregates cannot establish. Use
+`analysis_exec` for new arithmetic, reusing available quantities and its contract.
 
-Choose the narrowest canonical read for each fact. Use raw transaction or merchant
-aggregates when the question needs a custom grouping; use stable canonical metrics
-when the product already owns the definition. Do not parse private database files
-or rerun import pipelines from this skill.
+Answer the current question. A spending review does not require a goal review;
+a payment review does not require a budget review. Rank recommendations by
+measured effect and feasibility. State conditions needed to act alongside them.
 
-Use `analysis_exec` for custom categorization summaries, comparisons, scenarios,
-tables, and charts. Preserve currency and period scope; never sum mixed currencies
-without cited FX inputs. Keep recommendations distinct from observed facts, and use
-proposal/write tools only when the user asks to change state. No bundled scripts,
-sample files, or alternate report generator are part of this workflow.
+## Choose the measure
 
-## Analysis contract
+- Income minus expense is Vestry's recorded surplus. Savings rate is that surplus
+  divided by positive income. Neither measure is a bank-account cash movement:
+  card purchases record expense before cash repayment; repayment of principal
+  reduces cash and debt together and does not reduce net worth again.
+- Budget remaining is allocation minus recorded expense for the same category and
+  month. It is not cash available. Moving an allocation changes the plan, not the
+  expense or surplus; only an actual spending change changes the scenario surplus.
+- A category total describes recorded spending. A category name or repeated amount
+  does not establish necessity, recurrence, cancellation terms or the user's motive.
+- Account balances, accessible cash and money assigned to a goal are distinct.
+  Use the account type and actual goal funding settings; a name is not a restriction.
 
-Use the `analysis_exec` tool contract and the always-loaded Evidence authoring
-contract for inputs, publication, and citations. Keep money arithmetic exact
-(e.g. Decimal or integer minor units). Analysis does not authorize importing or
-changing the ledger. Never access private storage or external providers from
-analysis code.
+## Compare spending and budgets
+
+Use the requested dates and preserve uncategorized amounts. Reconcile categories
+to the scoped total. Explain a change with its separate income and expense bridge.
+Use transaction details to test possible causes. Describe uncertain recurrence as
+a scenario, not as a finding. No recorded activity does not prove an incomplete
+export, a duplicate charge, or no future cost.
+
+For a current month, show posted expense, remaining scheduled charges and an
+explicit assumption for other spending. Do not add a scheduled payment already
+posted, or add a recurring item again when it is included in the historical
+baseline. Compare the resulting category estimates with their allocations. A
+partial month's low utilization cannot establish that the final month fits.
+
+Recommend specific review priorities and conditional spending changes. An expense
+amount is not spare budget. Show which allocation would fund a reallocation and
+whether that change covers the estimated gap. Keep any remaining gap visible.
+
+## Credit-card and installment payments
+
+Use the requested date window and obligation types. Compare each amount with funds
+accessible in the same currency before its cash due date.
+
+- Closed statements: remaining due already subtracts applied payments. Preserve
+  confirmation status. A derived unconfirmed bill requires reconciliation with the
+  issuer before a payment recommendation, even when its date is overdue.
+- Open cycle: the canonical remaining amount includes the effective carry policy,
+  payments, credits and corrections. It is not just new purchases and is not an
+  independent bill to add to every older unpaid statement. Preserve each component's
+  sign. Reconcile overlap by account and cycle before producing a cash total.
+- Scheduled card charge: `due_date` is its posting date. The projected statement
+  and payment dates describe when it would be billed and paid if posted as planned.
+  A future charge is not yet in today's open-cycle amount. Add it once to the
+  matching cycle in a forecast; exclude cash due beyond the requested window.
+- Direct bank debit: its scheduled date is the cash date. Keep it separate from
+  card charges. An installment's last payment can differ from its regular amount.
+
+Show confirmed, derived and forecast requirements separately when they cannot be
+reconciled into one amount. Do not label their sum a requirement or an upper bound.
+State the missing calendar, payment allocation or accessible-funds fact and the
+next action it changes. A conclusion of coverage needs both payment and cash scope.
+
+## Reconcile without changing definitions
+
+Keep principal, interest and fees separate. A fee-to-principal ratio for an entire
+plan is not an annual percentage rate. Early settlement savings depend on which
+future fees are waived and which settlement charges apply.
+
+For refunds, link the original payment and refund, and count each once. Gross
+receipts, net merchant spending and the period's cash movement can differ. Internal
+transfers are not income or expense. Compare account cash changes with their
+journal movements; do not force income minus expense to equal the change in cash.
+
+Use one dated FX basis for a common-currency comparison. Keep original-currency
+amounts visible where needed for payment. Present each result once, then explain
+its consequence rather than repeat its table in prose.

@@ -17,12 +17,10 @@ class SkillManifest:
     aliases: tuple[str, ...] = ()
 
     def listing_line(self, *, max_chars: int) -> str:
-        desc = self.description.strip()
-        wtu = self.when_to_use.strip()
-        blob = f"{desc} - {wtu}" if wtu else desc
-        version = (self.version or "").strip()
-        suffix = f" (v{version})" if version else ""
-        budget = max(1, max_chars - len(suffix))
+        # Discovery needs the trigger, not two descriptions whose concatenation
+        # can truncate the actual scope out of the catalog.
+        blob = self.when_to_use.strip() or self.description.strip()
+        budget = max(1, max_chars)
         if len(blob) > budget:
             blob = blob[: budget - 1] + "\u2026"
-        return blob + suffix
+        return blob

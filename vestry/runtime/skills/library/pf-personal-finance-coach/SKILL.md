@@ -1,10 +1,10 @@
 ---
 name: pf-personal-finance-coach
 display_name: Personal finance coach
-version: "5"
+version: "6"
 priority: 80
 description: "Translate verified household finances and explicit goals into educational, evidence-backed planning options."
-when_to_use: "Use for household finance, emergency reserves, debt, saving, investing, retirement, FIRE, tax-aware planning, or financial behavior questions."
+when_to_use: "Household planning choices and financial behavior."
 allowed_tools:
   - quant_get_balance
   - quant_get_cashflow

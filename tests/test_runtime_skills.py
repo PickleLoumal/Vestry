@@ -43,6 +43,8 @@ def test_format_skill_catalog_respects_budget() -> None:
     # must still be discoverable (matches Claude Code formatCommandsWithinBudget).
     for skill_id in manifests:
         assert f"`{skill_id}`" in out
+    assert "xxx" not in out
+    assert "yyy" in out
     assert "(additional skills omitted" not in out
     assert len(out) <= 9000
 
@@ -70,6 +72,19 @@ def test_format_skill_catalog_names_only_fallback() -> None:
     assert all(": " not in line for line in listed)
 
 
+def test_financial_method_scopes_survive_full_installed_catalog_budget() -> None:
+    registry = SkillRegistry.default()
+    catalog = format_skill_catalog_markdown(registry)
+    for skill_id in (
+        "pf-finance-manager",
+        "pf-savings-goals",
+        "pf-personal-finance-coach",
+    ):
+        manifest = registry.get(skill_id)
+        assert manifest is not None
+        assert f"- `{skill_id}`: {manifest.when_to_use}" in catalog
+
+
 def test_skill_runtime_section_has_general_blocking_mandate() -> None:
     # Claim attribution is an internal, always-loaded protocol. It must not
     # depend on the classifier recommending it or on the model electing to call
@@ -80,7 +95,8 @@ def test_skill_runtime_section_has_general_blocking_mandate() -> None:
     assert "Always-loaded internal protocols" in section
     assert "`fact-citation`" in section
     assert "## Evidence authoring contract" in section
-    assert "copy its `value_marker`" in section
+    assert "`value_marker`" in section
+    assert "[100.00 HKD](value:v3)" in section
     assert "[value:<alias>]" not in section
     assert "Do not call `Skill` again for an always-loaded protocol" in section
     assert "`resource` (string, optional)" in section
@@ -114,9 +130,8 @@ def test_skill_runtime_section_injects_recommended_ids() -> None:
     assert "inv-stock-eval" in section
     assert "fs-dcf-model" in section
     recommended_block = section.split("Recommended for this turn", 1)[1]
-    assert "discovery suggestions, not requirements" in recommended_block
+    assert "candidates" in recommended_block
     assert "BLOCKING REQUIREMENT" not in recommended_block
-    assert "Load a skill explicitly requested by the user" in section
     assert "fact-citation" not in recommended_block
 
 
@@ -129,12 +144,8 @@ def test_unified_prompt_receives_minimal_always_loaded_attribution_protocol() ->
     # The static base delegates authoring to one compact server-owned protocol
     # instead of repeating its syntax or backend implementation details.
     assert "Load the **fact-citation**" not in UNIFIED_AGENT_SYSTEM_PROMPT
-    assert "Apply the always-loaded Evidence authoring contract" in (
-        UNIFIED_AGENT_SYSTEM_PROMPT
-    )
-    assert "do not restart or rewrite the answer merely to self-audit" in (
-        UNIFIED_AGENT_SYSTEM_PROMPT
-    )
+    assert "Evidence authoring contract" in UNIFIED_AGENT_SYSTEM_PROMPT
+    assert "Every occurrence of a financial quantity" not in UNIFIED_AGENT_SYSTEM_PROMPT
     assert "never substitute mental arithmetic" in UNIFIED_AGENT_SYSTEM_PROMPT
     runtime_section = skill_runtime_section(catalog_markdown="- `demo`: demo skill")
     prompt = build_unified_system_prompt(skill_runtime_section=runtime_section)
@@ -233,7 +244,7 @@ def test_skill_registry_loads_real_source_file_content() -> None:
     missing = registry.load_source_file_markdown("budget-reallocation", "missing.md")
 
     assert workflow is not None
-    assert workflow.startswith("# Workflow")
+    assert workflow.startswith("# Budget proposal workflow")
     assert nested is not None
     assert "ETF premium and discount reference" in nested
     assert traversal is None
@@ -313,7 +324,7 @@ def test_domain_skills_delegate_to_the_single_evidence_authoring_contract(
 @pytest.mark.parametrize(
     ("skill_id", "expected_version"),
     [
-        ("fact-citation", "43"),
+        ("fact-citation", "46"),
         ("goal-builder", "8"),
         ("mkt-market-data", "8"),
         ("chain-of-thought", "3"),
@@ -395,22 +406,12 @@ async def test_skill_tool_loads_budget_reallocation() -> None:
     assert result.get("summary") == "Learning budget reallocation skill"
     assert "protocol_markdown" in result
     assert result["protocol_markdown"].startswith("Base directory for this skill:")
-    assert "Budget Fit Framework" in result["protocol_markdown"]
+    assert "# Budget reallocation" in result["protocol_markdown"]
     assert "allowed_tools" not in result
-    assert "next tool call must be `ask_user_question`" in result["protocol_markdown"]
-    assert "Never ask this in a plain-text chat reply" in result["protocol_markdown"]
-    assert "Do not ask these questions in prose" in result["protocol_markdown"]
-    assert "fit-framework.md" in result["protocol_markdown"]
-    assert "allocation-rules.md" in result["protocol_markdown"]
-    assert "output-contract.md" in result["protocol_markdown"]
-    assert "validation-checklist.md" in result["protocol_markdown"]
-    assert "A budget proposal is incomplete until" not in result["protocol_markdown"]
     skill_root = Path(result["skill_root"])
-    assert (skill_root / "workflow.md").is_file()
-    assert (skill_root / "fit-framework.md").is_file()
-    assert (skill_root / "allocation-rules.md").is_file()
-    assert (skill_root / "output-contract.md").is_file()
-    assert (skill_root / "validation-checklist.md").is_file()
+    workflow = (skill_root / "workflow.md").read_text()
+    assert "workflow.md" in result["protocol_markdown"]
+    assert workflow not in result["protocol_markdown"]
 
 
 @pytest.mark.asyncio

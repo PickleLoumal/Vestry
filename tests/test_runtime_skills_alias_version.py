@@ -112,7 +112,7 @@ def test_alias_conflicts_with_canonical_id_dropped(caplog) -> None:
     assert registry.resolve_alias("a") == "a"
 
 
-def test_listing_line_includes_version_suffix() -> None:
+def test_listing_line_uses_budget_for_scope_not_internal_version() -> None:
     skill = SkillManifest(
         id="x",
         display_name="X",
@@ -120,11 +120,12 @@ def test_listing_line_includes_version_suffix() -> None:
         when_to_use="When asked.",
         version="3",
     )
-    line = skill.listing_line(max_chars=120)
-    assert line.endswith(" (v3)")
+    line = skill.listing_line(max_chars=len("When asked."))
+    assert line == "When asked."
+    assert skill.version == "3"
 
 
-def test_catalog_renders_version_for_each_skill() -> None:
+def test_catalog_lists_call_identity_and_scope() -> None:
     s1 = SkillManifest(
         id="s1",
         display_name="S1",
@@ -143,5 +144,4 @@ def test_catalog_renders_version_for_each_skill() -> None:
     )
     registry = _registry_with(s1, s2)
     out = format_skill_catalog_markdown(registry)
-    assert "(v2)" in out
-    assert "(v7)" in out
+    assert out.splitlines() == ["- `s2`: w2", "- `s1`: w1"]

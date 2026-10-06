@@ -22,7 +22,7 @@ async def test_restored_turn_can_read_loaded_companion_without_reloading_entry()
     token = set_active_tool_runtime_state(state)
     try:
         with skill_invocation_scope(actor="actor-1"):
-            loaded = await skill_tool_handler({"skill": "pf-finance-manager"})
+            loaded = await skill_tool_handler({"skill": "pf-savings-goals"})
             assert not loaded.get("error")
     finally:
         reset_active_tool_runtime_state(token)
@@ -32,14 +32,11 @@ async def test_restored_turn_can_read_loaded_companion_without_reloading_entry()
     try:
         with skill_invocation_scope(actor="actor-1"):
             companion = await skill_tool_handler(
-                {"skill": "pf-finance-manager", "resource": "domain-method.md"}
+                {"skill": "pf-savings-goals", "resource": "funding-plan.md"}
             )
             assert not companion.get("error")
-            assert (
-                "Household finance management domain method"
-                in companion["protocol_markdown"]
-            )
-            again = await skill_tool_handler({"skill": "pf-finance-manager"})
+            assert "Goal funding" in companion["protocol_markdown"]
+            again = await skill_tool_handler({"skill": "pf-savings-goals"})
             assert again["already_active"]
     finally:
         reset_active_tool_runtime_state(token)
@@ -140,8 +137,8 @@ async def test_assigned_skill_can_read_companion_without_inlining_it():
                 {"skill": "budget-reallocation", "resource": "workflow.md"}
             )
             assert not companion.get("error")
-            assert "# Workflow" in companion["protocol_markdown"]
-            assert "# Workflow" not in loaded["protocol_markdown"]
+            assert "# Budget proposal workflow" in companion["protocol_markdown"]
+            assert "# Budget proposal workflow" not in loaded["protocol_markdown"]
             traversal = await skill_tool_handler(
                 {"skill": "budget-reallocation", "resource": "../SKILL.md"}
             )
