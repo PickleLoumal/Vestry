@@ -69,7 +69,10 @@ from vestry.ledger.repositories.transaction import (
     LedgerTransactionRepository,
     MerchantExpenseRow,
 )
-from vestry.ledger.services.credit_card_statements import compute_due_date
+from vestry.ledger.services.credit_card_statements import (
+    compute_due_date,
+    current_open_cycle,
+)
 from vestry.ledger.tag_query import (
     normalize_tags_for_api,
     normalize_transaction_tags_for_write,
@@ -911,6 +914,7 @@ class LedgerReadService:
         }
 
     async def accounts_summary(self) -> dict[str, Any]:
+        ledger_id = await self._account_repo.resolved_ledger_id()
         accounts = await self._all_accounts()
         card_accounts = [
             account for account in accounts if account.get("type") == "credit_card"
@@ -940,6 +944,34 @@ class LedgerReadService:
             "accounts": items,
             "count": len(items),
             "credit_card_repayment_summaries": credit_cards,
+            "query_scope": scope_payload_with_fingerprint(
+                {
+                    "ledger_id": ledger_id,
+                    "entity_scope": f"ledger:{ledger_id}",
+                    "as_of": self._today().isoformat(),
+                    "timezone": get_actor_timezone() or DEFAULT_LEDGER_TIMEZONE,
+                }
+            ),
+        }
+
+    async def installments_summary(
+        self, *, active_only: bool = False
+    ) -> dict[str, Any]:
+        rows = await self._installment_repo.list(active_only=active_only)
+        ledger_id = await self._installment_repo.resolved_ledger_id()
+        return {
+            "items": rows,
+            "total": len(rows),
+            "active_only": active_only,
+            "query_scope": scope_payload_with_fingerprint(
+                {
+                    "ledger_id": ledger_id,
+                    "entity_scope": f"ledger:{ledger_id}",
+                    "as_of": self._today().isoformat(),
+                    "timezone": get_actor_timezone() or DEFAULT_LEDGER_TIMEZONE,
+                    "active_only": active_only,
+                }
+            ),
         }
 
     async def subscriptions_summary(
@@ -1048,12 +1080,27 @@ class LedgerReadService:
             )
             for account in accounts
         ]
-        return {"cards": previews, "count": len(previews)}
+        ledger_id = await self._account_repo.resolved_ledger_id()
+        return {
+            "cards": previews,
+            "count": len(previews),
+            "query_scope": scope_payload_with_fingerprint(
+                {
+                    "ledger_id": ledger_id,
+                    "entity_scope": (
+                        f"account:{account_id}" if account_id else f"ledger:{ledger_id}"
+                    ),
+                    "account_id": account_id,
+                    "as_of": self._today().isoformat(),
+                    "timezone": get_actor_timezone() or DEFAULT_LEDGER_TIMEZONE,
+                }
+            ),
+        }
 
     async def credit_card_payment_options(
         self,
         *,
-        account_id: str,
+        account_id: str | None = None,
         as_of: date | None = None,
     ) -> dict[str, Any]:
         """Return authoritative inputs for an explicit statement-payment decision.
@@ -1071,7 +1118,9 @@ class LedgerReadService:
         query_scope = scope_payload_with_fingerprint(
             {
                 "ledger_id": ledger_id,
-                "entity_scope": f"account:{account_id}",
+                "entity_scope": f"account:{account_id}"
+                if account_id is not None
+                else f"ledger:{ledger_id}",
                 "account_id": account_id,
                 "as_of": effective_as_of.isoformat(),
                 "timezone": timezone,
@@ -1083,7 +1132,7 @@ class LedgerReadService:
             account
             for account in all_accounts
             if account.get("type") == "credit_card"
-            and str(account.get("id")) == str(account_id)
+            and (account_id is None or str(account.get("id")) == str(account_id))
         ]
         funding_accounts = [
             {
@@ -1093,13 +1142,15 @@ class LedgerReadService:
                     account.get("currency_code"), source="funding account"
                 ),
                 "current_balance": account.get("current_balance"),
+                "liquidity_class": account.get("liquidity_class"),
+                "managed_by_goal_id": account.get("managed_by_goal_id"),
             }
             for account in all_accounts
             if account.get("type") == "asset" and not bool(account.get("is_system"))
         ]
 
         card_options: list[dict[str, Any]] = []
-        schedule_issues: list[dict[str, Any]] = []
+        issues: list[ObligationProjectionIssue] = []
         for account in cards:
             card_id = str(account.get("id") or "")
             currency = self._required_currency(
@@ -1134,6 +1185,7 @@ class LedgerReadService:
                         "remaining_due": remaining_due,
                         "minimum_payment_due": minimum_payment_due,
                         "effective_paid_amount": effective_paid_amount,
+                        "is_confirmed": bool(row.get("is_confirmed")),
                         "cycle_state": row.get("cycle_state"),
                         "obligation_state": row.get("obligation_state"),
                         "payment_attribution_basis": row.get(
@@ -1172,19 +1224,17 @@ class LedgerReadService:
                 if isinstance(account.get("credit_card"), dict)
                 else {}
             )
-            if not statements and (
-                profile.get("statement_day") is None
-                or profile.get("payment_due_day") is None
+            if not statements and any(
+                profile.get(field) is None
+                for field in ("statement_day", "payment_due_day")
             ):
-                schedule_issues.append(
+                issues.append(
                     ObligationProjectionIssue(
                         source_type=ObligationSourceType.CARD_STATEMENT,
                         source_id=card_id,
                         code="missing_card_schedule",
-                        reason=(
-                            "Credit card statement and payment due days are missing."
-                        ),
-                    ).to_dict()
+                        reason="No statement or complete billing calendar available.",
+                    )
                 )
             card_options.append(
                 {
@@ -1197,19 +1247,15 @@ class LedgerReadService:
                 }
             )
 
-        has_payable = any(card["payable_statements"] for card in card_options)
+        payable_obligations = [
+            statement
+            for card in card_options
+            for statement in card["payable_statements"]
+        ]
         return {
-            "availability": {
-                "state": ("partial" if has_payable else "unavailable")
-                if schedule_issues
-                else "available",
-                "reason": (
-                    "Credit card payment dates are unavailable."
-                    if schedule_issues
-                    else None
-                ),
-                "issues": schedule_issues,
-            },
+            "availability": availability_payload(
+                obligations=payable_obligations, issues=issues
+            ),
             "query_scope": query_scope,
             "scope_fingerprint": query_scope["scope_fingerprint"],
             "as_of": effective_as_of.isoformat(),
@@ -1250,7 +1296,22 @@ class LedgerReadService:
         }
 
         if scope.includes(ObligationSourceType.INSTALLMENT):
-            for row in await self._installment_repo.list(active_only=True):
+            for row in await self._installment_repo.list(active_only=False):
+                if row.get("status") == "needs_repair":
+                    issues.append(
+                        ObligationProjectionIssue(
+                            source_type=ObligationSourceType.INSTALLMENT,
+                            source_id=str(row.get("id") or "") or None,
+                            code="installment_needs_repair",
+                            reason=(
+                                f"{row.get('name') or 'Installment'}: "
+                                f"{row.get('repair_reason') or 'Needs repair.'}"
+                            ),
+                        )
+                    )
+                    continue
+                if row.get("status") != "active":
+                    continue
                 account_id = str(row.get("account_id") or "")
                 try:
                     obligations.extend(
@@ -1313,11 +1374,29 @@ class LedgerReadService:
             ]
             actionable_by_account = (
                 await self._actionable_card_statement_rows_by_account(
-                    [str(account.get("id") or "") for account in accounts]
+                    [str(account.get("id") or "") for account in accounts],
+                    as_of=scope.as_of,
                 )
             )
             for account in accounts:
                 account_id = str(account.get("id") or "")
+                profile = account.get("credit_card") or {}
+                if any(
+                    profile.get(field) is None
+                    for field in ("statement_day", "payment_due_day")
+                ):
+                    issues.append(
+                        ObligationProjectionIssue(
+                            source_type=ObligationSourceType.CARD_STATEMENT,
+                            source_id=account_id,
+                            code="missing_card_schedule",
+                            reason=(
+                                f"{account.get('name') or 'Credit card'}: "
+                                "statement_day and payment_due_day are needed "
+                                "to project unrecorded cycles."
+                            ),
+                        )
+                    )
                 covered_statement_amount = Decimal("0")
                 profile = account.get("credit_card") or {}
                 if not actionable_by_account.get(account_id) and (
@@ -1395,10 +1474,37 @@ class LedgerReadService:
                     account_name=str(payload.get("account_name") or ""),
                 )
             )
+            payload["account_type"] = account_by_id.get(account_id, {}).get("type")
+            # A schedule occurrence posts to its account; only asset debits and
+            # finalized statement repayments require cash on that date.
+            if (
+                item.source_type == ObligationSourceType.CARD_STATEMENT
+                or payload["account_type"] == "asset"
+            ):
+                payload["payment_effect"] = "cash_payment"
+            elif payload["account_type"] in {"credit_card", "liability"}:
+                payload["payment_effect"] = "debt_charge"
+                profile = account_by_id.get(account_id, {}).get("credit_card") or {}
+                if (
+                    payload["account_type"] == "credit_card"
+                    and item.due_date >= scope.as_of
+                    and profile.get("statement_day") is not None
+                    and profile.get("payment_due_day") is not None
+                ):
+                    cycle = current_open_cycle(
+                        statement_day=profile["statement_day"],
+                        payment_due_day=profile["payment_due_day"],
+                        as_of=item.due_date,
+                    )
+                    payload.update(
+                        projected_statement_date=cycle.closing_date.isoformat(),
+                        projected_payment_due_date=cycle.due_date.isoformat(),
+                    )
+            else:
+                payload["payment_effect"] = "unknown"
             serialized_obligations.append(payload)
         query_scope = scope.metadata()
         availability = availability_payload(obligations=obligations, issues=issues)
-        # Totals cover the returned obligations; availability retains missing sources.
         summaries = self._obligation_summary(serialized_obligations)
         return {
             "availability": availability,
@@ -1497,6 +1603,8 @@ class LedgerReadService:
             "current_balance": float(account.get("current_balance") or 0),
             "opening_balance_as_of": account.get("opening_balance_as_of"),
             "account_role": account.get("account_role"),
+            "liquidity_class": account.get("liquidity_class"),
+            "debt_class": account.get("debt_class"),
             "include_net_worth": bool(account.get("include_net_worth", True)),
             "is_system": bool(account.get("is_system", False)),
             "system_purpose": account.get("system_purpose"),
@@ -1505,6 +1613,11 @@ class LedgerReadService:
             "card_last4": str(account.get("card_last4") or "").strip() or None,
             "last_activity_date": account.get("last_activity_date"),
         }
+        profile = account.get("credit_card")
+        if account.get("type") == "credit_card" and isinstance(profile, dict):
+            payload["installment_outstanding_amount"] = profile.get(
+                "installment_outstanding_amount"
+            )
         for field_name in ("opening_balance_as_of", "last_activity_date"):
             field_value = payload.get(field_name)
             if isinstance(field_value, date):
@@ -1800,6 +1913,22 @@ class LedgerReadService:
             else {}
         )
         forecast = {
+            **{
+                field: self._normalize_amount(
+                    credit_card[f"next_statement_{profile_field}"],
+                    account.get("currency_code"),
+                )
+                if credit_card.get(f"next_statement_{profile_field}") is not None
+                else None
+                for field, profile_field in (
+                    ("previous_balance", "previous_balance"),
+                    ("payments_credits", "payments_credits"),
+                    ("statement_balance", "balance"),
+                    ("paid_amount", "paid_amount"),
+                    ("excluded_carry_amount", "excluded_carry_amount"),
+                    ("balance_correction_amount", "balance_correction_amount"),
+                )
+            },
             "statement_amount": (
                 self._normalize_amount(
                     credit_card.get("next_statement_amount"),
@@ -1901,16 +2030,18 @@ class LedgerReadService:
     async def _actionable_card_statement_rows_by_account(
         self,
         account_ids: list[str],
+        *,
+        as_of: date | None = None,
     ) -> dict[str, list[dict[str, Any]]]:
         """Return every source-owned actionable finalized statement."""
 
         ids = [str(account_id) for account_id in account_ids if str(account_id)]
         actionable_by_account: dict[str, list[dict[str, Any]]] = {}
-        today = self._today()
+        effective_as_of = as_of or self._today()
         for account_id in ids:
             statements = await self._statement_repo.list_statements(
                 account_id,
-                as_of=today,
+                as_of=effective_as_of,
             )
             rows: list[dict[str, Any]] = []
             for statement in statements:
@@ -2019,18 +2150,21 @@ class LedgerReadService:
 
     @staticmethod
     def _obligation_summary(obligations: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        totals: dict[tuple[str, str], Decimal] = defaultdict(lambda: Decimal("0"))
-        counts: dict[tuple[str, str], int] = defaultdict(int)
+        totals: dict[tuple[str, str, str], Decimal] = defaultdict(lambda: Decimal("0"))
+        counts: dict[tuple[str, str, str], int] = defaultdict(int)
         for item in obligations:
-            key = (str(item["source_type"]), str(item["currency"]))
+            key = (item["source_type"], item["currency"], item["payment_effect"])
             totals[key] += Decimal(str(item["amount"]))
             counts[key] += 1
         return [
             {
                 "source_type": source_type,
                 "currency": currency,
+                "payment_effect": payment_effect,
                 "amount": float(amount),
-                "count": counts[(source_type, currency)],
+                "count": counts[(source_type, currency, payment_effect)],
             }
-            for (source_type, currency), amount in sorted(totals.items())
+            for (source_type, currency, payment_effect), amount in sorted(
+                totals.items()
+            )
         ]

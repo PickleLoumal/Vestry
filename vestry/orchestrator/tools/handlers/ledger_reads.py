@@ -11,6 +11,7 @@ from vestry.application.services.ledger_read_contract import (
     LedgerAccountsReadResponse,
     LedgerCardStatementReadResponse,
     LedgerCreditCardPaymentOptionsReadResponse,
+    LedgerInstallmentsReadResponse,
     LedgerMerchantSpendingSummaryResponse,
     LedgerSubscriptionsReadResponse,
     LedgerUpcomingPaymentsReadResponse,
@@ -142,6 +143,14 @@ def build_ledger_read_handlers(
         ).model_dump(mode="json")
         return result
 
+    async def ledger_installments_read(arguments: dict[str, Any]) -> dict[str, Any]:
+        result = await read_service().installments_summary(
+            active_only=arguments.get("active_only", False),
+        )
+        return LedgerInstallmentsReadResponse.model_validate(result).model_dump(
+            mode="json"
+        )
+
     async def ledger_subscriptions_read(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await read_service().subscriptions_summary(
             active_only=bool(arguments.get("active_only", True)),
@@ -184,7 +193,7 @@ def build_ledger_read_handlers(
             raise ValueError("as_of is required")
         result = await read_service().upcoming_payments(
             as_of=date.fromisoformat(raw_as_of),
-            horizon_days=int(arguments.get("horizon_days") or 7),
+            horizon_days=int(arguments.get("horizon_days", 7)),
             include_overdue=bool(arguments.get("include_overdue", True)),
             source_types=_parse_optional_string_list(arguments.get("source_types")),
         )
@@ -199,6 +208,7 @@ def build_ledger_read_handlers(
         "ledger_categories_read": read_categories,
         "ledger_merchant_spending_summary": ledger_merchant_spending_summary,
         "ledger_subscriptions_read": ledger_subscriptions_read,
+        "ledger_installments_read": ledger_installments_read,
         "ledger_card_statement_read": ledger_card_statement_read,
         "ledger_credit_card_payment_options_read": (
             ledger_credit_card_payment_options_read

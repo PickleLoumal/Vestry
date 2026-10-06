@@ -263,16 +263,16 @@ def test_card_payment_tools_forbid_advice_from_suppressed_statements():
         "installment",
         "card_statement",
     ]
-    assert "as_of" in upcoming_parameters["required"]
-    assert "manual close" in preview_description
+    assert set(upcoming_parameters["required"]) == {"as_of", "source_types"}
+    assert "reminder-suppressed statements are omitted" in preview_description
     assert "disabled carry-forward" not in preview_description
-    assert "never an amount currently due or overdue" in accounts_description
-    assert "the accruing open cycle are both payable" in payment_read_description
-    assert "mid-cycle prepayment" in payment_read_description
+    assert "ledger_card_statement_read owns finalized bills" in accounts_description
+    assert "payment choices, not additive cash obligations" in payment_read_description
+    assert "removes that overlap" in payment_read_description
     assert "Reminder suppression" in payment_read_description
-    assert set(payment_read_parameters["required"]) == {"as_of", "account_id"}
+    assert set(payment_read_parameters["required"]) == {"as_of"}
     assert defs_by_name["ledger_credit_card_payment_options_read"].tool_ref == (
-        "ledger_credit_card_payment_options_read@3"
+        "ledger_credit_card_payment_options_read@5"
     )
     assert "exact payable statement_id" in payment_write_description
     assert "creates no ledger transaction until approved" in (payment_write_description)
@@ -291,7 +291,12 @@ def test_general_execution_replaces_domain_calculators():
     registry = _build_registry()
     names = {tool.name for tool in registry.tool_defs}
     assert {"analysis_exec", "analysis_write"} <= names
-    assert not names.intersection({
-        "quant_eval_formula", "travel_budget_builder", "travel_scenario_compare",
-        "travel_budget_affordability_table", "travel_recovery_plan",
-    })
+    assert not names.intersection(
+        {
+            "quant_eval_formula",
+            "travel_budget_builder",
+            "travel_scenario_compare",
+            "travel_budget_affordability_table",
+            "travel_recovery_plan",
+        }
+    )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable
 from typing import Any
 
@@ -1349,19 +1350,6 @@ def project_subscriptions_for_model(output: Any) -> Any:
         },
         "count": locators.get("count"),
         "subscriptions": subscriptions,
-        "frequency_currency_totals": [
-            {
-                "active": total["active"],
-                "frequency": total.get("frequency"),
-                "currency": total.get("currency"),
-                "count": locators.get(f"frequency_currency_totals.{position}.count"),
-                "amount": locators.get(f"frequency_currency_totals.{position}.amount"),
-            }
-            for position, total in enumerate(
-                output.get("frequency_currency_totals") or []
-            )
-            if isinstance(total, dict)
-        ],
         "duplicate_groups": duplicate_groups,
     }
 
@@ -1617,7 +1605,7 @@ def project_account_snapshot_for_model(output: Any) -> Any:
 
 
 def project_accounts_read_for_model(output: Any) -> Any:
-    """Project account identity with ref-owned balances and repayments."""
+    """Account inventory; the statement read owns billing and payment detail."""
 
     if not isinstance(output, dict):
         return output
@@ -1626,8 +1614,6 @@ def project_accounts_read_for_model(output: Any) -> Any:
     for position, account in enumerate(output.get("accounts") or []):
         if not isinstance(account, dict):
             continue
-        repayment = account.get("repayment_summary")
-        repayment_meta = repayment if isinstance(repayment, dict) else {}
         accounts.append(
             {
                 "account_id": account.get("id"),
@@ -1635,6 +1621,8 @@ def project_accounts_read_for_model(output: Any) -> Any:
                 "type": account.get("type"),
                 "currency": account.get("currency_code"),
                 "account_role": account.get("account_role"),
+                "liquidity_class": account.get("liquidity_class"),
+                "debt_class": account.get("debt_class"),
                 "include_net_worth": account.get("include_net_worth"),
                 "is_system": account.get("is_system"),
                 "system_purpose": account.get("system_purpose"),
@@ -1642,22 +1630,13 @@ def project_accounts_read_for_model(output: Any) -> Any:
                 "card_network": account.get("card_network"),
                 "card_last4": account.get("card_last4"),
                 "last_activity_date": account.get("last_activity_date"),
-                "current_balance": locators.get(f"accounts.{position}.current_balance"),
-                "repayment": (
-                    {
-                        "due_date": repayment_meta.get("due_date"),
-                        "status": repayment_meta.get("status"),
-                        "source": repayment_meta.get("source"),
-                        "amount_kind": repayment_meta.get("amount_kind"),
-                        "recommendation_allowed": repayment_meta.get(
-                            "recommendation_allowed"
-                        ),
-                        "amount_due": locators.get(
-                            f"accounts.{position}.repayment_summary.amount_due"
-                        ),
-                    }
-                    if repayment_meta
-                    else None
+                (
+                    "signed_balance_including_unposted_installments"
+                    if account.get("type") == "credit_card"
+                    else "current_balance"
+                ): locators.get(f"accounts.{position}.current_balance"),
+                "unposted_installment_commitments": locators.get(
+                    f"accounts.{position}.installment_outstanding_amount"
                 ),
             }
         )
@@ -1691,11 +1670,22 @@ def project_card_statement_for_model(output: Any) -> Any:
                 "card_last4": card.get("card_last4"),
                 "currency": card.get("currency"),
                 "forecast": {
+                    **{
+                        field: locators.get(f"cards.{position}.forecast.{field}")
+                        for field in (
+                            "previous_balance",
+                            "payments_credits",
+                            "statement_balance",
+                            "paid_amount",
+                            "excluded_carry_amount",
+                            "balance_correction_amount",
+                        )
+                    },
                     "cycle_start": forecast_meta.get("cycle_start"),
                     "cycle_end": forecast_meta.get("cycle_end"),
                     "due_date": forecast_meta.get("due_date"),
                     "source": forecast_meta.get("source"),
-                    "statement_amount": locators.get(
+                    "remaining_balance_including_carry": locators.get(
                         f"cards.{position}.forecast.statement_amount"
                     ),
                     "new_charges": locators.get(
@@ -1704,11 +1694,18 @@ def project_card_statement_for_model(output: Any) -> Any:
                 },
                 "pending_statement": (
                     {
+                        **{
+                            field: locators.get(
+                                f"cards.{position}.pending_statement.{field}"
+                            )
+                            for field in ("statement_balance", "paid_amount")
+                        },
                         "statement_id": pending_meta.get("id"),
                         "due_date": pending_meta.get("due_date"),
                         "closing_date": pending_meta.get("closing_date"),
                         "status": pending_meta.get("status"),
                         "source": pending_meta.get("source"),
+                        "is_confirmed": pending_meta.get("is_confirmed"),
                         "remaining_due": locators.get(
                             f"cards.{position}.pending_statement.remaining_due"
                         ),
@@ -1755,6 +1752,7 @@ def project_credit_card_payment_options_for_model(output: Any) -> Any:
                         "cycle_state",
                         "obligation_state",
                         "payment_attribution_basis",
+                        "is_confirmed",
                         "reminder_state",
                         "reminder_reason",
                         "recommendation_allowed",
@@ -1793,6 +1791,8 @@ def project_credit_card_payment_options_for_model(output: Any) -> Any:
                 "account_id": account.get("account_id"),
                 "account_name": account.get("account_name"),
                 "currency": account.get("currency"),
+                "liquidity_class": account.get("liquidity_class"),
+                "managed_by_goal_id": account.get("managed_by_goal_id"),
                 "current_balance": locators.get(
                     f"funding_accounts.{position}.current_balance"
                 ),
@@ -1814,26 +1814,72 @@ def project_credit_card_payment_options_for_model(output: Any) -> Any:
     }
 
 
+def project_installments_for_model(output: Any) -> Any:
+    """Keep full plan inventory; schedules remain in the captured source result."""
+    if not isinstance(output, dict):
+        return output
+    locators = _locator_index(_materialized_evidence(output))
+    progress_fields = {
+        "status": "schedule_status",
+        "remaining_amount": "remaining_schedule_amount",
+        "next_due_date": "next_scheduled_date",
+    }
+    return {
+        "tool_name": output.get("tool_name"),
+        "scope": output.get("query_scope"),
+        "active_only": output.get("active_only"),
+        "total": locators.get("total"),
+        "items": [
+            {
+                progress_fields.get(key, key): locators.get(
+                    f"items.{index}.{key}", value
+                )
+                for key, value in plan.items()
+                if key
+                not in {
+                    "schedule",
+                    "amount_basis",
+                    "amount",
+                    "fee_basis",
+                    "fee_amount",
+                    "contract_version",
+                    "edit_revision",
+                    "paid_amount",
+                    "installments_paid",
+                }
+                and value is not None
+            }
+            for index, plan in enumerate(output.get("items") or [])
+        ],
+    }
+
+
 def project_upcoming_payments_for_model(output: Any) -> Any:
     """Project obligations and attributable roll-ups with ref-owned amounts."""
 
     if not isinstance(output, dict):
         return output
     locators = _locator_index(_materialized_evidence(output))
-    return {
+    projected = {
         "tool_name": output.get("tool_name"),
-        "summary_text": output.get("summary_text")
-        or "Upcoming payments were retrieved.",
         "availability": output.get("availability"),
         "scope": output.get("query_scope"),
-        "count": locators.get("count"),
+        "known_occurrence_count": locators.get("count"),
         "obligations": [
             {
                 "source_type": item.get("source_type"),
                 "source_id": item.get("source_id"),
                 "occurrence_key": item.get("occurrence_key"),
                 "name": item.get("name"),
-                "due_date": item.get("due_date"),
+                "account_type": item.get("account_type"),
+                "payment_effect": item.get("payment_effect"),
+                (
+                    "scheduled_charge_date"
+                    if item.get("payment_effect") == "debt_charge"
+                    else "due_date"
+                ): item.get("due_date"),
+                "projected_statement_date": item.get("projected_statement_date"),
+                "projected_payment_due_date": item.get("projected_payment_due_date"),
                 "status": item.get("status"),
                 "currency": item.get("currency"),
                 "account_id": item.get("account_id"),
@@ -1844,6 +1890,20 @@ def project_upcoming_payments_for_model(output: Any) -> Any:
                         f"obligations.{position}.detail_snapshot.{key}", value
                     )
                     for key, value in (item.get("detail_snapshot") or {}).items()
+                    if item.get("source_type") != "installment"
+                    or key
+                    in {
+                        "payment_number",
+                        "source_transaction_id",
+                        "auto_post",
+                        "category_id",
+                        "category_name",
+                        "category_path",
+                        "tags",
+                        "exclude_from_budget",
+                        "exclude_from_ei",
+                        "frequency",
+                    }
                 },
             }
             for position, item in enumerate(output.get("obligations") or [])
@@ -1852,6 +1912,7 @@ def project_upcoming_payments_for_model(output: Any) -> Any:
         "source_currency_totals": [
             {
                 "source_type": item.get("source_type"),
+                "payment_effect": item.get("payment_effect"),
                 "currency": item.get("currency"),
                 "count": locators.get(f"source_currency_totals.{position}.count"),
                 "amount": locators.get(f"source_currency_totals.{position}.amount"),
@@ -1860,6 +1921,44 @@ def project_upcoming_payments_for_model(output: Any) -> Any:
             if isinstance(item, dict)
         ],
     }
+    groups = {
+        "cash_payment": "cash_payments",
+        "debt_charge": "scheduled_debt_charges",
+        "unknown": "unclassified_obligations",
+    }
+    for field in ("obligations", "source_currency_totals"):
+        for item in projected.pop(field):
+            group = groups[item.pop("payment_effect") or "unknown"]
+            projected.setdefault(
+                group, {"obligations": [], "source_currency_totals": []}
+            )[field].append(item)
+    # One source description per unchanged plan; each occurrence keeps its own
+    # amount reference and dates. Revisions with different detail stay separate.
+    for group_name in groups.values():
+        if group_name not in projected:
+            continue
+        buckets: dict[str, dict[str, Any]] = {}
+        for item in projected[group_name]["obligations"]:
+            occurrence = {
+                key: item.pop(key)
+                for key in (
+                    "occurrence_key",
+                    "amount",
+                    "status",
+                    "due_date",
+                    "scheduled_charge_date",
+                    "projected_statement_date",
+                    "projected_payment_due_date",
+                )
+                if key in item
+            }
+            if "payment_number" in item["detail"]:
+                occurrence["payment_number"] = item["detail"].pop("payment_number")
+            identity = json.dumps(item, sort_keys=True)
+            bucket = buckets.setdefault(identity, {**item, "occurrences": []})
+            bucket["occurrences"].append(occurrence)
+        projected[group_name]["obligations"] = list(buckets.values())
+    return projected
 
 
 __all__ = [
@@ -1870,6 +1969,7 @@ __all__ = [
     "project_budget_plan_for_model",
     "project_card_statement_for_model",
     "project_goal_result_for_model",
+    "project_installments_for_model",
     "project_macro_indicators_for_model",
     "project_subscriptions_for_model",
     "project_transactions_query_for_model",
