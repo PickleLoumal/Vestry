@@ -68,8 +68,6 @@ class ToolContinuationResolutionConflict(RuntimeError):
         )
 
 
-
-
 def _is_chat_turn_kind(kind: str | None) -> bool:
     return kind in {None, "", "chat_turn"}
 
@@ -143,14 +141,19 @@ class RuntimeStore:
     """Canonical chat history, approvals, replay and ordinary application state."""
 
     def __init__(
-        self, dsn: str | None = None, *, default_user_id: str = "default",
+        self,
+        dsn: str | None = None,
+        *,
+        default_user_id: str = "default",
         notification_dsn: str | None = None,
     ) -> None:
         settings = get_settings()
         self._dsn = dsn or settings.runtime_dsn
         self._notification_dsn = (
-            notification_dsn if notification_dsn is not None
-            else self._dsn if dsn is not None or settings.runtime_db_mode != "cloud"
+            notification_dsn
+            if notification_dsn is not None
+            else self._dsn
+            if dsn is not None or settings.runtime_db_mode != "cloud"
             else settings.runtime_db_notification_dsn
         )
         self._default_user_id = default_user_id
@@ -1599,13 +1602,13 @@ class RuntimeStore:
             memory_table_schema=memory_table_schema,
         )
         await ensure_financial_mission_schema(conn)
-        from vestry.infrastructure.runtime_store.chat_suggestions import ensure_chat_suggestions_schema
+        from vestry.infrastructure.runtime_store.chat_suggestions import (
+            ensure_chat_suggestions_schema,
+        )
 
         await ensure_chat_suggestions_schema(conn)
 
         logger.debug("rag_conversations_table_ensured")
-
-
 
     async def close(self) -> None:
         """Close the connection pool."""
@@ -1617,10 +1620,7 @@ class RuntimeStore:
     async def _ready_pool(self) -> asyncpg.Pool:
         """Return the initialized pool shared by tenant and infrastructure work."""
         await self._ensure_pool()
-        if (
-            not self._runtime_persistence_hardcut_ensured
-            or not self._table_ensured
-        ):
+        if not self._runtime_persistence_hardcut_ensured or not self._table_ensured:
             async with self._schema_bootstrap_lock:
                 if not self._runtime_persistence_hardcut_ensured:
                     from vestry.infrastructure.runtime_store.runtime_persistence_hardcut import (
@@ -1797,7 +1797,6 @@ class RuntimeStore:
             feedback_vote=row.get("feedback_vote"),
             created_at=row["created_at"],
         )
-
 
     @staticmethod
     def _tool_result_snapshot_from_row(
@@ -2278,7 +2277,6 @@ class RuntimeStore:
                 accumulator.record(self._attribution_evaluation_record_from_row(row))
         return accumulator.snapshot()
 
-
     async def store_interaction_history(self, interaction: Interaction) -> None:
         """Commit the exact session-history row without external model I/O."""
 
@@ -2287,7 +2285,6 @@ class RuntimeStore:
             interaction,
             user_id=user_id,
         )
-
 
     async def persist_tool_continuation(
         self,
@@ -2833,11 +2830,6 @@ class RuntimeStore:
     # Tiered Write Methods
     # ------------------------------------------------------------------
 
-
-
-
-
-
     async def retrieve_session_history(
         self,
         session_id: str,
@@ -3078,20 +3070,9 @@ class RuntimeStore:
             user_id=owner,
         )
 
-
-
-
     # ------------------------------------------------------------------
     # Tiered Retrieval Methods
     # ------------------------------------------------------------------
-
-
-
-
-
-
-
-
 
     async def get_user_model_preferences(self, actor: str) -> dict[str, Any] | None:
         """Return stored model-preference payload for actor, or None if unset."""
@@ -3133,7 +3114,6 @@ class RuntimeStore:
                 actor_key,
                 json.dumps(payload),
             )
-
 
     async def session_exists(
         self,
@@ -3828,20 +3808,31 @@ class RuntimeStore:
         return bool(row and row["did_update"])
 
     async def get_session_title_context(
-        self, session_id: str, *, user_id: str | None = None,
+        self,
+        session_id: str,
+        *,
+        user_id: str | None = None,
     ) -> dict[str, str] | None:
         """Keep a retried title attached to the session's original exchange."""
         async with self._connection() as conn:
             row = await conn.fetchrow(
-                """SELECT query, COALESCE(response_summary, answer_plain_text, '') AS response
+                """SELECT query,
+                COALESCE(response_summary, answer_plain_text, '') AS response
                 FROM rag_conversations
                 WHERE session_id = $1 AND user_id = $2
                   AND COALESCE(interaction_kind, 'chat_turn') = 'chat_turn'
                 ORDER BY created_at, id LIMIT 1""",
-                session_id, user_id or self._default_user_id,
+                session_id,
+                user_id or self._default_user_id,
             )
-        return ({"first_user_query": row["query"],
-                 "assistant_response_excerpt": row["response"]} if row else None)
+        return (
+            {
+                "first_user_query": row["query"],
+                "assistant_response_excerpt": row["response"],
+            }
+            if row
+            else None
+        )
 
     async def complete_session_title_generation(
         self,

@@ -1,3 +1,5 @@
+from typing import ClassVar
+
 import pytest
 from pydantic import ValidationError
 
@@ -214,7 +216,7 @@ async def test_turn_start_preserves_ephemeral_memory_admission(ephemeral: str) -
 
     class _Completed:
         error = None
-        result: dict[str, object] = {}
+        result: ClassVar[dict[str, object]] = {}
 
     class _Actor:
         submitted = None

@@ -777,8 +777,7 @@ async def test_internal_context_survives_admission_without_user_quantity_provena
     from vestry.runtime.loop.source_evidence import current_turn_evidence_sources
 
     internal = (
-        '{"memory":"rollout_summaries/AHH7.md",'
-        '"historical_amount":"47,330.06 HKD"}'
+        '{"memory":"rollout_summaries/AHH7.md","historical_amount":"47,330.06 HKD"}'
     )
     context = _execution_context(
         route=TurnRoute.DIRECT,
@@ -821,7 +820,9 @@ async def test_internal_context_survives_admission_without_user_quantity_provena
 @pytest.mark.asyncio
 @pytest.mark.parametrize("route", [TurnRoute.DIRECT, TurnRoute.AGENTIC])
 @pytest.mark.parametrize("ephemeral", [True, False])
-async def test_personal_wiki_admission_respects_temporary_conversations(route, ephemeral):
+async def test_personal_wiki_admission_respects_temporary_conversations(
+    route, ephemeral
+):
     from vestry.runtime.loop.execution import AgentTurnExecutor
 
     async def handler(_arguments):
@@ -829,7 +830,11 @@ async def test_personal_wiki_admission_respects_temporary_conversations(route, e
 
     tool = ToolDef(
         name="memories_search",
-        input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+        input_schema={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
         handler=handler,
         description_builder="Search personal wiki",
         display=ToolDisplaySpec(capability_kind="read"),
