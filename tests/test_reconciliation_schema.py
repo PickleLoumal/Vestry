@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from vestry.ledger.business_date import ledger_business_date
 from vestry.presentation.schemas.reconciliations import TargetBalanceReconcileRequest
 
 
@@ -19,7 +20,7 @@ def test_reconcile_request_accepts_decimal_strings() -> None:
     )
     assert m.target_balance == "2661.79"
     assert m.expected_current_balance == "2787.26"
-    assert m.date == date.today()
+    assert m.date == ledger_business_date()
 
 
 def test_reconcile_request_accepts_an_explicit_transaction_date() -> None:

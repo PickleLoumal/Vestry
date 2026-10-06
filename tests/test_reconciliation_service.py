@@ -6,8 +6,9 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from fastapi import HTTPException
-from sqlalchemy.exc import IntegrityError
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+from sqlalchemy.exc import IntegrityError, StatementError
 
 from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.services.reconciliation import (
@@ -16,8 +17,13 @@ from vestry.application.services.reconciliation import (
     ReconciliationIdempotencyConflictError,
 )
 from vestry.attribution.scope import scope_fingerprint
-from vestry.ledger.business_date import ledger_business_date
-from vestry.presentation.routers.accounts import reconcile_account_target_balance
+from vestry.ledger.business_date import actor_timezone_scope, ledger_business_date
+from vestry.presentation.dependencies.auth import get_current_user
+from vestry.presentation.dependencies.ledger import get_account_reconciliation_service
+from vestry.presentation.routers.accounts import (
+    reconcile_account_target_balance,
+    router,
+)
 from vestry.presentation.schemas.reconciliations import TargetBalanceReconcileRequest
 
 
@@ -40,6 +46,87 @@ def _account(*, currency: str = "HKD") -> SimpleNamespace:
         ledger_id=uuid4(),
         currency=currency,
     )
+
+
+@pytest.fixture
+def reconciliation_http_client():
+    service = AsyncMock()
+    app = FastAPI()
+    app.include_router(router, prefix="/accounts")
+
+    async def current_user():
+        with actor_timezone_scope("America/Los_Angeles"):
+            yield
+
+    app.dependency_overrides[get_current_user] = current_user
+    app.dependency_overrides[get_account_reconciliation_service] = lambda: service
+    with TestClient(app) as client:
+        yield client, service
+
+
+def _reconciliation_payload() -> dict[str, str]:
+    return {
+        "target_balance": "100.00",
+        "currency": "HKD",
+        "expected_current_balance": "90.00",
+        "idempotency_key": "reconcile-0001",
+    }
+
+
+@pytest.mark.parametrize("explicit_date", [None, "2025-12-20"])
+def test_reconciliation_http_uses_actor_date_unless_explicit(
+    reconciliation_http_client, monkeypatch, explicit_date
+) -> None:
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 1, 1, 1, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr("vestry.ledger.business_date.datetime", FixedDateTime)
+    client, service = reconciliation_http_client
+    service.apply_target_balance.side_effect = ReconciliationError("Account not found")
+    payload = _reconciliation_payload()
+    if explicit_date is not None:
+        payload["date"] = explicit_date
+
+    response = client.post(
+        f"/accounts/{uuid4()}/reconciliations/target-balance", json=payload
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Account not found"}
+    assert service.apply_target_balance.await_args.kwargs["transaction_date"] == (
+        date.fromisoformat(explicit_date) if explicit_date else date(2025, 12, 31)
+    )
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        RuntimeError("private-provider-credential"),
+        StatementError(
+            "database rejected private statement",
+            "INSERT INTO private_ledger VALUES (:secret)",
+            {"secret": "private-ledger-value"},
+            RuntimeError("internal database error"),
+        ),
+    ],
+)
+def test_reconciliation_http_hides_unexpected_error_details(
+    reconciliation_http_client, failure
+) -> None:
+    client, service = reconciliation_http_client
+    service.apply_target_balance.side_effect = failure
+
+    response = client.post(
+        f"/accounts/{uuid4()}/reconciliations/target-balance",
+        json=_reconciliation_payload(),
+    )
+
+    assert response.status_code == 502
+    assert response.json() == {
+        "detail": "Unable to reconcile account balance. Please try again later."
+    }
 
 
 def _reconciliation_row(

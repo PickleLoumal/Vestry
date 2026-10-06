@@ -22,6 +22,7 @@ from vestry.application.services.reconciliation import (
 )
 from vestry.ledger.repositories.account import _UNSET, LedgerAccountRepository
 from vestry.ledger.tenancy import ledger_owner_scope
+from vestry.logging import get_logger
 from vestry.presentation.dependencies.auth import CurrentUser, get_current_user
 from vestry.presentation.dependencies.ledger import (
     AccountReconciliationServiceDep,
@@ -65,6 +66,7 @@ from vestry.presentation.schemas.reconciliations import (
 # Router-level auth binds actor TZ ContextVar before body validators that call
 # ledger_business_date() (e.g. AccountCreateRequest.opening_balance_as_of).
 router = APIRouter(dependencies=[Depends(get_current_user)])
+logger = get_logger(__name__)
 
 
 def _account_response_from_dict(account_data: dict[str, Any]) -> AccountResponse:
@@ -155,7 +157,11 @@ async def reconcile_account_target_balance(
     except ReconciliationError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        logger.exception("account_reconciliation_failed")
+        raise HTTPException(
+            status_code=502,
+            detail="Unable to reconcile account balance. Please try again later.",
+        ) from exc
 
     return TargetBalanceReconcileResponse(
         reconciliation=ReconciliationRecordResponse.model_validate(

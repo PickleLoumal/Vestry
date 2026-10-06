@@ -14,6 +14,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import (
     normalize_currency_code,
     quantize_currency_amount,
@@ -54,7 +55,7 @@ class TargetBalanceReconcileRequest(BaseModel):
     )
     idempotency_key: str = Field(..., min_length=8, max_length=255)
     date: Date = Field(
-        default_factory=Date.today,
+        default_factory=ledger_business_date,
         description="Ledger date for the reconciliation correction entry",
     )
     notes: str | None = Field(None, max_length=2048)
