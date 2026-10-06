@@ -1,16 +1,24 @@
 import { VestryCalendarMonthHeader } from '@/components/ui/VestryCalendarMonthHeader'
+import { InstallmentProgressRing } from '@/components/installments/InstallmentProgressRing'
 import {
   Calendar,
   CalendarDayButton,
   calendarEnlargedClassName,
   calendarEnlargedClassNames,
 } from '@/components/ui/calendar'
-import type { SubscriptionResponse } from '@/shared/api/generated/model'
+import type { InstallmentResponse, SubscriptionResponse } from '@/shared/api/generated/model'
 import { type ComponentProps, type ReactNode, useCallback, useMemo } from 'react'
 import type { MonthCaptionProps } from 'react-day-picker'
 import { SubscriptionBrandMark } from './SubscriptionBrandMark'
 import { dateKeysToLocalDates, toCalendarDateKey } from './subscriptionCalendarUtils'
 import './subscription-calendar.css'
+
+export type InstallmentCalendarEntry = Pick<
+  InstallmentResponse,
+  'id' | 'name' | 'installments_total'
+> & {
+  paymentNumber: number | null
+}
 
 /** Shared date tiles and navigation; each workspace owns its occurrence data and selection. */
 export function SubscriptionCalendar({
@@ -20,6 +28,7 @@ export function SubscriptionCalendar({
   onSelect,
   today,
   subscriptionsByDate,
+  installmentsByDate,
   meta,
 }: {
   month: Date
@@ -28,12 +37,16 @@ export function SubscriptionCalendar({
   onSelect: (date: Date) => void
   today: Date
   subscriptionsByDate: ReadonlyMap<string, readonly SubscriptionResponse[]>
+  installmentsByDate?: ReadonlyMap<string, readonly InstallmentCalendarEntry[]>
   meta?: ReactNode
 }) {
   const currentMonth = useMemo(() => new Date(today.getFullYear(), today.getMonth(), 1), [today])
   const marked = useMemo(
-    () => dateKeysToLocalDates(subscriptionsByDate.keys()),
-    [subscriptionsByDate]
+    () =>
+      dateKeysToLocalDates(
+        new Set([...subscriptionsByDate.keys(), ...(installmentsByDate?.keys() ?? [])])
+      ),
+    [subscriptionsByDate, installmentsByDate]
   )
   const MonthCaption = useCallback(
     (props: MonthCaptionProps) => (
@@ -53,6 +66,10 @@ export function SubscriptionCalendar({
   const DayButton = useCallback(
     (props: ComponentProps<typeof CalendarDayButton>) => {
       const subscriptions = subscriptionsByDate.get(toCalendarDateKey(props.day.date)) ?? []
+      const installments = installmentsByDate?.get(toCalendarDateKey(props.day.date)) ?? []
+      const count = subscriptions.length + installments.length
+      const visibleSubscriptions = subscriptions.slice(0, installments.length ? 1 : 2)
+      const visibleInstallments = installments.slice(0, 2 - visibleSubscriptions.length)
       return (
         <CalendarDayButton
           {...props}
@@ -60,10 +77,10 @@ export function SubscriptionCalendar({
           className="subscription-calendar-day"
           tileFooter={
             <span
-              data-calendar-icons={Math.min(subscriptions.length, 2)}
+              data-calendar-icons={Math.min(count, 2)}
               className="relative flex items-center justify-center -space-x-1"
             >
-              {subscriptions.slice(0, 2).map((sub, index) => (
+              {visibleSubscriptions.map((sub, index) => (
                 <SubscriptionBrandMark
                   key={`${sub.id}-${index}`}
                   name={sub.name}
@@ -74,12 +91,27 @@ export function SubscriptionCalendar({
                   className="subscription-calendar-brand size-5"
                 />
               ))}
-              {subscriptions.length > 2 ? (
+              {visibleInstallments.map((installment) => (
+                <span
+                  key={`installment:${installment.id}:${installment.paymentNumber}`}
+                  title={installment.name}
+                  className="flex size-5 shrink-0 items-center justify-center"
+                >
+                  <InstallmentProgressRing
+                    current={installment.paymentNumber ?? 0}
+                    total={installment.installments_total}
+                    size={20}
+                    radius={8}
+                    strokeWidth={2.5}
+                  />
+                </span>
+              ))}
+              {count > 2 ? (
                 <span
                   data-day-overflow
                   className="vestry-fluid-label absolute -bottom-1 -right-1 px-1"
                 >
-                  +{subscriptions.length - 2}
+                  +{count - 2}
                 </span>
               ) : null}
             </span>
@@ -87,7 +119,7 @@ export function SubscriptionCalendar({
         />
       )
     },
-    [subscriptionsByDate]
+    [subscriptionsByDate, installmentsByDate]
   )
   return (
     <Calendar
@@ -109,7 +141,10 @@ export function SubscriptionCalendar({
       modifiers={{ marked }}
       labels={{
         labelDayButton: (date, modifiers) => {
-          const count = subscriptionsByDate.get(toCalendarDateKey(date))?.length ?? 0
+          const dateKey = toCalendarDateKey(date)
+          const count =
+            (subscriptionsByDate.get(dateKey)?.length ?? 0) +
+            (installmentsByDate?.get(dateKey)?.length ?? 0)
           const label = new Intl.DateTimeFormat('en-HK', {
             weekday: 'long',
             day: 'numeric',

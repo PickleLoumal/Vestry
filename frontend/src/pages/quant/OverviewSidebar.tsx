@@ -1,17 +1,22 @@
 import type { AccountOption } from '@/components/transactions/types'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
+import { InstallmentDetailDialog } from '@/components/installments/InstallmentDetailDialog'
+import { InstallmentPaymentRow } from '@/components/installments/InstallmentPaymentRow'
+import { useInstallments } from '@/components/installments/api'
 import {
   SubscriptionPreviewDialog,
-  buildSubscriptionDueDateMap,
   toCalendarDateKey,
   useSubscriptionChargeStats,
-  useSubscriptionOccurrences,
 } from '@/components/subscriptions'
-import { SubscriptionCalendar } from '@/components/subscriptions/SubscriptionCalendar'
+import {
+  type InstallmentCalendarEntry,
+  SubscriptionCalendar,
+} from '@/components/subscriptions/SubscriptionCalendar'
 import { SubscriptionPaymentRow } from '@/components/subscriptions/SubscriptionPaymentRow'
 import { useSubscriptions } from '@/components/subscriptions/api'
 import { useAccountsForType } from '@/components/transactions/api'
 import { MetricCard } from '@/components/ui/MetricCard'
+import { useCategories } from '@/features/categories/hooks'
 import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
@@ -19,20 +24,19 @@ import type {
   SubscriptionOccurrenceResponse,
   SubscriptionResponse,
 } from '@/shared/api/generated/model'
+import { useReadPaymentOccurrencesLedgersPaymentOccurrencesGet } from '@/shared/api/generated/endpoints/ledgers/ledgers'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router'
 import { OverviewSectionTitle } from './OverviewSectionTitle'
 import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from './overviewCardSurface'
+import {
+  type OverviewPayment,
+  overviewPaymentsFromOccurrences,
+  upcomingOverviewPayments,
+} from './overviewPayments'
 
-export { buildSubscriptionDueDateMap as buildDueDateMap }
+export { buildSubscriptionDueDateMap as buildDueDateMap } from '@/components/subscriptions'
 export { resolveSubscriptionAmountDisplay } from '@/components/subscriptions'
-
-function upcomingSubscriptions(items: SubscriptionResponse[]) {
-  return [...items]
-    .filter((s) => s.active && s.next_due_date)
-    .sort((a, b) => (a.next_due_date ?? '').localeCompare(b.next_due_date ?? ''))
-    .slice(0, 6)
-}
 
 export function subscriptionsForDate(
   items: SubscriptionResponse[],
@@ -53,8 +57,7 @@ function accountById(accounts: AccountOption[], accountId: string): AccountOptio
 export { subscriptionPaymentDateLabel } from '@/components/subscriptions/SubscriptionPaymentRow'
 
 interface UpcomingPaymentsCalendarProps {
-  items: SubscriptionResponse[]
-  occurrences: SubscriptionOccurrenceResponse[]
+  payments: OverviewPayment[]
   selectedDateKey: string | null
   onSelectDate: (dateKey: string) => void
   visibleMonth: Date
@@ -62,8 +65,7 @@ interface UpcomingPaymentsCalendarProps {
 }
 
 function UpcomingPaymentsCalendar({
-  items,
-  occurrences,
+  payments,
   selectedDateKey,
   onSelectDate,
   visibleMonth,
@@ -74,10 +76,28 @@ function UpcomingPaymentsCalendar({
     () => dateFromLocalDateKey(getLocalDateKey(new Date(), timezone)),
     [timezone]
   )
-  const dueDateMap = useMemo(
-    () => buildSubscriptionDueDateMap(items, occurrences, visibleMonth),
-    [items, occurrences, visibleMonth]
-  )
+  const { subscriptionsByDate, installmentsByDate } = useMemo(() => {
+    const subscriptionsByDate = new Map<string, SubscriptionResponse[]>()
+    const installmentsByDate = new Map<string, InstallmentCalendarEntry[]>()
+    for (const payment of payments) {
+      if (payment.kind === 'subscription') {
+        const items = subscriptionsByDate.get(payment.paymentDate) ?? []
+        subscriptionsByDate.set(payment.paymentDate, [...items, payment.subscription])
+      } else {
+        const items = installmentsByDate.get(payment.paymentDate) ?? []
+        installmentsByDate.set(payment.paymentDate, [
+          ...items,
+          {
+            id: payment.installment.id,
+            name: payment.installment.name,
+            installments_total: payment.installment.installments_total,
+            paymentNumber: payment.paymentNumber,
+          },
+        ])
+      }
+    }
+    return { subscriptionsByDate, installmentsByDate }
+  }, [payments])
   const selectedDate = useMemo(() => {
     if (!selectedDateKey) return undefined
     const [year, month, day] = selectedDateKey.split('-').map(Number)
@@ -93,7 +113,8 @@ function UpcomingPaymentsCalendar({
         selected={selectedDate}
         onSelect={(date) => onSelectDate(toCalendarDateKey(date))}
         today={today}
-        subscriptionsByDate={dueDateMap}
+        subscriptionsByDate={subscriptionsByDate}
+        installmentsByDate={installmentsByDate}
       />
     </div>
   )
@@ -136,8 +157,7 @@ function UpcomingPaymentsLoading({ stacked = false }: { stacked?: boolean }) {
     >
       <div className={layoutClasses.calendar}>
         <UpcomingPaymentsCalendar
-          items={[]}
-          occurrences={[]}
+          payments={[]}
           selectedDateKey={null}
           onSelectDate={() => {}}
           visibleMonth={new Date()}
@@ -164,37 +184,64 @@ export function OverviewSidebar({
 }: OverviewSidebarProps) {
   const timezone = useProfileTimezone()
   const asOf = getLocalDateKey(new Date(), timezone)
-  const { data: subData, isLoading: subLoading } = useSubscriptions(true, asOf)
+  const {
+    data: subData,
+    isLoading: subLoading,
+    isError: subscriptionsFailed,
+  } = useSubscriptions(true, asOf)
+  const {
+    data: installmentData,
+    isLoading: installmentsLoading,
+    isError: installmentsFailed,
+  } = useInstallments(false)
   const todayDate = dateFromLocalDateKey(asOf)
   const [visibleMonth, setVisibleMonth] = useState(
     () => new Date(todayDate.getFullYear(), todayDate.getMonth(), 1)
   )
-  const monthStart = getLocalDateKey(
-    new Date(visibleMonth.getFullYear(), visibleMonth.getMonth(), 1),
-    timezone
+  const monthStart = toCalendarDateKey(
+    new Date(visibleMonth.getFullYear(), visibleMonth.getMonth(), 1)
   )
-  const monthEnd = getLocalDateKey(
-    new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() + 1, 0),
-    timezone
+  const monthEnd = toCalendarDateKey(
+    new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() + 1, 0)
   )
-  const { data: occurrenceData, isError: occurrencesFailed } = useSubscriptionOccurrences(
-    monthStart,
-    monthEnd,
-    asOf
+  const {
+    data: occurrenceData,
+    isLoading: occurrencesLoading,
+    isError: occurrencesFailed,
+  } = useReadPaymentOccurrencesLedgersPaymentOccurrencesGet(
+    { start_date: monthStart, end_date: monthEnd, as_of: asOf },
+    { query: { staleTime: 60_000 } }
   )
   const { data: accountsData } = useAccountsForType('expense')
   const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
   const fxRates = layoutContext?.marketData?.fx_rates
   const subscriptionItems = subData?.items ?? []
+  const installmentItems = installmentData?.items ?? []
   const accounts = accountsData?.source_accounts ?? []
   const calendarRootRef = useRef<HTMLDivElement | null>(null)
   const paymentListRef = useRef<HTMLUListElement | null>(null)
   const [selectedPaymentDateKey, setSelectedPaymentDateKey] = useState<string | null>(null)
   const [previewing, setPreviewing] = useState<SubscriptionResponse | null>(null)
-  const upcoming = useMemo(() => upcomingSubscriptions(subscriptionItems), [subscriptionItems])
+  const [previewInstallmentId, setPreviewInstallmentId] = useState<string | null>(null)
+  const previewInstallment =
+    installmentItems.find((item) => item.id === previewInstallmentId) ?? null
+  const { data: categoriesData } = useCategories()
+  const upcoming = useMemo(
+    () => upcomingOverviewPayments(subscriptionItems, installmentItems),
+    [subscriptionItems, installmentItems]
+  )
+  const calendarPayments = useMemo(
+    () =>
+      overviewPaymentsFromOccurrences(
+        subscriptionItems,
+        installmentItems,
+        occurrenceData?.items ?? []
+      ),
+    [subscriptionItems, installmentItems, occurrenceData]
+  )
   const selectedPayments = useMemo(
-    () => subscriptionsForDate(subscriptionItems, occurrenceData ?? [], selectedPaymentDateKey),
-    [subscriptionItems, occurrenceData, selectedPaymentDateKey]
+    () => calendarPayments.filter((payment) => payment.paymentDate === selectedPaymentDateKey),
+    [calendarPayments, selectedPaymentDateKey]
   )
   const visiblePayments = selectedPaymentDateKey ? selectedPayments : upcoming
   const { stats: previewStats } = useSubscriptionChargeStats(previewing)
@@ -215,7 +262,10 @@ export function OverviewSidebar({
     return () => document.removeEventListener('pointerdown', handlePointerDown)
   }, [selectedPaymentDateKey])
 
-  const isEmpty = !subLoading && upcoming.length === 0
+  const loading = subLoading || installmentsLoading
+  const paymentsFailed = subscriptionsFailed || installmentsFailed
+  const isEmpty =
+    !loading && !paymentsFailed && subscriptionItems.length === 0 && installmentItems.length === 0
   const layoutClasses = upcomingPaymentsLayoutClasses(stacked)
 
   return (
@@ -231,50 +281,62 @@ export function OverviewSidebar({
         contentClassName="flex flex-col"
       >
         <div>
-          {subLoading ? (
+          {loading ? (
             <UpcomingPaymentsLoading stacked={stacked} />
           ) : (
             <div
               className={cn(layoutClasses.container, isEmpty && 'pointer-events-none select-none')}
               aria-disabled={isEmpty || undefined}
             >
-              {isEmpty ? <p className="sr-only">No active subscriptions.</p> : null}
+              {isEmpty ? <p className="sr-only">No subscriptions or installments.</p> : null}
               <div ref={calendarRootRef} className={layoutClasses.calendar}>
-                {occurrencesFailed ? (
+                {occurrencesFailed || paymentsFailed ? (
                   <p role="alert" className="pb-3 text-sm text-muted-foreground">
                     Unable to load billing dates. Please refresh and retry.
                   </p>
                 ) : null}
                 <UpcomingPaymentsCalendar
-                  items={subscriptionItems}
-                  occurrences={occurrenceData ?? []}
+                  payments={calendarPayments}
                   selectedDateKey={selectedPaymentDateKey}
                   onSelectDate={setSelectedPaymentDateKey}
                   visibleMonth={visibleMonth}
-                  onVisibleMonthChange={setVisibleMonth}
+                  onVisibleMonthChange={(month) => {
+                    setVisibleMonth(month)
+                    setSelectedPaymentDateKey(null)
+                  }}
                 />
               </div>
               <ul ref={paymentListRef} className="flex min-w-0 flex-1 flex-col">
-                {isEmpty ? (
+                {isEmpty || (selectedPaymentDateKey && occurrencesLoading) ? (
                   <EmptyPaymentPlaceholders />
+                ) : visiblePayments.length === 0 ? (
+                  paymentsFailed || (selectedPaymentDateKey && occurrencesFailed) ? (
+                    <li className="py-3 text-[13px] text-zinc-500">
+                      Payment details are unavailable.
+                    </li>
+                  ) : null
                 ) : (
-                  visiblePayments.map((s) => {
-                    const paymentDate = selectedPaymentDateKey ?? s.next_due_date ?? asOf
-
-                    return (
+                  visiblePayments.map((payment) =>
+                    payment.kind === 'subscription' ? (
                       <SubscriptionPaymentRow
-                        key={`${paymentDate}:${s.id}`}
-                        subscription={s}
-                        paymentDate={paymentDate}
-                        occurrence={occurrenceData?.find(
-                          (item) => item.subscription_id === s.id && item.due_date === paymentDate
-                        )}
+                        key={`subscription:${payment.paymentDate}:${payment.subscription.id}`}
+                        subscription={payment.subscription}
+                        paymentDate={payment.paymentDate}
+                        occurrence={payment}
                         baseCurrency={baseCurrency}
                         fxRates={fxRates}
                         onSelect={setPreviewing}
                       />
+                    ) : (
+                      <InstallmentPaymentRow
+                        key={`installment:${payment.paymentDate}:${payment.installment.id}:${payment.paymentNumber}`}
+                        {...payment}
+                        baseCurrency={baseCurrency}
+                        fxRates={fxRates}
+                        onSelect={(plan) => setPreviewInstallmentId(plan.id)}
+                      />
                     )
-                  })
+                  )
                 )}
               </ul>
             </div>
@@ -288,6 +350,31 @@ export function OverviewSidebar({
         accountName={previewing ? accountById(accounts, previewing.account_id)?.name : null}
         onOpenChange={(open) => {
           if (!open) setPreviewing(null)
+        }}
+      />
+      <InstallmentDetailDialog
+        open={previewInstallment !== null}
+        installment={previewInstallment}
+        accountName={
+          previewInstallment
+            ? accountById(accounts, previewInstallment.account_id)?.name
+            : undefined
+        }
+        accountNetwork={
+          previewInstallment
+            ? accountById(accounts, previewInstallment.account_id)?.card_network
+            : undefined
+        }
+        cardLast4={
+          previewInstallment
+            ? accountById(accounts, previewInstallment.account_id)?.card_last4
+            : undefined
+        }
+        categoryName={
+          categoriesData?.items.find((item) => item.id === previewInstallment?.category_id)?.name
+        }
+        onOpenChange={(open) => {
+          if (!open) setPreviewInstallmentId(null)
         }}
       />
     </div>

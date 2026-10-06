@@ -38,7 +38,7 @@ export function SubscriptionPaymentRow({
 }: {
   subscription: SubscriptionResponse
   paymentDate: string
-  occurrence?: SubscriptionOccurrenceResponse
+  occurrence?: Pick<SubscriptionOccurrenceResponse, 'amount' | 'currency'>
   baseCurrency: string
   fxRates?: MarketQuote[]
   onSelect: (subscription: SubscriptionResponse) => void
