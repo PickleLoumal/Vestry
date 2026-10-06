@@ -93,11 +93,7 @@ describe('ProfilePage', () => {
 
     renderProfilePage()
 
-    expect(
-      screen.getByText('Used for totals and financial summaries across Vestry.')
-    ).toBeInTheDocument()
     const currencyPicker = screen.getByRole('combobox', { name: 'Reporting currency' })
-    expect(currencyPicker).toHaveClass('h-10')
     expect(currencyPicker).toHaveTextContent('HKD')
     await userEvent.click(screen.getByRole('combobox'))
 

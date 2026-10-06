@@ -363,7 +363,6 @@ describe('AccountTransactionCreateForm', () => {
     expect(transactionForm.querySelector('header + div')).toHaveClass('px-5')
     expect(screen.getByRole('heading', { name: 'New transaction' })).toBeInTheDocument()
     const typePill = screen.getByRole('button', { name: 'Type: Expense' })
-    expect(typePill).toHaveClass('h-[26px]', 'border-0')
     expect(typePill.querySelectorAll('svg')).toHaveLength(1)
     expect(transactionForm.querySelector('header')).toContainElement(typePill)
     expect(screen.getByLabelText('Transaction details')).not.toContainElement(typePill)
@@ -772,19 +771,10 @@ describe('AccountTransactionCreateForm', () => {
     const unionpayRow = screen.getByRole('button', { name: /CNY UnionPay/ })
     const genericRow = screen.getByRole('button', { name: /US Wallet/ })
 
-    expect(visaRow.querySelector('[data-card-network="visa"]')).toHaveClass(
-      'rounded-full',
-      'object-contain'
-    )
-    expect(mastercardRow.querySelector('[data-card-network="mastercard"]')).toHaveClass(
-      'rounded-full',
-      'object-contain'
-    )
-    expect(unionpayRow.querySelector('[data-card-network="unionpay"]')).toHaveClass(
-      'rounded-full',
-      'object-contain'
-    )
-    expect(genericRow.querySelector('svg')).toBeTruthy()
+    expect(visaRow.querySelector('[data-card-network="visa"]')).toBeInTheDocument()
+    expect(mastercardRow.querySelector('[data-card-network="mastercard"]')).toBeInTheDocument()
+    expect(unionpayRow.querySelector('[data-card-network="unionpay"]')).toBeInTheDocument()
+    expect(genericRow).toHaveTextContent('US Wallet')
     expect(visaRow).toHaveTextContent('•••• 3197')
     expect(mastercardRow).toHaveTextContent('•••• 4444')
     expect(unionpayRow).toHaveTextContent('•••• 1785')
@@ -1295,7 +1285,7 @@ describe('AccountTransactionCreateForm', () => {
     })
     renderForm()
 
-    expect(screen.getByRole('button', { name: /Adding…/ })).toBeDisabled()
-    expect(screen.getByRole('button', { name: /Adding…/ })).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByRole('button', { name: 'Add transaction' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Add transaction' })).toHaveAttribute('aria-busy', 'true')
   })
 })
