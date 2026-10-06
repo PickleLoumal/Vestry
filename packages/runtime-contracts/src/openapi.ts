@@ -4000,7 +4000,7 @@ export interface components {
              * @description Safe display-only last four digits of the payment card
              */
             card_last4?: string | null;
-            /** @description Credit-card specific profile metadata */
+            /** @description Required for credit_card accounts; provide statement_day and payment_due_day (1-31). */
             credit_card?: components["schemas"]["CreditCardProfileInput"] | null;
             /** @description Optional confirmed previous statement to seed a new credit card */
             seed_statement?: components["schemas"]["CreditCardSeedStatementInput"] | null;
@@ -6347,16 +6347,16 @@ export interface components {
             issuer?: string | null;
             /** Credit Limit */
             credit_limit?: number | string | null;
-            /** Statement Day */
+            /**
+             * Statement Day
+             * @description Statement closing day; required when creating a credit card.
+             */
             statement_day?: number | null;
-            /** Payment Due Day */
+            /**
+             * Payment Due Day
+             * @description Payment due day; required when creating a credit card.
+             */
             payment_due_day?: number | null;
-            /** Autopay Mode */
-            autopay_mode?: ("off" | "minimum_due" | "statement_balance" | "full_balance") | null;
-            /** Minimum Payment Rule */
-            minimum_payment_rule?: ("issuer_default" | "fixed_amount") | null;
-            /** Minimum Payment Fixed Amount */
-            minimum_payment_fixed_amount?: number | string | null;
             /** Default Funding Account Id */
             default_funding_account_id?: string | null;
             /** Repayment Behavior */
@@ -6372,16 +6372,16 @@ export interface components {
             issuer?: string | null;
             /** Credit Limit */
             credit_limit?: number | null;
-            /** Statement Day */
+            /**
+             * Statement Day
+             * @description Statement closing day; required when creating a credit card.
+             */
             statement_day?: number | null;
-            /** Payment Due Day */
+            /**
+             * Payment Due Day
+             * @description Payment due day; required when creating a credit card.
+             */
             payment_due_day?: number | null;
-            /** Autopay Mode */
-            autopay_mode?: ("off" | "minimum_due" | "statement_balance" | "full_balance") | null;
-            /** Minimum Payment Rule */
-            minimum_payment_rule?: ("issuer_default" | "fixed_amount") | null;
-            /** Minimum Payment Fixed Amount */
-            minimum_payment_fixed_amount?: number | null;
             /** Default Funding Account Id */
             default_funding_account_id?: string | null;
             /** Repayment Behavior */

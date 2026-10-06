@@ -297,20 +297,6 @@ export function CreateAccountMorphingFormSurface({
       ? ''
       : String(initialData.creditCard.payment_due_day)
   )
-  const [autopayMode, setAutopayMode] = useState<
-    'off' | 'minimum_due' | 'statement_balance' | 'full_balance'
-  >(initialData?.creditCard?.autopay_mode ?? 'off')
-  const [minimumPaymentRule, setMinimumPaymentRule] = useState<MinimumPaymentRule>(
-    initialData?.creditCard?.minimum_payment_rule ?? 'issuer_default'
-  )
-  const [minimumPaymentFixedAmount, setMinimumPaymentFixedAmount] = useState(
-    initialData?.creditCard?.minimum_payment_fixed_amount == null
-      ? ''
-      : formatInitialCurrencyAmount(
-          initialData.creditCard.minimum_payment_fixed_amount,
-          currencyCode
-        )
-  )
   const [defaultFundingAccountId, setDefaultFundingAccountId] = useState(
     initialData?.creditCard?.default_funding_account_id ?? 'none'
   )
@@ -456,22 +442,7 @@ export function CreateAccountMorphingFormSurface({
         if (creditLimit.trim() && currencyAmountInputToWire(creditLimit, currencyCode) === null) {
           nextErrors.creditLimit = moneyPrecisionMessage('Credit limit', currencyCode)
         }
-        if (
-          minimumPaymentRule === 'fixed_amount' &&
-          minimumPaymentFixedAmount.trim() &&
-          currencyAmountInputToWire(minimumPaymentFixedAmount, currencyCode) === null
-        ) {
-          nextErrors.fixedMinimum = moneyPrecisionMessage(
-            'Fixed minimum payment amount',
-            currencyCode
-          )
-        }
-        if (
-          minimumPaymentRule === 'fixed_amount' &&
-          (parseMoney(minimumPaymentFixedAmount, currencyCode) ?? 0) <= 0
-        ) {
-          nextErrors.fixedMinimum = 'Fixed minimum payment amount must be greater than zero.'
-        }
+
       }
     }
     return nextErrors
@@ -512,7 +483,6 @@ export function CreateAccountMorphingFormSurface({
     }
     const parsedOpeningBalance = parseMoney(openingBalance, currencyCode) ?? 0
     const parsedCreditLimit = parseMoney(creditLimit, currencyCode)
-    const parsedFixedMinimum = parseMoney(minimumPaymentFixedAmount, currencyCode)
 
     setStatus('processing')
     try {
@@ -535,9 +505,6 @@ export function CreateAccountMorphingFormSurface({
               credit_limit: parsedCreditLimit,
               statement_day: parseOptionalNumber(statementDay),
               payment_due_day: parseOptionalNumber(paymentDueDay),
-              autopay_mode: autopayMode,
-              minimum_payment_rule: minimumPaymentRule,
-              minimum_payment_fixed_amount: parsedFixedMinimum,
               default_funding_account_id:
                 defaultFundingAccountId === 'none' ? undefined : defaultFundingAccountId,
             }

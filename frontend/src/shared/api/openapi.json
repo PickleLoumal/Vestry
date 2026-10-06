@@ -25923,54 +25923,6 @@
             "title": "Payment Due Day",
             "description": "Payment due day; required when creating a credit card."
           },
-          "autopay_mode": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "off",
-                  "minimum_due",
-                  "statement_balance",
-                  "full_balance"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Autopay Mode"
-          },
-          "minimum_payment_rule": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "issuer_default",
-                  "fixed_amount"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Minimum Payment Rule"
-          },
-          "minimum_payment_fixed_amount": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Minimum Payment Fixed Amount"
-          },
           "default_funding_account_id": {
             "anyOf": [
               {
@@ -26084,50 +26036,6 @@
             ],
             "title": "Payment Due Day",
             "description": "Payment due day; required when creating a credit card."
-          },
-          "autopay_mode": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "off",
-                  "minimum_due",
-                  "statement_balance",
-                  "full_balance"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Autopay Mode"
-          },
-          "minimum_payment_rule": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "issuer_default",
-                  "fixed_amount"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Minimum Payment Rule"
-          },
-          "minimum_payment_fixed_amount": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Minimum Payment Fixed Amount"
           },
           "default_funding_account_id": {
             "anyOf": [

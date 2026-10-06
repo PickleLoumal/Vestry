@@ -4275,8 +4275,6 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCa
 
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardOnePaymentDueDayOneMax = 31
 
-export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardOneMinimumPaymentFixedAmountOneMin = 0
-
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardOneAprOneMin = 0
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardOneAprOneMax = 100
 
@@ -4377,7 +4375,8 @@ export const GetAccountPreviewAccountsAccountIdPreviewGetResponse = zod
                     ),
                   zod.null(),
                 ])
-                .optional(),
+                .optional()
+                .describe('Statement closing day; required when creating a credit card.'),
               payment_due_day: zod
                 .union([
                   zod
@@ -4388,26 +4387,8 @@ export const GetAccountPreviewAccountsAccountIdPreviewGetResponse = zod
                     ),
                   zod.null(),
                 ])
-                .optional(),
-              autopay_mode: zod
-                .union([
-                  zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
-                  zod.null(),
-                ])
-                .optional(),
-              minimum_payment_rule: zod
-                .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
-                .optional(),
-              minimum_payment_fixed_amount: zod
-                .union([
-                  zod
-                    .number()
-                    .min(
-                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardOneMinimumPaymentFixedAmountOneMin
-                    ),
-                  zod.null(),
-                ])
-                .optional(),
+                .optional()
+                .describe('Payment due day; required when creating a credit card.'),
               default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
               repayment_behavior: zod
                 .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -5535,8 +5516,6 @@ export const getAccountAccountsAccountIdGetResponseCreditCardOneStatementDayOneM
 
 export const getAccountAccountsAccountIdGetResponseCreditCardOnePaymentDueDayOneMax = 31
 
-export const getAccountAccountsAccountIdGetResponseCreditCardOneMinimumPaymentFixedAmountOneMin = 0
-
 export const getAccountAccountsAccountIdGetResponseCreditCardOneAprOneMin = 0
 export const getAccountAccountsAccountIdGetResponseCreditCardOneAprOneMax = 100
 
@@ -5622,7 +5601,8 @@ export const GetAccountAccountsAccountIdGetResponse = zod
                 .max(getAccountAccountsAccountIdGetResponseCreditCardOneStatementDayOneMax),
               zod.null(),
             ])
-            .optional(),
+            .optional()
+            .describe('Statement closing day; required when creating a credit card.'),
           payment_due_day: zod
             .union([
               zod
@@ -5631,26 +5611,8 @@ export const GetAccountAccountsAccountIdGetResponse = zod
                 .max(getAccountAccountsAccountIdGetResponseCreditCardOnePaymentDueDayOneMax),
               zod.null(),
             ])
-            .optional(),
-          autopay_mode: zod
-            .union([
-              zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
-              zod.null(),
-            ])
-            .optional(),
-          minimum_payment_rule: zod
-            .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
-            .optional(),
-          minimum_payment_fixed_amount: zod
-            .union([
-              zod
-                .number()
-                .min(
-                  getAccountAccountsAccountIdGetResponseCreditCardOneMinimumPaymentFixedAmountOneMin
-                ),
-              zod.null(),
-            ])
-            .optional(),
+            .optional()
+            .describe('Payment due day; required when creating a credit card.'),
           default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
           repayment_behavior: zod
             .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -5774,6 +5736,8 @@ export const UpdateAccountAccountsAccountIdPutHeader = zod.object({
 export const updateAccountAccountsAccountIdPutBodyOpeningBalanceTwoRegExp = new RegExp(
   '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
 )
+export const updateAccountAccountsAccountIdPutBodyDisplayOrderOneMin = 0
+
 export const updateAccountAccountsAccountIdPutBodyCreditCardOneIssuerOneMax = 255
 
 export const updateAccountAccountsAccountIdPutBodyCreditCardOneCreditLimitOneMin = 0
@@ -5785,10 +5749,6 @@ export const updateAccountAccountsAccountIdPutBodyCreditCardOneStatementDayOneMa
 
 export const updateAccountAccountsAccountIdPutBodyCreditCardOnePaymentDueDayOneMax = 31
 
-export const updateAccountAccountsAccountIdPutBodyCreditCardOneMinimumPaymentFixedAmountOneMin = 0
-
-export const updateAccountAccountsAccountIdPutBodyCreditCardOneMinimumPaymentFixedAmountTwoRegExp =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const updateAccountAccountsAccountIdPutBodyCreditCardOneAprOneMin = 0
 export const updateAccountAccountsAccountIdPutBodyCreditCardOneAprOneMax = 100
 
@@ -5823,6 +5783,13 @@ export const UpdateAccountAccountsAccountIdPutBody = zod
       ])
       .optional()
       .describe('Replacement opening balance in the account currency'),
+    opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+    display_order: zod
+      .union([
+        zod.number().min(updateAccountAccountsAccountIdPutBodyDisplayOrderOneMin),
+        zod.null(),
+      ])
+      .optional(),
     include_net_worth: zod
       .union([zod.boolean(), zod.null()])
       .optional()
@@ -5862,7 +5829,8 @@ export const UpdateAccountAccountsAccountIdPutBody = zod
                 .max(updateAccountAccountsAccountIdPutBodyCreditCardOneStatementDayOneMax),
               zod.null(),
             ])
-            .optional(),
+            .optional()
+            .describe('Statement closing day; required when creating a credit card.'),
           payment_due_day: zod
             .union([
               zod
@@ -5871,31 +5839,8 @@ export const UpdateAccountAccountsAccountIdPutBody = zod
                 .max(updateAccountAccountsAccountIdPutBodyCreditCardOnePaymentDueDayOneMax),
               zod.null(),
             ])
-            .optional(),
-          autopay_mode: zod
-            .union([
-              zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
-              zod.null(),
-            ])
-            .optional(),
-          minimum_payment_rule: zod
-            .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
-            .optional(),
-          minimum_payment_fixed_amount: zod
-            .union([
-              zod
-                .number()
-                .min(
-                  updateAccountAccountsAccountIdPutBodyCreditCardOneMinimumPaymentFixedAmountOneMin
-                ),
-              zod
-                .string()
-                .regex(
-                  updateAccountAccountsAccountIdPutBodyCreditCardOneMinimumPaymentFixedAmountTwoRegExp
-                ),
-              zod.null(),
-            ])
-            .optional(),
+            .optional()
+            .describe('Payment due day; required when creating a credit card.'),
           default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
           repayment_behavior: zod
             .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -5940,8 +5885,6 @@ export const updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOneCre
 export const updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOneStatementDayOneMax = 31
 
 export const updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOnePaymentDueDayOneMax = 31
-
-export const updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOneMinimumPaymentFixedAmountOneMin = 0
 
 export const updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOneAprOneMin = 0
 export const updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOneAprOneMax = 100
@@ -6045,7 +5988,8 @@ export const UpdateAccountAccountsAccountIdPutResponse = zod
                         ),
                       zod.null(),
                     ])
-                    .optional(),
+                    .optional()
+                    .describe('Statement closing day; required when creating a credit card.'),
                   payment_due_day: zod
                     .union([
                       zod
@@ -6056,26 +6000,8 @@ export const UpdateAccountAccountsAccountIdPutResponse = zod
                         ),
                       zod.null(),
                     ])
-                    .optional(),
-                  autopay_mode: zod
-                    .union([
-                      zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
-                      zod.null(),
-                    ])
-                    .optional(),
-                  minimum_payment_rule: zod
-                    .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
-                    .optional(),
-                  minimum_payment_fixed_amount: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(
-                          updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOneMinimumPaymentFixedAmountOneMin
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
+                    .optional()
+                    .describe('Payment due day; required when creating a credit card.'),
                   default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
                   repayment_behavior: zod
                     .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -6243,8 +6169,6 @@ export const listAccountsAccountsGetResponseDataItemCreditCardOneStatementDayOne
 
 export const listAccountsAccountsGetResponseDataItemCreditCardOnePaymentDueDayOneMax = 31
 
-export const listAccountsAccountsGetResponseDataItemCreditCardOneMinimumPaymentFixedAmountOneMin = 0
-
 export const listAccountsAccountsGetResponseDataItemCreditCardOneAprOneMin = 0
 export const listAccountsAccountsGetResponseDataItemCreditCardOneAprOneMax = 100
 
@@ -6339,7 +6263,8 @@ export const ListAccountsAccountsGetResponse = zod
                       .max(listAccountsAccountsGetResponseDataItemCreditCardOneStatementDayOneMax),
                     zod.null(),
                   ])
-                  .optional(),
+                  .optional()
+                  .describe('Statement closing day; required when creating a credit card.'),
                 payment_due_day: zod
                   .union([
                     zod
@@ -6348,26 +6273,8 @@ export const ListAccountsAccountsGetResponse = zod
                       .max(listAccountsAccountsGetResponseDataItemCreditCardOnePaymentDueDayOneMax),
                     zod.null(),
                   ])
-                  .optional(),
-                autopay_mode: zod
-                  .union([
-                    zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
-                    zod.null(),
-                  ])
-                  .optional(),
-                minimum_payment_rule: zod
-                  .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
-                  .optional(),
-                minimum_payment_fixed_amount: zod
-                  .union([
-                    zod
-                      .number()
-                      .min(
-                        listAccountsAccountsGetResponseDataItemCreditCardOneMinimumPaymentFixedAmountOneMin
-                      ),
-                    zod.null(),
-                  ])
-                  .optional(),
+                  .optional()
+                  .describe('Payment due day; required when creating a credit card.'),
                 default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
                 repayment_behavior: zod
                   .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -6511,10 +6418,6 @@ export const createAccountAccountsPostBodyCreditCardOneStatementDayOneMax = 31
 
 export const createAccountAccountsPostBodyCreditCardOnePaymentDueDayOneMax = 31
 
-export const createAccountAccountsPostBodyCreditCardOneMinimumPaymentFixedAmountOneMin = 0
-
-export const createAccountAccountsPostBodyCreditCardOneMinimumPaymentFixedAmountTwoRegExp =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const createAccountAccountsPostBodyCreditCardOneAprOneMin = 0
 export const createAccountAccountsPostBodyCreditCardOneAprOneMax = 100
 
@@ -6594,7 +6497,8 @@ export const CreateAccountAccountsPostBody = zod
               zod.number().min(1).max(createAccountAccountsPostBodyCreditCardOneStatementDayOneMax),
               zod.null(),
             ])
-            .optional(),
+            .optional()
+            .describe('Statement closing day; required when creating a credit card.'),
           payment_due_day: zod
             .union([
               zod
@@ -6603,29 +6507,8 @@ export const CreateAccountAccountsPostBody = zod
                 .max(createAccountAccountsPostBodyCreditCardOnePaymentDueDayOneMax),
               zod.null(),
             ])
-            .optional(),
-          autopay_mode: zod
-            .union([
-              zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
-              zod.null(),
-            ])
-            .optional(),
-          minimum_payment_rule: zod
-            .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
-            .optional(),
-          minimum_payment_fixed_amount: zod
-            .union([
-              zod
-                .number()
-                .min(createAccountAccountsPostBodyCreditCardOneMinimumPaymentFixedAmountOneMin),
-              zod
-                .string()
-                .regex(
-                  createAccountAccountsPostBodyCreditCardOneMinimumPaymentFixedAmountTwoRegExp
-                ),
-              zod.null(),
-            ])
-            .optional(),
+            .optional()
+            .describe('Payment due day; required when creating a credit card.'),
           default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
           repayment_behavior: zod
             .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -6654,7 +6537,9 @@ export const CreateAccountAccountsPostBody = zod
         zod.null(),
       ])
       .optional()
-      .describe('Credit-card specific profile metadata'),
+      .describe(
+        'Required for credit_card accounts; provide statement_day and payment_due_day (1-31).'
+      ),
     seed_statement: zod
       .union([
         zod.object({
@@ -6686,8 +6571,6 @@ export const createAccountAccountsPostResponseAccountOneCreditCardOneCreditLimit
 export const createAccountAccountsPostResponseAccountOneCreditCardOneStatementDayOneMax = 31
 
 export const createAccountAccountsPostResponseAccountOneCreditCardOnePaymentDueDayOneMax = 31
-
-export const createAccountAccountsPostResponseAccountOneCreditCardOneMinimumPaymentFixedAmountOneMin = 0
 
 export const createAccountAccountsPostResponseAccountOneCreditCardOneAprOneMin = 0
 export const createAccountAccountsPostResponseAccountOneCreditCardOneAprOneMax = 100
@@ -6789,7 +6672,8 @@ export const CreateAccountAccountsPostResponse = zod
                         ),
                       zod.null(),
                     ])
-                    .optional(),
+                    .optional()
+                    .describe('Statement closing day; required when creating a credit card.'),
                   payment_due_day: zod
                     .union([
                       zod
@@ -6800,26 +6684,8 @@ export const CreateAccountAccountsPostResponse = zod
                         ),
                       zod.null(),
                     ])
-                    .optional(),
-                  autopay_mode: zod
-                    .union([
-                      zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
-                      zod.null(),
-                    ])
-                    .optional(),
-                  minimum_payment_rule: zod
-                    .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
-                    .optional(),
-                  minimum_payment_fixed_amount: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(
-                          createAccountAccountsPostResponseAccountOneCreditCardOneMinimumPaymentFixedAmountOneMin
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
+                    .optional()
+                    .describe('Payment due day; required when creating a credit card.'),
                   default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
                   repayment_behavior: zod
                     .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -6953,8 +6819,6 @@ export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCard
 
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardOnePaymentDueDayOneMax = 31
 
-export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardOneMinimumPaymentFixedAmountOneMin = 0
-
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardOneAprOneMin = 0
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardOneAprOneMax = 100
 
@@ -7053,7 +6917,8 @@ export const ArchiveAccountAccountsAccountIdArchivePostResponse = zod
                     ),
                   zod.null(),
                 ])
-                .optional(),
+                .optional()
+                .describe('Statement closing day; required when creating a credit card.'),
               payment_due_day: zod
                 .union([
                   zod
@@ -7064,26 +6929,8 @@ export const ArchiveAccountAccountsAccountIdArchivePostResponse = zod
                     ),
                   zod.null(),
                 ])
-                .optional(),
-              autopay_mode: zod
-                .union([
-                  zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
-                  zod.null(),
-                ])
-                .optional(),
-              minimum_payment_rule: zod
-                .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
-                .optional(),
-              minimum_payment_fixed_amount: zod
-                .union([
-                  zod
-                    .number()
-                    .min(
-                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardOneMinimumPaymentFixedAmountOneMin
-                    ),
-                  zod.null(),
-                ])
-                .optional(),
+                .optional()
+                .describe('Payment due day; required when creating a credit card.'),
               default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
               repayment_behavior: zod
                 .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -7219,8 +7066,6 @@ export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCard
 
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardOnePaymentDueDayOneMax = 31
 
-export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardOneMinimumPaymentFixedAmountOneMin = 0
-
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardOneAprOneMin = 0
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardOneAprOneMax = 100
 
@@ -7319,7 +7164,8 @@ export const RestoreAccountAccountsAccountIdRestorePostResponse = zod
                     ),
                   zod.null(),
                 ])
-                .optional(),
+                .optional()
+                .describe('Statement closing day; required when creating a credit card.'),
               payment_due_day: zod
                 .union([
                   zod
@@ -7330,26 +7176,8 @@ export const RestoreAccountAccountsAccountIdRestorePostResponse = zod
                     ),
                   zod.null(),
                 ])
-                .optional(),
-              autopay_mode: zod
-                .union([
-                  zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
-                  zod.null(),
-                ])
-                .optional(),
-              minimum_payment_rule: zod
-                .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
-                .optional(),
-              minimum_payment_fixed_amount: zod
-                .union([
-                  zod
-                    .number()
-                    .min(
-                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardOneMinimumPaymentFixedAmountOneMin
-                    ),
-                  zod.null(),
-                ])
-                .optional(),
+                .optional()
+                .describe('Payment due day; required when creating a credit card.'),
               default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
               repayment_behavior: zod
                 .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])

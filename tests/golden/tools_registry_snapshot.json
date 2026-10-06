@@ -2595,7 +2595,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:fdd005b0891408856f38e42873fc13160ad15701596217843c1185463ced03d9",
+        "schema_digest": "sha256:a40e0f48906c89da1e6b83a7b5fce132b55431ad57aa76a398946638a0a891ff",
         "tool_ref": "propose_account_change@1"
       },
       "display": {
@@ -2704,23 +2704,6 @@
                               ],
                               "default": null
                             },
-                            "autopay_mode": {
-                              "anyOf": [
-                                {
-                                  "enum": [
-                                    "off",
-                                    "minimum_due",
-                                    "statement_balance",
-                                    "full_balance"
-                                  ],
-                                  "type": "string"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ],
-                              "default": null
-                            },
                             "credit_limit": {
                               "anyOf": [
                                 {
@@ -2748,33 +2731,6 @@
                               "anyOf": [
                                 {
                                   "maxLength": 255,
-                                  "type": "string"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ],
-                              "default": null
-                            },
-                            "minimum_payment_fixed_amount": {
-                              "anyOf": [
-                                {
-                                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
-                                  "type": "string"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ],
-                              "default": null
-                            },
-                            "minimum_payment_rule": {
-                              "anyOf": [
-                                {
-                                  "enum": [
-                                    "issuer_default",
-                                    "fixed_amount"
-                                  ],
                                   "type": "string"
                                 },
                                 {
@@ -3045,23 +3001,6 @@
                               ],
                               "default": null
                             },
-                            "autopay_mode": {
-                              "anyOf": [
-                                {
-                                  "enum": [
-                                    "off",
-                                    "minimum_due",
-                                    "statement_balance",
-                                    "full_balance"
-                                  ],
-                                  "type": "string"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ],
-                              "default": null
-                            },
                             "credit_limit": {
                               "anyOf": [
                                 {
@@ -3089,33 +3028,6 @@
                               "anyOf": [
                                 {
                                   "maxLength": 255,
-                                  "type": "string"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ],
-                              "default": null
-                            },
-                            "minimum_payment_fixed_amount": {
-                              "anyOf": [
-                                {
-                                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
-                                  "type": "string"
-                                },
-                                {
-                                  "type": "null"
-                                }
-                              ],
-                              "default": null
-                            },
-                            "minimum_payment_rule": {
-                              "anyOf": [
-                                {
-                                  "enum": [
-                                    "issuer_default",
-                                    "fixed_amount"
-                                  ],
                                   "type": "string"
                                 },
                                 {

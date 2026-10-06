@@ -5,8 +5,6 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { CreditCardProfileResponseAutopayMode } from './creditCardProfileResponseAutopayMode'
-import type { CreditCardProfileResponseMinimumPaymentRule } from './creditCardProfileResponseMinimumPaymentRule'
 import type { CreditCardProfileResponseRepaymentBehavior } from './creditCardProfileResponseRepaymentBehavior'
 
 export interface CreditCardProfileResponse {
@@ -16,9 +14,6 @@ export interface CreditCardProfileResponse {
   statement_day?: number | null
   /** Payment due day; required when creating a credit card. */
   payment_due_day?: number | null
-  autopay_mode?: CreditCardProfileResponseAutopayMode
-  minimum_payment_rule?: CreditCardProfileResponseMinimumPaymentRule
-  minimum_payment_fixed_amount?: number | null
   default_funding_account_id?: string | null
   repayment_behavior?: CreditCardProfileResponseRepaymentBehavior
   apr?: number | null
