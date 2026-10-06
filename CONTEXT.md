@@ -261,6 +261,10 @@ separately anchored claims remains valid and creates two distinct mentions.
 
 ## Deterministic quantity binding
 
+Synthesis drafts and evidence-binding replies are private runtime state. Live
+and replay publish the final answer only through the verified AnswerDocument;
+commentary and work activity may stream while that finalization is pending.
+
 Deterministic quantity binding is the finalization step that resolves a Model
 evidence reference to one canonical evidence value marker. Reference resolution
 is the only live identity path, whether or not the draft contains markers.

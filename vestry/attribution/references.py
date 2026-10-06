@@ -19,7 +19,7 @@ from vestry.attribution.formula_semantics import map_expression_variables
 
 MODEL_EVIDENCE_REFERENCE_RE = re.compile(r"^v[1-9][0-9]*$")
 MODEL_EVIDENCE_MARKER_RE = re.compile(
-    r"\[(?P<kind>value|cite):(?P<refs>v[1-9][0-9]*(?:\s*,\s*v[1-9][0-9]*)*)\]"
+    r"\[(?P<kind>value|cite|citation):(?P<refs>v[1-9][0-9]*(?:\s*,\s*v[1-9][0-9]*)*)\]"
 )
 _REFERENCE_FIELDS = frozenset(
     {"ref", "refs", "model_ref", "formula_ref", "evidence_ref"}

@@ -264,3 +264,86 @@ def test_citation_markdown_url_binds_without_a_navigable_authoring_link(
             issue.code == "UNKNOWN_EVIDENCE_ALIAS"
             for issue in answer.attribution.issues
         )
+
+
+@pytest.mark.parametrize("reference", ["v1", "v999999"])
+def test_long_citation_spelling_uses_canonical_claim_local_resolution(reference):
+    from vestry.attribution.references import (
+        model_references_in,
+        rebind_model_references,
+    )
+
+    run = AttributionRun.open(run_id="citation-spelling", session_id="session-a")
+    run.ingest_tool_result(
+        call_id="source",
+        tool_name="ledger",
+        drafts=[
+            _currency_draft(
+                label="Expense",
+                display_value="100 HKD",
+                amount="100",
+                locator="expense",
+            )
+        ],
+    )
+    raw = f"Expense is user reported [citation:{reference}]."
+    normalized = EvidenceAuthoringResolver.from_snapshot(run.freeze()).normalize_draft(
+        raw
+    )
+    answer = AnswerAttributor.compile(
+        raw_markdown=normalized.markdown, evidence=run.freeze()
+    )
+    assert "citation:" not in answer.document.plain_text
+    assert "v999999" not in answer.document.plain_text
+    if reference == "v1":
+        assert answer.attribution.citation_groups
+        assert not any(
+            i.code == "UNKNOWN_EVIDENCE_ALIAS" for i in answer.attribution.issues
+        )
+    else:
+        assert any(
+            i.code == "UNKNOWN_EVIDENCE_ALIAS" for i in answer.attribution.issues
+        )
+    assert model_references_in(raw) == {reference}
+    assert (
+        rebind_model_references(raw, {reference: "v2"})
+        == "Expense is user reported [citation:v2]."
+    )
+
+
+def test_scope_metadata_removal_preserves_estimate_semantics_and_other_text():
+    run = AttributionRun.open(run_id="private-scope", session_id="session-a")
+    draft = _currency_draft(
+        label="Monthly expense estimate",
+        display_value="100 HKD",
+        amount="100",
+        locator="expense",
+    )
+    draft = draft.model_copy(
+        update={
+            "source": "user",
+            "quantity": draft.quantity.model_copy(
+                update={"entity_scope": "onboarding_monthly_estimate"}
+            ),
+        }
+    )
+    run.ingest_tool_result(call_id="source", tool_name="ledger", drafts=[draft])
+    raw = (
+        "这是引导月度估算(entity_scope=onboarding_monthly_estimate)\uff0c"
+        "不是账本事实 [citation:v1]。\n\n"
+        "文档里的 entity_scope=example 是示例。"
+    )
+    normalized = EvidenceAuthoringResolver.from_snapshot(run.freeze()).normalize_draft(
+        raw
+    )
+    answer = AnswerAttributor.compile(
+        raw_markdown=normalized.markdown, evidence=run.freeze()
+    )
+    assert "这是引导月度估算\uff0c不是账本事实" in answer.document.plain_text
+    assert "onboarding_monthly_estimate" not in answer.document.plain_text
+    assert "entity_scope=example" in answer.document.plain_text
+    assert answer.attribution.evidence[0].source == "user"
+    assert (
+        answer.attribution.evidence[0].quantity.entity_scope
+        == "onboarding_monthly_estimate"
+    )

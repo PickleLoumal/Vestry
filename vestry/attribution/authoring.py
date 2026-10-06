@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from vestry.attribution.anchors import (
     AUTHORING_TOKEN_RE,
     CITATION_LINK_RE,
+    CITATION_MARKER_RE,
     MARKER_RE,
     VALUE_LINK_RE,
 )
@@ -99,6 +100,7 @@ class InternalAuthoringMetadata:
     tool_names: frozenset[str] = frozenset()
     call_ids: frozenset[str] = frozenset()
     aliases: frozenset[str] = frozenset()
+    scope_assignments: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,6 +142,11 @@ class EvidenceAuthoringResolver:
                 tool_names=frozenset(tool_names),
                 call_ids=frozenset(call_ids),
                 aliases=frozenset(handle.alias for handle in snapshot.handles),
+                scope_assignments=frozenset(
+                    f"entity_scope={item.quantity.entity_scope}"
+                    for item in snapshot.evidence
+                    if item.quantity is not None and item.quantity.entity_scope
+                ),
             ),
         )
 
@@ -166,6 +173,9 @@ class EvidenceAuthoringResolver:
         raw_markdown = CITATION_LINK_RE.sub(
             lambda match: f"{match.group('label')} [cite:{match.group('reference')}]",
             raw_markdown,
+        )
+        raw_markdown = CITATION_MARKER_RE.sub(
+            lambda match: f"[cite:{match.group('ids')}]", raw_markdown
         )
         raw_markdown, sanitization_issues = self._sanitize_internal_authoring_metadata(
             raw_markdown
@@ -229,7 +239,12 @@ class EvidenceAuthoringResolver:
         current_references = frozenset(self.references.evidence_by_reference)
         metadata = self.internal_metadata
         if not current_references and not any(
-            (metadata.tool_names, metadata.call_ids, metadata.aliases)
+            (
+                metadata.tool_names,
+                metadata.call_ids,
+                metadata.aliases,
+                metadata.scope_assignments,
+            )
         ):
             return raw_markdown, ()
 
@@ -252,6 +267,10 @@ class EvidenceAuthoringResolver:
             )
             for call_id in sorted(metadata.call_ids, key=len, reverse=True)
         )
+        scope_patterns = tuple(
+            re.compile(rf"(?<![A-Za-z0-9_]){re.escape(value)}(?![A-Za-z0-9_.:-])")
+            for value in sorted(metadata.scope_assignments, key=len, reverse=True)
+        )
 
         def _sanitize_clause(clause: str) -> str | None:
             nonlocal removed_reference, removed_tool_name
@@ -263,6 +282,12 @@ class EvidenceAuthoringResolver:
                 nonlocal has_private_identifier
                 nonlocal removed_reference, removed_tool_name
                 sanitized_segment = segment
+
+                for pattern in scope_patterns:
+                    sanitized_segment, count = pattern.subn("", sanitized_segment)
+                    if count:
+                        has_private_identifier = True
+                        removed_reference = True
 
                 for pattern in tool_patterns:
                     sanitized_segment, count = pattern.subn(
@@ -350,6 +375,8 @@ class EvidenceAuthoringResolver:
             )
             if not has_private_identifier:
                 return clause
+            if not sanitized_clause.strip(" `()\uff08\uff09"):
+                return None
             if _is_internal_only_clause(
                 clause,
                 tool_patterns=tool_patterns,

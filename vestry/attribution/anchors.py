@@ -34,6 +34,11 @@ CITATION_LINK_RE = re.compile(
     r"\[(?P<label>(?:\\.|[^\[\]\\\n])*)\]\(cite:(?P<reference>[^()\s]+)\)",
     re.IGNORECASE,
 )
+# Accept the long citation spelling at the authoring boundary; canonical
+# documents and producers continue to use cite.
+CITATION_MARKER_RE = re.compile(
+    r"\[citation:(?P<ids>[^\[\]\n]+)\]", re.IGNORECASE
+)
 AUTHORING_TOKEN_RE = re.compile(
     f"(?:{VALUE_LINK_RE.pattern})|(?:{MARKER_RE.pattern})", re.IGNORECASE
 )
