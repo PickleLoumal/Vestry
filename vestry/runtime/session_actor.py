@@ -31,7 +31,10 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol
 from uuid import uuid4
 
 from vestry.attribution.contracts import AttributionRunSnapshot
-from vestry.automation.session_identity import is_automation_attempt_run_id
+from vestry.automation.session_identity import (
+    canonical_automation_attempt_session_id,
+    is_automation_attempt_run_id,
+)
 from vestry.ledger.business_date import actor_timezone_scope
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
@@ -3387,6 +3390,30 @@ class SessionManager:
         self._lock = asyncio.Lock()
         self._eviction_task: asyncio.Task[None] | None = None
         self._automation_heartbeat_tasks: dict[str, asyncio.Task[None]] = {}
+        self._background_online_users: Callable[[], tuple[str, ...]] | None = None
+
+    def set_background_availability(
+        self, online_users: Callable[[], tuple[str, ...]]
+    ) -> None:
+        self._background_online_users = online_users
+
+    async def suspend_automations(self, user_id: str) -> None:
+        """Quiesce existing actors, retaining their durable intent and tool receipts."""
+        async with self._lock:
+            keys = [
+                key
+                for key in self._actors
+                if key[0] == user_id
+                and canonical_automation_attempt_session_id(key[1]) is not None
+            ]
+            actors = [self._actors.pop(key) for key in keys]
+        for actor in actors:
+            if actor._active_run_id is not None:
+                task = self._automation_heartbeat_tasks.pop(actor._active_run_id, None)
+                if task is not None:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+            await actor.close()
 
     async def get_or_create(
         self,
@@ -3429,7 +3456,9 @@ class SessionManager:
             self._actors.pop(key, None)
         await actor.close()
 
-    async def recover_durable_intents(self) -> int:
+    async def recover_durable_intents(
+        self, *, user_id: str | None = None, automation_only: bool = False
+    ) -> int:
         """Rehydrate active intent actors without waiting for a client reconnect."""
 
         memory = getattr(self._event_store, "_memory", None)
@@ -3444,17 +3473,31 @@ class SessionManager:
                 error=str(exc),
             )
             return 0
-        for session in sessions:
+        eligible = [
+            session
+            for session in sessions
+            if (user_id is None or session.user_id == user_id)
+            and (
+                not automation_only
+                or canonical_automation_attempt_session_id(session.session_id)
+            )
+            and (
+                self._background_online_users is None
+                or canonical_automation_attempt_session_id(session.session_id) is None
+                or session.user_id in self._background_online_users()
+            )
+        ]
+        for session in eligible:
             await self.get_or_create(
                 session.session_id,
                 owner_user_id=session.user_id,
             )
-        if sessions:
+        if eligible:
             logger.info(
                 "session_manager_durable_recovery_started",
-                session_count=len(sessions),
+                session_count=len(eligible),
             )
-        return len(sessions)
+        return len(eligible)
 
     def set_event_listener(self, listener: ChatRunEventListener | None) -> None:
         """Install a sink that observes only events persisted by the actor."""
@@ -3564,6 +3607,11 @@ class SessionManager:
         lifecycle_reconcile_failures = 0
         try:
             while True:
+                if (
+                    self._background_online_users is not None
+                    and user_id not in self._background_online_users()
+                ):
+                    return
                 heartbeat = self._automation_heartbeat
                 if heartbeat is None:
                     return

@@ -131,6 +131,10 @@ class _ScriptedUpdateBus:
         self.user_ids: list[str] = []
         self.receive_count = 0
 
+    async def set_online(self, _subscription, *, user_id: str, online: bool):
+        assert user_id == USER_ID
+        assert isinstance(online, bool)
+
     @asynccontextmanager
     async def subscribe(self, *, user_id: str) -> AsyncIterator[object]:
         self.user_ids.append(user_id)
@@ -153,6 +157,9 @@ async def test_transport_failure_closes_socket_for_reconnect(
     monkeypatch, failure_phase: str, close_error: type[Exception] | None
 ) -> None:
     class FailingUpdateBus:
+        async def set_online(self, _subscription, **_kwargs):
+            pass
+
         @asynccontextmanager
         async def subscribe(self, *, user_id: str) -> AsyncIterator[object]:
             assert user_id == USER_ID
@@ -185,7 +192,10 @@ async def test_transport_failure_closes_socket_for_reconnect(
     outgoing = []
 
     async def receive():
-        return next(incoming)
+        try:
+            return next(incoming)
+        except StopIteration:
+            await asyncio.Event().wait()
 
     async def send(message):
         outgoing.append(message)

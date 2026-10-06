@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -51,7 +51,7 @@ AutomationDispatcher = Callable[[AutomationDispatchRequest], Awaitable[bool]]
 
 
 def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class AutomationScheduler:
@@ -70,6 +70,7 @@ class AutomationScheduler:
         event_relay: Callable[[], Awaitable[int]] | None = None,
         max_dispatches_per_cycle: int = 32,
         dispatch_batch_delay_seconds: float = 0.0,
+        online_user_ids: Callable[[], tuple[str, ...]] | None = None,
     ) -> None:
         self._service = service
         self._dispatcher = dispatcher
@@ -80,10 +81,9 @@ class AutomationScheduler:
         self._poll_interval_seconds = max(0.1, poll_interval_seconds)
         self._event_relay = event_relay
         self._max_dispatches_per_cycle = max(1, max_dispatches_per_cycle)
-        self._dispatch_batch_delay_seconds = max(
-            0.0, dispatch_batch_delay_seconds
-        )
+        self._dispatch_batch_delay_seconds = max(0.0, dispatch_batch_delay_seconds)
         self._wake_event = asyncio.Event()
+        self._online_user_ids = online_user_ids
 
     def wake(self) -> None:
         """Interrupt the idle wait after an HTTP request enqueues manual work."""
@@ -94,16 +94,24 @@ class AutomationScheduler:
         *,
         relay_events: bool = True,
     ) -> AutomationDispatchRequest | None:
-        now = self._clock().astimezone(timezone.utc)
+        now = self._clock().astimezone(UTC)
         if relay_events and self._event_relay is not None:
             await self._event_relay()
         if self._user_id is not None:
             owners = [self._user_id]
         else:
             owners = await self._service.list_runnable_user_ids(now=now)
+        if self._online_user_ids is not None:
+            online = self._online_user_ids()
+            owners = [owner for owner in owners if owner in online]
 
         claimed = None
         for owner in owners:
+            if (
+                self._online_user_ids is not None
+                and owner not in self._online_user_ids()
+            ):
+                continue
             with ledger_owner_scope(owner):
                 await self._service.recover_expired_leases(
                     now=now,
@@ -244,7 +252,5 @@ def _string_tuple(value: object) -> tuple[str, ...]:
     if not isinstance(value, (list, tuple)):
         return ()
     return tuple(
-        text
-        for item in value
-        if isinstance(item, str) and (text := item.strip())
+        text for item in value if isinstance(item, str) and (text := item.strip())
     )

@@ -1499,12 +1499,18 @@ class PostgresAutomationStore:
         async with self._memory._connection() as conn:
             rows = await conn.fetch(
                 """
-                SELECT chat_run_id
-                FROM memory.automation_run_attempts
-                WHERE status = 'running'
-                  AND lease_expires_at <= $1
-                  AND ($2::text IS NULL OR user_id = $2)
-                ORDER BY lease_expires_at ASC, id ASC
+                SELECT attempt.chat_run_id
+                FROM memory.automation_run_attempts attempt
+                WHERE attempt.status = 'running'
+                  AND attempt.lease_expires_at <= $1
+                  AND ($2::text IS NULL OR attempt.user_id = $2)
+                  AND NOT EXISTS (
+                    SELECT 1 FROM rag_intent_checkpoints intent
+                    WHERE intent.user_id = attempt.user_id
+                      AND intent.run_id = attempt.chat_run_id
+                      AND intent.status IN ('active', 'claimed')
+                  )
+                ORDER BY attempt.lease_expires_at ASC, attempt.id ASC
                 LIMIT $3
                 """,
                 now,

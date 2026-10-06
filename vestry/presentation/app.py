@@ -395,7 +395,7 @@ def create_app() -> FastAPI:
             if not await health_check_ledger_db():
                 raise RuntimeError("Vestry PostgreSQL is unavailable")
             await _start_feedback_notification_worker(app)
-            health.api_route_hash(app)
+            app.openapi()
             app.state.startup_complete = True
             app.state.runtime_schema_ok = True
 
@@ -542,6 +542,9 @@ def create_app() -> FastAPI:
 
                 session_manager = get_session_manager()
                 if session_manager is not None:
+                    session_manager.set_background_availability(
+                        automation_updates.online_user_ids
+                    )
                     app.state.session_manager = session_manager
                     app.state.session_eviction_task = (
                         session_manager.start_eviction_loop()
@@ -571,8 +574,34 @@ def create_app() -> FastAPI:
                             ).run_once,
                             max_dispatches_per_cycle=1,
                             dispatch_batch_delay_seconds=1.0,
+                            online_user_ids=automation_updates.online_user_ids,
                         )
                         app.state.automation_scheduler = automation_scheduler
+                        from vestry.presentation.dependencies.providers import (
+                            get_memories,
+                        )
+
+                        memories = get_memories()
+
+                        async def background_presence_changed(
+                            user_id: str, online: bool
+                        ) -> None:
+                            if online:
+                                await session_manager.recover_durable_intents(
+                                    user_id=user_id, automation_only=True
+                                )
+                            else:
+                                await session_manager.suspend_automations(user_id)
+                            await memories.set_online(user_id, online)
+                            automation_scheduler.wake()
+
+                        automation_updates.set_presence_listener(
+                            background_presence_changed
+                        )
+                        app.state.memory_maintenance_task = asyncio.create_task(
+                            memories.run_forever(stop=app.state.automation_stop_event),
+                            name="memory-maintenance",
+                        )
                         app.state.automation_scheduler_task = asyncio.create_task(
                             automation_scheduler.run_forever(
                                 stop=app.state.automation_stop_event
@@ -617,10 +646,10 @@ def create_app() -> FastAPI:
                     raise RuntimeError("required chat session manager is unavailable")
             except Exception as exc:
                 raise RuntimeError("chat runtime startup failed") from exc
-            health.api_route_hash(app)
+            app.openapi()
             logger.info("startup_prewarm_complete", ledger_db_ok=db_ok)
         except Exception as e:
-            # Required database/RAG initialization owns application readiness.
+            # Required ledger and RuntimeStore initialization owns application readiness.
             # Let Uvicorn fail startup instead of advertising a process that can
             # only return 500/503 for every product route.
             logger.exception("startup_prewarm_failed", error=str(e))
@@ -698,6 +727,10 @@ def create_app() -> FastAPI:
             if automation_task is not None:
                 with contextlib.suppress(asyncio.CancelledError):
                     await automation_task
+            memory_task = getattr(app.state, "memory_maintenance_task", None)
+            if memory_task is not None:
+                with contextlib.suppress(asyncio.CancelledError):
+                    await memory_task
 
             invalidation_stop = getattr(
                 app.state,

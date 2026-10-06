@@ -52,8 +52,6 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
-
-
 # =====================================================
 # Agent Factories (Singletons via lru_cache)
 # =====================================================
@@ -131,14 +129,11 @@ def get_guardian_agent() -> IGuardianAgent:
     return GuardianAgent()
 
 
-
-
-
-
 @lru_cache(maxsize=1)
 def get_runtime_store() -> RuntimeStore:
     from vestry.config import get_settings
     from vestry.infrastructure.runtime_store import RuntimeStore
+
     return RuntimeStore(default_user_id=get_settings().default_user_id)
 
 
@@ -152,11 +147,17 @@ def get_memories():
     from vestry.memories.service import Memories
     from vestry.runtime.chat_run_events import ChatRunEventStore
     from vestry.runtime.chat_turn_control import PostgresChatTurnControl
+
     runtime = get_runtime_store()
     return Memories(
-        root=Path(get_settings().memory_root).expanduser(), runtime=runtime,
-        control=PostgresChatTurnControl(memory=runtime, event_store=ChatRunEventStore(memory=runtime)),
-        providers=get_provider_registry(), config=get_settings().memories,
+        root=Path(get_settings().memory_root).expanduser(),
+        runtime=runtime,
+        control=PostgresChatTurnControl(
+            memory=runtime, event_store=ChatRunEventStore(memory=runtime)
+        ),
+        providers=get_provider_registry(),
+        config=get_settings().memories,
+        online_user_ids=get_automation_update_bus().online_user_ids,
     )
 
 
@@ -186,10 +187,6 @@ def get_attribution_evaluation_store() -> AttributionEvaluationStore:
     return AttributionEvaluationStore(memory_service=memory)
 
 
-
-
-
-
 @lru_cache(maxsize=1)
 def get_dream_profile_service():
     """Return ordinary profile storage used by public profile tools."""
@@ -215,26 +212,11 @@ def get_dream_consolidation_service():
     )
 
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 @lru_cache(maxsize=1)
 def get_analysis_workspace_service() -> AnalysisWorkspaceService:
     """Return the process-owned persistent code analysis workspace."""
 
     from vestry.config import get_settings
-
     from vestry.orchestrator.runtime_context import get_runtime_user_id
 
     def read_roots():
@@ -577,7 +559,9 @@ def get_session_history_service() -> SessionHistoryBackend:
     """
     from vestry.application.services.session_history import RuntimeSessionHistoryBackend
 
-    return RuntimeSessionHistoryBackend(runtime_store=get_runtime_store(), memories=get_memories())
+    return RuntimeSessionHistoryBackend(
+        runtime_store=get_runtime_store(), memories=get_memories()
+    )
 
 
 @lru_cache(maxsize=1)
