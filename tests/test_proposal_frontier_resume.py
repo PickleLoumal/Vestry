@@ -33,6 +33,7 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseToolCall,
 )
 from vestry.infrastructure.runtime_store.responses_loop_state_migration import (
+    _upgrade_progress_history,
     _upgrade_proposal_completion,
 )
 from vestry.orchestrator.tool_contract import (
@@ -254,7 +255,7 @@ async def restore(frontier, snapshot, store):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("historical", [False, True])
-async def test_resume_publishes_canonical_card_without_provider_or_duplicate_write(
+async def test_resume_explains_committed_proposal_without_duplicate_write(
     receipts, historical
 ):
     conn, store = receipts
@@ -265,10 +266,24 @@ async def test_resume_publishes_canonical_card_without_provider_or_duplicate_wri
             schema_version=12,
             proposal_text_only_closeout=True,
             force_final_synthesis=True,
+            last_frontier_fingerprint=None,
         )
-        state = _upgrade_proposal_completion({"loop_state": state})["loop_state"]
+        state.pop("seen_frontier_fingerprints", None)
+        state = _upgrade_progress_history(
+            _upgrade_proposal_completion({"loop_state": state})
+        )["loop_state"]
     restored = await restore(frontier, snapshot, store)
-    client = _FakeResponsesClient([])
+    client = _FakeResponsesClient(
+        [
+            [
+                *assistant_message_events(
+                    "Review this prepared change.\n\n[proposal:" + writes[0] + "]",
+                    phase="final_answer",
+                ),
+                ResponseCompleted(response_id="resumed-answer", usage={}),
+            ]
+        ]
+    )
     events = [
         event
         async for event in ModelToolLoop(client=client, tool_registry=snapshot).run(
@@ -280,7 +295,7 @@ async def test_resume_publishes_canonical_card_without_provider_or_duplicate_wri
             metadata={"run_id": "r"},
         )
     ]
-    assert len(writes) == 1 and not client.create_calls
+    assert len(writes) == 1 and len(client.create_calls) == 1
     text = next(e.text for e in events if isinstance(e, RuntimeTextDelta))
     records = tuple(
         ToolResultRecord(

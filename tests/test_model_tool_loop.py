@@ -4207,7 +4207,7 @@ async def test_automation_finalize_publishes_one_atomic_server_owned_answer() ->
 
 
 @pytest.mark.asyncio
-async def test_production_proposal_completes_from_server_owned_answer_token() -> None:
+async def test_proposal_continues_to_financial_explanation_and_card() -> None:
     from vestry.orchestrator.tool_contract import (
         ExecutionMode,
         ResourceClaim,
@@ -4221,14 +4221,14 @@ async def test_production_proposal_completes_from_server_owned_answer_token() ->
     from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
-        RuntimeAssistantMessage,
-        RuntimeAssistantMessageDelta,
-        RuntimeAssistantMessageStart,
         RuntimeCompleted,
         RuntimeTextDelta,
     )
 
     answer_token = "[proposal:grp-production]"
+    final_answer = (
+        "The plan needs a monthly contribution and downside review.\n\n" + answer_token
+    )
     client = _FakeResponsesClient(
         streams=[
             [
@@ -4247,7 +4247,13 @@ async def test_production_proposal_completes_from_server_owned_answer_token() ->
                     response_id="resp-production-proposal",
                     usage={},
                 ),
-            ]
+            ],
+            [
+                *assistant_message_events(
+                    final_answer, item_id="msg-plan", phase="final_answer"
+                ),
+                ResponseCompleted(response_id="resp-plan", usage={}),
+            ],
         ]
     )
 
@@ -4304,62 +4310,21 @@ async def test_production_proposal_completes_from_server_owned_answer_token() ->
         )
     ]
 
-    assert len(client.create_calls) == 1
+    assert len(client.create_calls) == 2
+    assert client.create_calls[1]["previous_response_id"] == "resp-production-proposal"
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
-        answer_token
-    ]
-    assert [
-        (event.item_id, event.phase)
-        for event in events
-        if isinstance(event, RuntimeAssistantMessageStart)
-    ] == [
-        ("msg-production-proposal", "commentary"),
-        ("run-production-proposal:assistant:0:0", "final_answer"),
-    ]
-    assert [
-        (event.item_id, event.phase, event.text)
-        for event in events
-        if isinstance(event, RuntimeAssistantMessage)
-    ] == [
-        (
-            "msg-production-proposal",
-            "commentary",
-            "I prepared the proposal.",
-        )
-    ]
-    assert [
-        (event.item_id, event.phase, event.text)
-        for event in events
-        if isinstance(event, RuntimeAssistantMessageDelta)
-    ] == [
-        (
-            "msg-production-proposal",
-            "commentary",
-            "I prepared the proposal.",
-        ),
-        (
-            "run-production-proposal:assistant:0:0",
-            "final_answer",
-            answer_token,
-        ),
+        final_answer
     ]
     completed = next(event for event in events if isinstance(event, RuntimeCompleted))
-    assert [item.type for item in completed.response_items] == [
-        "message",
-        "function_call",
-        "function_call_output",
-    ]
-    assert completed.final_response_identity == {
-        "response_id": "resp-production-proposal",
-        "item_id": "run-production-proposal:assistant:0:0",
-        "output_index": 0,
-        "provider_turn": 0,
-        "phase": "final_answer",
-    }
+    assert completed.final_response_identity["response_id"] == "resp-plan"
+    assert completed.final_response_identity["phase"] == "final_answer"
+    assert [item.type for item in completed.response_items].count(
+        "function_call_output"
+    ) == 1
 
 
 @pytest.mark.asyncio
-async def test_permission_resumed_proposal_uses_same_server_completion_protocol() -> (
+async def test_permission_resumed_proposal_continues_with_its_committed_receipt() -> (
     None
 ):
     from vestry.orchestrator.tool_contract import (
@@ -4392,7 +4357,13 @@ async def test_permission_resumed_proposal_uses_same_server_completion_protocol(
                     response_id="resp-permission-proposal",
                     usage={},
                 ),
-            ]
+            ],
+            [
+                *assistant_message_events(
+                    "[proposal:grp-permission]", phase="final_answer"
+                ),
+                ResponseCompleted(response_id="resp-permission-answer", usage={}),
+            ],
         ]
     )
     permission_store = InMemoryToolPermissionStore()
@@ -4468,7 +4439,7 @@ async def test_permission_resumed_proposal_uses_same_server_completion_protocol(
     )
     await asyncio.wait_for(task, timeout=1)
 
-    assert len(client.create_calls) == 1
+    assert len(client.create_calls) == 2
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
         "[proposal:grp-permission]"
     ]
@@ -6226,6 +6197,12 @@ async def test_accepted_steer_after_proposal_can_execute_another_proposal() -> N
                 ResponseCompleted(response_id=f"resp-{index}", usage={}),
             ]
             for index, amount in enumerate((190, 184))
+        ]
+        + [
+            [
+                *assistant_message_events("[proposal:grp-2]", phase="final_answer"),
+                ResponseCompleted(response_id="resp-steered-answer", usage={}),
+            ]
         ]
     )
     proposed_amounts = []
