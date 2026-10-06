@@ -676,15 +676,6 @@ export function CsvOnboardingFlow({
       <header className="fixed inset-x-0 top-0 z-30 flex h-20 items-center justify-between gap-6 bg-[#FBFBFC] px-6 sm:px-10">
         <VestryLogo className="size-8" shape="rounded" />
         <div className="flex min-w-0 items-center gap-5">
-          {step !== 'profile-setup' && step !== 'source' && step !== 'complete' ? (
-            <button
-              type="button"
-              onClick={() => goTo('source')}
-              className="onboarding-detail shrink-0 text-zinc-400 outline-none transition-colors hover:text-zinc-700 focus-visible:text-zinc-700"
-            >
-              Start over
-            </button>
-          ) : null}
           {values.preferredName.trim() || accountEmail ? (
             <p className="onboarding-detail max-w-56 truncate text-zinc-500">
               {values.preferredName.trim() || accountEmail}
