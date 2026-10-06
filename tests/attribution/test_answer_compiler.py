@@ -1546,7 +1546,7 @@ def test_transaction_table_rank_date_and_card_last4_are_not_bare_quantities(
 
 def test_date_column_does_not_hide_invalid_dates_or_unattributed_amounts() -> None:
     answer = AnswerAttributor.compile(
-        raw_markdown=("| 日期 | 金额 |\n|---|---:|\n| 99-99 | 12 |\n| 07-05 | 07-05 |"),
+        raw_markdown=("| 日期 | 金额 |\n|---|---:|\n| 99-99 | 12 |\n| 07-05 | 7.05 |"),
         evidence=AttributionRun.open(
             run_id="run-date-column-boundary", session_id="session-a"
         ).freeze(),
@@ -1557,5 +1557,8 @@ def test_date_column_does_not_hide_invalid_dates_or_unattributed_amounts() -> No
         if issue.code == "BARE_QUANTITY"
     ]
     # The same unbound number twice in one claim has one diagnostic.
-    assert len(quantities) == 4
+    assert len(quantities) == 3
     assert "Visible quantity '12' is not owned by an evidence_value node." in quantities
+    assert (
+        "Visible quantity '7.05' is not owned by an evidence_value node." in quantities
+    )

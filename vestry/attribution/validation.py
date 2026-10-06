@@ -52,7 +52,10 @@ from vestry.attribution.formula_semantics import (
 from vestry.attribution.quantity_parser import (
     normalize_visible_unit as _normalize_unit,
 )
-from vestry.attribution.quantity_parser import parse_visible_quantities
+from vestry.attribution.quantity_parser import (
+    parse_visible_quantities,
+    source_entity_names,
+)
 from vestry.canonical_json import canonical_json_hash
 
 # CanonicalQuantity stores percentages with canonical_unit "percent"; visible
@@ -239,7 +242,13 @@ def validate_attribution(
     _validate_assessments(attribution, claims, edges, issues)
     _validate_sources(evidence, evidence_spans, sources, issues)
     _validate_quantities(evidence.values(), issues)
-    _validate_bare_quantities(document, leaves, answer_spans, issues)
+    _validate_bare_quantities(
+        document,
+        leaves,
+        answer_spans,
+        issues,
+        entity_names=source_entity_names(evidence.values()),
+    )
     _validate_formulas(
         formulas=tuple(formulas.values()),
         evidence=evidence,
@@ -1121,6 +1130,8 @@ def _validate_bare_quantities(
     leaves,
     answer_spans,
     issues,
+    *,
+    entity_names: tuple[str, ...],
 ):
     heading_block_ids = frozenset(
         block.block_id
@@ -1150,11 +1161,9 @@ def _validate_bare_quantities(
         # Markdown AST, are structural rather than unattributed claims.
         if inline.node_id not in claim_by_leaf or leaf.block_id in heading_block_ids:
             continue
-        for quantity in parse_visible_quantities(inline.text):
-            # Formatting cannot hide an explicit financial quantity, while
-            # identifiers and unitless constants inside code remain code.
-            if "code" in inline.marks and quantity.unit is None:
-                continue
+        for quantity in parse_visible_quantities(
+            inline.text, entity_names=entity_names, in_code="code" in inline.marks
+        ):
             issues.add(
                 "BARE_QUANTITY",
                 (
@@ -1231,7 +1240,7 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
             )
             continue
         try:
-            result, used, _ = evaluate_decimal_expression(
+            result, used, has_additive_operation = evaluate_decimal_expression(
                 formula.expression,
                 tuple(item.decimal_value for item in quantities if item is not None),
                 precision=formula.precision,
@@ -1274,45 +1283,46 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
                 ),
                 evidence_id=formula.output_evidence_id,
             )
-        input_signatures = contextual_quantity_signatures(
-            formula.expression,
-            tuple(item.quantity for item in inputs),
-            tuple(
-                bool(item.metadata.get("source_text_locator")) for item in inputs
-            ),
-            output_unit=output.quantity.canonical_unit,
-            output_currency=output.quantity.currency,
-            output_per_unit=output.quantity.per_unit,
-        )
-        output_signature = quantity_signature(output.quantity)
-        try:
-            inferred_signature = infer_formula_quantity_signature(
+        if has_additive_operation:
+            input_signatures = contextual_quantity_signatures(
                 formula.expression,
-                input_signatures,
-                simulation_literals=output.metadata.get("analysis_value_kind")
-                == "simulation",
+                tuple(item.quantity for item in inputs),
+                tuple(
+                    bool(item.metadata.get("source_text_locator")) for item in inputs
+                ),
+                output_unit=output.quantity.canonical_unit,
+                output_currency=output.quantity.currency,
                 output_per_unit=output.quantity.per_unit,
-                output_signature=output_signature,
             )
-        except ValueError as exc:
-            issues.add(
-                "FORMULA_QUANTITY_IDENTITY_MISMATCH",
-                f"Formula {formula.formula_id} mixes quantity identities: {exc}.",
-                evidence_id=formula.output_evidence_id,
-            )
-        else:
-            if not quantity_signatures_compatible(
-                inferred_signature,
-                output_signature,
-            ):
+            output_signature = quantity_signature(output.quantity)
+            try:
+                inferred_signature = infer_formula_quantity_signature(
+                    formula.expression,
+                    input_signatures,
+                    simulation_literals=output.metadata.get("analysis_value_kind")
+                    == "simulation",
+                    output_per_unit=output.quantity.per_unit,
+                    output_signature=output_signature,
+                )
+            except ValueError as exc:
                 issues.add(
                     "FORMULA_QUANTITY_IDENTITY_MISMATCH",
-                    (
-                        f"Formula {formula.formula_id} output quantity identity "
-                        "does not match its dimensionally inferred result."
-                    ),
+                    f"Formula {formula.formula_id} mixes quantity identities: {exc}.",
                     evidence_id=formula.output_evidence_id,
                 )
+            else:
+                if not quantity_signatures_compatible(
+                    inferred_signature,
+                    output_signature,
+                ):
+                    issues.add(
+                        "FORMULA_QUANTITY_IDENTITY_MISMATCH",
+                        (
+                            f"Formula {formula.formula_id} output quantity identity "
+                            "does not match its dimensionally inferred result."
+                        ),
+                        evidence_id=formula.output_evidence_id,
+                    )
 
     _detect_formula_cycles(outputs, issues)
     for item in evidence.values():

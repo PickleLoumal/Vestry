@@ -81,6 +81,92 @@ def test_source_citation_does_not_bind_an_adjacent_bare_amount(snapshot):
 
 
 @pytest.mark.parametrize(
+    ("separator", "invalid"),
+    [(" / CNY [value:v2]", False), (" / CNY", True), (" / USD [value:v2]", True)],
+)
+def test_currency_pair_separator_is_not_an_exchange_rate_unit(separator, invalid):
+    run = AttributionRun.open(run_id="currency-pair", session_id="placement")
+    run.ingest_tool_result(
+        call_id="principal",
+        tool_name="ledger",
+        drafts=[
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label=f"{currency} principal",
+                display_value=f"{amount} {currency}",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal(amount),
+                    dimension="currency",
+                    canonical_unit=currency,
+                    currency=currency,
+                ),
+                source_revision="plans-v1",
+                locator=f"principal.{currency}",
+            )
+            for currency, amount in (("HKD", "9612.92"), ("CNY", "1067.84"))
+        ],
+    )
+    answer, issues = compile_draft("本金 HKD [value:v1]" + separator, run.freeze())
+    assert ("VALUE_LABEL_MISMATCH" in {issue.code for issue in issues}) == invalid
+    if not invalid:
+        assert "BARE_QUANTITY" not in {
+            i.code for i in GuardianAgent().validate(answer).issues
+        }
+        assert (
+            sum(
+                node.type == "evidence_value"
+                for block in answer.document.blocks
+                for node in block.inlines
+            )
+            == 2
+        )
+
+
+@pytest.mark.parametrize("bind_balance", [True, False])
+def test_source_entity_names_are_not_mistaken_for_unbound_quantities(bind_balance):
+    run = AttributionRun.open(run_id="entity-names", session_id="names")
+    run.ingest_tool_result(
+        call_id="accounts",
+        tool_name="ledger",
+        drafts=[
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Account balance",
+                display_value="10.00 HKD",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("10"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="accounts-v1",
+                locator="accounts.0.balance",
+                metadata={"account_name": "汇丰2", "name": "iPhone 18 购机分期"},
+            )
+        ],
+    )
+    draft = (
+        "汇丰2。iPhone 18 购机分期。\n\n"
+        "另外支出100 HKD，预算16000，汇丰2100，iPhone 18 购机分期仍有20笔。"
+    )
+    answer, _ = compile_draft(
+        draft + ("汇丰2 余额 [10.00 HKD](value:v1)。" if bind_balance else ""),
+        run.freeze(),
+    )
+    report = GuardianAgent().validate(answer)
+    leaks = [i.message for i in report.issues if i.code == "BARE_QUANTITY"]
+    assert len(leaks) == 4
+    assert all(
+        any(token in message for message in leaks)
+        for token in ("100 HKD", "16000", "2100", "20笔")
+    )
+    assert "汇丰2" in answer.document.plain_text
+    assert "iPhone 18 购机分期" in answer.document.plain_text
+
+
+@pytest.mark.parametrize(
     "label", ["4.07 pp", "4.07 percentage points", "4.07 个百分点"]
 )
 def test_percentage_points_bind_without_becoming_relative_percent(label):
@@ -192,6 +278,16 @@ def test_value_annotation_in_a_table_header_keeps_its_binding(snapshot):
     )
 
 
+@pytest.mark.parametrize("quantity", ["80%", "收入的80%", "收入 29,513.65 HKD"])
+def test_financial_quantity_in_table_header_requires_evidence(snapshot, quantity):
+    answer, _ = compile_draft(
+        f"| 情景 | 允许支出（{quantity}） |\n|---|---|\n| 基线 | 待计算 |", snapshot
+    )
+    assert "BARE_QUANTITY" in {
+        issue.code for issue in GuardianAgent().validate(answer).issues
+    }
+
+
 def test_incomplete_annotation_preserves_label_without_exposing_destination(snapshot):
     answer, issues = compile_draft("收入 [HKD 29,513.65/月](value:v", snapshot)
     assert answer.document.plain_text == "收入 HKD 29,513.65/月"
@@ -214,29 +310,27 @@ def test_anchor_selects_identity_without_reauthoring_its_display():
 
 def test_recipe_rebinding_keeps_source_and_local_variable_scopes_separate():
     recipe = {
-        "results": {
-            "values": [
-                {"key": "v9", "kind": "simulation", "value": "3", "unit": "month"},
-                {
-                    "key": "local_v9",
-                    "kind": "simulation",
-                    "value": "2",
-                    "unit": "count",
+        "values": [
+            {"key": "v9", "kind": "simulation", "value": "3", "unit": "month"},
+            {
+                "key": "local_v9",
+                "kind": "simulation",
+                "value": "2",
+                "unit": "count",
+            },
+            {"key": "average", "derivation": {"expression": "v114 / v9"}},
+            {
+                "key": "other",
+                "derivation": {
+                    "expression": "round(v121 / local_v9, 2)",
+                    "inputs": [{"name": "v121"}],
                 },
-                {"key": "average", "derivation": {"expression": "v114 / v9"}},
-                {
-                    "key": "other",
-                    "derivation": {
-                        "expression": "round(v121 / local_v9, 2)",
-                        "inputs": [{"name": "v121"}],
-                    },
-                },
-            ]
-        }
+            },
+        ]
     }
     assert model_references_in(recipe) == {"v114", "v121"}
     rebound = rebind_model_references(recipe, {"v114": "v9", "v121": "v10"})
-    values = rebound["results"]["values"]
+    values = rebound["values"]
     assert values[0]["key"] == "local_v9_"
     assert values[2]["derivation"]["expression"] == "v9 / local_v9_"
     assert values[3]["derivation"] == {
@@ -244,21 +338,19 @@ def test_recipe_rebinding_keeps_source_and_local_variable_scopes_separate():
         "inputs": [{"name": "v10"}],
     }
     assert model_references_in(rebound) == {"v9", "v10"}
-    assert recipe["results"]["values"][0]["key"] == "v9"
+    assert recipe["values"][0]["key"] == "v9"
 
 
 def test_rebinding_script_inputs_preserves_code_and_filename_aliases():
     arguments = {
         "cmd": "cat v1.json; echo '[value:v2]' > note.txt",
         "inputs": ["v1", {"name": "v2", "selection": "record", "evidence_ref": "v3"}],
-        "results": {
-            "values": [
-                {
-                    "key": "gap",
-                    "derivation": {"expression": "v1 - v4", "inputs": ["v1", "v4"]},
-                }
-            ]
-        },
+        "values": [
+            {
+                "key": "gap",
+                "derivation": {"expression": "v1 - v4", "inputs": ["v1", "v4"]},
+            }
+        ],
     }
     assert model_references_in(arguments) == {"v1", "v3", "v4"}
     rebound = rebind_model_references(arguments, {"v1": "v2", "v3": "v1", "v4": "v5"})
@@ -268,20 +360,78 @@ def test_rebinding_script_inputs_preserves_code_and_filename_aliases():
         {"name": "v2", "selection": "record", "evidence_ref": "v1"},
         {"name": "v4", "selection": "value", "evidence_ref": "v5"},
     ]
-    assert rebound["results"] == arguments["results"]
+    assert rebound["values"] == arguments["values"]
 
 
 def test_failed_formula_rebinds_operands_without_accepting_invalid_arithmetic():
     from vestry.attribution.formula_semantics import evaluate_decimal_expression
 
     arguments = {
-        "results": {
-            "values": [{"key": "failed", "derivation": {"expression": "(v1 + v2"}}]
-        }
+        "values": [{"key": "failed", "derivation": {"expression": "(v1 + v2"}}]
     }
     assert model_references_in(arguments) == {"v1", "v2"}
     rebound = rebind_model_references(arguments, {"v1": "v8", "v2": "v9"})
-    expression = rebound["results"]["values"][0]["derivation"]["expression"]
+    expression = rebound["values"][0]["derivation"]["expression"]
     assert expression == "(v8 + v9"
     with pytest.raises(ValueError, match="invalid expression syntax"):
         evaluate_decimal_expression(expression, ())
+
+
+@pytest.mark.parametrize(
+    "following", ["(说明)", "(detail with spaces)", "[说明]", "。"]
+)
+def test_value_marker_wins_over_markdown_link_syntax(snapshot, following):
+    answer, issues = compile_draft(f"月收入 [value:v1]{following}", snapshot)
+    assert not issues
+    assert answer.document.plain_text == f"月收入 HKD 29,513.65/月{following}"
+    assert (
+        sum(n.type == "evidence_value" for n in answer.document.blocks[0].inlines) == 1
+    )
+    assert all(n.type != "link" for n in answer.document.blocks[0].inlines)
+
+
+@pytest.mark.parametrize(
+    "currency,valid", [("HKD", True), ("港元", True), ("USD", False)]
+)
+def test_currency_prefix_is_checked_and_not_rendered_twice(snapshot, currency, valid):
+    answer, issues = compile_draft(f"月收入 {currency} [value:v1]。", snapshot)
+    assert ("VALUE_LABEL_MISMATCH" in {i.code for i in issues}) is not valid
+    if valid:
+        assert answer.document.plain_text == "月收入 HKD 29,513.65/月。"
+
+
+@pytest.mark.parametrize(
+    "prefix,valid", [("每美元", True), ("美元", True), ("USD", True), ("EUR", False)]
+)
+def test_fx_prefix_can_name_the_source_currency(prefix, valid):
+    run = AttributionRun.open(run_id="fx-prefix", session_id="placement")
+    run.ingest_tool_result(
+        call_id="fx",
+        tool_name="market_fx_rates",
+        drafts=[
+            EvidenceDraft(
+                source="market",
+                kind="fact",
+                label="USD to HKD",
+                display_value="7.846420 HKD/USD",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("7.846420"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                    per_unit="USD",
+                ),
+                source_revision="fx-observation",
+                locator="rates.USD.HKD",
+            )
+        ],
+    )
+    answer, issues = compile_draft(f"汇率为{prefix} [value:v1]。", run.freeze())
+    assert ("VALUE_LABEL_MISMATCH" in {issue.code for issue in issues}) is not valid
+    assert sum(
+        node.type == "evidence_value"
+        for block in answer.document.blocks
+        for node in block.inlines
+    ) == int(valid)
+    if valid:
+        assert "7.846420 HKD/USD" in answer.document.plain_text
