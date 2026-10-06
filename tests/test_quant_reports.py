@@ -87,7 +87,16 @@ def test_build_report_quantizes_reporting_currency_money() -> None:
             "total_liabilities": 20.0005,
             "net_worth": 80.0,
             "assets_breakdown": [
-                {"name": "Cash", "value": 100.0005, "allocation": 1.0}
+                {
+                    "name": "Cash",
+                    "value": 100.0005,
+                    "allocation": 1.0,
+                    "account_id": "foreign-cash",
+                    "account_type": "asset",
+                    "liquidity_class": "cash",
+                    "debt_class": None,
+                    "account_currency": "JPY",
+                }
             ],
             "reporting_currency": "KWD",
             "financial_structure": {
@@ -128,6 +137,10 @@ def test_build_report_quantizes_reporting_currency_money() -> None:
     assert report.metrics.burn_rate.mean == 1.2345
     assert report.metrics.net_worth is not None
     assert report.metrics.net_worth.total_assets == 100.001
+    asset = report.metrics.net_worth.assets_breakdown[0]
+    assert asset.account_type == "asset"
+    assert asset.account_currency == "JPY"
+    assert asset.liquidity_class == "cash"
     assert report.metrics.net_worth.financial_structure is not None
     assert report.metrics.net_worth.financial_structure.other_debt == 20.001
     # A monthly rate is not a posted monetary amount: rounding it before
@@ -165,24 +178,37 @@ def test_quant_report_rejects_non_finite_nested_values() -> None:
 @pytest.mark.parametrize("amount", [None, 0.0, 123.456])
 def test_report_preserves_unknown_classification_without_inventing_zero(amount):
     report = build_report(
-        expenses=[], incomes=[], cash_flow=[],
+        expenses=[],
+        incomes=[],
+        cash_flow=[],
         burn_stats={"mean": 0, "median": 0, "std": 0, "mad": 0},
-        runway=RunwayMetric.unavailable(), tx_count=0, reporting_currency="HKD",
+        runway=RunwayMetric.unavailable(),
+        tx_count=0,
+        reporting_currency="HKD",
         net_worth={
-            "total_assets": 1000, "total_liabilities": 200, "net_worth": 800,
-            "assets_breakdown": [], "reporting_currency": "HKD",
+            "total_assets": 1000,
+            "total_liabilities": 200,
+            "net_worth": 800,
+            "assets_breakdown": [],
+            "reporting_currency": "HKD",
             "financial_structure": {
                 "liquidity_coverage": {
-                    "state": "unavailable", "months": None,
-                    "liquid_assets": amount, "average_monthly_expense": None,
+                    "state": "unavailable",
+                    "months": None,
+                    "liquid_assets": amount,
+                    "average_monthly_expense": None,
                     "reason": "unclassified_accounts",
                 },
-                "mortgage_debt": amount, "other_debt": amount,
-                "installment_commitments": 0, "liquid_assets": amount,
+                "mortgage_debt": amount,
+                "other_debt": amount,
+                "installment_commitments": 0,
+                "liquid_assets": amount,
             },
         },
     )
-    structure = report.model_dump(mode="json")["metrics"]["net_worth"]["financial_structure"]
+    structure = report.model_dump(mode="json")["metrics"]["net_worth"][
+        "financial_structure"
+    ]
     expected = None if amount is None else round(amount, 2)
     for key in ("liquid_assets", "mortgage_debt", "other_debt"):
         assert structure[key] == expected

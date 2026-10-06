@@ -558,6 +558,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                             "account_id": str(account.id),
                             "name": breakdown_name,
                             "account_type": account_type,
+                            "account_currency": account.currency,
                             "liquidity_class": account.liquidity_class,
                             "debt_class": account.debt_class,
                             "value": asset_amount,

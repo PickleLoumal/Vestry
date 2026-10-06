@@ -176,7 +176,9 @@ def test_deep_scan_publishes_cashflow_and_balance_evidence() -> None:
         assert item["locator"] == f"report.metrics.net_worth.{field}"
         assert Decimal(item["quantity"]["decimal_value"]) == Decimal(amount)
         assert item["quantity"]["currency"] == "HKD"
-    assert "Liquid Assets" not in labels  # No liquid-assets value was supplied.
+    assert (
+        "Liquid Assets (Ledger Classification)" not in labels
+    )  # No liquid-assets value was supplied.
 
 
 def test_cashflow_summary_evidence_carries_window_semantics() -> None:
@@ -303,7 +305,7 @@ def test_balance_evidence_is_owned_by_balance_read() -> None:
         "Net Worth",
         "Total Assets",
         "Total Liabilities",
-        "Liquid Assets",
+        "Liquid Assets (Ledger Classification)",
     }
     assert all(row.source == "quant" for row in rows)
 
