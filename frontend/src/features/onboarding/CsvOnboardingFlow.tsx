@@ -673,11 +673,11 @@ export function CsvOnboardingFlow({
 
   return (
     <main className="onboarding-typography relative flex min-h-screen flex-col overflow-x-hidden bg-[#FBFBFC] pt-20 text-zinc-950">
-      <header className="fixed inset-x-0 top-0 z-30 flex h-20 items-center justify-between gap-6 bg-[#FBFBFC] px-6 sm:px-10">
-        <VestryLogo className="size-8" shape="rounded" />
+      <header className="electron-drag-region fixed inset-x-0 top-0 z-30 flex h-20 items-center justify-between gap-6 bg-[#FBFBFC] px-6 sm:px-10">
+        <VestryLogo className="electron-no-drag size-8" shape="rounded" />
         <div className="flex min-w-0 items-center gap-5">
           {values.preferredName.trim() || accountEmail ? (
-            <p className="onboarding-detail max-w-56 truncate text-zinc-500">
+            <p className="electron-no-drag onboarding-detail max-w-56 truncate text-zinc-500">
               {values.preferredName.trim() || accountEmail}
             </p>
           ) : null}
@@ -685,7 +685,7 @@ export function CsvOnboardingFlow({
       </header>
 
       {step !== 'complete' ? (
-        <div className="fixed top-0 left-0 z-40 h-px w-full bg-zinc-100">
+        <div className="electron-no-drag fixed top-0 left-0 z-40 h-px w-full bg-zinc-100">
           <motion.div
             className="h-full bg-zinc-950"
             animate={{ width: `${progress}%` }}
