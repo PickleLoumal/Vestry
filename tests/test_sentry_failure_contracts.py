@@ -5,6 +5,7 @@ import importlib
 import json
 import logging
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -207,6 +208,20 @@ async def test_other_provider_stream_failures_keep_the_full_body_after_stream_cl
     client = getattr(module, class_name)(
         api_key="test", base_url="https://example.com/v1"
     )
+    if provider == "glm":
+        monkeypatch.setattr(
+            module, "mark_provider_usage_attempt_uncertain", AsyncMock()
+        )
+        monkeypatch.setattr(
+            module,
+            "start_provider_usage_attempt",
+            AsyncMock(
+                return_value=SimpleNamespace(
+                    fallback_provider_request_id="diagnostic-test-attempt",
+                    request_started_at=datetime(2026, 10, 6, tzinfo=UTC),
+                )
+            ),
+        )
     body = {"error": {"message": "evidence" * 1000 + "FINAL_CANARY"}}
     async with httpx.AsyncClient(
         base_url="https://example.com/v1",
