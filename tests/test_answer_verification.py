@@ -19,6 +19,7 @@ from vestry.automation.publication import AutomationFinalizationDraft
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.execution import (
     AnswerVerifier,
+    _answer_authoring_feedback,
     _answer_with_validation_issues,
 )
 from vestry.runtime.loop.models import (
@@ -46,6 +47,57 @@ class _Client:
 
     async def prewarm_transport(self) -> None:
         return None
+
+
+def test_authoring_feedback_identifies_failed_source_without_hiding_other_defects():
+    import json
+
+    run = AttributionRun.open(run_id="feedback-source", session_id="feedback-session")
+    handle = run.ingest_tool_result(
+        call_id="source",
+        tool_name="ledger",
+        drafts=[
+            EvidenceDraft(
+                source="ledger",
+                kind="fact",
+                label="Current cash",
+                display_value="50,000 HKD",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("50000"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="ledger-v1",
+                locator="cash",
+            )
+        ],
+    )[0]
+    draft = f"Cash is [50,000 month](value:{handle.alias}) and rent is 12000 HKD."
+    feedback = _answer_authoring_feedback(draft, snapshot_provider=run.freeze)
+    assert feedback
+    defects = json.loads(feedback.split("\n", 1)[1])
+    source = next(d for d in defects if d["code"] == "VALUE_LABEL_MISMATCH")[
+        "selected_source"
+    ]
+    assert source["label"] == "Current cash"
+    assert source["ref"] == "v1"
+    assert source["unit"] == "HKD"
+    assert any(
+        d["code"] == "BARE_QUANTITY" and "12000" in d["message"] for d in defects
+    )
+
+
+def test_authoring_feedback_keeps_nonblank_answer_when_snapshot_unavailable():
+    def unavailable():
+        raise RuntimeError("snapshot unavailable")
+
+    assert (
+        _answer_authoring_feedback(
+            "A complete existing answer.", snapshot_provider=unavailable
+        )
+        is None
+    )
 
 
 class _RecordingClient(_Client):

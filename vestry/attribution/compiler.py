@@ -108,6 +108,7 @@ class _RawInline:
     title: str | None = None
     evidence_ids: tuple[str, ...] = ()
     issue_code: str | None = None
+    issue_evidence_id: str | None = None
 
 
 @dataclass(slots=True)
@@ -554,6 +555,9 @@ class _MarkdownAttributionCompiler:
                             text=label,
                             marks=tuple(marks),
                             issue_code=code,
+                            issue_evidence_id=(
+                                evidence.evidence_id if evidence and code else None
+                            ),
                             evidence_ids=(evidence.evidence_id,)
                             if evidence and not code
                             else (),
@@ -614,6 +618,7 @@ class _MarkdownAttributionCompiler:
                 and per_unit != normalize_visible_unit(quantity.per_unit)
             ):
                 item.type = "text"
+                item.issue_evidence_id = evidence.evidence_id
                 item.evidence_ids = ()
                 item.issue_code = "VALUE_LABEL_MISMATCH"
                 continue
@@ -726,6 +731,7 @@ class _MarkdownAttributionCompiler:
                             self.state.issues.append(
                                 AttributionIssue(
                                     code=item.issue_code,
+                                    evidence_id=item.issue_evidence_id,
                                     severity="warning",
                                     message=(
                                         "A textless reference cannot supply "
@@ -1048,6 +1054,7 @@ class _MarkdownAttributionCompiler:
                 self.state.issues.append(
                     AttributionIssue(
                         code=item.issue_code,
+                        evidence_id=item.issue_evidence_id,
                         severity="warning",
                         message=("Value binding failed; authored text was preserved."),
                     )
@@ -1118,6 +1125,7 @@ class _MarkdownAttributionCompiler:
                 self.state.issues.append(
                     AttributionIssue(
                         code=item.issue_code,
+                        evidence_id=item.issue_evidence_id,
                         severity="warning",
                         claim_id=claim_id,
                         message=("Value binding failed; authored text was preserved."),

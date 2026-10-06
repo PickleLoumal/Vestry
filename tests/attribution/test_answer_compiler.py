@@ -68,6 +68,9 @@ def test_explicit_value_reference_uses_quantity_not_typography(label, bound, per
     bound = bound or (per_unit == "month" and label == "-26,251.83 HKD/月")
     assert check.checked_mention_count == int(bound)
     assert ("VALUE_LABEL_MISMATCH" in {i.code for i in check.issues}) is not bound
+    if not bound:
+        mismatch = next(i for i in check.issues if i.code == "VALUE_LABEL_MISMATCH")
+        assert mismatch.evidence_id == run.freeze().evidence[0].evidence_id
     assert answer.document.plain_text == (
         f"Signed target margin: {handle.display_value if bound else label}."
     )

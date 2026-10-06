@@ -4108,9 +4108,10 @@ def _answer_authoring_feedback(
     from vestry.attribution.validation import validate_attribution
 
     try:
+        snapshot = snapshot_provider()
         answer, authoring_issues = _compile_answer_for_delivery(
             draft=draft,
-            snapshot=snapshot_provider(),
+            snapshot=snapshot,
             visibility="user",
             internal_tool_names=internal_tool_names,
         )
@@ -4123,14 +4124,42 @@ def _answer_authoring_feedback(
         logger.exception("answer_authoring_diagnostics_unavailable")
         return None
     claims = {claim.claim_id: claim.claim_text for claim in answer.attribution.claims}
-    defects = tuple(
-        dict.fromkeys(
-            (issue.code, issue.message, claims.get(issue.claim_id, ""))
-            for issue in (*report.issues, *authoring_issues)
-            if issue.code in _CLAIM_LOCAL_VALIDATION_CODES
-            and issue.code != "SEMANTIC_CHECK_PENDING"
-        )
+    from vestry.attribution.references import (
+        ModelEvidenceReferenceIndex,
+        model_evidence_cell,
     )
+
+    references = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
+    evidence_by_id = {item.evidence_id: item for item in snapshot.evidence}
+    all_issues = (*report.issues, *authoring_issues)
+    defects = []
+    seen = set()
+    for issue in all_issues:
+        if (
+            issue.code not in _CLAIM_LOCAL_VALIDATION_CODES
+            or issue.code == "SEMANTIC_CHECK_PENDING"
+        ):
+            continue
+        identity = (issue.code, issue.message, issue.claim_id, issue.evidence_id)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        defect = {
+            "code": issue.code,
+            "message": issue.message,
+            "claim": claims.get(issue.claim_id, ""),
+        }
+        if (
+            issue.evidence_id
+            and (item := evidence_by_id.get(issue.evidence_id)) is not None
+        ):
+            reference = references.reference_for_evidence_id(item.evidence_id)
+            if reference:
+                defect["selected_source"] = {
+                    "label": item.label,
+                    **model_evidence_cell(reference, item.model_dump(mode="json")),
+                }
+        defects.append(defect)
     if not defects:
         return None
     return (
@@ -4142,14 +4171,12 @@ def _answer_authoring_feedback(
         "If a missing derived quantity is needed, compute it with analysis_exec "
         "and bind its actual inputs. Explain general mathematical relationships "
         "in words when no numerical result is needed. Do not invent evidence or "
-        "merely hide the defect. Return the complete corrected answer.\n"
-        + json.dumps(
-            [
-                {"code": code, "message": message, "claim": claim}
-                for code, message, claim in defects
-            ],
-            ensure_ascii=False,
-        )
+        "merely hide the defect. A source unit cannot be changed by copying a "
+        "different label. If the selected source lacks the needed unit, bind "
+        "the source amounts "
+        "with their explicit currency/cadence and recompute the quantity; do not "
+        "repeat an unchanged formula. Return the complete corrected answer.\n"
+        + json.dumps(defects, ensure_ascii=False)
     )
 
 
