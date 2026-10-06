@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ipaddress import ip_address
 from urllib.parse import urlsplit
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 
@@ -74,8 +74,7 @@ class SupabaseStorageService:
         ext = extension.lower().lstrip(".")
         object_path = f"{auth_user_id}/avatar.{ext}"
         upload_url = (
-            f"{self._supabase_url}/storage/v1/object/"
-            f"{self._bucket}/{object_path}"
+            f"{self._supabase_url}/storage/v1/object/{self._bucket}/{object_path}"
         )
         headers = {
             "Authorization": f"Bearer {self._secret_key}",
@@ -90,7 +89,8 @@ class SupabaseStorageService:
             async with httpx.AsyncClient(timeout=15.0) as client:
                 response = await client.post(upload_url, content=raw, headers=headers)
         response.raise_for_status()
+        # Replacing the stable object must also refresh browser/CDN cache keys.
         return (
             f"{self._supabase_url}/storage/v1/object/public/"
-            f"{self._bucket}/{object_path}"
+            f"{self._bucket}/{object_path}?cacheNonce={uuid4().hex}"
         )
