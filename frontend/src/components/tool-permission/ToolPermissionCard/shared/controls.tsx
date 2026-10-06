@@ -17,6 +17,7 @@ import { humanizeKey } from './formatters'
 import type { DraftValue, ProposalFieldConfig } from './types'
 
 export type ProposalLedgerDraftCtx = {
+  timezone?: string
   transactionType: TransactionType
   accountsData: AccountsForTypeResponse | undefined
   categoryOptions: CategoryOption[]

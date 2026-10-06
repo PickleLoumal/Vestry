@@ -6,6 +6,7 @@ import { defineConfig } from "vite";
 export default defineConfig({
   plugins: [mdx(), tailwindcss(), reactRouter()],
   resolve: {
+    dedupe: ["react", "react-dom"],
     tsconfigPaths: true,
   },
 });

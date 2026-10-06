@@ -94,6 +94,13 @@ export interface RecentTelemetryEvent {
   occurred_at: string
 }
 
+// Initial choices in the privacy notice. Collection still requires persisted consent.
+export const DEFAULT_TELEMETRY_CHOICES: TelemetryPreferences = {
+  productAnalytics: true,
+  crashReports: true,
+  includeDiagnosticsByDefault: false,
+}
+
 const defaults: TelemetryPreferences = {
   productAnalytics: false,
   crashReports: false,

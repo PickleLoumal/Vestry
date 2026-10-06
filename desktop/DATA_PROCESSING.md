@@ -49,7 +49,8 @@ financial data remains on-device while these features are enabled.
   request bodies, local variables, bulk prompt/tool payloads, attachments,
   screenshots, replay and native minidumps remain excluded.
 
-Optional analytics and crash reporting default to off. The sidecar may
+Optional analytics and crash reporting are selected by default in the first privacy notice.
+Collection starts only after the user saves those choices; existing opt-outs remain unchanged. The sidecar may
 configure a dormant Sentry client before consent, but no metric or crash event
 may leave the device unless the main-process-owned consent file enables that
 specific purpose. Preference changes take effect without restarting the local

@@ -5,6 +5,8 @@ import {
   MemoryTopicHeading,
 } from '@/components/memory/MemoryTopicView'
 import { Button } from '@/components/ui/Button'
+import { toastIcons } from '@/components/ui/toast-icons'
+import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { VestrySearchInput } from '@/components/ui/VestrySearchInput'
@@ -13,9 +15,9 @@ import {
   vestrySelectionMenuOptionClassName,
 } from '@/components/ui/vestry-selection-menu'
 import { useUserAuth } from '@/contexts/UserAuthContext'
-import { useMemoryEdit, useMemoryWiki } from '@/hooks/useMemoryFiles'
+import { type MemoryDeletionResponse, useMemoryEdit, useMemoryWiki } from '@/hooks/useMemoryFiles'
 import { cn } from '@/lib/utils'
-import type { WikiPage, WikiSource, WikiWrite } from '@/shared/api/generated/model'
+import type { WikiSource, WikiWrite } from '@/shared/api/generated/model'
 import {
   Add01Icon,
   ArrowUpRight01Icon,
@@ -67,7 +69,7 @@ export function MemoryManagerPage() {
   const filtered = pages.filter(
     (p) =>
       (group === 'all' || p.id.startsWith(`${group}/`)) &&
-      [p.title, p.summary, p.body, ...p.aliases]
+      [p.title, p.summary, p.body, ...(p.aliases ?? [])]
         .join(' ')
         .toLowerCase()
         .includes(search.toLowerCase())
@@ -251,8 +253,8 @@ export function MemoryManagerPage() {
                           </time>
                           {(
                             [
-                              ['Related', page.links],
-                              ['Linked from', page.backlinks],
+                              ['Related', page.links ?? []],
+                              ['Linked from', page.backlinks ?? []],
                             ] as const
                           ).map(([label, ids]) =>
                             ids.length ? (
@@ -281,13 +283,13 @@ export function MemoryManagerPage() {
                               </section>
                             ) : null
                           )}
-                          {page.sources.length > 0 && (
+                          {(page.sources ?? []).length > 0 && (
                             <section aria-label="Sources">
                               <h2 className="mb-3 text-xs font-medium text-muted-foreground">
                                 Sources
                               </h2>
                               <ol className="space-y-3">
-                                {page.sources.map((item, i) => (
+                                {(page.sources ?? []).map((item, i) => (
                                   <li key={`${item.path}-${i}`}>
                                     <button
                                       type="button"
@@ -556,10 +558,36 @@ export function MemoryManagerPage() {
                 edit.mutate(
                   { id: page.id },
                   {
-                    onSuccess: () => {
+                    onSuccess: (result) => {
+                      const deleted = result as MemoryDeletionResponse
                       setForget(false)
                       setParams({})
+                      const toastId = toast.success('Memory deleted', {
+                        icon: toastIcons.delete,
+                        duration: 10000,
+                        action: (
+                          <Button
+                            size="xs"
+                            className="ml-auto"
+                            onClick={() => {
+                              toast.dismiss(toastId)
+                              edit.mutate({ restore: deleted.undo }, {
+                                onSuccess: () => {
+                                  setParams({ topic: deleted.undo.page.id })
+                                  toast.success('Memory restored', { icon: toastIcons.undo })
+                                },
+                                onError: (error) => toast.error('Could not restore memory', {
+                                  description: error.message,
+                                }),
+                              })
+                            }}
+                          >
+                            Undo
+                          </Button>
+                        ),
+                      })
                     },
+                    onError: (error) => toast.error('Could not delete memory', { description: error.message }),
                   }
                 )
               }

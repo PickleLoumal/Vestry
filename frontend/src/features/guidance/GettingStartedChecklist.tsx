@@ -11,7 +11,7 @@ import {
   BubbleChatIcon,
   CircleIcon,
   DashboardSpeed01Icon,
-  Target02Icon,
+  Calendar03Icon,
   Tick02Icon,
   TransactionIcon,
 } from '@hugeicons/core-free-icons'
@@ -45,13 +45,13 @@ const CHECKLIST_ITEMS: readonly ChecklistItem[] = [
     previewIcon: DashboardSpeed01Icon,
   },
   {
-    title: 'Create your first Goal',
-    description: 'Create a savings goal and connect the accounts that will fund it.',
+    title: 'Add your first subscription',
+    description: 'Record a recurring subscription and keep track of upcoming payments.',
     href: chatPromptHref(
-      'Help me create my first financial goal. Work with me to define the target amount, timeline, and a realistic contribution plan.'
+      'Help me add my first subscription in Vestry. Ask me for the service name, amount, currency, billing frequency, next payment date, and payment account you need.'
     ),
-    action: 'Create my goal',
-    previewIcon: Target02Icon,
+    action: 'Add a subscription',
+    previewIcon: Calendar03Icon,
   },
   {
     title: 'Record your first transaction',
@@ -195,9 +195,11 @@ function ChecklistRow({
 function ChecklistPreview({
   item,
   prefersReducedMotion,
+  onStart,
 }: {
   item: ChecklistItem
   prefersReducedMotion: boolean | null
+  onStart: () => void
 }) {
   return (
     <motion.div
@@ -231,6 +233,7 @@ function ChecklistPreview({
         <p className="mt-2 text-[13px] leading-5 text-zinc-500">{item.description}</p>
         <Link
           to={item.href}
+          onClick={onStart}
           className="relative mt-4 inline-flex h-7 items-center rounded-[7px] bg-zinc-950 px-2 text-[13px] font-medium text-white shadow-[0_1px_2px_rgba(0,0,0,0.16)] outline-none transition-[background-color,scale] after:absolute after:-inset-1.5 after:content-[''] hover:bg-zinc-800 active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-zinc-400/60"
         >
           {item.action}
@@ -469,7 +472,20 @@ export function GettingStartedChecklist({ className, userId }: GettingStartedChe
           onMouseLeave={schedulePreviewClose}
           className="relative z-[300] w-auto border-0 bg-transparent p-0 shadow-none before:absolute before:right-full before:top-0 before:h-full before:w-5 before:content-[''] data-[state=closed]:animate-none data-[state=open]:animate-none"
         >
-          <ChecklistPreview item={previewItem} prefersReducedMotion={prefersReducedMotion} />
+          <ChecklistPreview
+            item={previewItem}
+            prefersReducedMotion={prefersReducedMotion}
+            onStart={() => {
+              const title = previewItem.title
+              setPersistedState((current) => {
+                const completedItems = new Set(current.completedItems)
+                completedItems.add(title)
+                const next = { ...current, completedItems }
+                persistChecklistState(userId, next)
+                return next
+              })
+            }}
+          />
         </PopoverContent>
       ) : null}
     </Popover>

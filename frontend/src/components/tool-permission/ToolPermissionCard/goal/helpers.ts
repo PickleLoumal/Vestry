@@ -25,6 +25,9 @@ export type GoalFactorProposalView = {
 export type GoalFundingPlanProposalView = {
   currency: string
   targetAmount: string | null
+  startDate: string | null
+  targetDate: string | null
+  monthlyContribution: string | null
 }
 
 export type GoalFundsProposalView = {
@@ -86,7 +89,11 @@ export type GoalCardModel =
       effectiveFrom: string | null
       factors: GoalFactorProposalView[]
       fundingPlan: GoalFundingPlanProposalView | null
+      includeAccountBalance: boolean | null
       fundingAccountName: string | null
+      fundingAccountId: string | null
+      fundingAccountNetwork: string | null
+      fundingAccountLast4: string | null
       previewHealth: string | null
       previewCompleteness: string | null
     }
@@ -226,7 +233,13 @@ const parseFundingPlan = (value: unknown): GoalFundingPlanProposalView | null =>
   const plan = asRecord(value)
   const currency = text(plan.currency)
   if (!currency) return null
-  return { currency, targetAmount: decimal(plan.target_amount) }
+  return {
+    currency,
+    targetAmount: decimal(plan.target_amount),
+    startDate: text(plan.start_date),
+    targetDate: text(plan.target_date),
+    monthlyContribution: decimal(plan.monthly_contribution),
+  }
 }
 
 const bindingAction = (actionType: string): 'bind' | 'rebind' | 'unbind' | null => {
@@ -346,7 +359,15 @@ const buildDefinitionCardModel = (
     factors: parseFactors(details),
     fundingPlan: parseFundingPlan(definition.funding_plan),
     fundingAccountName:
-      text(fundingBindingPreview.selected_account_name) ?? text(executedFundingAccount.name),
+      text(executedFundingAccount.name) ?? text(fundingBindingPreview.selected_account_name),
+    fundingAccountId:
+      text(executedFundingAccount.id) ?? text(fundingBindingPreview.existing_account_id),
+    fundingAccountNetwork: text(executedFundingAccount.card_network),
+    fundingAccountLast4: text(executedFundingAccount.card_last4),
+    includeAccountBalance:
+      typeof fundingBindingPreview.include_account_balance === 'boolean'
+        ? fundingBindingPreview.include_account_balance
+        : null,
     previewHealth: text(snapshot.health),
     previewCompleteness: text(snapshot.completeness),
   }

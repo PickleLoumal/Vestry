@@ -1,4 +1,6 @@
 import { MoneyParts } from '@/components/common/MoneyParts'
+import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
+import { AccountMentionPill } from '@/pages/ChatPage/mentions/AccountMentionPill'
 import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { LinearGoalHealthStatus } from '@/components/goals/LinearGoalHealthStatus'
 import type { GoalHealth } from '@/components/goals/api'
@@ -28,16 +30,22 @@ type ArchiveModel = Extract<GoalCardModel, { mode: 'archive' }>
 function FundingPlanSummary({
   plan,
   fundingAccountName,
+  fundingAccountId,
+  fundingAccountNetwork,
+  fundingAccountLast4,
 }: {
   plan: GoalFundingPlanProposalView
   fundingAccountName: string | null
+  fundingAccountId: string | null
+  fundingAccountNetwork: string | null
+  fundingAccountLast4: string | null
 }) {
   return (
     <div className="rounded-xl bg-zinc-50 px-4 py-3.5">
       <div className="flex items-center justify-between gap-4">
         <div>
           <p className="vestry-type-normal text-zinc-500">Target balance</p>
-          <div className="vestry-type-normal mt-1 font-normal text-zinc-950">
+          <div className="vestry-type-normal mt-2 font-normal text-zinc-950">
             {plan.targetAmount === null ? (
               'Open-ended'
             ) : (
@@ -49,14 +57,29 @@ function FundingPlanSummary({
             )}
           </div>
         </div>
-        {fundingAccountName ? (
           <div className="min-w-0 text-right">
             <p className="vestry-type-normal text-zinc-500">Funding account</p>
-            <p className="vestry-type-normal mt-1 truncate font-normal text-zinc-950">
-              {fundingAccountName}
-            </p>
+            <div className="vestry-type-normal mt-2">
+              {fundingAccountId ? (
+                <AccountMentionPill
+                  mention={{
+                    type: 'account',
+                    id: fundingAccountId,
+                    label_snapshot: fundingAccountName ?? 'Account',
+                    card_network: fundingAccountNetwork,
+                    card_last4: fundingAccountLast4,
+                  }}
+                />
+              ) : (
+                <span className="inline-flex items-center gap-1.5 text-zinc-400">
+                  <span className="opacity-45 grayscale">
+                    <AccountCardThumbnail account={{ id: 'no-account', name: '', card_network: 'generic' }} width={24} artId={null} color="graphite" />
+                  </span>
+                  {fundingAccountName ?? 'No account'}
+                </span>
+              )}
+            </div>
           </div>
-        ) : null}
       </div>
     </div>
   )
@@ -78,11 +101,13 @@ function DefinitionCard({
   draft,
   onDraftChange,
   disabled = false,
+  status,
 }: {
   model: DefinitionModel
   draft?: DefinitionDraft
   onDraftChange?: (next: DefinitionDraft) => void
   disabled?: boolean
+  status?: React.ReactNode
 }) {
   const isEditing = Boolean(draft && onDraftChange)
   const updateDraft = (patch: Partial<DefinitionDraft>) => {
@@ -97,9 +122,9 @@ function DefinitionCard({
   }
 
   return (
-    <div className="space-y-6">
-      <div className="pr-9">
-        <div className="flex flex-wrap items-center gap-2">
+    <div className="space-y-8">
+      <div>
+        <div className={cn('flex min-w-0 items-start gap-4', !status && 'pr-9')}>
           {isEditing ? (
             <input
               aria-label="Goal title"
@@ -112,13 +137,11 @@ function DefinitionCard({
               )}
             />
           ) : (
-            <h3 className="text-[20px] leading-6 font-bold tracking-[-0.02em] text-zinc-950">
+            <h3 title={model.title} className="min-w-0 flex-1 truncate text-[20px] leading-6 font-bold tracking-[-0.02em] text-zinc-950">
               {model.title}
             </h3>
           )}
-          {model.previewHealth ? (
-            <LinearGoalHealthStatus health={model.previewHealth as GoalHealth} />
-          ) : null}
+          {status}
         </div>
         {isEditing ? (
           <input
@@ -128,18 +151,18 @@ function DefinitionCard({
             disabled={disabled}
             className={cn(
               inlineEditClassName,
-              'vestry-type-normal -ml-1.5 mt-1 w-full text-zinc-500'
+              'vestry-type-normal -ml-1.5 mt-3 w-full text-zinc-500'
             )}
           />
         ) : model.purpose ? (
-          <p className="vestry-type-normal mt-1.5 max-w-xl text-zinc-500">{model.purpose}</p>
+          <p className="vestry-type-normal mt-3 text-zinc-500">{model.purpose}</p>
         ) : null}
       </div>
 
       {model.factors.length > 0 ? (
         <div>
           <div className="overflow-hidden rounded-xl bg-zinc-50">
-            <div className="vestry-type-normal grid grid-cols-[minmax(0,1fr)_7.5rem_8.5rem] items-center gap-4 px-4 py-2 text-zinc-500">
+            <div className="vestry-type-normal grid grid-cols-[minmax(0,1fr)_7.5rem_8.5rem] items-center gap-4 px-4 py-3 text-zinc-500">
               <span>Factors</span>
               <span className="text-right">Current</span>
               <span className="text-right">Target</span>
@@ -148,7 +171,7 @@ function DefinitionCard({
               <div
                 key={factor.key}
                 className={cn(
-                  'grid min-h-12 grid-cols-[minmax(0,1fr)_7.5rem_8.5rem] items-center gap-4 border-t border-zinc-200/60 px-4 py-2.5'
+                  'grid min-h-12 grid-cols-[minmax(0,1fr)_7.5rem_8.5rem] items-center gap-4 border-t border-zinc-200/60 px-4 py-3'
                 )}
               >
                 <div className="flex min-w-0 items-center gap-2">
@@ -254,6 +277,9 @@ function DefinitionCard({
           <FundingPlanSummary
             plan={model.fundingPlan}
             fundingAccountName={model.fundingAccountName}
+            fundingAccountId={model.fundingAccountId}
+            fundingAccountNetwork={model.fundingAccountNetwork}
+            fundingAccountLast4={model.fundingAccountLast4}
           />
         )
       ) : null}
@@ -603,7 +629,8 @@ export const renderGoalCard = (
   cancelEdit: () => void,
   saveEdit: (item: ProposalItemView) => Promise<void>,
   savingEdit: boolean,
-  canEdit: boolean
+  canEdit: boolean,
+  status?: React.ReactNode
 ) => {
   const model = buildGoalCardModel(item)
   const definitionField = editableFields.find((field) => field.key === 'definition')
@@ -667,6 +694,9 @@ export const renderGoalCard = (
 
   return (
     <div className="relative">
+      {model.mode !== 'definition' && status ? (
+        <div className="mb-4 flex justify-end">{status}</div>
+      ) : null}
       {model.mode === 'definition' ? (
         <>
           <DefinitionCard
@@ -674,6 +704,7 @@ export const renderGoalCard = (
             draft={definitionDraft}
             onDraftChange={definitionDraft ? updateDefinitionDraft : undefined}
             disabled={savingEdit}
+            status={status}
           />
           {isEditing ? (
             <div className="mt-5 flex justify-end gap-2">

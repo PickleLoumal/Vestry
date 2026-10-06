@@ -345,6 +345,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/memory/knowledge-restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Memory Page */
+        post: operations["restore_memory_page_memory_knowledge_restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/memory/files": {
         parameters: {
             query?: never;
@@ -875,6 +892,23 @@ export interface paths {
          *         Created transaction with success status.
          */
         post: operations["create_transaction_transactions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/transactions/{transaction_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Transaction */
+        post: operations["restore_transaction_transactions__transaction_id__restore_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3707,23 +3741,6 @@ export interface paths {
         get: operations["list_access_requests_admin_landing_access_requests_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/transactions/{transaction_id}/restore": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Restore Transaction */
-        post: operations["restore_transaction_transactions__transaction_id__restore_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9624,6 +9641,18 @@ export interface components {
             currency: string;
             /** Target Amount */
             target_amount?: string | null;
+            /**
+             * Start Date
+             * @description Start of the contribution plan; this does not schedule transfers.
+             */
+            start_date?: string | null;
+            /**
+             * Target Date
+             * @description Deadline for the funding target.
+             */
+            target_date?: string | null;
+            /** Monthly Contribution */
+            monthly_contribution?: string | null;
         };
         /** GoalFundingProgressScopePayload */
         GoalFundingProgressScopePayload: {
@@ -14614,6 +14643,14 @@ export interface components {
             exclude_from_ei: boolean;
         };
         /**
+         * TransactionRestoreRequest
+         * @description Identity of the deleted revision to restore, never replacement economics.
+         */
+        TransactionRestoreRequest: {
+            /** Expected Journal Entry Id */
+            expected_journal_entry_id: string;
+        };
+        /**
          * TransactionSummaryFlowBucket
          * @description Reporting-currency income and expense totals for one trend bucket.
          */
@@ -14860,6 +14897,16 @@ export interface components {
             use_in_answers: boolean;
             organization?: components["schemas"]["WikiOrganization"] | null;
         };
+        /** WikiDeletion */
+        WikiDeletion: {
+            /**
+             * Status
+             * @default deleted
+             * @constant
+             */
+            status: "deleted";
+            undo: components["schemas"]["WikiRestore-Output"];
+        };
         /** WikiOrganization */
         WikiOrganization: {
             /** Id */
@@ -14875,21 +14922,12 @@ export interface components {
              * @enum {string}
              */
             stage: "queued" | "preparing" | "organizing" | "reviewing" | "publishing" | "completed" | "failed" | "cancelled";
-            /**
-             * Detail
-             * @default null
-             */
-            detail: string | null;
-            /**
-             * Started At
-             * @default null
-             */
-            started_at: number | null;
-            /**
-             * Updated At
-             * @default null
-             */
-            updated_at: number | null;
+            /** Detail */
+            detail?: string | null;
+            /** Started At */
+            started_at?: number | null;
+            /** Updated At */
+            updated_at?: number | null;
             /**
              * Model Responses
              * @default 0
@@ -14929,6 +14967,28 @@ export interface components {
             /** Use In Answers */
             use_in_answers: boolean;
         };
+        /** WikiRestore */
+        "WikiRestore-Input": {
+            page: components["schemas"]["WikiPage"];
+            /** References */
+            references?: {
+                [key: string]: [
+                    string,
+                    string
+                ];
+            };
+        };
+        /** WikiRestore */
+        "WikiRestore-Output": {
+            page: components["schemas"]["WikiPage"];
+            /** References */
+            references?: {
+                [key: string]: [
+                    string,
+                    string
+                ];
+            };
+        };
         /** WikiSource */
         WikiSource: {
             /** Path */
@@ -14952,14 +15012,6 @@ export interface components {
             body: string;
             /** Aliases */
             aliases?: string[];
-        };
-        /**
-         * TransactionRestoreRequest
-         * @description Identity of the deleted revision to restore, never replacement economics.
-         */
-        TransactionRestoreRequest: {
-            /** Expected Journal Entry Id */
-            expected_journal_entry_id: string;
         };
     };
     responses: never;
@@ -15706,7 +15758,45 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["WikiDeletion"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_memory_page_memory_knowledge_restore_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Vestry-User"?: string | null;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WikiRestore-Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WikiPage"];
                 };
             };
             /** @description Validation Error */
@@ -16818,6 +16908,45 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["TransactionCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionCreateResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_transaction_transactions__transaction_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                transaction_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransactionRestoreRequest"];
             };
         };
         responses: {
@@ -23291,45 +23420,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccessRequestListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    restore_transaction_transactions__transaction_id__restore_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                transaction_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TransactionRestoreRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TransactionCreateResponse"];
                 };
             };
             /** @description Validation Error */

@@ -256,10 +256,9 @@ async def test_shared_batch_planning_keeps_health_history_revision_relative(
 
 @pytest.mark.asyncio
 async def test_pre_actual_policy_proposal_cannot_execute_under_new_catalog():
-    from vestry.agents.ledger.tools import _assert_goal_definition_proposal_fresh
+    from vestry.agents.ledger.tools import _validate_goal_definition_catalog
 
     with pytest.raises(ValueError, match="Goal factor catalog changed"):
-        await _assert_goal_definition_proposal_fresh(
+        _validate_goal_definition_catalog(
             {"_base_factor_catalog_version": "factor-catalog@3"},
-            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )

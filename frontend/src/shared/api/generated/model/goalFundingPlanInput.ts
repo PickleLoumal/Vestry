@@ -16,4 +16,9 @@ export interface GoalFundingPlanInput {
    */
   currency: string
   target_amount?: string | null
+  /** Start of the contribution plan; this does not schedule transfers. */
+  start_date?: string | null
+  /** Deadline for the funding target. */
+  target_date?: string | null
+  monthly_contribution?: string | null
 }

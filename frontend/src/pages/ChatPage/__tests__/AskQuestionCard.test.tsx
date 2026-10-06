@@ -199,6 +199,29 @@ describe('AskQuestionCard', () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 
+  it('continues from a custom answer and submits all answers only when complete', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined)
+    render(
+      <AskQuestionCard permission={twoQuestionPermission()} onSubmit={onSubmit} onCancel={vi.fn()} />
+    )
+
+    const otherField = screen.getByPlaceholderText(/Other/i)
+    fireEvent.focus(otherField)
+    fireEvent.change(otherField, { target: { value: '555' } })
+    const continueButton = screen.getByRole('button', { name: /Continue/i })
+    expect(continueButton).toBeEnabled()
+    fireEvent.click(continueButton)
+    expect(screen.getByText('Which category?')).toBeInTheDocument()
+    expect(continueButton).toBeDisabled()
+    expect(onSubmit).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('radio', { name: /Food/i }))
+    fireEvent.click(continueButton)
+    await waitFor(() => {
+      expect(onSubmit).toHaveBeenCalledWith({ 'Which account?': '555', 'Which category?': 'Food' })
+    })
+  })
+
   it('shows invalid payload message when questions are missing', () => {
     const bad: ToolPermissionState = {
       ...basePermission(),

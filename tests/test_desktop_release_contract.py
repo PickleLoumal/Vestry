@@ -1130,10 +1130,12 @@ def test_desktop_privacy_copy_matches_provider_bound_data_flow() -> None:
     assert "Financial data remains on this device" not in page
     assert "to your selected" in consent
     assert "prompt and context needed for that request" in consent
-    assert "useState(getTelemetryPreferences)" in consent
+    assert "hasTelemetryConsent() ? getTelemetryPreferences()" in consent
+    assert "DEFAULT_TELEMETRY_CHOICES" in consent
     assert "productAnalytics: true" not in consent
     assert "crashReports: true" not in consent
-    assert "Optional analytics and crash reporting default to off" in inventory
+    assert "selected by default in the first privacy notice" in inventory
+    assert "existing opt-outs remain unchanged" in inventory
     assert "detailed error" in inventory
     assert "account ID and username" in inventory
     assert "Credentials are redacted" in inventory

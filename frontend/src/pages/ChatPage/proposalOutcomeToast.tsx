@@ -17,7 +17,7 @@ import { toast } from 'sonner'
 type Navigate = (path: string) => void
 
 const SIMPLE_RESULTS: Record<string, { title: string; viewPath: string; icon: ReactNode }> = {
-  budget_plan: { title: 'Budget plan saved', viewPath: '/budgeting', icon: toastIcons.save },
+  budget_plan: { title: 'Budget plan saved', viewPath: '/budgeting', icon: toastIcons.budget },
   credit_card_payment: { title: 'Payment recorded', viewPath: '/accounts', icon: toastIcons.save },
   account_reconciliation: {
     title: 'Account balance reconciled',

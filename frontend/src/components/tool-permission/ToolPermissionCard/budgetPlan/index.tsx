@@ -744,7 +744,7 @@ const renderBudgetPlanAllocationTable = (
       </colgroup>
       <thead>
         <tr className="vestry-type-xs border-b border-zinc-100 font-normal text-zinc-400">
-          <th scope="col" className="py-1.5 pr-3 text-left align-middle font-normal">
+          <th scope="col" className="px-3 py-1.5 text-left align-middle font-normal">
             Allocation
           </th>
           <th scope="col" className="px-3 py-1.5 text-right align-middle font-normal">
@@ -769,7 +769,7 @@ const renderBudgetPlanAllocationTable = (
             onMouseEnter={() => setHighlightedKey?.(row.key)}
             onMouseLeave={() => setHighlightedKey?.(null)}
           >
-            <td className="py-2 pr-3 align-middle text-zinc-900">
+            <td className="px-3 py-2 align-middle text-zinc-900">
               <span className="flex min-w-0 items-center gap-2">
                 {colorByKey ? (
                   <span
@@ -1219,7 +1219,7 @@ export const renderBudgetPlanScenarioCard = (
       <div className="grid gap-y-6">
         <div className="flex flex-col gap-2.5">
           <div className="mt-[5px] mb-5">
-            <p className="vestry-type-xs font-medium tabular-nums text-zinc-400">
+            <p className="vestry-type-normal tabular-nums text-zinc-400">
               {month ? formatBudgetPlanMonthLabel(month) : 'Month'}
             </p>
             <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">

@@ -159,6 +159,7 @@ export const WithoutCsv: Story = {
 const financialProfileValues: CsvOnboardingValues = {
   source: 'csv',
   preferredName: 'Jacky Lau',
+  timezone: 'Asia/Hong_Kong',
   profilePhoto: null,
   accounts: [],
   reportingCurrency: 'HKD',

@@ -621,12 +621,13 @@ export function useProposalGroupController({
 
   const proposalLedgerDraftCtx = useMemo(
     (): ProposalLedgerDraftCtx => ({
+      timezone: profileTimezone,
       transactionType: draftTxnType,
       accountsData,
       categoryOptions,
       tagOptions,
     }),
-    [draftTxnType, accountsData, categoryOptions, tagOptions]
+    [profileTimezone, draftTxnType, accountsData, categoryOptions, tagOptions]
   )
 
   // Drop account IDs that are invalid for the loaded `/accounts/for-type?transaction_type=` payload.
@@ -1048,7 +1049,18 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
                     cancelEdit,
                     saveEdit,
                     savingEdit,
-                    canEdit
+                    canEdit,
+                    !isPendingGroup ? (
+                      <Badge
+                        variant={proposalStatusBadgeVariant(item.status === 'pending' ? proposalGroup.status : item.status)}
+                        size="sm"
+                        className="ml-auto shrink-0"
+                        role="status"
+                        aria-label={proposalStatusLabel(item.status === 'pending' ? proposalGroup.status : item.status)}
+                      >
+                        {proposalStatusLabel(item.status === 'pending' ? proposalGroup.status : item.status)}
+                      </Badge>
+                    ) : undefined
                   )}
                 </div>
               </Fragment>
@@ -1252,7 +1264,7 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
   return (
     <>
       {renderDetails()}
-      {!isPendingGroup && !isCategoryGroup && !isAccountChangeGroup && !hasProposalHeader ? (
+      {!isPendingGroup && !isCategoryGroup && !isAccountChangeGroup && !isGoalGroup && !hasProposalHeader ? (
         <output
           className="mt-2 block text-xs text-muted-foreground"
           aria-label={proposalStatusLabel(proposalGroup.status)}

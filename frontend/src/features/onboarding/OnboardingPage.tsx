@@ -192,6 +192,14 @@ export function OnboardingPage() {
   ) => {
     if (step === 'complete' || step === 'profile') return
     if (stateRef.current.status === 'completed') return
+    if (me && values.timezone !== me.timezone) {
+      await updateProfile({
+        username: me.username,
+        displayName: me.displayName,
+        avatarUrl: me.avatarUrl,
+        timezone: values.timezone,
+      })
+    }
     if (values.profilePhoto && uploadedAvatarFileRef.current !== values.profilePhoto) {
       await uploadAvatar(values.profilePhoto)
       uploadedAvatarFileRef.current = values.profilePhoto
@@ -229,6 +237,7 @@ export function OnboardingPage() {
   }
 
   const prefill = restoredPrefill(state, restoredSession)
+  prefill.timezone = me?.timezone
   if (me && prefill.accounts) {
     prefill.accounts = prefill.accounts.map((account) => ({
       ...account,
@@ -295,7 +304,7 @@ export function OnboardingPage() {
             username: me.username,
             displayName: values.preferredName.trim(),
             avatarUrl: me.avatarUrl,
-            timezone: me.timezone,
+            timezone: values.timezone,
           })
           if (values.profilePhoto && uploadedAvatarFileRef.current !== values.profilePhoto) {
             await uploadAvatar(values.profilePhoto)

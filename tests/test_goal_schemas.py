@@ -101,3 +101,41 @@ def test_goal_has_no_completed_lifecycle_or_legacy_status_field() -> None:
         )
     assert "status" not in GoalCreateRequest.model_json_schema()["properties"]
     assert "lifecycle_state" not in GoalCreateRequest.model_json_schema()["properties"]
+
+
+def test_contribution_plan_round_trips_without_losing_dates_or_precision():
+    from vestry.presentation.schemas.goals import GoalFundingPlanInput
+
+    value = {
+        "currency": "HKD",
+        "target_amount": "96000",
+        "start_date": "2026-10-06",
+        "target_date": "2027-10-06",
+        "monthly_contribution": "8000.00",
+    }
+    assert GoalFundingPlanInput.model_validate(value).model_dump(mode="json") == value
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"start_date": None},
+        {"target_date": "2026-10-06"},
+        {"monthly_contribution": "0"},
+        {"monthly_contribution": "8000.001"},
+        {"monthly_contribution": 8000},
+        {"target_amount": None},
+    ],
+)
+def test_contribution_plan_rejects_partial_invalid_or_inexact_input(patch):
+    from vestry.presentation.schemas.goals import GoalFundingPlanInput
+
+    value = {
+        "currency": "HKD",
+        "target_amount": "96000",
+        "start_date": "2026-10-06",
+        "target_date": "2027-10-06",
+        "monthly_contribution": "8000.00",
+    }
+    with pytest.raises(ValidationError):
+        GoalFundingPlanInput.model_validate(value | patch)

@@ -6,8 +6,13 @@ import type {
   WikiWrite,
   WikiPreferences,
   WikiOrganization,
+  WikiRestoreInput,
+  WikiDeletion,
 } from '@/shared/api/generated/model'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+
+export type MemoryRestoreSnapshot = WikiRestoreInput
+export type MemoryDeletionResponse = WikiDeletion
 
 export function useMemoryWiki(userId: string | null) {
   return useQuery({
@@ -27,11 +32,13 @@ export function useMemoryEdit(userId: string | null) {
       data?: WikiWrite
       rebuild?: boolean
       preferences?: WikiPreferences
+      restore?: MemoryRestoreSnapshot
     }) => {
       if (change.preferences)
         return userClient.put('/memory/knowledge/preferences', change.preferences)
       if (change.rebuild) return userClient.post<WikiOrganization>('/memory/knowledge/rebuild')
-      if (!change.data) return userClient.delete(`/memory/knowledge/${change.id}`)
+      if (change.restore) return userClient.post<WikiPage>('/memory/knowledge-restore', change.restore)
+      if (!change.data) return userClient.delete<MemoryDeletionResponse>(`/memory/knowledge/${change.id}`)
       return change.id
         ? userClient.put<WikiPage>(`/memory/knowledge/${change.id}`, change.data)
         : userClient.post<WikiPage>('/memory/knowledge', change.data)

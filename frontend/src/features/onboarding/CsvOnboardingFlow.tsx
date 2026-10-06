@@ -24,8 +24,10 @@ import { AccountLabelWithLast4 } from '@/components/accounts/AccountLabelWithLas
 import { VestryLogo } from '@/components/brand/VestryLogo'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { MoneyParts } from '@/components/common/MoneyParts'
-import { ArrowLeft01Icon } from '@/components/common/sharpArrowIcons'
+import { ArrowDown01Icon, ArrowLeft01Icon } from '@/components/common/sharpArrowIcons'
 import { DesktopApiKeysCard } from '@/components/desktop/DesktopApiKeysCard'
+import { TimezoneMapSelectDialog } from '@/components/profile/TimezoneMapSelectDialog'
+import { getTimezoneDisplayParts } from '@/components/profile/timezoneDisplay'
 import { SubscriptionBrandMark } from '@/components/subscriptions/SubscriptionBrandMark'
 import { Button } from '@/components/ui/Button'
 import { UserApiError } from '@/lib/userClient'
@@ -71,6 +73,7 @@ export type CsvOnboardingStep =
 
 export type CsvOnboardingPrefill = {
   preferredName?: string
+  timezone?: string
   fileName?: string
   dateRange?: string
   reportingCurrency?: string
@@ -109,6 +112,7 @@ export type CsvOnboardingAccountSummary = {
 export type CsvOnboardingValues = {
   source: CsvOnboardingSource
   preferredName: string
+  timezone: string
   profilePhoto: File | null
   accounts: CreateAccountMorphingSubmitData[]
   accountDrafts?: CsvOnboardingAccountDraft[]
@@ -281,6 +285,7 @@ function initialValues(
   return {
     source: source ?? 'manual',
     preferredName: prefill?.preferredName ?? '',
+    timezone: prefill?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
     profilePhoto: null,
     accounts: prefill?.accounts ?? [],
     accountDrafts: prefill?.accountDrafts ?? [],
@@ -425,6 +430,7 @@ export function CsvOnboardingFlow({
   const [file, setFile] = useState<File | null>(initialFile ?? null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [timezonePickerOpen, setTimezonePickerOpen] = useState(false)
   const [editAccountNames, setEditAccountNames] = useState(false)
   const [manualAccountFormKey, setManualAccountFormKey] = useState(() => crypto.randomUUID())
   const [accountEditor, setAccountEditor] = useState<{
@@ -448,6 +454,7 @@ export function CsvOnboardingFlow({
     initialValues(initialSource, initialPrefill)
   )
   const reportingCurrencyUnit = values.reportingCurrency || null
+  const timezoneDisplay = getTimezoneDisplayParts(values.timezone)
   const cashFlowEntered =
     values.averageMonthlyIncome.trim() !== '' && values.averageMonthlyExpenses.trim() !== ''
   const cashFlowMetrics = buildFinancialMetrics(
@@ -566,7 +573,7 @@ export function CsvOnboardingFlow({
           : nextValues.accounts[accountEditor.accountIndex]
       const account = createAccountFromDraft(
         current.form,
-        Intl.DateTimeFormat().resolvedOptions().timeZone,
+        nextValues.timezone,
         saved
       )
       return {
@@ -1342,14 +1349,51 @@ export function CsvOnboardingFlow({
                     placeholder="Preferred name"
                     className={fieldClassName}
                   />
+                  <div className="mt-5">
+                    <FieldLabel htmlFor="onboarding-timezone">Timezone</FieldLabel>
+                    <button
+                      type="button"
+                      id="onboarding-timezone"
+                      aria-haspopup="dialog"
+                      disabled={busy}
+                      onClick={() => setTimezonePickerOpen(true)}
+                      className={cn(fieldClassName, 'flex items-center justify-between gap-2 text-left')}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="shrink-0 tabular-nums text-zinc-400">
+                          {timezoneDisplay.offset}
+                        </span>
+                        <span className="truncate">{timezoneDisplay.location}</span>
+                      </span>
+                      <HugeiconsIcon
+                        icon={ArrowDown01Icon}
+                        size={15}
+                        strokeWidth={1.7}
+                        className="shrink-0 text-zinc-400"
+                        aria-hidden
+                      />
+                    </button>
+                  </div>
+                  {error ? (
+                    <p role="alert" className="onboarding-detail mt-3 text-red-600">
+                      {error}
+                    </p>
+                  ) : null}
                   <div className="mt-8 flex justify-end">
-                    <Button type="submit" disabled={!values.preferredName.trim()}>
+                    <Button type="submit" disabled={busy || !values.preferredName.trim()}>
                       Continue
                     </Button>
                   </div>
                 </div>
               </form>
             ) : null}
+
+            <TimezoneMapSelectDialog
+              open={timezonePickerOpen}
+              value={values.timezone}
+              onOpenChange={setTimezonePickerOpen}
+              onValueChange={(timezone) => setValue('timezone', timezone)}
+            />
 
             {step === 'upload' ? (
               <form onSubmit={analyzeCsv}>
@@ -1429,7 +1473,7 @@ export function CsvOnboardingFlow({
                     initialDraft={accountEditor.draft?.form}
                     onDraftChange={updateAccountForm}
                     reportingCurrency={values.reportingCurrency || null}
-                    timezone={Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'}
+                    timezone={values.timezone}
                     onCancel={goBack}
                     onSubmitAndAddAnother={(account) => confirmManualAccount(account, true)}
                     onSkip={values.accounts.length > 0 ? skipManualAccount : undefined}

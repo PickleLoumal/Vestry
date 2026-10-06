@@ -273,6 +273,7 @@ describe('CsvOnboardingFlow', () => {
         initialStep="profile-setup"
         accountEmail="demo@vestry.local"
         includeProfileSetup
+        prefill={{ timezone: 'Asia/Hong_Kong' }}
         onCheckpoint={onCheckpoint}
       />
     )
@@ -281,6 +282,14 @@ describe('CsvOnboardingFlow', () => {
     expect(screen.getByRole('heading', { name: 'Welcome to Vestry' })).toBeVisible()
     expect(screen.getByText('demo@vestry.local')).toBeVisible()
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Timezone' })).toHaveTextContent('UTC+08:00')
+
+    await user.click(screen.getByRole('button', { name: 'Timezone' }))
+    await user.click(screen.getByRole('button', { name: 'Closest city' }))
+    await user.type(screen.getByRole('textbox', { name: 'Search time zones' }), 'Tokyo')
+    await user.click(screen.getByRole('button', { name: /Japan \/ Tokyo.*UTC\+09:00/i }))
+    await user.click(screen.getByRole('button', { name: 'Use time zone' }))
+    expect(screen.getByRole('button', { name: 'Timezone' })).toHaveTextContent('Japan / Tokyo')
 
     await user.type(screen.getByLabelText('What should we call you?'), 'Jane Smith')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
@@ -291,8 +300,8 @@ describe('CsvOnboardingFlow', () => {
     expect(container.querySelector('main')).toBe(flow)
     expect(onCheckpoint).toHaveBeenCalledWith(
       'api-keys',
-      expect.objectContaining({ preferredName: 'Jane Smith' }),
-      undefined
+      expect.objectContaining({ preferredName: 'Jane Smith', timezone: 'Asia/Tokyo' }),
+      { timezone: 'Asia/Hong_Kong' }
     )
 
     await user.click(screen.getByRole('button', { name: 'Back' }))
@@ -301,6 +310,7 @@ describe('CsvOnboardingFlow', () => {
     })
     expect(container.querySelector('main')).toBe(flow)
     expect(screen.getByLabelText('What should we call you?')).toHaveValue('Jane Smith')
+    expect(screen.getByRole('button', { name: 'Timezone' })).toHaveTextContent('Japan / Tokyo')
   })
 
   it('starts with a blank account instead of asking for a source', () => {

@@ -346,18 +346,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                     goal,
                     revision,
                     factors_by_revision.get(revision.id, []),
-                    funding_plan=(
-                        {
-                            "currency": funding_rule.currency,
-                            "target_amount": (
-                                Decimal(funding_rule.target_amount)
-                                if funding_rule.target_amount is not None
-                                else None
-                            ),
-                        }
-                        if funding_rule is not None
-                        else None
-                    ),
+                    funding_plan=self._funding_plan_to_dict(funding_rule),
                     funding=funding_by_goal.get(str(goal.id)),
                 )
             )
@@ -834,18 +823,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                         "priority": revision.priority,
                         "effective_from": revision.effective_from,
                         "factors": [self._factor_to_dict(row) for row in factors],
-                        "funding_plan": (
-                            {
-                                "currency": funding_rule.currency,
-                                "target_amount": (
-                                    Decimal(funding_rule.target_amount)
-                                    if funding_rule.target_amount is not None
-                                    else None
-                                ),
-                            }
-                            if funding_rule is not None
-                            else None
-                        ),
+                        "funding_plan": self._funding_plan_to_dict(funding_rule),
                         "metadata": dict(revision.metadata_json or {}),
                         "recorded_at": revision.recorded_at,
                     }
@@ -961,18 +939,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                             self._factor_to_dict(factor)
                             for factor in factors_by_revision.get(revision.id, [])
                         ],
-                        "funding_plan": (
-                            {
-                                "currency": funding_rule.currency,
-                                "target_amount": (
-                                    Decimal(funding_rule.target_amount)
-                                    if funding_rule.target_amount is not None
-                                    else None
-                                ),
-                            }
-                            if funding_rule is not None
-                            else None
-                        ),
+                        "funding_plan": self._funding_plan_to_dict(funding_rule),
                         "metadata": dict(revision.metadata_json or {}),
                         "recorded_at": revision.recorded_at,
                     }
@@ -993,18 +960,7 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                         goal,
                         revision,
                         factors_by_revision.get(revision.id, []),
-                        funding_plan=(
-                            {
-                                "currency": funding_rule.currency,
-                                "target_amount": (
-                                    Decimal(funding_rule.target_amount)
-                                    if funding_rule.target_amount is not None
-                                    else None
-                                ),
-                            }
-                            if funding_rule is not None
-                            else None
-                        ),
+                        funding_plan=self._funding_plan_to_dict(funding_rule),
                         funding=None,
                     )
                 )
@@ -1396,6 +1352,20 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                 result=result,
             )
 
+    @staticmethod
+    def _funding_plan_to_dict(
+        rule: GoalFundingRuleModel | None,
+    ) -> dict[str, Any] | None:
+        if rule is None:
+            return None
+        return {
+            "currency": rule.currency,
+            "target_amount": rule.target_amount,
+            "start_date": rule.start_date,
+            "target_date": rule.target_date,
+            "monthly_contribution": rule.monthly_contribution,
+        }
+
     async def _create_revision(
         self,
         *,
@@ -1503,6 +1473,17 @@ class LedgerGoalRepository(LedgerRepositoryBase):
                     ledger_id=ledger_id,
                     currency=currency,
                     target_amount=target_amount,
+                    start_date=date.fromisoformat(str(funding_plan["start_date"]))
+                    if funding_plan.get("start_date")
+                    else None,
+                    target_date=date.fromisoformat(str(funding_plan["target_date"]))
+                    if funding_plan.get("target_date")
+                    else None,
+                    monthly_contribution=Decimal(
+                        str(funding_plan["monthly_contribution"])
+                    )
+                    if funding_plan.get("monthly_contribution") is not None
+                    else None,
                 )
             )
         await session.flush()

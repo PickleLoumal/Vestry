@@ -45,40 +45,6 @@ class StarterExpertDefinition:
 
 STARTER_EXPERTS: tuple[StarterExpertDefinition, ...] = (
     StarterExpertDefinition(
-        key="dream-profile-update-v1",
-        name="Dream profile consolidation",
-        instruction="""定期整理和巩固我的 Dream Profile：合并重复记忆、更新过时信息，并保持长期用户画像准确、一致。只根据已有资料进行整理；没有充分依据时保留原内容，不要猜测或补写私人事实。
-
-完成后仅简要说明本次是否产生更新，不要复述原始交易、聊天记录或其他私人证据。
-
-## 输出格式
-
-- 状态：已更新 / 无需更新
-- 变更摘要：用 1–3 条简短要点说明本次整理结果
-- Profile revision：说明是否创建了新的版本
-
-## Dream Profile 模板
-
-请按照以下 Markdown 结构维护 Dream 页面中的完整画像文档。保留仍然准确的内容，只修改有充分依据的部分。
-
-## Cashflow Profile
-
-## Spending Pattern
-
-## Risk/Constraint Profile
-
-## Goals & Upcoming Events
-
-## Evidence Boundary""",
-        cron_expression="0 8 * * *",
-        model_mode="deepseek-flash-effort-high",
-        skill_ids=("dream-profile",),
-        enabled_tool_names=(
-            "dream_profile_commit",
-            "dream_profile_snapshot_read",
-        ),
-    ),
-    StarterExpertDefinition(
         key="weekly-cfo-monitor-v1",
         name="CFO 每周财务监控",
         instruction="""每周为我生成一份专业、简洁的中文 CFO 消费总结。请基于最新的本周支出、每日消费趋势、当月预算执行情况、近期较大交易，以及当前资产负债与流动资产数据进行分析。

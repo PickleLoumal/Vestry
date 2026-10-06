@@ -102,7 +102,7 @@ function renderInstallmentMetaValue({
   if (row.key === 'next_due_date') {
     return (
       <time dateTime={row.value} title={row.value}>
-        {formatRelativeDueDate(row.value)}
+        {formatRelativeDueDate(row.value, ledger.timezone)}
       </time>
     )
   }

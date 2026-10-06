@@ -16,7 +16,6 @@ import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useUnreadAutomationRunCount } from '@/features/automations/hooks'
 import { useCategories } from '@/features/categories/hooks'
 import { GettingStartedChecklist } from '@/features/guidance/GettingStartedChecklist'
-import { OnboardingDebugResetButton } from '@/features/onboarding/OnboardingDebugResetButton'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { requestBetaFeedback } from '@/lib/betaFeedback'
 import { cn } from '@/lib/utils'
@@ -44,7 +43,6 @@ import {
   LogoutSquare01Icon,
   Menu01Icon,
   MoreHorizontalIcon,
-  PackageOpenIcon,
   PencilEdit02Icon,
   Settings02Icon,
   Target02Icon,
@@ -347,11 +345,6 @@ function buildSidebarSections({
           href: '/automations',
           icon: WorkflowCircle06Icon,
           badgeCount: unreadAutomationRuns,
-        },
-        {
-          text: 'Plugins',
-          href: '/plugins',
-          icon: PackageOpenIcon,
         },
         {
           text: 'Memory',
@@ -1727,7 +1720,6 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                 data-electron-toolbar-drag-gap
               />
               <AppLayoutSpendToolbar className="electron-drag-region pointer-events-auto relative ml-auto hidden h-9 w-fit max-w-full min-w-0 flex-none md:flex" />
-              <OnboardingDebugResetButton />
             </motion.div>
           </div>
 

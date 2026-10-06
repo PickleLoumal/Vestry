@@ -42,12 +42,14 @@ function dateKeyDisplayLabel(value: string) {
 export function VestryDatePicker({
   value,
   minimumValue,
+  maximumValue,
   onChange,
   ariaLabel = 'Select date',
   disabled = false,
 }: {
   value: string
   minimumValue?: string
+  maximumValue?: string
   onChange: (value: string) => void
   ariaLabel?: string
   disabled?: boolean
@@ -55,6 +57,7 @@ export function VestryDatePicker({
   const [open, setOpen] = useState(false)
   const selected = dateKeyToLocalDate(value)
   const minimumDate = minimumValue ? dateKeyToLocalDate(minimumValue) : undefined
+  const maximumDate = maximumValue ? dateKeyToLocalDate(maximumValue) : undefined
   const currentMonth = minimumDate ?? new Date()
   const [calendarMonth, setCalendarMonth] = useState(selected ?? currentMonth)
 
@@ -93,9 +96,16 @@ export function VestryDatePicker({
             month={calendarMonth}
             onMonthChange={setCalendarMonth}
             selected={selected}
-            disabled={minimumDate ? { before: minimumDate } : undefined}
+            disabled={[
+              ...(minimumDate ? [{ before: minimumDate }] : []),
+              ...(maximumDate ? [{ after: maximumDate }] : []),
+            ]}
             onSelect={(nextDate) => {
-              if (!nextDate || (minimumDate && nextDate < minimumDate)) return
+              if (
+                !nextDate ||
+                (minimumDate && nextDate < minimumDate) ||
+                (maximumDate && nextDate > maximumDate)
+              ) return
               onChange(localDateToDateKey(nextDate))
               setOpen(false)
             }}

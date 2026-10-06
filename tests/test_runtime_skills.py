@@ -230,6 +230,32 @@ def test_skill_registry_lists_real_source_files() -> None:
     assert "references/gamma_squeeze_reference.md" in nested_files
 
 
+@pytest.mark.asyncio
+async def test_savings_methods_are_loaded_only_on_demand() -> None:
+    state = ToolRuntimeState()
+    token = set_active_tool_runtime_state(state)
+    try:
+        with skill_invocation_scope(actor="test-actor"):
+            entry = await skill_tool_handler({"skill": "pf-savings-goals"})
+            resources = {
+                name: await skill_tool_handler(
+                    {"skill": "pf-savings-goals", "resource": name}
+                )
+                for name in ("funding-plan.md", "savings-rate.md")
+            }
+    finally:
+        reset_active_tool_runtime_state(token)
+
+    assert set(resources) <= set(entry["available_resources"])
+    registry = SkillRegistry.default()
+    for name, result in resources.items():
+        assert result.get("error") is not True
+        source = registry.load_source_file_markdown("pf-savings-goals", name)
+        assert source
+        assert source in result["protocol_markdown"]
+        assert source not in entry["protocol_markdown"]
+
+
 def test_skill_registry_loads_real_source_file_content() -> None:
     registry = SkillRegistry.default()
 
@@ -302,7 +328,7 @@ async def test_skill_tool_loads_fact_citation() -> None:
 @pytest.mark.parametrize(
     "relative_path",
     [
-        "vestry/runtime/skills/library/goal-builder/output-contract.md",
+        "vestry/runtime/skills/library/goal-builder/SKILL.md",
         "vestry/runtime/skills/library/mkt-market-data/SKILL.md",
         "vestry/runtime/skills/library/chain-of-thought/SKILL.md",
     ],
@@ -325,7 +351,8 @@ def test_domain_skills_delegate_to_the_single_evidence_authoring_contract(
     ("skill_id", "expected_version"),
     [
         ("fact-citation", "46"),
-        ("goal-builder", "8"),
+        ("goal-builder", "11"),
+        ("pf-savings-goals", "16"),
         ("mkt-market-data", "8"),
         ("chain-of-thought", "3"),
         ("fs-earnings-analysis", "4"),

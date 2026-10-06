@@ -48,6 +48,7 @@ from vestry.application.services.goal_funding_contract import (
 )
 from vestry.application.services.goal_tool_contract import (
     GoalArchiveProposalArguments,
+    GoalCreationFundingBinding,
     GoalDefinitionProposalArguments,
     GoalFundingBindingProposalArguments,
     GoalFundsTransferProposalArguments,
@@ -1750,19 +1751,11 @@ def _goal_display_details(payload: dict[str, Any]) -> dict[str, Any]:
             for index, item in enumerate(definition.get("factors") or [])
             if isinstance(item, dict)
         ],
-        "funding_plan": (
-            {
-                "currency": str(funding_plan.get("currency") or "").upper(),
-                "target_amount": (
-                    str(funding_plan["target_amount"])
-                    if funding_plan.get("target_amount") is not None
-                    else None
-                ),
-            }
-            if isinstance(funding_plan, dict)
-            else None
-        ),
+        "funding_plan": _goal_exact_json_value(funding_plan)
+        if isinstance(funding_plan, dict)
+        else None,
         "goal_id": payload.get("goal_id"),
+        "funding_binding": payload.get("funding_binding"),
     }
 
 
@@ -1800,100 +1793,44 @@ async def _goal_details_with_snapshot(
         if current is None:
             raise ValueError("Goal not found")
         details["lifecycle_state"] = str(current["lifecycle_state"])
+    binding = payload.get("funding_binding")
+    if isinstance(binding, dict):
+        preview = dict(binding)
+        if binding["funding_mode"] == "existing":
+            accounts = await LedgerAccountRepository(
+                market_data_provider=market_data_provider
+            ).get_account_identities(
+                [binding["existing_account_id"]], include_goal_virtual=False
+            )
+            if (
+                not accounts
+                or accounts[0]["currency_code"]
+                != payload["definition"]["funding_plan"]["currency"]
+            ):
+                raise ValueError(
+                    "Funding account must be available in this ledger and match the plan currency"
+                )
+            preview["selected_account_name"] = accounts[0]["name"]
+        else:
+            preview["selected_account_name"] = "New dedicated savings account"
+        details["funding_binding_preview"] = preview
     snapshot = await _goal_metric_snapshot(
         payload,
         market_data_provider=market_data_provider,
     )
     if snapshot is not None:
         details["metric_snapshot"] = snapshot
-        payload["_base_factor_actionability_fingerprint"] = (
-            _goal_factor_actionability_fingerprint(snapshot)
-        )
     from vestry.domain.goals import GOAL_FACTOR_CATALOG_VERSION
 
     payload["_base_factor_catalog_version"] = GOAL_FACTOR_CATALOG_VERSION
     return details
 
 
-def _goal_factor_actionability_fingerprint(snapshot: dict[str, Any]) -> str:
-    from vestry.attribution.scope import scope_fingerprint
-
-    return scope_fingerprint(
-        {
-            "health": snapshot.get("health"),
-            "completeness": snapshot.get("completeness"),
-            "availability": snapshot.get("availability"),
-            "data_as_of": snapshot.get("data_as_of"),
-            "evaluator_version": snapshot.get("evaluator_version"),
-            "scope_payload": snapshot.get("scope_payload"),
-            "scope_fingerprint": snapshot.get("scope_fingerprint"),
-            "factors": [
-                {
-                    "factor_rule_id": factor.get("factor_rule_id"),
-                    "metric_key": factor.get("metric_key"),
-                    "health": factor.get("health"),
-                    "signed_gap": factor.get("signed_gap"),
-                    "normalized_margin": factor.get("normalized_margin"),
-                    "observation": {
-                        key: observation.get(key)
-                        for key in (
-                            "source_record_key",
-                            "source_revision",
-                            "scope_fingerprint",
-                            "availability",
-                            "unavailable_reason",
-                            "unavailable_details",
-                            "canonical_value",
-                            "special_state",
-                            "value_kind",
-                            "period_state",
-                            "window_start",
-                            "window_end",
-                            "evaluator_version",
-                        )
-                    },
-                }
-                for factor in snapshot.get("factors") or []
-                if isinstance(factor, dict)
-                for observation in [
-                    factor.get("observation")
-                    if isinstance(factor.get("observation"), dict)
-                    else {}
-                ]
-            ],
-        }
-    )
-
-
-async def _assert_goal_definition_proposal_fresh(
-    payload: dict[str, Any],
-    *,
-    market_data_provider: MarketDataProvider,
-) -> None:
+def _validate_goal_definition_catalog(payload: dict[str, Any]) -> None:
     from vestry.domain.goals import GOAL_FACTOR_CATALOG_VERSION
 
     if payload.get("_base_factor_catalog_version") != GOAL_FACTOR_CATALOG_VERSION:
         raise ValueError("Goal factor catalog changed; create a fresh proposal")
-    baseline = payload.get("_base_factor_actionability_fingerprint")
-    if baseline is not None:
-        snapshot = await _goal_metric_snapshot(
-            payload,
-            market_data_provider=market_data_provider,
-        )
-        if (
-            snapshot is None
-            or _goal_factor_actionability_fingerprint(snapshot) != baseline
-        ):
-            raise ValueError(
-                "Goal factor observations changed; create a fresh proposal"
-            )
-
-    goal_id = str(payload.get("goal_id") or "").strip()
-    if goal_id:
-        await _assert_goal_operational_state_fresh(
-            payload,
-            market_data_provider=market_data_provider,
-        )
 
 
 async def _assert_goal_lifecycle_proposal_fresh(
@@ -2586,6 +2523,12 @@ async def _normalize_create_goal_payload(payload: dict[str, Any]) -> dict[str, A
             "definition": payload.get("definition"),
         }
     ).model_dump(mode="json")
+    if payload.get("funding_binding") is not None:
+        if normalized["definition"].get("funding_plan") is None:
+            raise ValueError("A funding binding requires a funding plan")
+        normalized["funding_binding"] = GoalCreationFundingBinding.model_validate(
+            payload["funding_binding"]
+        ).model_dump(mode="json", exclude_none=True)
     for key in (
         "_base_factor_catalog_version",
         "_base_factor_actionability_fingerprint",
@@ -3180,11 +3123,8 @@ def create_default_proposal_service(
         ).create(InstallmentCommand.from_mapping(payload))
 
     async def _create_goal(payload: dict[str, Any]) -> dict[str, Any]:
+        _validate_goal_definition_catalog(payload)
         repo = LedgerGoalRepository(market_data_provider=market_data_provider)
-        await _assert_goal_definition_proposal_fresh(
-            payload,
-            market_data_provider=market_data_provider,
-        )
         normalized = await _normalize_create_goal_payload(payload)
         # Freshness metadata is part of the immutable proposal payload, not
         # part of the canonical Goal create command accepted by the repository.
@@ -3193,14 +3133,24 @@ def create_default_proposal_service(
             "definition": normalized["definition"],
         }
         row = await repo.create(command)
-        return _goal_command_execution_result(row)
+        result = _goal_command_execution_result(row)
+        if normalized.get("funding_binding") is not None:
+            bound = await repo.bind_funding(
+                row["id"],
+                {
+                    **normalized["funding_binding"],
+                    "expected_state": _goal_operational_state(row),
+                    "idempotency_key": normalized["idempotency_key"] + ":bind",
+                },
+            )
+            if bound is None:
+                raise ValueError("Goal not found during funding binding")
+            result["goal"] = _goal_command_execution_result(bound)["goal"]
+        return result
 
     async def _revise_goal_definition(payload: dict[str, Any]) -> dict[str, Any]:
+        _validate_goal_definition_catalog(payload)
         repo = LedgerGoalRepository(market_data_provider=market_data_provider)
-        await _assert_goal_definition_proposal_fresh(
-            payload,
-            market_data_provider=market_data_provider,
-        )
         normalized = await _normalize_goal_definition_revision_payload(
             payload,
             market_data_provider=market_data_provider,
@@ -5467,6 +5417,7 @@ def create_ledger_proposal_tools(
                 {
                     "idempotency_key": _new_goal_command_idempotency_key("create"),
                     "definition": arguments.get("definition"),
+                    "funding_binding": arguments.get("funding_binding"),
                 }
             )
             action_type = "create_goal"

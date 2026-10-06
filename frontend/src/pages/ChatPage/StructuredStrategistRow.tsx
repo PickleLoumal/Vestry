@@ -1111,7 +1111,9 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
           {cards}
         </VestryCard>
       ) : (
-        <div className="max-w-3xl">{cards}</div>
+        <div className={proposalGroup.kind === 'goal_definition' ? 'mb-4 max-w-3xl' : 'max-w-3xl'}>
+          {cards}
+        </div>
       )
     },
     [

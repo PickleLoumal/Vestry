@@ -313,7 +313,7 @@ export function PaymentSuccess({
       <PaymentCompletionCheck />
       <div
         style={{
-          fontSize: 22,
+          fontSize: 'var(--vestry-type-display-size)',
           fontWeight: 'var(--vestry-type-display-weight)',
           color: INK,
           letterSpacing: '-0.02em',
@@ -324,7 +324,7 @@ export function PaymentSuccess({
       </div>
       <div
         style={{
-          fontSize: 16,
+          fontSize: 'var(--vestry-type-normal-size)',
           fontWeight: 400,
           color: MUTED,
           marginTop: 6,

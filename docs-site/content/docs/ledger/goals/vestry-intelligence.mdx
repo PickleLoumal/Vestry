@@ -44,7 +44,7 @@ For an existing Goal action, it also reads the selected Goal's current:
 - funding plan and binding;
 - funding balance and source provenance when applicable.
 
-It reads accounts, cash flow, or FX data only when the requested recommendation or money movement depends on them. Current ledger facts take precedence over an older chat sentence.
+It reads accounts, cash flow, or FX data when the recommendation or money movement depends on them. Self-reported forecasts remain planning assumptions; current factor observations come from the ledger.
 
 ## Design a factor-backed definition
 
@@ -65,9 +65,10 @@ Current factor scope is ledger-wide. An account, category, or tag mentioned in t
 A funding plan declares:
 
 - currency;
-- optional target amount.
+- optional target amount;
+- start date, deadline, and planned monthly contribution when you agree a monthly plan.
 
-It does not bind an account and does not move money. Account binding is a separate action after the plan exists.
+A monthly plan records your intention; it does not schedule transfers. When creating a Goal in chat, include the account choice in the same proposal. One approval creates the Goal and binds the account together. If binding fails, neither change is committed.
 
 Vestry can recommend:
 
@@ -90,21 +91,20 @@ Aggregate liquid assets are not treated as though they were one account's spenda
 
 If a balance or Goal binding may have changed during the conversation, Vestry reads it again before freezing the proposal.
 
-## Keep state changes separate
+## Review one complete creation proposal
 
 Goal changes belong to distinct state machines:
 
 | Intent | Proposal result |
 | --- | --- |
-| Create or revise title, purpose, priority, factors, effective date, or funding target | Complete Goal definition revision |
+| Create a Goal with its factors, contribution plan, and selected account | Goal creation and account binding in one approval |
+| Revise title, purpose, priority, factors, effective date, or funding plan | Complete Goal definition revision |
 | Pause, resume, or archive an unbound Goal | Lifecycle transition |
 | Bind, rebind, or unbind the funding account | Funding-binding change |
 | Contribute or release real money | Goal funds transfer |
 | Archive a bound Goal | Atomic funded archive |
 
-Vestry prepares exactly one terminal Goal proposal at a time. If the request requires several state machines, approve the first change and then continue from the resulting current state.
-
-For example, adding a funding plan, binding an account, and transferring money are not one hidden mutation. The definition proposal comes first, the binding follows after approval, and the contribution follows only after an active binding exists.
+Vestry prepares one complete creation card after resolving the decisions needed for your plan. Account binding does not require a second proposal. Contributions move real funds and are reviewed separately when you ask to make them.
 
 ## Review a definition proposal
 
@@ -116,7 +116,8 @@ A creation or revision proposal contains a complete definition rather than a par
 - Primary and Supporting roles;
 - Required and Informational effects;
 - healthy and critical boundaries;
-- funding-plan currency and target;
+- funding-plan currency, target, dates, and monthly contribution;
+- selected funding account and whether its whole balance counts;
 - the current assessment preview when factors are present;
 - assumptions and source scope.
 
@@ -163,7 +164,6 @@ Vestry Intelligence does not:
 - invent an unsupported factor, direction, window, or unit;
 - treat missing factor data as Healthy;
 - patch one field without carrying forward a complete definition revision;
-- bind an account through a funding-plan proposal;
 - move money before a funding binding exists;
 - treat Goal funding as a conceptual allocation that remains in the source account;
 - use an ordinary lifecycle transition to archive a funded Goal;

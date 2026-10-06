@@ -1,10 +1,11 @@
 import { toastIcons } from '@/components/ui/toast-icons'
+import { GoalFundingArchiveDialog } from '@/components/goals/GoalFundingArchiveDialog'
 import {
   AccountIdentityPicker,
   uniqueRealAssetAccounts,
 } from '@/components/accounts/AccountIdentityPicker'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
-import { VestryAccountPill } from '@/components/accounts/VestryAccountPill'
+import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
 import { BudgetPaceTickStrip } from '@/components/budgeting/MonthlyPaceCard'
 import { moneyDisplayString } from '@/components/common/MoneyParts'
 import {
@@ -300,7 +301,7 @@ export default function GoalsPage() {
                     <GoalLibraryRow key={goal.id} goal={goal} />
                   ))}
                   {archivedGoals.length > 0 ? (
-                    <div className="col-span-full mt-5 border-b border-zinc-200 px-3 py-2 text-xs leading-[18px] text-zinc-400">
+                    <div className="col-span-full mt-5 px-3 py-2 text-xs leading-[18px] text-zinc-400">
                       Archived
                     </div>
                   ) : null}
@@ -652,6 +653,8 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
   const navigate = useNavigate()
   const revise = useReviseGoalDefinition(goal?.id ?? '')
   const transition = useTransitionGoalLifecycle()
+  const [archiveOpen, setArchiveOpen] = useState(false)
+  const isArchived = goal?.lifecycle_state === 'archived'
   const catalogQuery = useGoalFactorCatalog()
   const catalog = catalogQuery.data?.factors ?? []
   const [title, setTitle] = useState(goal?.definition.title ?? '')
@@ -876,17 +879,28 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
   const archive = async () => {
     if (!goal) return
     setError(null)
+    if (!isArchived && goal.funding) {
+      setArchiveOpen(true)
+      return
+    }
     try {
       await transition.mutateAsync({
         goal_id: goal.id,
-        idempotency_key: createGoalCommandIdempotencyKey('archive', goal.id),
+        idempotency_key: createGoalCommandIdempotencyKey(isArchived ? 'unarchive' : 'archive', goal.id),
         expected_state: goalExpectedState(goal),
-        to_state: 'archived',
-        reason: 'Archived from Goal settings',
+        to_state: isArchived ? 'active' : 'archived',
+        reason: isArchived ? 'Unarchived from Goal settings' : 'Archived from Goal settings',
+      })
+      toast.success(isArchived ? 'Goal unarchived' : 'Goal archived', {
+        icon: isArchived ? toastIcons.restore : toastIcons.archive,
       })
       navigate('/goals')
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to archive goal')
+      const message = cause instanceof Error ? cause.message : 'Unable to update goal'
+      setError(message)
+      toast.error(isArchived ? 'Could not unarchive goal' : 'Could not archive goal', {
+        description: message,
+      })
     }
   }
 
@@ -1296,20 +1310,24 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
           </header>
           <div className={`${GROUPED_FORM_SURFACE_CLASS} px-4`}>
             <div className="flex min-h-[60px] items-center justify-between gap-6 py-3">
-              <span className="text-sm font-medium text-zinc-900">Archive goal</span>
+              <span className="text-sm font-medium text-zinc-900">{isArchived ? 'Unarchive goal' : 'Archive goal'}</span>
               <Button
                 type="button"
-                variant="destructive"
+                variant={isArchived ? 'outline' : 'destructive'}
                 size="sm"
                 disabled={definitionDisabled}
                 onClick={archive}
               >
-                Archive goal
+                {isArchived ? 'Unarchive goal' : 'Archive goal'}
               </Button>
             </div>
           </div>
         </section>
       )}
+
+      {archiveOpen && goal?.funding ? (
+        <GoalFundingArchiveDialog goal={{ ...goal, funding: goal.funding }} onClose={() => setArchiveOpen(false)} />
+      ) : null}
 
       {creating ? (
         <>
@@ -1381,11 +1399,6 @@ function GoalFundingControls({
         onRemoveBinding={virtualFundsNeedRelease ? undefined : () => onBindingAction('unbind')}
         showManagementMenu={false}
       />
-      {virtualFundsNeedRelease ? (
-        <p className="w-full text-xs leading-5 text-zinc-500">
-          Release all funds before removing this funding account.
-        </p>
-      ) : null}
     </>
   )
 }
@@ -1402,14 +1415,19 @@ function GoalFundingAccountControl({
   onBindingAction: (action: GoalFundingBindingAction) => void
 }) {
   const accountIdentity = (
-    <VestryAccountPill
-      variant="account"
-      size="inline"
-      accountName={funding.funding_account.name}
-      className="max-w-full rounded-none border-0 bg-transparent"
-      style={{ paddingBlock: 0, paddingInlineStart: 0, paddingInlineEnd: 0 }}
-      textClassName="min-w-0 truncate"
-    />
+    <span className="vestry-type-normal inline-flex min-w-0 max-w-full items-center gap-1.5">
+      <AccountCardThumbnail
+        account={{
+          id: funding.funding_account.id,
+          name: funding.funding_account.name,
+          card_network: null,
+        }}
+        width={24}
+      />
+      <span className="min-w-0 max-w-[16rem] truncate font-semibold">
+        {funding.funding_account.name}
+      </span>
+    </span>
   )
 
   if (goal.lifecycle_state === 'archived') return accountIdentity
@@ -1423,7 +1441,7 @@ function GoalFundingAccountControl({
         <button
           type="button"
           aria-label={`Funding account ${funding.funding_account.name} menu`}
-          className="group -m-1.5 inline-flex min-w-0 max-w-full cursor-pointer rounded-full p-1.5 text-left transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 data-[state=open]:bg-zinc-100"
+          className="group -m-1.5 inline-flex min-w-0 max-w-full cursor-pointer rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] supports-[corner-shape:squircle]:[corner-shape:squircle] p-1.5 text-left transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 data-[state=open]:bg-zinc-100"
         >
           {accountIdentity}
         </button>
@@ -2023,7 +2041,7 @@ export function GoalDetailPage() {
                           aria-selected={tab === key}
                           aria-pressed={tab === key}
                           onClick={() => setTab(key)}
-                          className={`flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium ${tab === key ? 'bg-zinc-100 text-zinc-900' : 'text-zinc-500 hover:bg-zinc-100'}`}
+                          className={`vestry-type-small flex min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-2 py-1 ${tab === key ? 'bg-zinc-100 text-zinc-900' : 'text-zinc-500 hover:bg-zinc-100'}`}
                         >
                           {key === 'settings' ? 'Settings' : 'Analytics'}
                         </button>

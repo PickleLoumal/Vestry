@@ -2254,6 +2254,14 @@ class GoalFundingRuleModel(Base):
             "currency ~ '^[A-Z]{3}$'",
             name="ck_goal_funding_rules_currency_valid",
         ),
+        CheckConstraint(
+            "(start_date IS NULL AND target_date IS NULL "
+            "AND monthly_contribution IS NULL) OR "
+            "(start_date IS NOT NULL AND target_date IS NOT NULL "
+            "AND monthly_contribution IS NOT NULL AND target_amount IS NOT NULL "
+            "AND target_date > start_date AND monthly_contribution > 0)",
+            name="ck_goal_funding_rules_contribution_plan",
+        ),
         ForeignKeyConstraint(
             ["definition_revision_id", "ledger_id"],
             ["goal_definition_revisions.id", "goal_definition_revisions.ledger_id"],
@@ -2271,6 +2279,11 @@ class GoalFundingRuleModel(Base):
     )
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     target_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 4), nullable=True)
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    target_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    monthly_contribution: Mapped[Decimal | None] = mapped_column(
+        Numeric(24, 4), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

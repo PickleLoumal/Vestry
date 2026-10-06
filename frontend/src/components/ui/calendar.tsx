@@ -245,21 +245,21 @@ function CalendarDayButton({
 
   const rangeHighlightClass = (() => {
     if (modifiers.range_start && modifiers.range_end) {
-      return 'left-[calc(50%-0.875rem)] right-[calc(50%-0.875rem)] rounded-full'
+      return 'left-[calc(50%-0.875rem)] right-[calc(50%-0.875rem)] rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)]'
     }
     if (modifiers.range_start) {
       return isWeekEnd
-        ? 'left-[calc(50%-0.875rem)] right-[calc(50%-0.875rem)] rounded-full'
-        : 'left-[calc(50%-0.875rem)] -right-px rounded-l-full'
+        ? 'left-[calc(50%-0.875rem)] right-[calc(50%-0.875rem)] rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)]'
+        : 'left-[calc(50%-0.875rem)] -right-px rounded-l-lg supports-[corner-shape:squircle]:rounded-l-[calc(var(--radius-lg)*1.8)]'
     }
     if (modifiers.range_end) {
       return isWeekStart
-        ? 'left-[calc(50%-0.875rem)] right-[calc(50%-0.875rem)] rounded-full'
-        : '-left-px right-[calc(50%-0.875rem)] rounded-r-full'
+        ? 'left-[calc(50%-0.875rem)] right-[calc(50%-0.875rem)] rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)]'
+        : '-left-px right-[calc(50%-0.875rem)] rounded-r-lg supports-[corner-shape:squircle]:rounded-r-[calc(var(--radius-lg)*1.8)]'
     }
     if (modifiers.range_middle) {
-      if (isWeekStart) return 'left-0 -right-px rounded-l-full'
-      if (isWeekEnd) return '-left-px right-0 rounded-r-full'
+      if (isWeekStart) return 'left-0 -right-px rounded-l-lg supports-[corner-shape:squircle]:rounded-l-[calc(var(--radius-lg)*1.8)]'
+      if (isWeekEnd) return '-left-px right-0 rounded-r-lg supports-[corner-shape:squircle]:rounded-r-[calc(var(--radius-lg)*1.8)]'
       return '-inset-x-px'
     }
     return null
@@ -322,7 +322,8 @@ function CalendarDayButton({
           data-day-range-highlight
           aria-hidden
           className={cn(
-            'pointer-events-none absolute top-1/2 z-0 h-8 -translate-y-1/2 bg-zinc-100',
+            'pointer-events-none absolute z-0 -translate-y-1/2 bg-zinc-100 supports-[corner-shape:squircle]:[corner-shape:squircle]',
+            hasDayBalancesCtx ? 'top-1/2 h-8' : 'top-[calc(50%-3px)] h-7',
             rangeHighlightClass
           )}
         />
@@ -365,7 +366,7 @@ function CalendarDayButton({
           <span
             data-day-highlight
             className={cn(
-              'flex size-7 shrink-0 items-center justify-center rounded-full text-xs tabular-nums transition-[background-color,color,box-shadow] group-hover/day:bg-zinc-100 group-focus-visible/day:ring-2 group-focus-visible/day:ring-zinc-400/40',
+              'flex size-7 shrink-0 items-center justify-center rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] supports-[corner-shape:squircle]:[corner-shape:squircle] text-xs tabular-nums transition-[background-color,color,box-shadow] group-hover/day:bg-zinc-100 group-focus-visible/day:ring-2 group-focus-visible/day:ring-zinc-400/40',
               modifiers.today && !isSelected && 'bg-zinc-100 font-medium text-zinc-900',
               isMarked && !shouldHighlightDay && 'font-medium text-foreground',
               shouldHighlightDay &&

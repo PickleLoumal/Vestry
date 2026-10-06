@@ -315,8 +315,41 @@ def save_page(root: Path, request: WikiWrite, page_id: str | None = None) -> Wik
     return page(root, page_id)
 
 
-def delete_page(root: Path, page_id: str) -> None:
+class WikiRestore(BaseModel):
+    page: WikiPage
+    references: dict[str, tuple[str, str]] = Field(default_factory=dict)
+
+
+class WikiDeletion(BaseModel):
+    status: Literal["deleted"] = "deleted"
+    undo: WikiRestore
+
+
+def restore_page(root: Path, snapshot: WikiRestore) -> WikiPage:
+    target = page_path(root, snapshot.page.id)
+    if target.exists():
+        raise WikiConflict("This topic already exists. Undo would overwrite it.")
+    control = read_control(root)
+    if snapshot.page.id not in control["deleted"]:
+        raise WikiConflict("This topic is no longer deleted.")
+    meta = WikiMetadata(
+        **snapshot.page.model_dump(include=set(WikiMetadata.model_fields))
+    )
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(encode_page(meta, snapshot.page.body))
+    del control["deleted"][snapshot.page.id]
+    write_control(root, control)
+    for reference_id, (before, after) in snapshot.references.items():
+        path = page_path(root, reference_id)
+        if path.exists() and path.read_text() == after:
+            path.write_text(before)
+    rebuild_index(root)
+    return page(root, snapshot.page.id)
+
+
+def delete_page(root: Path, page_id: str) -> WikiRestore:
     existing = page(root, page_id)
+    snapshot = WikiRestore(page=existing)
     control = read_control(root)
     control["deleted"][page_id] = {
         "names": [existing.title, *existing.aliases],
@@ -328,10 +361,13 @@ def delete_page(root: Path, page_id: str) -> None:
     for item in pages(root):
         if page_id in item.links:
             path = page_path(root, item.id)
-            meta, body = decode_page(path.read_text())
+            before = path.read_text()
+            meta, body = decode_page(before)
             body = LINK.sub(
                 lambda m: (m[2] or existing.title) if m[1] == page_id else m[0], body
             )
             text = encode_page(meta, body)
+            snapshot.references[item.id] = (before, text)
             path.write_text(text)
     rebuild_index(root)
+    return snapshot

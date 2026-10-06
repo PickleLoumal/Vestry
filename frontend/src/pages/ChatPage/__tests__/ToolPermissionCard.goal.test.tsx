@@ -79,6 +79,79 @@ describe('Goal proposal card model', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('shows the complete creation decision in one card', () => {
+    const factors = [
+      proposalFactor(3, 'preview:0'),
+      {
+        ...proposalFactor(1, 'preview:1', 'supporting'),
+        metric_key: 'monthly_expense',
+        label: 'Monthly expense',
+        unit: 'HKD',
+        direction: 'at_most',
+        healthy_boundary: '21000',
+        critical_boundary: '24000',
+      },
+    ]
+    const proposal = item(
+      'create_goal',
+      {
+        definition: {
+          title: 'One-year savings',
+          priority: 'low',
+          effective_from: '2026-10-07',
+          factors,
+          funding_plan: {
+            currency: 'HKD',
+            target_amount: '96000',
+            start_date: '2026-10-07',
+            target_date: '2027-10-07',
+            monthly_contribution: '8000',
+          },
+        },
+        funding_binding: {
+          funding_mode: 'existing',
+          existing_account_id: 'savings',
+          include_account_balance: true,
+        },
+      },
+      {
+        factors,
+        funding_binding_preview: {
+          selected_account_name: 'Dedicated savings',
+          include_account_balance: true,
+        },
+      }
+    )
+    render(
+      renderGoalCard(
+        proposal,
+        false,
+        [],
+        {},
+        vi.fn(),
+        vi.fn(),
+        vi.fn(),
+        vi.fn().mockResolvedValue(undefined),
+        false,
+        false
+      )
+    )
+    expect(screen.getByText('Dedicated savings')).toBeInTheDocument()
+    expect(screen.getByLabelText('96,000.00 HKD')).toBeInTheDocument()
+    expect(buildGoalCardModel(proposal)).toMatchObject({
+      fundingPlan: {
+        startDate: '2026-10-07',
+        targetDate: '2027-10-07',
+        monthlyContribution: '8000',
+      },
+      includeAccountBalance: true,
+      factors: [
+        { healthyBoundary: '20', criticalBoundary: '10', window: '3 trailing months' },
+        { healthyBoundary: '21000', criticalBoundary: '24000', direction: 'at_most' },
+      ],
+    })
+  })
+
   it('joins factor preview evidence only through the canonical proposal rule ID', () => {
     const factor = {
       ...proposalFactor(3, 'preview:0'),

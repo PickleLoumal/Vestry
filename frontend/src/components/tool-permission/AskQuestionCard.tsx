@@ -432,32 +432,32 @@ export function AskQuestionCard({
     }
   }
 
-  const handleCustomAnswerKeyDown = (
-    event: KeyboardEvent<HTMLInputElement>,
-    item: AskQuestionItem,
-    itemIndex: number
-  ) => {
-    if (event.key !== 'Enter' || event.nativeEvent.isComposing || blocked) {
+  const handleContinue = () => {
+    if (blocked || !resolvedAnswer(q)) {
       return
     }
-    if (!resolvedAnswer(item)) {
-      return
-    }
-    event.preventDefault()
     if (buildAnswers()) {
       void handleSubmit()
       return
     }
     const nextUnansweredIndex = questions.findIndex(
-      (candidate, index) => index > itemIndex && !resolvedAnswer(candidate)
+      (candidate, index) => index > safeIndex && !resolvedAnswer(candidate)
     )
     const targetIndex =
       nextUnansweredIndex >= 0
         ? nextUnansweredIndex
-        : questions.findIndex((candidate, index) => index < itemIndex && !resolvedAnswer(candidate))
+        : questions.findIndex((candidate, index) => index < safeIndex && !resolvedAnswer(candidate))
     if (targetIndex >= 0) {
       setActiveIndex(targetIndex)
     }
+  }
+
+  const handleCustomAnswerKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing || blocked || !resolvedAnswer(q)) {
+      return
+    }
+    event.preventDefault()
+    handleContinue()
   }
 
   const handleSkip = async () => {
@@ -480,7 +480,7 @@ export function AskQuestionCard({
   }
 
   const blocked = Boolean(disabled) || busy || !onSubmit || (!onSkip && !onCancel)
-  const answersReady = Boolean(buildAnswers())
+  const answersReady = Boolean(resolvedAnswer(q))
 
   const goPrev = () => setActiveIndex((i) => Math.max(0, i - 1))
   const goNext = () => setActiveIndex((i) => Math.min(total - 1, i + 1))
@@ -688,7 +688,7 @@ export function AskQuestionCard({
               onChange={(e) =>
                 setOtherText((prev) => ({ ...prev, [activeSelectionKey]: e.target.value }))
               }
-              onKeyDown={(event) => handleCustomAnswerKeyDown(event, q, safeIndex)}
+              onKeyDown={handleCustomAnswerKeyDown}
             />
           </div>
         </div>
@@ -716,7 +716,7 @@ export function AskQuestionCard({
           size="sm"
           className="h-7 gap-1 rounded-md supports-[corner-shape:squircle]:rounded-[calc(var(--radius-md)*1.8)] px-2.5 text-[12px] font-medium"
           disabled={blocked || !answersReady}
-          onClick={() => void handleSubmit()}
+          onClick={handleContinue}
         >
           Continue
           <span className="text-[12px] opacity-80" aria-hidden>

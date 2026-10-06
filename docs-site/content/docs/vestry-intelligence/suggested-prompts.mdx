@@ -1,0 +1,61 @@
+---
+title: Suggested prompts
+description: Start a conversation from a personalized suggestion, manage background preparation, and understand the data and AI services involved.
+---
+
+Suggested prompts appear below the composer in a new Chat. They offer starting points for questions about your finances, plans, and everyday life.
+
+Personalized suggestions are prepared in the background while the Vestry runtime is running and the feature is enabled. Preparation can use AI services before you open Chat or select a suggestion.
+
+## Use a suggestion
+
+Select a suggestion to place its full question in the composer. Review it, edit anything you want to change, then send it when you are ready. Selecting a suggestion does not send a message or change your ledger.
+
+The resulting conversation uses the model and reasoning effort selected in the Chat composer. Any proposed financial changes follow the usual [controlled-action and proposal approval flow](/docs/vestry-intelligence/overview#controlled-actions).
+
+When you send a generated suggestion unchanged, Vestry records it as used, removes it from the prepared list, and schedules a refresh to help avoid repetition. Editing the question before sending starts an ordinary Chat request; it may leave the original suggestion in the list.
+
+## How suggestions are prepared
+
+Vestry looks for useful topics in two areas:
+
+- **Financial decisions:** cash flow, liquidity, goals, obligations, and meaningful trade-offs in your financial position.
+- **Life and experiences:** activities, plans, interests, and social experiences that fit the context you have shared.
+
+Preparation can read relevant ledger records, recent questions, and saved [Memory](/docs/vestry-intelligence/memory). Research may also use available tools, skills, and web search. Vestry selects related observations from that research and drafts short titles with fuller questions behind them.
+
+A suggested question is a starting point for investigation. Its wording can reflect incomplete or older context. Check dates and assumptions before sending it; the subsequent Chat needs to establish the facts and supporting Evidence for its answer. Preparing suggestions does not modify business records.
+
+## Background refresh
+
+Changes to your ledger, conversations, Memory, or supporting model settings can trigger preparation of a new batch. Your profile's timezone also determines when a new local day makes a batch due for refresh.
+
+Opening or refreshing Chat reads the prepared results; it does not itself start a new AI generation. If preparation is still running or fails, earlier suggestions can remain visible. When no prepared suggestions are available, Vestry can show generic starter questions instead. Those starters do not indicate that personalized research has completed.
+
+Only a few suggestions appear at once. A larger batch rotates through the available choices, pausing while you type, hover over a suggestion, or focus it with the keyboard.
+
+## Configure personalized prompts
+
+Open **Settings → AI models** and find **Personalized prompts**.
+
+1. Enable or disable the feature using its switch.
+2. Choose an available model and reasoning mode for research and question drafting.
+3. Select **Save changes**.
+
+These settings are separate from the Chat composer, Automation models, and transaction **Quick suggestions**. See [AI settings](/docs/models-and-usage/ai-settings) for the supporting-feature controls.
+
+Disabling the feature stops future background preparation and hides the suggestions once the saved setting reaches Chat. It does not erase previously stored suggestions, usage records, or data already sent to a provider, and it does not guarantee cancellation of a request already in progress.
+
+## Data, providers, and usage
+
+Background preparation can send relevant financial records and personal context to the provider selected for **Personalized prompts**. The process also uses **TypeSafe Jev** to select combinations of source observations. That selection can include transaction descriptions, amounts, dates, currencies, categories, and account details. Changing the research model does not replace this separate TypeSafe stage.
+
+Required provider credentials must be available for preparation to complete. Background requests can create AI usage and provider charges even when you do not send a suggested question. Review [AI usage](/docs/models-and-usage/ai-usage) and [API keys](/docs/models-and-usage/provider-keys) for usage visibility and provider responsibility.
+
+Personalized prompts, Memory, and optional diagnostics have separate controls. Turning off diagnostics does not disable background AI processing. Provider retention and handling depend on the services involved; see the [Privacy policy](/docs/privacy/privacy-policy).
+
+## If suggestions seem missing or out of date
+
+Check that **Personalized prompts** is enabled, its settings are saved, required credentials are available, and the Vestry runtime has network access. Background preparation needs time and can retry after failures.
+
+An older batch or a generic starter question is not proof of a successful refresh. You can always write your own request in Chat and ask Vestry to check the current records directly.

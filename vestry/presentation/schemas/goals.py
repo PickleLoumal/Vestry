@@ -190,6 +190,17 @@ class GoalFundingPlanInput(BaseModel):
         decimal_places=4,
     )
 
+    start_date: date | None = Field(
+        default=None,
+        description="Start of the contribution plan; this does not schedule transfers.",
+    )
+    target_date: date | None = Field(
+        default=None, description="Deadline for the funding target."
+    )
+    monthly_contribution: GoalDecimal | None = Field(
+        default=None, gt=0, max_digits=24, decimal_places=4
+    )
+
     @model_validator(mode="after")
     def _normalize_currency(self) -> Self:
         self.currency = normalize_currency_code(self.currency)
@@ -197,6 +208,18 @@ class GoalFundingPlanInput(BaseModel):
             self.target_amount = validate_currency_amount_precision(
                 self.target_amount,
                 self.currency,
+            )
+        schedule = (self.start_date, self.target_date, self.monthly_contribution)
+        if any(value is not None for value in schedule):
+            if any(value is None for value in schedule) or self.target_amount is None:
+                raise ValueError(
+                    "A contribution plan requires start_date, target_date, "
+                    "monthly_contribution and target_amount"
+                )
+            if self.target_date <= self.start_date:
+                raise ValueError("target_date must be after start_date")
+            self.monthly_contribution = validate_currency_amount_precision(
+                self.monthly_contribution, self.currency
             )
         return self
 
@@ -588,17 +611,11 @@ def _validate_goal_aggregate_contract(
             )
 
     replay_health, replay_completeness, weakest_index = aggregate_goal_health(
-        [
-            (item.health.value, item.health_effect.value)
-            for item in health_inputs
-        ]
+        [(item.health.value, item.health_effect.value) for item in health_inputs]
     )
     if replay_completeness == "complete" and any(
         item.health_effect == GoalHealthEffect.REQUIRED
-        and (
-            item.is_partial
-            or item.availability == GoalDataAvailability.PARTIAL
-        )
+        and (item.is_partial or item.availability == GoalDataAvailability.PARTIAL)
         for item in health_inputs
     ):
         replay_completeness = "partial"
@@ -609,14 +626,10 @@ def _validate_goal_aggregate_contract(
     )
     input_availability = [item.availability for item in health_inputs]
     if not input_availability or all(
-        item == GoalDataAvailability.UNAVAILABLE
-        for item in input_availability
+        item == GoalDataAvailability.UNAVAILABLE for item in input_availability
     ):
         replay_availability = "unavailable"
-    elif any(
-        item != GoalDataAvailability.AVAILABLE
-        for item in input_availability
-    ):
+    elif any(item != GoalDataAvailability.AVAILABLE for item in input_availability):
         replay_availability = "partial"
     else:
         replay_availability = "available"
@@ -631,9 +644,7 @@ def _validate_goal_aggregate_contract(
             "Goal aggregate availability is not replayable from health_inputs"
         )
     if weakest_factor_rule_id != replay_weakest:
-        raise ValueError(
-            "Goal weakest factor is not replayable from health_inputs"
-        )
+        raise ValueError("Goal weakest factor is not replayable from health_inputs")
 
 
 class GoalAssessmentResponse(BaseModel):
