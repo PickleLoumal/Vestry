@@ -63,7 +63,7 @@ The stream is presentation, not the source of truth. Vestry persists a row check
 
 Accept and reject actions are server-owned and idempotent. Repeated clicks or a reconnect do not intentionally apply the same suggestion twice. The current row version and proposal state still decide whether an action is accepted, stale, or already resolved.
 
-The active run retains its selected rows, import version, provider, model, and reasoning mode through refresh, navigation, reconnect, and resume. A run does not switch to another fallback model partway through its decisions. Gemini, GLM, DeepSeek, Qwen, and xAI all enter the same validated action contract, and their CSV Intelligence requests appear under the signed-in workspace in **AI usage**.
+The active run retains its selected rows, import version, provider, model, and reasoning mode through refresh, navigation, reconnect, and resume. A run does not switch to another fallback model partway through its decisions. The current resolution path is TypeSafe/Jev (`jev-1.13.0`), with its supported configuration frozen for the run. Its recorded requests appear under the signed-in workspace in **AI usage**.
 
 ## Resolution states
 

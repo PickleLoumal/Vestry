@@ -46,7 +46,7 @@ Vestry uses one of two starting points.
 Vestry builds a proposed tree from the category column or path. Before confirmation, you can:
 
 - rename categories;
-- recolor them;
+- inspect their colors; local recoloring is not currently included in the confirmation save;
 - move leaf categories between groups;
 - reorder leaves;
 - delete unwanted nodes;
@@ -74,3 +74,11 @@ Confirmation establishes the allowed tree. Individual expense and income rows ca
 If a row is marked Income but carries an Expense category, its status checklist remains incomplete until you change the type, change the category, or exclude the row.
 
 Next, use the [review workspace](/docs/ledger/csv-imports/review-workspace).
+
+## What structure confirmation saves
+
+Confirming accounts/categories can immediately create ledger structure before individual transactions post. Cancelling later import review or deleting the import session does not roll those entities back. Inspect and clean up unused structure through Accounts/Categories if needed.
+
+An account marked for creation can currently reuse an existing same-name, same-currency account without separately checking its type. Verify the resulting account identity/type; use explicit linking when the target exists.
+
+Moving an already linked category in the local CSV tree does not persistently reparent that existing category. Its original identity can remain linked. Use the Categories workspace for the actual move and verify its stored path. Local color edits likewise do not currently persist through this confirmation contract.

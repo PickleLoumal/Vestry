@@ -125,7 +125,7 @@ Vestry can detect recurring candidates among included expense rows. Every candid
 - Installment;
 - Not recurring.
 
-Subscriptions require a recurring type, frequency, and billing anchor. Installments additionally require installment amount, total installments, installments paid, and total amount. Suggested values are editable; Vestry leaves total repayment blank when it cannot infer it safely.
+Subscriptions require recurring type, frequency, and date anchor. Installments use one Amount with a repayment/principal and total/per-period basis, Fee basis (none/total/per-period), fee amount when applicable, tenor, and paid progress. Review the derived principal, repayment, fees, and final remainder; the old separate total/per-period amount fields are not simultaneously required.
 
 The detail panel distinguishes subscription, installment, and not-recurring candidates. Subscription review can confirm the typed schedule field by field. Installment review can confirm frequency, amount and fee bases, total payments, and payments already made. A suggestion that lacks safe evidence exposes the specific required input instead of filling it with a guess.
 
@@ -136,3 +136,7 @@ Pending recurring review blocks final import. After transaction posting, Vestry 
 High confidence does not bypass the checklist. Low confidence does not necessarily mean the row is invalid. Use confidence and flags to prioritize attention, then verify the underlying facts.
 
 For assisted fixes, continue to [Intelligence Resolve](/docs/ledger/csv-imports/intelligence-resolve).
+
+## Recurring review recovery
+
+Excluded rows can disappear from the To review count while an unresolved recurring candidate still blocks final approval. Complete the recurring candidate's decision and check session readiness. A version conflict reloads current state; review it again instead of assuming the old confirmation applied.

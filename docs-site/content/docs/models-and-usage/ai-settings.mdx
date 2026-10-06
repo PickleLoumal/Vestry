@@ -9,14 +9,9 @@ This page does not set one global Chat model. Select the model and reasoning eff
 
 ## What these settings control
 
-The page groups settings by the product work they support, including:
+Visible rows cover personalized prompts, skill matching, session titles, transaction parsing, Quick suggestions, generative UI, Intelligence Resolve, and optional CSV analysis, according to the current catalog.
 
-- skill matching, session titles, and Memory extraction;
-- natural-language transaction parsing and quick suggestions;
-- optional CSV import analysis;
-- market research used by Scout.
-
-Each row identifies the feature it powers. The current picker is the source of truth for the models and reasoning modes that feature supports.
+Memory extraction and consolidation are internal fixed configurations rather than user-configurable rows. There is no Scout research setting in the current catalog. Each row's picker determines its supported model and reasoning modes.
 
 ## Change a supporting feature
 
@@ -51,6 +46,10 @@ See [API keys](/docs/models-and-usage/provider-keys) for provider responsibility
 
 ## Model availability and images
 
-The Chat picker checks whether the selected provider has a configured credential. An unavailable provider option is disabled; use the API-key settings link to configure it, then reopen the picker. Being listed in the catalog does not by itself make a provider usable.
+The picker uses the credential status it has loaded. A known missing credential disables a dependent option, but initial or failed status loading can leave an option selectable. Catalog presence or selectability is not proof that a request can run. Check the corresponding saved key and the request error.
 
-Image attachment selects the supported vision profile. Supporting-feature model settings do not override that Chat requirement. See [Images in Chat](/docs/vestry-intelligence/images).
+Image attachment selects a supported vision profile. Supporting-feature settings do not override that requirement. See [Images in Chat](/docs/vestry-intelligence/images).
+
+## Reset supporting features
+
+**Reset to default** removes supporting-feature overrides immediately and replaces the unsaved settings draft with the resolved defaults. It does not delete API keys or reset the Chat composer or an Automation's model. Review the returned configuration before changing further rows.

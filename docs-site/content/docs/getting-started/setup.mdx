@@ -1,49 +1,50 @@
 ---
 title: Set up your workspace
-description: Establish your profile, accounts, categories, and monthly cash flow with forms or a CSV import.
+description: Establish your profile, providers, accounts, categories, and monthly cash flow, then resume saved progress.
 ---
 
-First-time setup opens at `/onboarding` after sign-in. It uses a sequence of forms to establish your financial record and context. You can start from a CSV or enter the information yourself.
+After sign-in, first-time setup opens at `/onboarding`. New setup starts from a blank workspace; the former upload-or-blank choice screen is no longer part of the flow. CSV import remains available in Settings, and an older saved CSV setup can resume its existing path.
 
 ## Before you begin
 
-Have your account currencies, current balances and their dates available. If importing, use a transaction CSV with dates, amounts, and account information. An issuer statement is useful when setting up a credit card's existing obligation.
-
-Your reporting currency is the common unit for summaries. It does not change the currency of each account or transaction.
+Have current account balances, native currencies, and any card statement information ready. Reporting currency is the common unit for summaries; it does not change account or transaction currencies.
 
 ## Complete setup
 
-1. Enter your preferred name and profile information; add a profile photo if desired.
-2. Choose whether to start from an existing CSV.
-3. For a CSV, upload the file and wait for analysis. Check the detected accounts and match them to the intended financial accounts. If no accounts are detected, enter the accounts you need.
-4. Check account types, currencies, opening balances, and balance dates. For cards, use issuer information for credit-card settings and any seed statement.
-5. Establish monthly take-home income, all-in expenses, and income stability in the selected reporting currency.
-6. Confirm the category hierarchy and any remaining personal context requested by the form.
-7. Complete setup, inspect the financial summary, and enter Vestry Intelligence.
+1. Enter your preferred name and optionally upload your own profile image.
+2. On **Connect your AI providers**, enter TypeSafe/Jev or DeepSeek keys, or select **Set up later**. Entered keys must validate before continuing; do not put them in Chat.
+3. Add accounts and check type, currency, balance, and liquidity or debt classification. Use issuer information for cards and any seed statement.
+4. Choose a category template. Hover or focus a template to preview its tree; click to select it. The selected template determines what you confirm.
+5. Enter monthly take-home income, all-in expenses, and income stability in reporting currency.
+6. Complete the remaining profile fields and review the financial picture.
+7. Confirm completion and enter Vestry.
 
-Account confirmation is significant: a similarly named account in another currency is not interchangeable. See [Accounts](/docs/ledger/accounts) and [Categories](/docs/ledger/categories) for the lasting effect of these choices.
+Account identity matters: a similar name or a different currency does not make two accounts interchangeable. See [Accounts](/docs/ledger/accounts) and [Categories](/docs/ledger/categories).
 
-## Understand CSV estimates
+## Edit accounts during setup
 
-When usable history exists, the import supplies monthly income and spending averages from complete months, using transaction-date exchange rates. These are editable starting values for your profile.
+Use the side cards to return to an account's fields. The current card shows **Editing** with an outer dashed outline; an incomplete inactive card shows **Drafted**. Completeness follows the required values rather than whether you clicked confirmation. Changing a card face updates its side preview.
 
-The form identifies the number of complete months used. A partial calculation can omit rows without historical FX. If there is insufficient history, or you choose another reporting currency, enter averages in that currency instead of treating the previous figures as converted values.
+Switching cards retains the previous input. Hover a side card to find edit and delete actions. Check the remaining cards and count after deletion. The empty **New account** card is an entry point, not another added account.
 
-Account and category confirmation during setup does not mean every CSV transaction has posted. Inspect the import session and finish any remaining row review or commit in CSV imports.
+## Resume saved progress
 
-Profile averages describe your circumstances. Ledger reports continue to calculate from posted records; editing a profile average does not rewrite transactions.
+Setup saves checkpoints as you advance. Returning restores the saved draft and any saved import session. Copy unsaved input before a full reload.
 
-## Resume or recover
+If progress cannot save, another window may have advanced its version. Reload the current setup after preserving your input and review it before retrying; repeatedly pressing Continue can reuse the same stale draft. If setup remains on a preparation animation after a start failure, reopen it and report the error if it persists.
 
-Setup saves checkpoints as you advance. Returning to an unfinished setup restores the saved draft and, when available, its CSV session.
+When completion already succeeded, continue from that state instead of creating the same accounts again.
 
-- If CSV restoration fails, follow the upload-again message.
-- If a save reports a conflict, reload the current setup before continuing; another window may have advanced it.
-- If completion already succeeded, continue from the completion screen instead of repeating account creation.
-- For unresolved import rows or posting outcomes, open [CSV imports](/docs/ledger/csv-imports/import-and-recover) and inspect the existing session before importing the same file again.
+## Continue an older CSV setup
+
+Wait for its analysis, confirm accounts and categories, and finish review in [CSV imports](/docs/ledger/csv-imports). A timeout does not prove the file is damaged or the existing import was cancelled. Inspect existing imports before uploading it again.
+
+Estimates use complete months and transaction-date FX when usable history exists. Partial calculations can omit rows without FX. Enter averages yourself when history is insufficient or reporting currency changes. Profile averages do not rewrite posted transactions.
+
+Confirming accounts or categories can save those structures before transaction posting. Cancelling later review does not undo them. Inspect which rows actually posted before repeating any import.
 
 ## Continue after setup
 
-Use the getting-started checklist to find unfinished setup tasks. Its progress persists, and the completed checklist can dismiss automatically. You can still open the corresponding product pages later.
+The getting-started checklist is manually checked and stored for the current user on this device/browser. It does not query the ledger to certify that each task succeeded. Checking every item can dismiss it automatically.
 
-Start with [Overview](/docs/ledger/overview) to inspect recorded finances, [API keys](/docs/models-and-usage/provider-keys) if an AI model is unavailable, or [your first conversation](/docs/vestry-intelligence/overview).
+Open [Overview](/docs/ledger/overview), [API keys](/docs/models-and-usage/provider-keys), or [your first conversation](/docs/vestry-intelligence/overview) to continue.

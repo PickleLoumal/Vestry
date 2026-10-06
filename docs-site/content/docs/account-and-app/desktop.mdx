@@ -9,7 +9,7 @@ Open **Settings → Desktop** in the Vestry desktop app.
 
 Enable **Show in menu bar** to add Vestry to the macOS menu bar through a native system menu. Disable it to remove the menu-bar item.
 
-This preference is local to the desktop app. It does not change your ledger or browser experience.
+The switch saves and takes effect immediately; there is no separate Save changes step. This preference is local to the desktop app. It does not change your ledger or browser experience.
 
 ## If the setting is unavailable
 
@@ -26,8 +26,14 @@ The menu-bar integration requires the supported desktop runtime. In a browser, t
 
 ## Check for updates
 
-Use **Check for Updates…** in the desktop app menu to inspect available releases. Read the release notes before comparing a guide with an older installed version. An available update, a downloaded update, and a restarted app running that version are separate states.
+**Check for Updates…** appears in the packaged macOS app when updates are enabled and the updater is ready. Development mode does not necessarily provide that menu item.
 
-The development runtime keeps its state separate from the packaged app. Sample data or setup progress seen in development should not be assumed to describe the installed app's ledger.
+Enabled update checks also occur after startup and periodically. Checking, downloading, installing, and restarting are separate states; download and installation require confirmation. During download, the global indicator shows version and percentage. Its disappearance can mean ready or failed, not that installation finished. Confirm the running version after restart.
 
-The [mobile companion](/docs/account-and-app/mobile) is a separate prototype with its own availability and synchronization limits.
+Development state is separate from the packaged app. See the [mobile prototype](/docs/account-and-app/mobile) for its own limits.
+
+## Menu shortcuts and closing the app
+
+The menu-bar menu can show recent Chats, a budget summary, recent transactions, and shortcuts to New chat, Overview, and Settings. A recent transaction shortcut opens the Transactions list.
+
+Closing the last macOS window leaves the app and its local services running. Removing the menu-bar item only removes that item. **Quit** stops the packaged app's local services; development runtime lifecycle is separate.

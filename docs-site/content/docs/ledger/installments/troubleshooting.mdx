@@ -64,19 +64,13 @@ When total fee cannot be divided exactly at currency precision, the final period
 
 ## First payment would post unexpectedly
 
-Compare:
-
-- settle date;
-- first due date;
-- first payment date.
-
-When settle date is on or after first due date, settlement records period one immediately and requires first payment date. Move settle date only when it is factually wrong; do not change dates solely to avoid posting.
+Check **Record payment 1 on** in the creation draft and confirmation. Empty means setup without that immediate payment; a real date records payment one. First due date remains the schedule anchor. Correct the draft before confirmation rather than inventing a settlement date.
 
 ## Next due date looks wrong
 
 Next due date is derived from:
 
-- immutable first due date;
+- the effective first due date and any reviewed future-term revision;
 - weekly, monthly, or yearly cadence;
 - periods already paid.
 
@@ -137,9 +131,9 @@ An unrelated expense with the same amount or date does not become a canonical in
 
 ## A plan cannot be deleted or closed
 
-This is expected for an established installment contract. The current product preserves the contract, confirmation snapshot, adjustments, generated payments, and source evidence.
+Use **Delete installment** for the reviewed deletion workflow. Check its generated-transaction disposition and current revision. A conflict requires reloading and reviewing the preview; posted/source dependencies still have protection.
 
-The plan becomes **Completed** after the final posted period. For an early payoff or terminated contract, verify the provider event and use an issuer-supported financial workflow when available rather than rewriting the original contract.
+Deletion is different from external cancellation or early payoff. Preserve provider evidence and inspect ledger balances. Completed plans allow metadata changes rather than new future-term revisions.
 
 ## A source transaction cannot be edited or deleted
 
@@ -164,3 +158,7 @@ Ask Vestry to distinguish manual creation from statement conversion and identify
 - statement amount or source transaction.
 
 Weak source matching or incomplete statement context should remain unresolved rather than being guessed.
+
+## Confirmation outcome is uncertain
+
+Retry from the same confirmation panel when it reports retry is safe. Closing and reopening establishes a different submission identity; inspect existing plans first to avoid duplicates. For active-plan term changes, refresh a stale preview and verify frozen billed periods.

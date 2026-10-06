@@ -22,7 +22,7 @@ Monthly burn and annualized cost are planning values derived from the current su
 
 Each subscription keeps its billing currency. Workspace totals convert active commitments to the ledger reporting currency using available market rates.
 
-When every amount can be converted, the page shows one complete total. If only part of the set can be converted, the displayed total includes a `+`. If none of the required rates are available, the page shows **FX pending**.
+When every amount can be converted, the page shows one complete total. If only part of the set can be converted, the displayed total includes a `+`. If none of the required rates are available, the page shows **—**.
 
 The original subscription amount and currency remain unchanged by this presentation conversion.
 
@@ -54,23 +54,13 @@ Use:
 
 Active and Paused describe whether the subscription definition can continue producing scheduled occurrences. They are not payment results. Paid, Pending, and Overdue describe individual calendar occurrences instead.
 
-Active subscriptions are grouped by weekly, monthly, quarterly, and yearly frequency. Each frequency group shows its monthly-equivalent subtotal in the reporting currency when conversion is available.
+Subscriptions are displayed in one table with frequency as a column; there are no frequency-group subtotals.
 
 ## Open a subscription
 
-Open a row to inspect:
+Selecting a row or calendar occurrence opens the subscription editor for its definition and posting behavior. Historical charges and price drift are on the separate subscription detail surface, accessible through a Quant subscription preview's **Open details** action.
 
-- amount, currency, and cadence;
-- next calculated charge;
-- charged account;
-- category and tags;
-- monthly equivalent and annualized amount;
-- active or paused state;
-- automatic or manual posting behavior;
-- recently matched ledger transactions;
-- material price drift on the latest matched charge.
-
-A subscription definition and a posted charge are separate records. Editing the definition changes future behavior; it does not rewrite historical transactions.
+Editing the definition changes future behavior, not historical transactions. See [charge analysis](/docs/ledger/subscriptions/charges-and-cost-analysis) for actual-payment interpretation.
 
 ## Choose the next action
 
@@ -79,3 +69,9 @@ A subscription definition and a posted charge are separate records. Editing the 
 - [Review charges and cost analysis](/docs/ledger/subscriptions/charges-and-cost-analysis)
 - [Work with Subscriptions using Vestry Intelligence](/docs/ledger/subscriptions/vestry-intelligence)
 - [Troubleshoot subscriptions](/docs/ledger/subscriptions/troubleshooting)
+
+## Loading and unavailable totals
+
+**—** means no usable conversion is available for the non-empty set; it is not zero cost. A `+` marks a partial conversion.
+
+If the page stays on loading placeholders, check whether the ledger/reporting currency read succeeded. That dependency failure differs from missing FX rates. Reopen the owning page and resolve the read before interpreting totals.

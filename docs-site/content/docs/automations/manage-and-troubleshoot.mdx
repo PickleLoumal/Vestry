@@ -42,7 +42,7 @@ Review:
 - skills;
 - access grants.
 
-Changing enabled capabilities requires a fresh access review.
+Changing capabilities changes the server-derived invocation scope; review the selected capabilities and save the updated definition.
 
 An edit creates a new definition version. It applies to future Runs and cancels queued work that still carries an obsolete definition. An Attempt already running keeps its frozen snapshot.
 
@@ -95,7 +95,7 @@ See [Runs and memory](/docs/automations/runs-and-memory) for the full memory lif
 
 Delete an Automation only when the standing job should no longer exist.
 
-Deletion removes its definition, trigger, grants, and Automation run records from the Automation workspace. Vestry archives its local Automation memory, and its standard Chat conversations remain in Chat history.
+Deletion removes its definition, trigger, grants, and Automation run records from the Automation workspace. Local memory archival is attempted after deletion but is not guaranteed to succeed atomically with it. Save needed memory before deleting. Standard Chat conversations remain in Chat history.
 
 Deletion does not reverse:
 
@@ -215,3 +215,9 @@ Review:
 Remove unnecessary action or proposal capabilities, make the instruction explicitly read-only, review access again, and test manually before resuming triggered execution.
 
 Scheduled and event-driven execution never removes the requirement to review controlled financial proposals.
+
+## Availability and queued work
+
+Keep Vestry open and online for local Automation dispatch. Offline or closed-app time can leave work queued; reconnect and inspect the saved Run rather than creating duplicates. A queued Run has no clickable Chat until dispatch creates an Attempt and its session.
+
+A successful result and a successful memory append are different outcomes. Inspect memory separately when continuity matters; do not assume automatic failed-Run retry will repair a memory-only failure.

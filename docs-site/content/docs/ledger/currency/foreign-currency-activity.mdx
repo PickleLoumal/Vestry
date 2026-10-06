@@ -153,3 +153,7 @@ Review the proposal before approval. Tool permission allows Vestry Intelligence 
 - [Credit-card statements](/docs/ledger/accounts/credit-card-statements)
 - [Goal funding and archive](/docs/ledger/goals/funding-and-archive)
 - [Subscription billing and auto-post](/docs/ledger/subscriptions/billing-and-auto-post)
+
+## Manual entry capability
+
+The ordinary Expense/Income creation form has one amount and currency pair; it does not provide a second actual-settlement pair. Its edit path can clear existing settlement metadata when the ordinary amount changes. Do not assume that an API settlement field is available in that form. Cross-currency **Transfer** provides the received amount. Use a supported source or workflow that captures settlement for other foreign-currency records; a market quote remains a valuation reference.

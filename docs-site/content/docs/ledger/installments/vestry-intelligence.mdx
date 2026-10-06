@@ -3,7 +3,7 @@ title: Installments with Vestry Intelligence
 description: Inspect repayment commitments, calculate upcoming obligations, and prepare evidence-backed installment proposals.
 ---
 
-Vestry Intelligence can read installment contracts, analyze their cash-flow effect, and prepare a new installment proposal. It does not rewrite immutable contract terms or post a payment merely because it discussed one.
+Vestry Intelligence can read installment contracts, analyze their cash-flow effect, and prepare a new installment proposal. Its Chat proposal does not expose the detail panel's future-term revision or deletion workflow, and discussing a payment does not post it.
 
 ## Ask for an installment review
 
@@ -146,7 +146,7 @@ After creation, Vestry Intelligence cannot use a general update to rewrite:
 - category;
 - historical progress.
 
-The product currently allows ordinary edits only to name, notes, and automatic posting state. It does not expose a general manual close or deletion action for an installment contract.
+These Chat mutation limits are narrower than the dedicated UI. The Installments page supports reviewed active-term revisions and deletion; completed plans retain metadata-only edits. Do not assume Chat exposes those UI actions.
 
 ## Use Installments with Automations
 

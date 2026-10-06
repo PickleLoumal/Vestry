@@ -20,22 +20,9 @@ The effective date bounds the schedule. Review it before enabling automatic post
 
 ## How a charge is related to the schedule
 
-Auto-posted transactions carry stable subscription and occurrence identities. Vestry can therefore recognize their exact schedule slot even after the transaction is viewed elsewhere.
+A paid scheduled slot is recognized through its explicit subscription occurrence binding. Auto-posted rows retain subscription identity, occurrence, schedule revision, and business date.
 
-They also retain the schedule revision and business date used by automatic posting. A later schedule edit therefore does not detach a historical transaction from the rule and occurrence that produced it.
-
-For compatible historical or manually entered transactions, the subscription repository can recognize a charge using:
-
-- the charged account;
-- subscription name or legacy subscription description;
-- expected billing currency and amount, including preserved original values for cross-currency activity;
-- the transaction date as its recorded paid date.
-
-The upcoming-payment read used by Vestry Intelligence can then map a recorded paid date to the nearest canonical slot. Weekly charges can map within three days; monthly, quarterly, and yearly charges can map within seven days.
-
-The calendar, next-charge calculation, and auto-post duplicate guard are stricter: they operate on exact paid occurrence dates. A manually entered charge posted away from the scheduled date can therefore be recognized in an upcoming-payment analysis without advancing the subscription's exact next occurrence.
-
-This distinction is important before enabling auto-post. A vaguely similar merchant, different amount, different account, unrelated transaction, or off-schedule manual date is not enough to suppress the canonical auto-post occurrence.
+A nearby merchant charge, similar amount, or historical subscription name is not enough to mark a canonical occurrence paid. There is no three/seven-day fuzzy-match guarantee. Inspect actual bindings before enabling auto-post when you have already recorded charges through another path.
 
 ## Understand next charge
 
@@ -78,7 +65,7 @@ Each due occurrence is processed independently. One failed occurrence does not r
 
 Auto-post uses one stable external reference for each subscription occurrence. Repeating a posting pass does not intentionally create another transaction for an exact occurrence already recognized as paid.
 
-A compatible manually entered charge on the scheduled occurrence date can also prevent a duplicate when it satisfies the conservative matching rules. Do not rely on merchant similarity or nearby-date projection alone. If you manually recorded a provider charge using a different date, wording, amount, currency, or account, inspect it before leaving auto-post enabled.
+Only an explicit processed occurrence binding establishes the slot for duplicate protection. A similar manual charge does not necessarily supply that binding. Inspect it before leaving auto-post enabled.
 
 ## Verify automatic posting
 
@@ -102,3 +89,7 @@ Leave auto-post disabled when:
 - you want the schedule for planning but not automatic ledger mutation.
 
 Use [Troubleshoot subscriptions](/docs/ledger/subscriptions/troubleshooting) when an occurrence remains overdue, a charge was duplicated, or the next date looks wrong.
+
+## Deleting a posted charge
+
+Deletion voids the financial row but retains the processed occurrence identity. It does not reopen that slot or cause auto-post to recreate the charge. Check the provider record and remaining ledger activity before recording any replacement.

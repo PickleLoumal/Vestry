@@ -1,32 +1,51 @@
 ---
 title: Memory
-description: How Vestry carries preferences and decisions across conversations, and reads their original context.
+description: Read, edit, and organize current knowledge with traceable sources and independent learning preferences.
 ---
 
-Memory helps Vestry carry useful context from one conversation into another: your preferences, corrections, past decisions, and the reasons behind them.
+Memory retains useful preferences, decisions, and personal context across conversations. Its main view contains current knowledge topics, grouped by subject, with a short summary and supporting sources. Current balances and financial status still come from the ledger.
 
-It does not replace your ledger. When a question needs a current balance, transaction, or goal status, Vestry should check the current source.
+## Read and find a topic
 
-## How past conversations become useful context
+Open **Memory** in the main sidebar. Select a topic to read its content and sources. Use the page search to find a topic; global search also searches topic titles, aliases, summaries, and content and can open a result directly.
 
-Memory works in two background stages. First, eligible past conversations are summarized with references to their original records. Then those summaries and your explicit notes are organized into memory files and a short summary for future conversations.
+**Settings → Memory** controls learning and use preferences and provides **Organize memory**. It is separate from the topic manager. A search-unavailable message means the search failed; it does not prove the knowledge is empty.
 
-The background process selects older, idle conversations. It does not rewrite your memory after every message, and current answers do not wait for it to finish.
+## Add, correct, or forget knowledge
 
-## Asking Vestry to remember or correct something
+Use **New** to create a topic or **Edit** to correct its title, group, summary, or content. Save the form and wait for success before leaving. You can also ask Chat to save, correct, or forget a particular topic. Ask it to read the resulting topic when you need to confirm the change.
 
-Tell Vestry what you want it to remember, forget, or update. It saves the request as a note. Saving the note and incorporating it into the generated summary are separate steps: the note is available immediately, while the summary changes after background consolidation.
+Direct topic edits update current knowledge; they do not have to wait for a later summary before becoming a saved topic. Editing retains earlier sources and adds an **Edited by you** source for the direct input. Changing a topic's group or identity updates its related links. A personal edit records what you supplied; it does not independently verify an external fact.
 
-You can ask Vestry to read a saved note or check the original conversation. There is no separate memory-card editor or required Memory permission screen. An explicitly configured tool permission policy can still require approval.
+Deleting a topic records a forgetting rule so background organization does not simply recreate the same topic. Explicitly saving that subject again can lift the corresponding rule. Turning learning off is different from deleting knowledge.
 
-## Using memory in a new conversation
+Unsaved editor content is held in the current page. Copy it before a full refresh. If another edit causes a revision conflict, preserve your input, reload the current topic, and reapply only the changes that still belong.
 
-The short memory summary provides context. Vestry can read or search the relevant files when wording, chronology, evidence, or uncertainty could affect the answer. It can also inspect the original conversation when the summary is insufficient.
+## Control learning and use separately
 
-A self-contained request does not need an additional history lookup. Memory is historical context; current instructions and verified current facts take precedence.
+| Setting | Effect |
+| --- | --- |
+| Learn from conversations | Controls learning from eligible conversations |
+| Use memory in answers | Controls whether remembered context is used in answers |
 
-When a read conversation summary informs an answer, its source path and lines are carried with the answer. Historical statements should not be presented as newly verified facts.
+Disabling one does not imply the other is disabled, and neither deletes existing topics. Current instructions and verified current facts take precedence over remembered context.
 
-## Memory and Dream
+## Organize memory
 
-Dream remains a separate financial profile created and updated through its existing workflow. Its stored document is not a memory type, and deleting retired memory storage does not delete Dream profiles or your ledger.
+Select **Organize memory** in Settings to consolidate eligible conversation material and existing knowledge. Background learning selects older, idle conversations rather than rewriting knowledge after every message.
+
+Keep Vestry open and online while organization runs. Unfinished work can continue when the app is available again. The persistent display shows the stage and percentage; hover for activity details. A percentage describes progress through stages, not an estimated completion time.
+
+Candidate knowledge is checked against its sources before publication. A failed check can trigger a repair; successful organization means the accepted update was published, not that every historical statement is universally current. If an error remains, inspect the current topics and the error before retrying. A waiting or unavailable state is not evidence that a new version was published.
+
+## Use knowledge and inspect its sources
+
+Default Memory lookup reads current knowledge topics. Original conversation records are a separate historical lookup when chronology, exact wording, or conflicting evidence requires them. Ask for that history explicitly when it matters.
+
+When remembered material informs an answer, inspect **Sources**. Memory, historical conversations, files, and web sources can appear there. Open a Memory source to read its full topic in a source tab and follow its references. A historical source remains historical evidence; it is not a new ledger read.
+
+## Deletion, backups, and Dream
+
+Deleting a Chat removes its conversation and associated extraction records, but does not automatically delete every published knowledge topic or independent edit derived from it. Forget the relevant topics separately. Exported backups retain their own lifecycle.
+
+Dream is a separate revisioned personal financial profile, comparable to an about-me context. General topic organization does not by itself merge or remove that profile. See [Dream](/docs/vestry-intelligence/dream) for its current access and update boundaries, and [backups](/docs/account-and-app/privacy-and-backups) for restoration scope.

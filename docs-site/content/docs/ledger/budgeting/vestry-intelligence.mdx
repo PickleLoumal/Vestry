@@ -1,11 +1,11 @@
 ---
 title: Budgeting with Vestry Intelligence
-description: Understand how Vestry analyzes an existing budget, builds planning tiers, and prepares approval-gated replacement proposals.
+description: Analyze spending, choose a planning tier, and approve a first budget or a complete replacement.
 ---
 
-Vestry Intelligence can analyze and redesign an existing effective monthly budget. It combines the authored plan, current execution, complete-month spending distributions, cash flow, and user decisions before proposing a change.
+Vestry Intelligence can prepare a first monthly budget or redesign an existing effective plan. It combines the authored plan, current execution, complete-month spending distributions, cash flow, and user decisions before proposing a change.
 
-It does not create the first plan from an empty workspace. Start with [Create and manage a budget](/docs/ledger/budgeting/create-and-manage), then use **Set with AI** or ask Vestry Intelligence to review the plan.
+It can prepare a first plan when none exists or a complete replacement for an existing plan. Use **Set with AI** or ask Chat for the target month, then review and approve the resulting proposal. Manual setup remains available in [Create and manage a budget](/docs/ledger/budgeting/create-and-manage).
 
 ## State the decision
 
@@ -36,23 +36,13 @@ Vestry first reads the effective plan for the target month. This establishes:
 
 This read is the authored definition. It deliberately does not substitute current spending or forecasts for the saved targets.
 
-If no effective plan exists, Vestry stops instead of interpreting missing values as zero.
+If no effective plan exists, the initial-plan proposal preserves that fact and the current scope rather than treating missing targets or actual spending as zero. A replacement also identifies the existing revision.
 
 ## Analyze current execution
 
-When the decision depends on the current month, Vestry separately reads:
+Vestry reads current execution facts separately from the authored plan. Product-page forecasts are not automatically copied into Chat as authoritative facts. For projections, percentiles, run-out risk, or scenarios, it reads relevant history and calculates the requested measures in its analysis workspace.
 
-- spent and remaining amounts;
-- utilization;
-- actual and expected pace;
-- reserve or deficit;
-- projected month-end spending;
-- daily allowance;
-- headroom;
-- run-out date and historical risk;
-- the complete category and business-tag execution views.
-
-Separating plan definition from execution prevents a temporary overspend from silently becoming the new target.
+Review the method, period, missing-data assumptions, and Evidence for each derived number. The live Budgeting page and a new Chat calculation can differ in scope or method; neither should silently become a new target.
 
 ## Analyze recent complete months
 

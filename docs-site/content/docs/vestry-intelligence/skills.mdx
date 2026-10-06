@@ -72,7 +72,7 @@ Name a skill when you want Vestry to follow a particular method.
 
 For example:
 
-> Use the travel-budget skill to compare Hong Kong and Tokyo. Keep destination-cost assumptions separate from my ledger values and do not create a goal yet.
+> Use the pf-finance-manager skill to review my monthly cash flow. Keep assumptions separate from my ledger values and do not change the ledger.
 
 Naming a skill does not force it to operate outside its purpose. Vestry should explain the mismatch or choose a more appropriate method when the requested skill does not fit the task.
 
@@ -88,7 +88,9 @@ Select a skill to inspect:
 - when Vestry should use it;
 - the main `SKILL.md` protocol;
 - any supporting Markdown files;
-- capabilities associated with the workflow.
+- available supporting Markdown files.
+
+When a full protocol body is present, the preview does not always separately display the catalog's Allowed tools metadata. A displayed protocol is not a complete tool-permission inventory.
 
 The file tree shows how the method is assembled. The main protocol establishes the workflow and hard requirements. Supporting files hold detail that can be read on demand without making every invocation unnecessarily large.
 
@@ -103,7 +105,7 @@ These parts of Vestry work together but have different responsibilities.
 | **Skill** | A just-in-time method, workflow, and quality standard | New data access, permanent memory, or permission |
 | **Capability or tool** | An operation such as reading ledger data, calculating, researching, or preparing a change | The complete method for solving a specialized task |
 | **Memory** | User facts and preferences that remain useful across conversations | A task-specific workflow |
-| **DREAM** | Ongoing context for detecting, reviewing, anticipating, and monitoring meaningful changes | A replacement for a skill or a scheduled run |
+| **DREAM** | Revisioned personal financial circumstances, preferences, and constraints | A scheduler or monitoring executor |
 | **Automation** | A repeatable instruction, trigger, schedule, and run history | The specialized method used inside the run |
 | **Evidence** | Inspectable support for claims, values, calculations, and sources | The choice of workflow or permission to change financial data |
 
@@ -162,7 +164,7 @@ You usually do not need to choose a skill for:
 - a direct ledger action whose form already defines the required fields;
 - a one-off conversational question with no specialized workflow;
 - a permanent personal preference, which belongs in Memory;
-- ongoing contextual monitoring, which belongs in DREAM;
+- recurring monitoring, whose timing and execution belong in Automation;
 - timing and repetition alone, which belong in Automation.
 
 A skill should make the work more reliable. It should not add ceremony to a task that is already clear and deterministic.
@@ -201,3 +203,7 @@ If automatic matching remains ambiguous, name the skill and state the outcome yo
 The main skill protocol identifies its base directory. Vestry can then read companion Markdown files when their detail is needed; it does not need to inline the whole library into every conversation. This keeps the workflow available while leaving more active context for your task.
 
 For a capability-oriented starting point, use [Plugins](/docs/vestry-intelligence/plugins). Plugin examples and skill protocols serve different purposes.
+
+## Companion and assignment boundaries
+
+A companion is read after its main skill has loaded and only within that skill's resource directory. In Automations, the runtime restricts skill loading to the assigned set. Selection requests a method; it does not grant tool access or financial approval.

@@ -1,81 +1,37 @@
 ---
 title: Profile
-description: Manage your photo, identity, timezone, and reporting currency.
+description: Update your photo, identity, timezone, and reporting currency and verify each saved result.
 ---
 
 Open **Settings → Profile**.
 
 ## Change your profile photo
 
-### Select the avatar
+Choose a JPEG, PNG, or WebP image up to **2 MiB**. Wait for upload success; the avatar is saved by the upload itself and does not require another **Save changes** action.
 
-Choose a JPEG, PNG, or WebP image.
+Upload before changing other fields, or save those edits first. Uploading a new avatar can reset unsaved identity and timezone inputs to their stored values. Copy any text you need to retain. An upload failure is separate from a profile save failure.
 
-### Wait for upload
+Use the upload action rather than a local filesystem path. The current profile update path can accept HTTPS image URLs; it does not enforce a universal trusted-host allowlist. An external image can contact its host when displayed.
 
-Keep the page open until the new preview appears.
+## Update identity and timezone
 
-### Save changes
+Edit display name, username, and the optional fields shown. Choose timezone with the map selector, then select **Save changes**.
 
-Confirm the avatar remains after saving or refreshing.
-
-If the upload fails, verify file type and try a smaller image. Do not paste a local filesystem path into the avatar URL field.
-
-Vestry accepts the uploaded asset only through its trusted local or hosted image origins. An arbitrary remote image URL is not treated as a profile-photo source. This keeps a saved profile from loading tracking content or untrusted image locations later.
-
-## Update identity
-
-Edit:
-
-- **Display name** — the human-readable name shown in the product;
-- **Username** — your account identifier where used;
-- optional profile fields shown by the form.
-
-Select **Save changes** and wait for the success message.
-
-## Set your timezone
-
-Open the timezone map selector, choose your location or timezone, and save.
-
-Timezone affects:
-
-- the meaning of today;
-- transaction period boundaries;
-- custom date ranges;
-- onboarding and profile-local dates;
-- automation run times;
-- due-date presentation.
-
-Choose the timezone where you normally manage the ledger, not the timezone of a temporary trip.
+Timezone controls today, period boundaries, profile-local dates, and Automation schedules. Stored transaction business dates are not timestamps that move to another day when you change timezone.
 
 ## Change reporting currency
 
-Reporting currency is the currency used for consolidated financial views and analysis.
+Select the currency for consolidated views. A canonical ledger must exist before this preference can save. Native account currencies and historical transaction amounts remain unchanged; existing budget currency compatibility needs separate review.
 
-### Confirm the canonical ledger exists
-
-Reporting currency can be saved only when Vestry has an initialized canonical ledger.
-
-### Choose the currency
-
-Select the currency in which you want Overview and cross-account analysis presented.
-
-### Save financial preferences
-
-Wait for the update to complete.
-
-### Review consolidated views
-
-Open Overview and Accounts. Native account currencies stay unchanged; consolidated values now use the new reporting currency.
-
-Changing reporting currency does not rewrite historical transaction amounts. It changes how multi-currency values are presented and aggregated.
+**Save changes** submits profile and changed reporting currency through independent operations. One can succeed while the other fails. Inspect each error and the returned values, then retry only the unsaved part.
 
 ## Troubleshooting
 
 | Problem | Check |
 | --- | --- |
-| Reporting currency cannot save | Initialize the ledger and reload profile |
-| Dates fall into wrong period | Verify timezone, then refresh the affected page |
-| Avatar reverts | Wait for upload to finish before saving |
-| Profile save is disabled | Change a field or wait for the current save |
-| Multi-currency total looks surprising | Inspect native balances and conversion context |
+| Avatar rejected | JPEG/PNG/WebP format and 2 MiB maximum |
+| Identity draft changed after upload | Reapply copied input after the avatar finishes saving |
+| Save changes disabled | Make a change, provide a non-empty username and timezone, use a valid currency code, and wait for upload/current save |
+| Reporting currency fails | Confirm ledger initialization and inspect the currency-specific error |
+| Consolidated total differs | Compare native positions first, then FX and reporting currency |
+| Dates appear unexpected | Verify timezone and the owning view's actual date boundary |

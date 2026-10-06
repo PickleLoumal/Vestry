@@ -22,16 +22,16 @@ If the type or currency is wrong, investigate before adding more activity. These
 
 The current balance is a position at a point in time. Inflow, outflow, and net movement describe activity over a period.
 
-A large current balance does not necessarily mean there was a large inflow in the selected period. It may come from:
+A large current balance does not necessarily mean there was a large recent inflow. It may come from:
 
 - an opening balance;
-- activity before the selected period;
+- older posted activity;
 - a transfer;
 - reconciliation;
 - currency conversion in a consolidated view;
 - installment exposure on a credit card.
 
-Change the period to inspect activity without changing the stored account balance.
+This account page has no period selector for its activity summary. It reads posted activity through the business date; monthly change uses the prior month-end baseline. Use Transactions or Overview for a selected start/end range.
 
 ## Review activity
 
@@ -116,6 +116,6 @@ Correct the record that owns the error. Do not reconcile a classification mistak
 
 ## Read the activity trend with its period
 
-Account activity uses the same transaction semantics as the main Transactions workspace. Select the period before comparing inflow, outflow, or net movement, then open the underlying rows to explain a change. A balance position and a period flow can legitimately differ.
+The account's current position and its all-history-through-today activity summary are different quantities. Its monthly change uses the balance before the current month as a baseline. For custom-range comparisons, open Transactions or Overview, select the dates, and inspect the underlying rows.
 
-Account visibility in historical analysis follows financial business dates. Newly created Goal funding accounts should not invent earlier positions merely because a current account list contains them.
+Account visibility in historical analysis follows financial business dates. Newly created Goal funding accounts should not invent earlier positions.

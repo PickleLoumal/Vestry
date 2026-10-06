@@ -1,32 +1,37 @@
 ---
 title: Mobile companion preview
-description: Understand the scope and current availability of Vestry's native iPhone bookkeeping prototype.
+description: Understand supported capture, pairing, and sync boundaries in the native iPhone prototype.
 ---
 
-The repository includes a native SwiftUI companion for iOS 26. It is an engineering prototype; the presence of this guide does not mean an App Store release or a production mobile sign-in flow is available.
+Vestry's SwiftUI iOS 26 companion is an engineering prototype. This guide does not announce an App Store release or production mobile login.
 
 ## Current scope
 
-The mobile workspace opens on **Ledger** for daily bookkeeping. Its implemented flows include:
+The **Ledger** view supports expense, income, and transfer capture, editing ledger fields, local persistence, and **All**, **Pending**, and **Posted** filters. It also supports Face ID app locking. Text search, receipt capture, note editing, a user-facing delete action, and AI analysis/on-device model fallback are not complete capture flows in this prototype.
 
-- expense, income, and transfer entry;
-- receipt and note storage;
-- transaction search and filters;
-- editing ledger fields and deleting local records through the sync workflow;
-- local persistence and queued retries;
-- AI-assisted/default analysis with an on-device fallback;
-- Face ID app locking.
+Debug samples are not evidence that desktop data synchronized. The phone is not a complete mirror of Chat, Goals, Budgeting, Automations, or account history.
 
-Debug builds can contain sample accounts, categories, and transactions. Those samples are not evidence that your desktop data has been synchronized.
+## Bind a computer
 
-## Local records and synchronization
+Open **Profile → Bind computer** and scan the pairing QR code or choose its image. Pasted connection information is under **Other connection methods**. Review the computer identity, certificate, and reference snapshot before saving the binding. The device credential is stored in Keychain.
 
-A record saved on the phone can still be waiting for synchronization. Inspect the sync result before treating it as a posted desktop ledger transaction. Successful remote writes use Vestry's transaction API and stable retry identities.
+QR generation currently follows the engineering/local CLI instructions, not a Desktop Settings generation button. The QR contains a revocable device credential, not a one-use short code; keep it private. Its approximate one-year validity does not prevent earlier revocation. The device has reference-read and specified transaction API access, not unrestricted desktop access.
 
-The prototype is not a complete mobile mirror of desktop Chat, Goals, Budgeting, Automations, or account history. Connection and pairing work is still evolving; use the engineering instructions supplied with your particular build rather than assuming production account login or full bidirectional sync.
+The computer must be online and network-reachable. Use the instructions supplied with the build and `ios/VestryMobile/README.md` for requirements.
 
-## Availability
+## Check synchronization
 
-For a repository build, the engineering entry point is `ios/VestryMobile/README.md`. It specifies Xcode and simulator requirements. Physical-device signing and device-only behavior need separate validation.
+A local phone save is not yet a posted desktop transaction. Inspect its state and confirm the result on desktop.
 
-For released-product availability, consult the app [Changelog](/docs/reference/changelog). Continue using the desktop ledger to confirm authoritative financial state.
+| State | Next step |
+| --- | --- |
+| Queued | Restore connectivity and allow retry |
+| Needs review | Correct invalid input; a 400/422 is not a network retry |
+| Conflict | Reload current desktop state and review the change before retrying |
+| Posted | Verify the intended account and transaction on desktop |
+
+Currency must match the source account. Transfers need two valid, different, same-currency accounts. Preview accounts cannot be synced, and records bound to another ledger do not automatically migrate.
+
+While active, retry polling normally starts around three seconds and backs off up to sixty seconds after failures. Background refresh is requested no earlier than fifteen minutes; iOS controls actual execution, so this is not a fifteen-minute delivery guarantee. Tombstone processing exists internally but does not supply a user-facing delete control.
+
+Physical-device signing, background behavior, and release availability require separate validation. Consult [Changelog](/docs/reference/changelog) for released-product availability.

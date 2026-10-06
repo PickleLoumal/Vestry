@@ -7,7 +7,7 @@ description: Maintain DREAM, Vestry's durable, revisioned, Evidence-backed, adap
 
 The product interface uses the natural label **Dream**. In this guide, Dream and DREAM refer to the same profile.
 
-Open **Settings → Memory → Dream** to read or edit the current profile.
+The profile and `/settings/memory/dream` route remain, but the current Memory settings and account menu do not expose a Dream entry. Do not look for the former menu action. General Memory topic organization is a separate workflow.
 
 Dream is not a diary, a conversation transcript, or a second ledger. Accounts, balances, transactions, budgets, goals, subscriptions, and installments remain in the ledger. Dream retains only longer-lived context that materially changes how Vestry should interpret a situation or frame its guidance. When a current number matters, Vestry should read the corresponding ledger record rather than rely on an older sentence in Dream.
 
@@ -62,7 +62,7 @@ Dream and Automations have different responsibilities:
 
 An automation is the execution mechanism that can maintain Dream. Dream is the durable document produced and later consumed by Vestry Intelligence.
 
-A normal automation may read Dream when it is relevant to the task. It cannot update Dream merely because it can see the profile. Updating Dream requires the dedicated Dream profile skill, the Dream snapshot and commit capabilities, and reviewed write access.
+A normal automation may read Dream when it is relevant to the task. It cannot update Dream merely because it can see the profile. Updating Dream requires the dedicated Dream profile skill, the Dream snapshot and commit capabilities, and server-derived write scope.
 
 Automation memory is not part of Dream. Resetting an automation's memory does not reset or delete Dream. Editing Dream does not change an automation's instructions, schedule, access, or Automation memory.
 
@@ -93,9 +93,9 @@ Select the **Dream profile consolidation** skill. Enable the capabilities it req
 - **Dream profile snapshot** reads the current profile and the financial context permitted for consolidation;
 - **Dream profile commit** validates and applies a supported profile change.
 
-The snapshot capability is read-only. The commit capability changes durable profile state, so review and confirm its access grant before saving the automation.
+The snapshot capability is read-only. Enable the commit capability only for intended profile maintenance; the server derives the corresponding scope from the selected capabilities.
 
-After that grant is confirmed, a scheduled run can invoke Dream commit within the saved capability and resource scope without asking you to approve the same tool again during every unattended run. If the capability is missing or falls outside the saved grant, the run cannot silently expand its access.
+With that capability configured, a scheduled run can invoke Dream commit within the saved capability and resource scope without asking you to approve the same tool again during every unattended run. If the capability is missing or falls outside the saved grant, the run cannot silently expand its access.
 
 Additional tools and web search are not required for the consolidation workflow. The Dream commit can bind changes only to the structured snapshot captured for that run; unrelated tool output or web material cannot silently become Dream evidence.
 
@@ -111,7 +111,7 @@ Open the linked run chat and confirm:
 - every proposed profile change was supported by the snapshot;
 - the run returned an update, no change, or a safe blocked result.
 
-After an update, return to **Settings → Memory → Dream** and open **Profile changes** to review the new revision.
+After an update, the retained `/settings/memory/dream` route provides **Profile changes**. The current menus do not expose this route; use the saved route when reviewing Dream.
 
 See [Create an automation](/docs/automations/create) for schedule, capabilities, and access configuration. See [Runs and memory](/docs/automations/runs-and-memory) for execution history and continuity, and [Manage and troubleshoot](/docs/automations/manage-and-troubleshoot) for lifecycle controls.
 
@@ -145,7 +145,7 @@ Every changed block must be tied to a specific scalar value in the current snaps
 
 This protects Dream from several failure modes:
 
-- a run cannot apply edits based on an older financial snapshot;
+- updates bind to the issued, dated financial snapshot; the commit does not reread the ledger to certify it is still the latest state;
 - two concurrent runs cannot silently overwrite each other;
 - an unchanged block is not rewritten unnecessarily;
 - the same committed change is not duplicated when a request is retried;
@@ -165,7 +165,7 @@ The snapshot was evaluated, but no profile edit was justified. The run completes
 
 ### Blocked
 
-The run stopped without changing Dream. This can happen when the profile or authoritative context changed after the snapshot was read, or when another revision was committed concurrently.
+The run stopped without changing Dream. This can happen when another Dream revision was committed concurrently or the proposed edits fail the issued-snapshot contract. A ledger change alone is not rechecked by the commit path.
 
 Start a fresh run so Vestry can read a new snapshot. Do not try to force the previous edit onto the newer profile state.
 
@@ -197,7 +197,7 @@ Changes save automatically after a short pause. Watch the status beneath the tit
 - **Saved** confirms the current revision was stored;
 - **Autosave failed** or **Not saved** means the edit has not been committed.
 
-If saving fails because the profile changed elsewhere, refresh the page, review the newer revision, and reapply only the parts that still belong.
+If saving fails, copy the unsaved document first. The editor can schedule further autosave attempts while the draft remains dirty. For a revision conflict, preserve your input, refresh, review the newer revision, and reapply only the parts that still belong.
 
 A direct edit creates a new version of the document and marks that version as seen by you. It does not run the Dream consolidation automation or rewrite that automation's memory.
 

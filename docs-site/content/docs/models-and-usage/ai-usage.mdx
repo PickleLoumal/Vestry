@@ -1,112 +1,47 @@
 ---
 title: AI usage
-description: Inspect requests, token activity, shadow Vestry Credits, and provider cost across Vestry features.
+description: Interpret recorded requests, token measurements, Credits, estimated costs, and coverage limits.
 ---
 
-Open **Settings → AI usage** to understand where Vestry used an AI service and how much recorded activity it produced.
-
-Use this page when you want to:
-
-- compare Chat, Automation, retrieval, and supporting-feature activity;
-- investigate a period of unusually high usage;
-- see which feature and model handled a request;
-- distinguish model inference from semantic retrieval;
-- understand the current beta cost display.
+Open **Settings → AI usage** to inspect recorded AI activity for your account. Choose a date range and wait for a successful load before interpreting the summary, chart, or request rows.
 
 ## Read the summary
 
-Choose a date range first. The summary, chart, and request table use the same range.
-
-| Metric | Meaning |
+| Metric | Scope |
 | --- | --- |
-| Requests | Successful provider requests recorded in the selected range |
-| Total tokens | Provider-normalized token activity across those requests |
-| Shadow credits | GLM, Voyage, and DeepSeek usage expressed as Vestry Credits |
-| Provider cost | The gross USD cost represented by the recorded usage |
+| Requests | Completed provider requests recorded in the selected period |
+| Total tokens | Normalized activity from those recorded requests |
+| Shadow credits | Activity covered by Vestry Credit receipts |
+| Provider cost | Cost represented by those receipts, rather than every request row |
 
-During the beta:
+During the beta, `1 Vestry Credit = $0.0025`. Shadow Credits are observational, not a balance deduction or payment request. Historical GLM or Voyage entries can remain for reconciliation; they do not imply those providers power current Memory or Skills retrieval.
 
-`1 Vestry Credit = $0.0025`
+The headline cost and the request table have different coverage. A request without a Credit receipt can still have a recorded row cost. Do not use the headline as a complete total of TypeSafe, DeepSeek, or other provider billing. Provider invoices can also include allowances, promotions, taxes, and account adjustments.
 
-**Shadow credits** are observational. They are not deducted from a balance and are not a payment request. GLM, DeepSeek, and Voyage keep the same metered usage view when Vestry resolves an actor-scoped encrypted key. A deployment fallback can exist outside an actor scope, but it does not change the local-first BYOK contract for an authenticated desktop user. **Provider cost** is not a provider invoice; provider promotions, allowances, taxes, and account-level adjustments can be handled separately.
+## Understand tokens and costs
 
-## Understand token activity
+Input is context sent to the model; cached tokens are a subset of input; output is generated content. Reasoning is shown when reported. Providers differ in whether reasoning is already included in a total, so adding every displayed category can double-count activity.
 
-The chart can separate:
+Missing cached or reasoning measurements mean those values were not available, not necessarily that no such work occurred. Recorded requests are not a complete log of every failed attempt or unreported provider measurement.
 
-- **Input** — instructions and context sent with a request;
-- **Cached** — the portion of input served through provider caching when reported;
-- **Output** — generated response tokens;
-- **Reasoning** — additional reasoning activity when the provider reports it.
+Cost uses a provider-returned amount when available and otherwise an internal estimate when pricing is known. **~** marks an estimate. An unavailable cost is not proof of a free request. The current table can label a missing cost **Free** or say no charge was made; confirm with the provider before relying on that label.
 
-Cached input remains part of input. Do not add every displayed class manually to reproduce **Total tokens**: providers report token categories differently, and some totals can already include reasoning activity.
+## Inspect request rows
 
-A missing Cached or Reasoning value does not necessarily mean the provider performed no corresponding work. It can mean that the provider did not return that measurement.
+Visible columns are **Date**, **Model**, **Tokens**, **Credits**, and **Cost**. The page does not currently offer a feature or operation-type column or a session/run filter. Correlate activity with the corresponding Chat, Automation, or import; a date window alone cannot isolate one of several concurrent jobs.
 
-## Inspect recent requests
+CSV Intelligence requests are attributed to the durable review run. Reconnecting to that same completed attempt does not intentionally count it twice; a selective retry can create another provider request. Current Memory topic searches are local text reads, not Voyage embedding calls.
 
-The request table identifies the owning feature, model, operation type, token total, Credits, and displayed cost.
+## Date ranges and recovery
 
-Common operation types include:
+Pagination and **Rows per page** change the displayed rows, not the loaded period totals. Comparisons use the preceding comparison period. A missing comparison percentage is not zero change; inspect both absolute totals and dates.
 
-| Type | Meaning |
-| --- | --- |
-| Inference | A model generated or classified content |
-| Query embedding | Vestry represented a query for semantic retrieval |
-| Document embedding | Vestry represented content so it can be retrieved later |
-| Unreceipted | The request is outside the current Vestry Credit display boundary |
+Daily filtering and aggregation use the backend database date boundary, which may differ from Profile timezone near midnight. A new range can retain the previous response while loading. If loading fails, use **Retry** and wait for success; do not attribute retained numbers to the newly selected dates.
 
-The model column records what handled that request. Use it to investigate activity; use the current picker on the owning product surface to see what can be selected now.
+## Investigate unusually high or missing usage
 
-Background **CSV Intelligence** resolution is recorded against the signed-in workspace and durable review run. Its entries retain provider, model, request, input, cached, output, reasoning, and duration totals when reported. Refreshing or reconnecting to the same run does not intentionally create a second usage event for an already completed provider attempt, while a selective retry can appear as a separate request.
+Check the range, request time, model, and the related work. Large input can come from long conversation context, files, or retrieved material; large output from broad requested results; repeated activity from background suggestions, imports, or frequent Automations.
 
-## Change the range and table
+Narrow the task, requested length, or unnecessary Automation frequency at the owning feature. Use [AI settings](/docs/models-and-usage/ai-settings) for optional supporting tasks and [API keys](/docs/models-and-usage/provider-keys) for credential failures.
 
-Use the date-range control to isolate a day, Chat session, Automation run, or other period. Changing the range updates the summary, chart, and rows together.
-
-Use **Rows per page** and the previous or next controls to inspect more requests. Pagination changes the visible rows, not the totals for the selected range.
-
-## Investigate high usage
-
-### Find the owning feature
-
-Look for repeated calls from the same Chat, Automation, import, retrieval task, or supporting feature.
-
-### Compare token shapes
-
-- High input can come from long conversation context, large instructions, files, or extensive retrieved context.
-- High output can come from broad or verbose requested results.
-- High reasoning can come from a stronger reasoning mode or a difficult multi-step task.
-- Repeated embeddings can come from search, Memory, Skills, or other semantic retrieval work.
-
-### Check the related work
-
-Open the Chat session or Automation run from the same period. For supporting tasks, inspect [AI settings](/docs/models-and-usage/ai-settings).
-
-### Adjust the owner
-
-Depending on the cause:
-
-- start a new Chat session when old context is no longer useful;
-- narrow the requested scope or output;
-- use lighter reasoning for routine work;
-- reduce unnecessary Automation frequency;
-- disable an optional supporting feature you do not want to run.
-
-## When a request is missing
-
-If a successful request does not appear:
-
-1. confirm the selected date range;
-2. refresh the page;
-3. check that the owning feature actually completed;
-4. make one small supported request;
-5. inspect provider availability or credentials if that request fails.
-
-The user-facing table focuses on completed recorded requests. A provider or product failure can therefore require checking the owning Chat, Automation run, import, or feature state rather than relying on this page alone.
-
-## Compare adjacent periods
-
-Summary indicators compare the selected range with the preceding comparison range. Use the same metric on both sides: requests, total tokens, Credits, and provider cost describe different activity.
-
-A missing percentage is not zero change. For example, no usable prior baseline can prevent a meaningful percentage from being displayed. Inspect the absolute totals and selected dates before interpreting a trend. The request table's pagination does not change the comparison scope.
+If a completed request is missing, reload after preserving any input, check the owning run's terminal state, and compare provider records. This page alone cannot certify complete token metering or provider invoice accuracy.

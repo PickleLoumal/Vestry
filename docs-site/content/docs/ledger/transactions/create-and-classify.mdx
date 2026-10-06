@@ -17,7 +17,7 @@ For an expense or income, enter:
 - the transaction date;
 - a description;
 - a category;
-- an optional ledger tag.
+- a required ledger tag for manual Expense/Income.
 
 Vestry derives the accounting direction from the transaction type and account type. Do not enter a negative amount to reverse that direction.
 
@@ -92,6 +92,8 @@ Open the saved period in **Transactions** and confirm the row and affected total
 
 ## Foreign purchases and account settlement
 
-When the purchase currency differs from the account currency, preserve the merchant amount and currency separately from the settled account amount. The account balance changes in its own currency. Check the actual institution settlement before posting, and review both amounts in transaction details afterward.
+Original and settled money have distinct meanings, but this ordinary creation form does not expose a separate actual purchase-settlement input. Do not use a guessed reference conversion as proof of bank settlement. Inspect supported imported or existing settlement records in transaction details.
 
 See [Foreign purchases and transfers](/docs/ledger/currency/foreign-currency-activity) for settlement, reference rates, and fees.
+
+For supported saves, inspect the five-second **View/Undo** notification; [correction guidance](/docs/ledger/transactions/correct-and-protect#short-lived-undo) explains its revision limits.

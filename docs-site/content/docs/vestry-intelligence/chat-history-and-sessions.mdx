@@ -22,8 +22,7 @@ When relevant to the new request, Vestry may still use:
 - [Memory](/docs/vestry-intelligence/memory);
 - the current [Dream profile](/docs/vestry-intelligence/dream);
 - durable facts and entities associated with your workspace;
-- summaries or related interactions from earlier sessions;
-- answers you previously marked as useful.
+- source history retrieved explicitly when the task requires it.
 
 This allows a new conversation to begin cleanly without making Vestry forget durable context. It also means that **New chat is not a hard isolation or privacy mode**. State an assumption explicitly when it must not be inherited, and verify important current facts against the ledger or another authoritative source.
 
@@ -104,7 +103,7 @@ Before a queued message is committed as a canonical user item, you can:
 - open it in a separate side chat;
 - retry it after a send failure.
 
-Opening a queued message in a side chat forks a separate session and starts the message there. It removes the row from the original queue only when that handoff succeeds.
+Opening a queued message in a side chat removes it from the local source queue, then forks and submits it. An ordinary failure attempts to restore the queue item. Refreshing or closing the app during that handoff can interrupt restoration; preserve important unsent text before using it.
 
 Selecting **Stop** interrupts the current turn and pauses the remaining queue. Select **Resume** when you want the next waiting message to start. If one queued send fails, retry, edit, or delete that row before the queue can continue.
 
@@ -211,18 +210,11 @@ As with edit, regeneration changes the active branch from the selected point. A 
 
 ## Use feedback
 
-Thumbs feedback belongs to the specific answer on which it was given. You can mark an answer useful, mark it unhelpful, or clear the selection without rewriting the answer.
+Thumbs feedback records **useful**, **unhelpful**, or no selection for the specific answer. It does not rewrite Evidence, approve a proposal, or currently create successful examples for future retrieval.
 
-When an answer is unhelpful, you can select more than one reason. The reasons remain attached to that answer as one feedback record; adding a second reason does not submit a second financial action or alter the answer's Evidence.
+After a downvote is saved, Vestry opens an optional detailed feedback form. Only **Send feedback** sends that separate report; closing the form leaves the vote in place. The form explains its hosted destination and optional diagnostic copy.
 
-Feedback can also influence future assistance:
-
-- useful answers can become user-validated examples;
-- related validated answers can be considered in later sessions;
-- unhelpful answers are less likely to be favored during similar-history retrieval;
-- clearing or changing feedback updates that signal.
-
-Feedback is guidance, not a financial action. It does not approve a proposal, modify the ledger, change the saved Evidence, or make an answer permanently correct.
+An answer inherited into a branch can display the original vote, but changing it from the new branch may be rejected because the answer still belongs to the original session. Open the original session to change that vote.
 
 ## Read session status
 
@@ -304,3 +296,17 @@ Long-running work can show **Compacting context** followed by **Context compacte
 Sent images and typed plugin mentions belong to their user turn. Reopening or branching the conversation follows that turn's saved content. Use [Images in Chat](/docs/vestry-intelligence/images) for supported formats and [Financial Missions](/docs/vestry-intelligence/financial-missions) for plan progress.
 
 Regenerate on an Automation attempt starts a new Automation Run; ordinary Chat regeneration retains its conversation-branch behavior.
+
+## Queue editing and delivery choices
+
+A queued submission retains the model and reasoning choice selected when it was submitted. Editing and resubmitting uses the current composer choices. **Steer** adds input to the existing run and keeps that run's model. Queue/Steer preference is shared by the current user across sessions and windows in the same application storage.
+
+Editing a queued row removes it from the durable queue while the editor holds a temporary draft. Cancel or switching sessions attempts to restore it, but refreshing does not restore the original queue position, attachments, and model metadata. Preserve an important draft before refreshing. **Retry** on a failed queue row can Steer an already active turn regardless of the Queue preference; wait for that turn to finish when the message should remain a follow-up.
+
+## History list limits and deletion recovery
+
+The active history list loads up to 2,000 recent sessions. **Show more** expands records already loaded, rather than fetching older pages. Missing older sessions are not evidence of deletion. Grouping, filters, and expanded groups are shared by this user's history entry points in the current application storage.
+
+The Archive success notification offers **View** and **Undo** for five seconds. Later, restore from **Archived chats**; restoration leaves the session unpinned.
+
+If permanent deletion reports **analysis cleanup pending**, the conversation may already be deleted while file cleanup remains incomplete. Retry deletion of the same session to finish cleanup. This error does not restore deleted messages. Deleting a session, forgetting a published Memory topic, and destroying a backup are separate actions.

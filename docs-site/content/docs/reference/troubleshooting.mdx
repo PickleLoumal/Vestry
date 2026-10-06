@@ -7,10 +7,10 @@ description: Diagnose common ledger, chat, approval, import, automation, AI, des
 
 Before retrying an action:
 
-1. refresh the page;
+1. preserve unsaved input before any full refresh;
 2. identify the exact record and current status;
 3. check whether the previous action already succeeded;
-4. inspect the dedicated product page;
+4. inspect the dedicated product page and reload saved state when needed;
 5. retry only from current state.
 
 This prevents duplicate transactions, imports, proposals, and recurring postings.
@@ -77,7 +77,7 @@ During long conversations, visible Thinking can pause while Vestry compacts the 
 - If you selected **Stop**, the queue is paused; select **Resume** to continue.
 - If a row shows a send failure, use Retry, edit the message, or delete it before the queue continues.
 - Confirm that queued-message coordination is available in the current browser or desktop profile.
-- Keep the message in the original queue until opening it in a side chat succeeds.
+- Preserve the message before editing or opening a side chat; those handoffs temporarily remove the queued row and a reload can interrupt recovery.
 - Do not submit a duplicate when the message may already have committed; refresh and inspect the canonical transcript first.
 
 Queued follow-ups are local until their canonical user item reaches the server. They can persist across refresh and synchronize between open windows on the same profile, but they are not guaranteed to follow you to another device.
@@ -132,11 +132,11 @@ Open its run and linked chat. Check instruction, schedule, tools, skills, access
 3. save the changed settings;
 4. try one small request using a mode shown in the current picker;
 5. inspect **AI usage** for a successful request;
-6. confirm the matching xAI, Gemini, GLM / Z.ai, DeepSeek, Voyage, or Qwen key is saved.
+6. confirm the matching TypeSafe/Jev or DeepSeek key is saved.
 
 Save each credential only in its matching provider field. A deployment fallback used outside an authenticated actor scope does not replace the missing user key for local desktop work.
 
-If the problem began after resetting a feature model, reopen the setting and confirm the resolved provider, model, and reasoning mode. Reset removes the user override and returns the feature to the current catalog default; it should not leave the feature with a blank or incompatible mode. Long-lived supporting features such as Memory extraction resolve the current setting when they run, so a process restart should not be required merely to pick up a valid preference change.
+If the problem began after resetting a feature model, reopen the setting and confirm the resolved provider, model, and reasoning mode. Reset removes the user override and returns the feature to the current catalog default; it should not leave the feature with a blank or incompatible mode. Future supporting requests use their resolved configuration. Internal Memory extraction and consolidation are not user-configurable model rows.
 
 See [AI settings](/docs/models-and-usage/ai-settings) for supporting features. Chat model selection belongs to the conversation composer, and Automation model selection belongs to that Automation.
 
@@ -178,3 +178,11 @@ Do not include provider keys, backup passphrases, or sensitive full financial ex
 | Tools opens Skills | This is the current route behavior; inspect results through Chat and Evidence |
 | Automation Regenerate opens another run | This is an Automation rerun, separate from ordinary Chat branching |
 | Phone record is missing on desktop | Inspect the prototype's sync state and connection; local save alone is not remote posting |
+
+## Distinguish failed reads from empty data
+
+A failed range refresh can leave older AI usage numbers visible. An unreadable archived-chat list or subscription history can show an empty-state message alongside or after a loading failure. Reopen or retry the owning read and wait for a successful response before concluding there are no records.
+
+If subscriptions remain on loading placeholders, check whether the ledger's reporting currency loaded. This dependency differs from missing exchange rates.
+
+Proposal approval can synchronize a changed version and automatically retry. Inspect the returned group and ledger after a conflict; do not assume every version change waited for another review. A failed terminal group needs a new proposal rather than an edit to the failed group. See [transaction recovery](/docs/ledger/transactions/troubleshooting).

@@ -158,3 +158,7 @@ Changing a trigger creates a new definition version and recalculates the next ru
 Queued work using an obsolete definition is cancelled so an old instruction, capability, or grant snapshot cannot run after the edit. An Attempt already in progress continues with the snapshot it received when it started.
 
 After editing a trigger, use **Run now** to test the updated definition and verify the displayed next run.
+
+## Multiple schedule conditions
+
+Manual setup's **Add trigger** combines schedule conditions with AND/OR in one definition. Verify the combined condition rather than expecting an independent job for each row. Dispatch of local work depends on Vestry being open and online.

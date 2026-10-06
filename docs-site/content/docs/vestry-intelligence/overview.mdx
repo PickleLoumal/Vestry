@@ -162,7 +162,7 @@ Vestry Intelligence keeps sources connected to the exact claims and values that 
 
 Evidence-backed numbers can be selected in the answer to inspect their source, unit, scope, confidence, and relevant record properties. Sentence-level citations show the Evidence supporting a broader conclusion or comparison.
 
-Before publishing, Guardian deterministically checks the answer document and its attribution graph. It validates claim relationships, source identities, visible quantities, units, scopes, and formula dependencies. Localized problems remain visible as claim-level flags. Unsafe graph corruption fails the affected Evidence relationship closed, while a non-blank draft still publishes as one canonical answer with an explicit verification state.
+Before publishing, Guardian deterministically checks the answer document and its attribution graph. It validates claim relationships, source identities, visible quantities, units, scopes, and formula dependencies. Localized problems remain visible as claim-level flags. Attribution compilation and structural integrity errors can prevent final publication. A non-blank draft alone does not guarantee a canonical answer. Claim-local authoring issues can remain visible as verification flags when the document passes structural validation.
 
 For supported cited numbers, the answer toolbar also provides post-hoc verification. This checks the saved answer against the immutable tool-result snapshots captured during generation. It does not reread today's ledger and pretend it was the source used by an older answer.
 
@@ -188,7 +188,7 @@ Automations can run on a schedule, respond to a supported ledger transaction eve
 - a recurring, one-time, event, or combined trigger;
 - optional web-search access;
 - enabled capabilities and skills;
-- reviewed access grants;
+- server-derived access scope;
 - Automation memory and run history.
 
 Good candidates include a weekly financial review, recurring risk watch, subscription review, or scheduled research task. Develop the request in chat first so you know which period, sources, calculations, and output are actually useful. Then carry the proven structure into the automation and test it with **Run now**.
@@ -258,3 +258,11 @@ Your ledger is the source of record. A conversational answer can summarize or pr
 ## Images, Missions, and Plugins
 
 Use [images](/docs/vestry-intelligence/images) for receipts and screenshots, [Financial Missions](/docs/vestry-intelligence/financial-missions) for a multi-step objective, and [Plugins](/docs/vestry-intelligence/plugins) to begin focused Goal or Budget work. Each remains part of the same Chat, Evidence, and proposal workflow.
+
+## Refer to records and export proposals
+
+Type **@** in the composer and choose the intended account or supported record from the picker. A selected mention identifies a record; plain text with a similar name does not establish the same identity. Review the selected context before sending.
+
+A transaction proposal can provide a CSV preview, copy, and export. Export first saves pending proposal edits and reads the current proposal version. Exporting creates a file; it does not approve proposals or import that file into the ledger. Review and approve financial changes through their normal controls.
+
+Ordinary document attachments supply Chat context and can provide a preview or download. They do not enter the CSV import review workflow merely because they were attached.

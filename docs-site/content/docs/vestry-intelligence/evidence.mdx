@@ -186,7 +186,7 @@ When Vestry combines existing Evidence into a new exact result, it uses the dete
 Guardian checks that:
 
 - every formula output has one formula;
-- every declared input exists and is used once;
+- each declared input has a unique identity, exists, and is used; a variable can appear more than once in the expression;
 - dependencies do not contain a cycle;
 - the expression uses the constrained Decimal evaluator;
 - precision and rounding are explicit;
@@ -276,3 +276,11 @@ The Working timeline can show evidence activity before the final answer is ready
 The live publication path performs deterministic checks. Asynchronous semantic evaluation is a separate background measurement; it does not rewrite the completed answer or keep the user waiting for a second semantic pass.
 
 For financial comparisons, check every side's period, currency, and account scope. Calendar-month spending comparisons use separate month totals. Ledger totals use their reporting scope; a formula involving user-supplied amounts must preserve those inputs' currencies rather than silently adopting the ledger currency.
+
+## Memory sources and verification availability
+
+The unified Sources list can include current Memory topics, historical conversations, and workspace files alongside web material. Open a source to inspect its full context and referenced lines; a nearby citation does not support every claim automatically.
+
+**Verify cited numbers** appears after completion when the answer has eligible visible numerical bindings. Saved verification belongs to that answer's matching graph snapshot. A shield means an item was checked; read its actual Passed, Failed, or Unverifiable result. Amber verified values apply to passed items, not every shielded item.
+
+Missing generation-time proof is **Unverifiable**, not a failed calculation or a passed claim. Start a new analysis for current evidence rather than rewriting the historical source.
