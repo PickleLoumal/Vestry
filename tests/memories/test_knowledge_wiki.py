@@ -142,6 +142,28 @@ def test_deleted_source_is_removed_but_selection_limit_does_not_erase_history(tm
     assert not (tmp_path / "notes/sessions/deleted.md").exists()
 
 
+def test_undo_delete_preserves_sources_links_and_later_edits(tmp_path):
+    ensure_layout(tmp_path)
+    original = write(tmp_path, "Person", "entities")
+    linked = write(
+        tmp_path, "Project", "projects", f"Works with [[{original.id}|Person]]."
+    )
+    edited = write(tmp_path, "Other", "projects", f"Knows [[{original.id}|Person]].")
+    snapshot = wiki.delete_page(tmp_path, original.id)
+    wiki.save_page(tmp_path, wiki.WikiWrite(
+        title=edited.title, summary=edited.summary, group="projects", body="Later edit"
+    ), edited.id)
+    restored = wiki.restore_page(tmp_path, snapshot)
+    assert restored.body == original.body
+    assert restored.sources == original.sources
+    assert original.id not in wiki.read_control(tmp_path)["deleted"]
+    assert wiki.page(tmp_path, linked.id).links == [original.id]
+    assert "Later edit" in wiki.page(tmp_path, edited.id).body
+    validate_artifacts(tmp_path)
+    with pytest.raises(wiki.WikiConflict):
+        wiki.restore_page(tmp_path, snapshot)
+
+
 def test_forget_removes_links_and_prevents_recreation(tmp_path):
     ensure_layout(tmp_path)
     original = write(tmp_path, "Person", "entities")

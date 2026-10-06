@@ -768,6 +768,7 @@ class Memories:
         *,
         page_id: str | None = None,
         preferences: wiki.WikiPreferences | None = None,
+        restore: wiki.WikiRestore | None = None,
     ):
         """Human edits share the background worker's durable publication lease."""
         store, published = self.store(user_id), self.files(user_id).root
@@ -791,9 +792,10 @@ class Memories:
                     wiki.write_control(root, control)
                     wiki.rebuild_index(root)
                     result = preferences
+                elif restore is not None:
+                    result = await _workspace_io(wiki.restore_page, root, restore)
                 elif request is None:
-                    await _workspace_io(wiki.delete_page, root, page_id)
-                    result = None
+                    result = await _workspace_io(wiki.delete_page, root, page_id)
                 else:
                     result = await _workspace_io(wiki.save_page, root, request, page_id)
                 await _workspace_io(validate_artifacts, root)

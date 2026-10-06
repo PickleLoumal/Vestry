@@ -141,7 +141,8 @@ async def _write_memory_page(current_user, request, page_id=None):
 
 
 @router.delete(
-    "/knowledge/{page_id:path}", dependencies=[Depends(require_user_write_header)]
+    "/knowledge/{page_id:path}", response_model=wiki.WikiDeletion,
+    dependencies=[Depends(require_user_write_header)]
 )
 async def delete_memory_page(
     page_id: str, current_user: CurrentUser = Depends(get_current_user)
@@ -149,14 +150,36 @@ async def delete_memory_page(
     from vestry.presentation.dependencies.providers import get_memories
 
     try:
-        await get_memories().edit_page(str(current_user.id), None, page_id=page_id)
+        snapshot = await get_memories().edit_page(
+            str(current_user.id), None, page_id=page_id
+        )
     except wiki.WikiConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return {"status": "deleted"}
+    return {"status": "deleted", "undo": snapshot}
+
+
+@router.post(
+    "/knowledge-restore",
+    response_model=wiki.WikiPage,
+    dependencies=[Depends(require_user_write_header)],
+)
+async def restore_memory_page(
+    request: wiki.WikiRestore, current_user: CurrentUser = Depends(get_current_user)
+):
+    from vestry.presentation.dependencies.providers import get_memories
+
+    try:
+        return await get_memories().edit_page(str(current_user.id), None, restore=request)
+    except wiki.WikiConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 class MemoryModeRequest(BaseModel):
