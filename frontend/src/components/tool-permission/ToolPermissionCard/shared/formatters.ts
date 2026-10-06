@@ -1,3 +1,4 @@
+import { daysUntil } from '@/components/subscriptions/utils'
 import type { ProposalItemView } from '../../proposals/types'
 
 export const humanizeKey = (key: string): string =>
@@ -54,4 +55,22 @@ export const itemAmountSummary = (item: ProposalItemView): string | null => {
     }
   }
   return null
+}
+
+/** Human relative label for a due date (e.g. "Today", "In 5 days", "2 weeks ago"). */
+export const formatRelativeDueDate = (iso: string): string => {
+  const days = daysUntil(iso.slice(0, 10))
+  if (days === 0) return 'Today'
+  if (days === 1) return 'Tomorrow'
+  if (days === -1) return 'Yesterday'
+  const abs = Math.abs(days)
+  const span =
+    abs < 14
+      ? `${abs} days`
+      : abs < 60
+        ? `${Math.round(abs / 7)} weeks`
+        : abs < 365
+          ? `${Math.round(abs / 30)} months`
+          : `${Math.round(abs / 365)} years`
+  return days > 0 ? `In ${span}` : `${span} ago`
 }

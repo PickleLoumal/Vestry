@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -26,8 +26,118 @@ describe('ToolPermissionCard.subscription', () => {
       />
     )
 
+    fireEvent.click(screen.getByRole('tab', { name: 'Netflix' }))
     expect(screen.getByRole('heading', { name: 'Netflix' })).toBeInTheDocument()
     expect(screen.queryByText('Update subscription sub_netflix')).not.toBeInTheDocument()
+  })
+
+  it('cycles approved subscriptions with the shared wheel control and wraps around', () => {
+    vi.useFakeTimers()
+    try {
+      const group = buildSubscriptionChangeProposalGroup()
+      group.status = 'approved'
+      group.items = group.items.slice(0, 2).map((item) => ({ ...item, status: 'approved' }))
+      render(<ToolPermissionCard proposalGroup={group} messageId={42} canAct={false} />)
+      const wheelTarget = screen.getByRole('heading', { name: 'Disney+' })
+      fireEvent.wheel(wheelTarget, { deltaY: 30 })
+      expect(screen.getByRole('heading', { name: 'Netflix' })).toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: 'Disney+' })).not.toBeInTheDocument()
+      act(() => vi.advanceTimersByTime(300))
+      fireEvent.wheel(screen.getByRole('heading', { name: 'Netflix' }), { deltaY: 30 })
+      expect(screen.getByRole('heading', { name: 'Disney+' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Edit subscription' })).not.toBeInTheDocument()
+      expect(screen.getByTestId('proposal-composer-actions')).toBeEmptyDOMElement()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('approves the subscription group after switching the visible card', async () => {
+    const group = buildSubscriptionChangeProposalGroup()
+    group.items = group.items.slice(0, 2)
+    const onApprove = vi.fn()
+    const onApproveItem = vi.fn()
+    render(
+      <ToolPermissionCard
+        proposalGroup={group}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={onApprove}
+        onApproveProposalGroupItem={onApproveItem}
+        onRejectProposalGroup={vi.fn()}
+      />
+    )
+    fireEvent.click(screen.getByRole('tab', { name: 'Netflix' }))
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Approve all' }))
+    })
+    expect(onApprove).toHaveBeenCalledWith(42, group.group_id, group.version)
+    expect(onApproveItem).not.toHaveBeenCalled()
+  })
+
+  it('keeps the active subscription draft until editing is cancelled', () => {
+    render(
+      <ToolPermissionCard
+        proposalGroup={buildSubscriptionChangeProposalGroup()}
+        messageId={42}
+        canAct
+        onEditProposalGroupItem={vi.fn()}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Edit subscription' }))
+    const nameInput = screen.getByDisplayValue('Disney+')
+    fireEvent.change(nameInput, { target: { value: 'Disney family' } })
+    const nextTab = screen.getByRole('tab', { name: 'Netflix' })
+    expect(nextTab).toBeDisabled()
+    fireEvent.click(nextTab)
+    fireEvent.wheel(nameInput, { deltaY: 30 })
+    expect(screen.getByDisplayValue('Disney family')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Disney+' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(nextTab).toBeEnabled()
+    fireEvent.click(nextTab)
+    expect(screen.getByRole('heading', { name: 'Netflix' })).toBeInTheDocument()
+  })
+
+  it('shows a new subscription next due before approval and keeps it after approval', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-10-06T04:00:00Z'))
+    try {
+      const group = buildSubscriptionChangeProposalGroup()
+      const item = group.items[0]
+      group.items = [item]
+      item.current_revision.details = {
+        ...item.current_revision.details,
+        next_due_date: '2026-10-06',
+      }
+      const { rerender } = render(
+        <ToolPermissionCard proposalGroup={group} messageId={42} canAct />
+      )
+      expect(screen.getByText('Next due')).toBeInTheDocument()
+      expect(screen.getByText('Today')).toBeInTheDocument()
+
+      rerender(
+        <ToolPermissionCard
+          proposalGroup={{
+            ...group,
+            status: 'approved',
+            items: [
+              {
+                ...item,
+                status: 'approved',
+                execution_result: { next_due_date: '2026-10-06' },
+              },
+            ],
+          }}
+          messageId={42}
+          canAct={false}
+        />
+      )
+      expect(screen.getByText('Next due')).toBeInTheDocument()
+      expect(screen.getByText('Today')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('shows the executed canonical next due date', () => {
@@ -85,11 +195,14 @@ describe('ToolPermissionCard.subscription', () => {
       />
     )
 
-    expect(screen.getAllByRole('button', { name: 'Edit subscription' })).toHaveLength(4)
-    expect(screen.getByRole('heading', { name: 'Disney+' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Spotify' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'iCloud' })).toBeInTheDocument()
+    for (const name of ['Disney+', 'Netflix', 'Spotify', 'iCloud']) {
+      fireEvent.click(screen.getByRole('tab', { name }))
+      expect(screen.getByRole('heading', { name })).toBeInTheDocument()
+      expect(screen.getAllByRole('button', { name: 'Edit subscription' })).toHaveLength(1)
+    }
+    fireEvent.click(screen.getByRole('tab', { name: 'Old app' }))
     expect(screen.getByRole('heading', { name: 'Old app' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Edit subscription' })).not.toBeInTheDocument()
   })
 
   it('lets create subscription edits save selected tags without surfacing source URL', async () => {
@@ -106,7 +219,7 @@ describe('ToolPermissionCard.subscription', () => {
       />
     )
 
-    await user.click(screen.getAllByRole('button', { name: 'Edit subscription' })[0])
+    await user.click(screen.getByRole('button', { name: 'Edit subscription' }))
     expect(screen.queryByDisplayValue('https://www.disneyplus.com')).not.toBeInTheDocument()
 
     const tagSelect = screen
@@ -141,7 +254,8 @@ describe('ToolPermissionCard.subscription', () => {
       />
     )
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Edit subscription' })[1])
+    fireEvent.click(screen.getByRole('tab', { name: 'Netflix' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit subscription' }))
     fireEvent.change(screen.getByDisplayValue(/"amount": 25/), {
       target: { value: '{"amount":30}' },
     })
@@ -274,8 +388,6 @@ describe('ToolPermissionCard.subscription', () => {
     )
 
     const normalizedText = (container.textContent ?? '').replace(/\s+/g, ' ')
-    // Account change still renders before → after; category surfaces as a (highlighted)
-    // resulting badge only, so the old category label is intentionally not shown.
     expect(normalizedText).toContain('汇丰One')
     expect(normalizedText).toContain('信用卡')
     expect(normalizedText).toContain('•••• 4821')

@@ -63,6 +63,8 @@ import { asRecord } from './shared/formatters'
 import { proposalStatusBadgeVariant, proposalStatusLabel } from './shared/statusLabels'
 import type { DraftValue } from './shared/types'
 import { renderSubscriptionCard } from './subscription'
+import { buildSubscriptionDisplayModel } from './subscription/displayModel'
+import { ProposalCardCarousel } from './shared/ProposalCardCarousel'
 import {
   type InvoiceCurrencyTotal,
   type InvoiceSectionSubtotal,
@@ -590,7 +592,8 @@ export function useProposalGroupController({
   )
   const hasMissingRequiredTags = missingRequiredTagItems.length > 0
   const showProposalFooter =
-    Boolean(proposalGroup.summary) || hasMissingRequiredTags || !isBudgetPlanGroup
+    hasMissingRequiredTags ||
+    (!isTransactionGroup && (Boolean(proposalGroup.summary) || !isBudgetPlanGroup))
   const editingItemMissingRequiredTag = useMemo(() => {
     if (!ledgerLookupActive || !editingItem) {
       return false
@@ -955,6 +958,34 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
       )
     }
 
+    if (isSubscriptionGroup) {
+      return (
+        <ProposalCardCarousel
+          items={items}
+          ariaLabel="Subscriptions"
+          itemLabel={(item) => buildSubscriptionDisplayModel(item).name}
+          navigationDisabled={editingItemId !== null}
+          cardClassName="rounded-[18px] border-transparent bg-card px-6 pt-5 pb-30 shadow-[0_0_0_1px_rgba(0,0,0,0.025),0_10px_24px_rgba(0,0,0,0.04)]"
+          renderItem={(item) =>
+            renderSubscriptionCard(
+              item,
+              editingItemId === item.item_id,
+              editableFieldsForItem(item),
+              draftValues,
+              setDraftValues,
+              startEdit,
+              cancelEdit,
+              saveEdit,
+              savingEdit,
+              canEdit,
+              proposalLedgerDraftCtx,
+              editingItemId === item.item_id && editingItemMissingRequiredTag
+            )
+          }
+        />
+      )
+    }
+
     // Instalments render as standalone schedule cards — no generic Proposal shell,
     // header, status badge, or memo. The schedule is the object under review.
     if (isInstallmentGroup) {
@@ -1122,21 +1153,21 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
           </CardHeader>
         ) : null}
 
-        {showProposalFooter && !isSubscriptionGroup ? (
+        {showProposalFooter ? (
           <CardFooter className="flex flex-col items-stretch gap-2 bg-background p-0 px-6 pb-[22px] pt-0 text-[11px] text-zinc-500">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              {proposalGroup.summary ? (
+              {!isTransactionGroup && proposalGroup.summary ? (
                 <>
                   <p className="text-[10px] font-medium text-zinc-500">Memo</p>
                   <p className="max-w-[58rem] text-pretty text-[12px] leading-relaxed text-zinc-600">
                     {proposalGroup.summary}
                   </p>
                 </>
-              ) : (
+              ) : !isTransactionGroup ? (
                 <span className="tabular-nums text-[10px] text-zinc-500">
                   Version {proposalGroup.version}
                 </span>
-              )}
+              ) : null}
               {hasMissingRequiredTags ? (
                 <span className="text-[10px] text-zinc-500">
                   Select a tag for each proposal before approving.
@@ -1150,8 +1181,7 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
           <div
             className={cn(
               'overflow-x-auto pb-5',
-              compactTransactionTable ? 'px-4 md:px-5' : 'px-6',
-              isSubscriptionGroup && 'pb-30 pt-5'
+              compactTransactionTable ? 'px-4 md:px-5' : 'px-6'
             )}
           >
             {isCreditCardPaymentGroup ? (
@@ -1184,28 +1214,6 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
                             void toggleInstallmentPolicyField(item, fieldKey)
                           }
                         : undefined
-                    )}
-                  </Fragment>
-                ))}
-              </div>
-            ) : isSubscriptionGroup ? (
-              <div className="flex flex-col">
-                {items.map((item, index) => (
-                  <Fragment key={item.item_id}>
-                    {index > 0 ? <Separator className="my-5 bg-zinc-100" decorative /> : null}
-                    {renderSubscriptionCard(
-                      item,
-                      editingItemId === item.item_id,
-                      editableFieldsForItem(item),
-                      draftValues,
-                      setDraftValues,
-                      startEdit,
-                      cancelEdit,
-                      saveEdit,
-                      savingEdit,
-                      canEdit,
-                      proposalLedgerDraftCtx,
-                      editingItemId === item.item_id && editingItemMissingRequiredTag
                     )}
                   </Fragment>
                 ))}

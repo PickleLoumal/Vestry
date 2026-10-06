@@ -59,6 +59,8 @@ describe('ToolPermissionCard.transaction', () => {
     expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled()
     expect(screen.getByText('Select a tag for each proposal before approving.')).toBeInTheDocument()
     expect(screen.getByText('Not tagged')).toBeInTheDocument()
+    expect(screen.queryByText('Memo', { exact: true })).not.toBeInTheDocument()
+    expect(screen.queryByText('Review and approve')).not.toBeInTheDocument()
   })
 
   it('keeps approval enabled when all pending transaction proposals already have tags', () => {
@@ -145,7 +147,7 @@ describe('ToolPermissionCard.transaction', () => {
     }
   )
 
-  it('renders the account card network logo in transaction proposal account pills', () => {
+  it('renders the account card thumbnail without masked digits in transaction proposals', () => {
     const proposalGroup = buildProposalGroup(['固定支出'])
     proposalGroup.items[0].current_revision.payload.source_account_id = 'acct_unionpay'
 
@@ -161,10 +163,11 @@ describe('ToolPermissionCard.transaction', () => {
     )
 
     expect(container.querySelector('[data-card-network="unionpay"]')).not.toBeNull()
-    expect(screen.getByText('•••• 3197')).toBeInTheDocument()
+    expect(container.querySelector('[data-card-thumbnail]')).not.toBeNull()
+    expect(screen.queryByText('•••• 3197')).not.toBeInTheDocument()
   })
 
-  it('places transaction account pills below the amount instead of the description', () => {
+  it('places transaction account mentions below the amount instead of the description', () => {
     const proposalGroup = buildProposalGroup(['固定支出'])
     proposalGroup.items[0].current_revision.payload.source_account_id = 'acct_unionpay'
 
@@ -179,14 +182,14 @@ describe('ToolPermissionCard.transaction', () => {
       />
     )
 
-    const accountPill = screen.getByText('•••• 3197')
-    const amountCell = accountPill.closest('td')
+    const accountMention = screen.getByText('汇丰One')
+    const amountCell = accountMention.closest('td')
     const row = amountCell?.closest('tr')
     const descriptionCell = row?.querySelector('td:first-child')
 
     expect(amountCell).toHaveTextContent(/-450\s*CNY/)
-    expect(amountCell).toContainElement(accountPill)
-    expect(descriptionCell).not.toHaveTextContent('•••• 3197')
+    expect(amountCell).toContainElement(accountMention)
+    expect(descriptionCell).not.toHaveTextContent('汇丰One')
   })
 
   it('shows the ledger FX settlement under a foreign-currency expense', () => {
@@ -211,22 +214,35 @@ describe('ToolPermissionCard.transaction', () => {
     expect(screen.getByLabelText('-138.37 HKD')).toBeInTheDocument()
   })
 
-  it('stretches the memo footer content instead of centering it', () => {
-    render(
-      <ToolPermissionCard
-        proposalGroup={buildProposalGroup(['固定支出'])}
-        messageId={42}
-        canAct
-        onApproveProposalGroup={vi.fn()}
-        onRejectProposalGroup={vi.fn()}
-        onEditProposalGroupItem={vi.fn()}
-      />
-    )
+  it.each(['pending', 'approved', 'rejected'] as const)(
+    'renders %s transaction details identically with or without a historical memo',
+    (status) => {
+      const group = buildProposalGroup(['固定支出'])
+      group.status = status
+      group.items.forEach((item) => {
+        item.status = status
+        item.current_revision.status = status
+      })
+      const props = {
+        proposalGroup: group,
+        messageId: 42,
+        canAct: true,
+        onApproveProposalGroup: vi.fn(),
+        onRejectProposalGroup: vi.fn(),
+        onEditProposalGroupItem: vi.fn(),
+      }
+      const { rerender } = render(<ToolPermissionCard {...props} />)
+      expect(screen.queryByText('Memo', { exact: true })).not.toBeInTheDocument()
+      expect(screen.queryByText('Review and approve')).not.toBeInTheDocument()
+      expect(screen.queryByText('Version 3')).not.toBeInTheDocument()
+      expect(screen.getByText('Subtotal:')).toBeInTheDocument()
+      const historicalCard = screen.getByTestId('proposal-transcript').innerHTML
 
-    const memoFooter = screen.getByText('Review and approve').parentElement?.parentElement
-    expect(memoFooter).not.toBeNull()
-    expect(memoFooter).toHaveClass('items-stretch')
-  })
+      rerender(<ToolPermissionCard {...props} proposalGroup={{ ...group, summary: '' }} />)
+
+      expect(screen.getByTestId('proposal-transcript').innerHTML).toBe(historicalCard)
+    }
+  )
 
   it('shows subtotal even when the proposal has only one transaction', () => {
     render(

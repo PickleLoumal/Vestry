@@ -2,7 +2,7 @@ import { Fragment } from 'react'
 
 import { Pencil } from 'lucide-react'
 
-import { AccountCardPill } from '@/components/accounts/AccountCardPill'
+import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
 import type { AccountOption, TransactionType } from '@/components/transactions/types'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
@@ -148,6 +148,22 @@ function transactionAccountNetwork(
   return typeof network === 'string' ? network : null
 }
 
+function transactionAccountMention(accountId: unknown, name: string, network: string | null) {
+  return (
+    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 align-middle text-[10px] font-medium leading-none text-zinc-900">
+      <AccountCardThumbnail
+        account={{
+          id: typeof accountId === 'string' ? accountId.trim() : '',
+          name,
+          card_network: network,
+        }}
+        width={22}
+      />
+      <span className="min-w-0 max-w-[16rem] truncate font-semibold">{name}</span>
+    </span>
+  )
+}
+
 function transactionAccountNode(
   item: ProposalItemView,
   accountsData: ProposalLedgerDraftCtx['accountsData']
@@ -171,40 +187,26 @@ function transactionAccountNode(
   if (transactionType === 'transfer' && sourceName && destinationName) {
     return (
       <span className="inline-flex min-w-0 items-center gap-1.5">
-        <AccountCardPill
-          value={sourceName}
-          accountName={sourceName}
-          cardLast4={sourceAccount?.card_last4}
-          network={transactionAccountNetwork(sourceAccount, details.source_account_card_network)}
-          size="xs"
-          variant="account"
-        />
+        {transactionAccountMention(
+          payload.source_account_id,
+          sourceName,
+          transactionAccountNetwork(sourceAccount, details.source_account_card_network)
+        )}
         <span className="text-zinc-300">→</span>
-        <AccountCardPill
-          value={destinationName}
-          accountName={destinationName}
-          cardLast4={destinationAccount?.card_last4}
-          network={transactionAccountNetwork(
-            destinationAccount,
-            details.destination_account_card_network
-          )}
-          size="xs"
-          variant="account"
-        />
+        {transactionAccountMention(
+          payload.destination_account_id,
+          destinationName,
+          transactionAccountNetwork(destinationAccount, details.destination_account_card_network)
+        )}
       </span>
     )
   }
 
   if (!sourceName) return null
-  return (
-    <AccountCardPill
-      value={sourceName}
-      accountName={sourceName}
-      cardLast4={sourceAccount?.card_last4}
-      network={transactionAccountNetwork(sourceAccount, details.source_account_card_network)}
-      size="xs"
-      variant="account"
-    />
+  return transactionAccountMention(
+    payload.source_account_id,
+    sourceName,
+    transactionAccountNetwork(sourceAccount, details.source_account_card_network)
   )
 }
 
@@ -512,9 +514,7 @@ export function TransactionProposalTable({
                       </span>
                     ) : null}
                     {accountNode ? (
-                      <span className="flex max-w-full justify-end overflow-hidden">
-                        {accountNode}
-                      </span>
+                      <span className="flex min-w-0 max-w-full justify-end">{accountNode}</span>
                     ) : null}
                   </div>
                 </td>

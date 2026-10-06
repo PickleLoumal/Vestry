@@ -1,19 +1,22 @@
 import { Pencil, Trash2 } from 'lucide-react'
 
-import { VestryAccountPill } from '@/components/accounts/VestryAccountPill'
+import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
+import { AccountMaskedLast4 } from '@/components/accounts/AccountLabelWithLast4'
+import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
+import { defaultColorForName } from '@/features/categories/categoryTree'
 import { SubscriptionBrandMark } from '@/components/subscriptions/SubscriptionBrandMark'
-import { daysUntil } from '@/components/subscriptions/utils'
 import type { AccountOption } from '@/components/transactions/types'
 import { Button } from '@/components/ui/Button'
+import { OVERVIEW_KPI_TYPOGRAPHY_CLASS_NAME } from '@/components/ui/OverviewKpiCard'
 import { Badge } from '@/components/ui/badge'
 import { cn } from '@/lib/utils'
-import { Clock03Icon } from '@hugeicons/core-free-icons'
+import { HashtagIcon, RepeatIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { ProposalItemView } from '../../proposals/types'
 import { MoneyDisplayParts } from '@/components/common/MoneyParts'
 import { type ProposalLedgerDraftCtx, renderSubscriptionDraftControl } from '../shared/controls'
 import { initialDraftValueForField } from '../shared/drafts'
-import { asRecord, formatCellValue, humanizeKey } from '../shared/formatters'
+import { asRecord, formatCellValue, formatRelativeDueDate, humanizeKey } from '../shared/formatters'
 import type { DraftValue, ProposalFieldConfig } from '../shared/types'
 import {
   buildSubscriptionDisplayModel,
@@ -192,12 +195,6 @@ const subscriptionResultingDisplay = (item: ProposalItemView, key: string): stri
   return null
 }
 
-/** Fields rendered as badges — never duplicated as a bottom diff row. */
-const SUBSCRIPTION_BADGE_KEYS = new Set(['schedule', 'auto_post', 'category_id'])
-
-type SubscriptionBadgeState = 'none' | 'new' | 'changed'
-type SubscriptionBadge = { key: string; label: string; state: SubscriptionBadgeState }
-
 function subscriptionAccountById(
   accountsData: ProposalLedgerDraftCtx['accountsData'],
   accountId: unknown
@@ -276,61 +273,7 @@ function SubscriptionHeroAmount({
   return <MoneyDisplayParts value={value} lineThrough={lineThrough} />
 }
 
-/** Whether a badge field is newly set (green) or modified (amber) in this update. */
-const subscriptionBadgeState = (item: ProposalItemView, key: string): SubscriptionBadgeState => {
-  if (item.action_type !== 'update_subscription') {
-    return 'none'
-  }
-  const details = asRecord(item.current_revision.details)
-  const after = asRecord(details.after)
-  if (!Object.prototype.hasOwnProperty.call(after, key)) {
-    return 'none'
-  }
-  const before = asRecord(details.before)
-  return before[key] ? 'changed' : 'new'
-}
-
-/** Conditional context badges: schedule cadence, auto-post, category, plus status. */
-const subscriptionBadges = (item: ProposalItemView): SubscriptionBadge[] => {
-  const badges: SubscriptionBadge[] = []
-  const details = asRecord(item.current_revision.details)
-  const after = asRecord(details.after)
-  const resultingSchedule = asRecord(subscriptionResultingRaw(item, 'schedule'))
-  const frequency = resultingSchedule.frequency
-  if (typeof frequency === 'string' && frequency.trim().length > 0) {
-    badges.push({
-      key: 'schedule',
-      label: frequency.charAt(0).toUpperCase() + frequency.slice(1),
-      state: after.schedule ? 'changed' : 'none',
-    })
-  }
-  if (subscriptionResultingRaw(item, 'auto_post') === true) {
-    badges.push({
-      key: 'auto_post',
-      label: 'Auto-post',
-      state: subscriptionBadgeState(item, 'auto_post'),
-    })
-  }
-  const category = subscriptionResultingDisplay(item, 'category_id')
-  if (category) {
-    badges.push({
-      key: 'category',
-      label: category,
-      state: subscriptionBadgeState(item, 'category_id'),
-    })
-  }
-  if (typeof after.active === 'boolean') {
-    const before = asRecord(details.before)
-    badges.push({
-      key: 'status',
-      label: `${before.active ? 'Active' : 'Paused'} → ${after.active ? 'Active' : 'Paused'}`,
-      state: 'changed',
-    })
-  }
-  return badges
-}
-
-/** Changed-field rows (old → new) for an update; badge fields and the hero/status are excluded. */
+/** Changed fields; cadence and automatic posting share the frequency row. */
 const buildSubscriptionChangedRows = (item: ProposalItemView): SubscriptionDiffRow[] => {
   if (item.action_type !== 'update_subscription') {
     return []
@@ -345,7 +288,8 @@ const buildSubscriptionChangedRows = (item: ProposalItemView): SubscriptionDiffR
       key !== 'amount' &&
       key !== 'active' &&
       key !== 'next_due_date' &&
-      !SUBSCRIPTION_BADGE_KEYS.has(key)
+      key !== 'schedule' &&
+      key !== 'auto_post'
   )
   return keys
     .map((key) => {
@@ -364,25 +308,7 @@ const buildSubscriptionChangedRows = (item: ProposalItemView): SubscriptionDiffR
     )
 }
 
-/** Human relative label for a due date (e.g. "Today", "In 5 days", "2 weeks ago"). */
-const formatRelativeDueDate = (iso: string): string => {
-  const days = daysUntil(iso.slice(0, 10))
-  if (days === 0) return 'Today'
-  if (days === 1) return 'Tomorrow'
-  if (days === -1) return 'Yesterday'
-  const abs = Math.abs(days)
-  const span =
-    abs < 14
-      ? `${abs} days`
-      : abs < 60
-        ? `${Math.round(abs / 7)} weeks`
-        : abs < 365
-          ? `${Math.round(abs / 30)} months`
-          : `${Math.round(abs / 365)} years`
-  return days > 0 ? `In ${span}` : `${span} ago`
-}
-
-/** Static current-value facts (account · tags) for fields that did not change. */
+/** Combined frequency, next due date, and unchanged metadata. */
 const buildSubscriptionDiffRows = (item: ProposalItemView): SubscriptionDiffRow[] => {
   const details = asRecord(item.current_revision.details)
   const before = asRecord(details.before)
@@ -394,6 +320,20 @@ const buildSubscriptionDiffRows = (item: ProposalItemView): SubscriptionDiffRow[
       ? { ...asRecord(item.current_revision.payload), ...details }
       : asRecord(details.current_subscription)
   const rows: SubscriptionDiffRow[] = []
+  const schedule = asRecord(subscriptionResultingRaw(item, 'schedule'))
+  const frequency = typeof schedule.frequency === 'string' ? schedule.frequency.trim() : ''
+  const previousFrequency = asRecord(before.schedule).frequency
+  if (frequency || typeof subscriptionResultingRaw(item, 'auto_post') === 'boolean') {
+    rows.push({
+      key: 'frequency',
+      label: 'Frequency',
+      before:
+        typeof previousFrequency === 'string' && previousFrequency !== frequency
+          ? humanizeKey(previousFrequency)
+          : null,
+      after: frequency ? humanizeKey(frequency) : null,
+    })
+  }
   if (
     item.action_type !== 'delete_subscription' &&
     subscriptionResultingRaw(item, 'active') !== false
@@ -424,7 +364,7 @@ const buildSubscriptionDiffRows = (item: ProposalItemView): SubscriptionDiffRow[
       after: changedSchedule.subscription_date,
     })
   }
-  for (const key of ['account_id', 'tags']) {
+  for (const key of ['account_id', 'category_id', 'tags']) {
     if (item.action_type === 'update_subscription' && changed.has(key)) {
       continue
     }
@@ -478,12 +418,24 @@ export const renderSubscriptionCard = (
   const editable = editableFields.length > 0
   const hero = displayModel.hero
   const billing = displayModel.billing
-  const badges = subscriptionBadges(item)
-  const bottomRowOrder: Record<string, number> = { next_due_date: 0, account_id: 1, tags: 2 }
+  const before = asRecord(item.current_revision.details.before)
+  const after = asRecord(item.current_revision.details.after)
+  const autoPost = subscriptionResultingRaw(item, 'auto_post') === true
+  const statusChange =
+    typeof after.active === 'boolean'
+      ? `${before.active ? 'Active' : 'Paused'} → ${after.active ? 'Active' : 'Paused'}`
+      : null
+  const bottomRowOrder: Record<string, number> = {
+    frequency: 0,
+    next_due_date: 1,
+    account_id: 2,
+    category_id: 3,
+    tags: 4,
+  }
   const bottomRows = [
     ...buildSubscriptionChangedRows(item),
     ...buildSubscriptionDiffRows(item),
-  ].sort((a, b) => (bottomRowOrder[a.key] ?? 3) - (bottomRowOrder[b.key] ?? 3))
+  ].sort((a, b) => (bottomRowOrder[a.key] ?? 5) - (bottomRowOrder[b.key] ?? 5))
   const guardrail = subscriptionGuardrailNote(item)
   const editableFieldByKey = new Map(editableFields.map((field) => [field.key, field]))
   const inlineEditableKeys = new Set([
@@ -601,7 +553,8 @@ export const renderSubscriptionCard = (
               ) : (
                 <span
                   className={cn(
-                    'inline-flex items-baseline gap-1.5 text-[30px] font-medium leading-none tracking-tight tabular-nums text-zinc-900',
+                    'vestry-type-money inline-flex items-baseline gap-1.5 text-zinc-900',
+                    OVERVIEW_KPI_TYPOGRAPHY_CLASS_NAME,
                     isDelete && 'text-zinc-400'
                   )}
                 >
@@ -615,44 +568,11 @@ export const renderSubscriptionCard = (
             </div>
           </div>
 
-          {/* Line 3 — context badges */}
-          {badges.length > 0 ? (
+          {statusChange ? (
             <div className="flex flex-wrap items-center gap-1.5">
-              {badges.map((badge) => {
-                const badgeFieldKey =
-                  badge.key === 'category'
-                    ? 'category_id'
-                    : badge.key === 'auto_post'
-                      ? 'auto_post'
-                      : null
-                const badgeEdit = badgeFieldKey
-                  ? renderInlineEditControl(
-                      badgeFieldKey,
-                      badgeFieldKey === 'auto_post'
-                        ? 'rounded-md bg-zinc-50 px-2 py-1 text-[11px]'
-                        : 'w-40 [&_button]:h-7 [&_button]:text-[11px]'
-                    )
-                  : null
-                return badgeEdit ? (
-                  <div key={badge.key}>{badgeEdit}</div>
-                ) : (
-                  <Badge
-                    key={badge.key}
-                    variant="muted"
-                    size="sm"
-                    className={cn(
-                      'inline-flex items-center gap-1.5 px-2 py-0.5',
-                      badge.state === 'new' && 'bg-emerald-50 text-emerald-700',
-                      badge.state === 'changed' && 'bg-amber-50 text-amber-700'
-                    )}
-                  >
-                    {badge.key === 'auto_post' ? (
-                      <HugeiconsIcon icon={Clock03Icon} size={12} strokeWidth={2} aria-hidden />
-                    ) : null}
-                    {badge.label}
-                  </Badge>
-                )
-              })}
+              <Badge variant="muted" size="sm" className="bg-amber-50 px-2 py-0.5 text-amber-700">
+                {statusChange}
+              </Badge>
             </div>
           ) : null}
         </div>
@@ -666,33 +586,99 @@ export const renderSubscriptionCard = (
             {bottomRows.map((row) => {
               const account =
                 row.key === 'account_id' ? subscriptionAccount(item, ledger.accountsData) : null
-              const rowEdit = renderInlineEditControl(
-                row.key,
-                row.key === 'tags'
-                  ? 'w-44 [&_button]:h-8 [&_button]:text-[12px]'
-                  : 'w-48 [&_button]:h-8 [&_button]:text-[12px] [&_input]:h-8 [&_input]:py-1 [&_input]:text-[12px]'
-              )
-              const displayNode =
+              const accountName = subscriptionAccountName(row.after, account)
+              const accountLast4 = subscriptionAccountLast4(item, account)
+                ?.replace(/\D/g, '')
+                .slice(-4)
+              const autoPostEdit =
+                row.key === 'frequency' ? renderInlineEditControl('auto_post') : null
+              const rowEdit =
+                row.key === 'frequency' ? (
+                  autoPostEdit ? (
+                    <div className="inline-flex items-center gap-2">
+                      <span>{row.after}</span>
+                      {autoPostEdit}
+                    </div>
+                  ) : null
+                ) : (
+                  renderInlineEditControl(
+                    row.key,
+                    row.key === 'tags'
+                      ? 'w-44 [&_button]:h-8 [&_button]:text-[12px]'
+                      : 'w-48 [&_button]:h-8 [&_button]:text-[12px] [&_input]:h-8 [&_input]:py-1 [&_input]:text-[12px]'
+                  )
+                )
+              let displayNode: React.ReactNode =
                 row.key === 'account_id' && row.after ? (
-                  <VestryAccountPill
-                    value={subscriptionAccountName(row.after, account)}
-                    accountName={subscriptionAccountName(row.after, account)}
-                    cardLast4={subscriptionAccountLast4(item, account)}
-                    network={subscriptionAccountNetwork(item, account)}
-                    variant="account"
-                    size="sm"
-                  />
+                  <span className="inline-flex max-w-full items-center gap-1.5 align-middle text-xs">
+                    <AccountCardThumbnail
+                      account={{
+                        id:
+                          account?.id ?? String(subscriptionResultingRaw(item, 'account_id') ?? ''),
+                        name: accountName ?? '',
+                        card_network: subscriptionAccountNetwork(item, account),
+                      }}
+                      width={24}
+                    />
+                    {accountName ? (
+                      <span className="min-w-0 max-w-[16rem] truncate font-semibold">
+                        {accountName}
+                      </span>
+                    ) : null}
+                    <AccountMaskedLast4 last4={accountLast4?.length === 4 ? accountLast4 : null} />
+                  </span>
                 ) : (
                   row.after
                 )
+              if (row.key === 'frequency') {
+                displayNode = (
+                  <span className="inline-flex items-center gap-2">
+                    <span>{row.after ?? '—'}</span>
+                    {autoPost ? (
+                      <Badge
+                        variant="muted"
+                        size="sm"
+                        className="inline-flex items-center gap-1 rounded-full bg-emerald-50 text-emerald-700"
+                        aria-label="Auto-post enabled"
+                        title="Automatically posts due charges"
+                      >
+                        <HugeiconsIcon icon={RepeatIcon} size={12} strokeWidth={1.8} aria-hidden />
+                        Recurring
+                      </Badge>
+                    ) : null}
+                  </span>
+                )
+              } else if (row.key === 'category_id' && row.after) {
+                const categoryId = subscriptionResultingRaw(item, 'category_id')
+                const category = ledger.categoryOptions.find((option) => option.id === categoryId)
+                displayNode = (
+                  <span className="inline-flex items-center gap-2">
+                    <CategoryTreeMarker
+                      color={category?.color || defaultColorForName(category?.name || row.after)}
+                    />
+                    <span>{row.after}</span>
+                  </span>
+                )
+              } else if (row.key === 'tags' && row.after) {
+                displayNode = (
+                  <span className="inline-flex items-center gap-1.5">
+                    <HugeiconsIcon
+                      icon={HashtagIcon}
+                      size={14}
+                      strokeWidth={1.7}
+                      className="shrink-0 text-zinc-400"
+                      aria-hidden
+                    />
+                    <span>{row.after}</span>
+                  </span>
+                )
+              }
               return (
                 <div
                   key={row.key}
                   className="flex flex-row items-baseline gap-4 py-3"
-                  data-landing-before-first-divider={
-                    row.key === 'next_due_date' ? 'true' : undefined
-                  }
-                  data-landing-first-divider-row={row.key === 'account_id' ? 'true' : undefined}
+                  data-landing-before-first-divider={row.key === 'frequency' ? 'true' : undefined}
+                  data-landing-first-divider-row={row.key === 'next_due_date' ? 'true' : undefined}
                 >
                   <span className="w-40 shrink-0 text-[13px] font-normal text-zinc-500 sm:w-44">
                     {row.label}

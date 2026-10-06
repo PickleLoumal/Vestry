@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/Select'
 import { cn } from '@/lib/utils'
 import currencyCodes from '@/shared/currency-codes.json'
+import { humanizeKey } from './formatters'
 import type { DraftValue, ProposalFieldConfig } from './types'
 
 export type ProposalLedgerDraftCtx = {
@@ -261,7 +262,10 @@ export function renderInstallmentDraftControl(
   ledger: ProposalLedgerDraftCtx
 ) {
   if (field.kind === 'select') {
-    const opts = (field.options ?? []).map((opt) => ({ value: opt, label: opt }))
+    const opts = (field.options ?? []).map((opt) => ({
+      value: opt,
+      label: field.key === 'frequency' ? humanizeKey(opt) : opt,
+    }))
     return (
       <ProposalDraftSelect
         value={String(value ?? '')}
