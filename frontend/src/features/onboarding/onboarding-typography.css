@@ -1,3 +1,12 @@
+@font-face {
+  /* Bundled Niconne; license is shipped in public/licenses/Niconne-OFL.txt. */
+  font-family: "Vestry Profile Script";
+  src: url("./assets/fonts/Niconne-Regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
 /* Typography from docs-site/app/app.css. Compact setup headings use its h2 scale. */
 .onboarding-typography {
   font-family: var(--font-family-sans);
@@ -50,4 +59,138 @@
   font-weight: 400;
   line-height: 18px;
   letter-spacing: -0.011em;
+}
+
+.onboarding-typography .vestry-action-button {
+  --action-fill: #17202e;
+  --action-ink: #fff;
+}
+
+.onboarding-avatar-placeholder {
+  border-color: #dee2e7;
+  background-color: #f7f8fa;
+}
+
+.onboarding-avatar-monogram {
+  color: #17202e;
+  font-family: "Vestry Profile Script", "Kaiti SC", "STKaiti", serif;
+  font-size: 64px;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0;
+  transform: translateY(2px);
+}
+
+.onboarding-provider-fan {
+  position: relative;
+  width: 136px;
+  height: 96px;
+  margin-bottom: 24px;
+}
+
+.onboarding-provider-tile {
+  position: absolute;
+  top: 12px;
+  width: 72px;
+  height: 72px;
+  transform-origin: 50% 100%;
+}
+
+.onboarding-provider-tile img {
+  display: block;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  object-fit: contain;
+}
+
+.onboarding-provider-tile--deepseek img {
+  width: 40px;
+  height: 40px;
+}
+
+.onboarding-provider-tile--typesafe {
+  left: 8px;
+  transform: rotate(-12deg);
+  animation: onboarding-provider-left 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.onboarding-provider-tile--deepseek {
+  top: 8px;
+  left: 56px;
+  transform: rotate(12deg);
+  animation: onboarding-provider-right 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.onboarding-progress-avatar .onboarding-avatar-monogram {
+  font-size: 16px;
+  transform: none;
+}
+
+.onboarding-cash-flow-value {
+  display: inline-flex;
+  color: #315990;
+  /* Color the digits themselves; fade their opacity from top to bottom. */
+  mask-image: linear-gradient(180deg, #000 0%, rgb(0 0 0 / 72%) 55%, rgb(0 0 0 / 38%) 100%);
+  /* NumberFlow's horizontal transitions can extend beyond its target width. */
+  mask-repeat: repeat-x;
+  mask-clip: no-clip;
+}
+
+.onboarding-cash-flow-value--coverage {
+  color: #357953;
+}
+
+.onboarding-provider-fan--preview {
+  width: 84px;
+  height: 58px;
+  margin-bottom: 0;
+}
+
+.onboarding-provider-fan--preview .onboarding-provider-tile {
+  top: 6px;
+  width: 48px;
+  height: 48px;
+}
+
+.onboarding-provider-fan--preview .onboarding-provider-tile--typesafe {
+  left: 0;
+}
+
+.onboarding-provider-fan--preview .onboarding-provider-tile--deepseek {
+  top: 2px;
+  left: 36px;
+}
+
+.onboarding-provider-fan--preview .onboarding-provider-tile img {
+  width: 28px;
+  height: 28px;
+}
+
+@keyframes onboarding-provider-left {
+  from {
+    opacity: 0;
+    transform: translateX(24px) rotate(0deg);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) rotate(-12deg);
+  }
+}
+
+@keyframes onboarding-provider-right {
+  from {
+    opacity: 0;
+    transform: translateX(-24px) rotate(0deg);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) rotate(12deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .onboarding-provider-tile {
+    animation: none;
+  }
 }

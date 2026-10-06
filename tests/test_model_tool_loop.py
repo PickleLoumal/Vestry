@@ -1331,6 +1331,7 @@ async def test_phase_less_tool_turn_becomes_commentary_before_next_final() -> No
             tool_registry=_tool_snapshot({"read_data": _read}),
         ).run(
             model="test-model",
+            text={"format": {"type": "json_object"}},
             input=[{"role": "user", "content": "Analyze this."}],
         )
     ]
@@ -1368,6 +1369,10 @@ async def test_phase_less_tool_turn_becomes_commentary_before_next_final() -> No
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
         "Final answer."
     ]
+    assert all(
+        call["text"] == {"format": {"type": "json_object"}}
+        for call in client.create_calls
+    )
     assert handler_calls == 1
     assert len(client.create_calls) == 2
 
@@ -5163,7 +5168,8 @@ async def test_permission_request_persists_resume_state() -> None:
     assert pending.deferred_calls[0].output_index == 1
     assert pending.deferred_calls[0].provider_turn == 3
     assert pending.runtime_metadata == {
-        **runtime_metadata, "tool_runtime_state": tool_state.to_dict(),
+        **runtime_metadata,
+        "tool_runtime_state": tool_state.to_dict(),
     }
     assert ToolRuntimeState.from_dict(
         pending.runtime_metadata["tool_runtime_state"]

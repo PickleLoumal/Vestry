@@ -17,15 +17,6 @@ from pydantic import (
 from vestry.onboarding.errors import InvalidStageDraftError
 from vestry.presentation.schemas.accounts import AccountCreateRequest
 
-_AGE_BANDS = {
-    "18\u201324": "under_25",
-    "25\u201334": "25_34",
-    "35\u201344": "35_44",
-    "45\u201354": "45_54",
-    "55\u201364": "55_64",
-    "65+": "65_plus",
-}
-
 
 class OnboardingCategoryNode(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -56,15 +47,12 @@ class OnboardingDraft(BaseModel):
 
     source: Literal["csv", "manual"]
     preferred_name: str = Field(min_length=1, max_length=100)
-    age_band: Literal["under_25", "25_34", "35_44", "45_54", "55_64", "65_plus"]
-    employment_status: Literal[
-        "employed", "self_employed", "student", "retired", "not_working"
-    ]
     reporting_currency: str = Field(min_length=3, max_length=3)
     average_monthly_take_home_income: Decimal = Field(ge=0)
     average_monthly_all_in_expenses: Decimal = Field(ge=0)
     income_stability: Literal["stable", "somewhat_variable", "highly_variable"]
     accounts: list[AccountCreateRequest] = Field(default_factory=list)
+    manual_account_drafts: list[dict[str, Any]] = Field(default_factory=list)
     categories: list[OnboardingCategoryNode] = Field(default_factory=list)
     csv_import_session_id: str | None = Field(default=None, min_length=1, max_length=64)
 
@@ -75,11 +63,6 @@ class OnboardingDraft(BaseModel):
         if not normalized:
             raise ValueError("preferred name cannot be blank")
         return normalized
-
-    @field_validator("age_band", mode="before")
-    @classmethod
-    def normalize_age_band(cls, value: Any) -> Any:
-        return _AGE_BANDS.get(str(value), value)
 
     @field_validator("reporting_currency")
     @classmethod

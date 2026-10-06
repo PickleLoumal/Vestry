@@ -30,11 +30,13 @@ import type {
 export function uploadCsvImport(
   file: File,
   aiEnabled = false,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  initializationOnly = false
 ): Promise<CsvImportSession> {
   const body = new FormData()
   body.append('file', file)
   body.append('ai_enabled', String(aiEnabled))
+  body.append('initialization_only', String(initializationOnly))
 
   return customFetch<CsvImportSession>('/imports/csv', { method: 'POST', body }, signal)
 }

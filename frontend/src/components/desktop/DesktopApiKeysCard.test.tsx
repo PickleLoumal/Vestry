@@ -89,6 +89,7 @@ describe('DesktopApiKeysCard', () => {
 
   it('retains saved status if checkpointing fails and retries navigation without resaving', async () => {
     const user = userEvent.setup()
+    api.get.mockResolvedValue({ configured: { typesafe: true } })
     api.put.mockResolvedValue({ configured: { deepseek: true } })
     const onContinue = vi
       .fn()
@@ -106,7 +107,7 @@ describe('DesktopApiKeysCard', () => {
 
   it('shows verification progress, blocks duplicate submissions, and retains a rejected replacement', async () => {
     const user = userEvent.setup()
-    api.get.mockResolvedValue({ configured: { typesafe: true } })
+    api.get.mockResolvedValue({ configured: { typesafe: true, deepseek: true } })
     let rejectVerification!: (reason: unknown) => void
     api.put.mockImplementationOnce(
       () =>
@@ -123,6 +124,7 @@ describe('DesktopApiKeysCard', () => {
     expect(screen.getByRole('status', { name: 'Verifying key' })).toBeInTheDocument()
     expect(input).toBeDisabled()
     const submit = screen.getByRole('button', { name: 'Continue' })
+    expect(submit).toHaveAttribute('aria-busy', 'true')
     expect(submit).toBeDisabled()
     await user.click(submit)
     expect(api.put).toHaveBeenCalledOnce()
@@ -151,6 +153,7 @@ describe('DesktopApiKeysCard', () => {
 
   it('explains a temporary verification failure without calling the key invalid', async () => {
     const user = userEvent.setup()
+    api.get.mockResolvedValue({ configured: { deepseek: true } })
     api.put.mockRejectedValue(
       new UserApiError(503, 'private upstream details', {
         detail: { code: 'verification_timeout', retryable: true },
@@ -174,6 +177,7 @@ describe('DesktopApiKeysCard', () => {
 
   it('verifies on blur and Continue awaits the same request without sending the key twice', async () => {
     const user = userEvent.setup()
+    api.get.mockResolvedValue({ configured: { deepseek: true } })
     let resolveVerification!: (value: unknown) => void
     api.put.mockImplementationOnce(
       () =>
@@ -198,12 +202,41 @@ describe('DesktopApiKeysCard', () => {
     expect(screen.getByLabelText('Verified and saved')).toBeInTheDocument()
   })
 
-  it('does not verify when the user leaves via Set up later', async () => {
+  it.each([{}, { typesafe: true }, { deepseek: true }])(
+    'blocks empty submission when required saved keys are missing: %j',
+    async (configured) => {
+      const onContinue = vi.fn()
+      api.get.mockResolvedValue({ configured })
+      render(<DesktopApiKeysCard appearance="onboarding" onContinue={onContinue} />)
+      await waitFor(() => expect(api.get).toHaveBeenCalled())
+      expect(screen.queryByRole('button', { name: 'Set up later' })).not.toBeInTheDocument()
+      fireEvent.submit(screen.getByRole('button', { name: 'Continue' }).closest('form')!)
+      expect(screen.getByRole('alert')).toHaveTextContent('Configure both API keys')
+      expect(onContinue).not.toHaveBeenCalled()
+      expect(api.put).not.toHaveBeenCalled()
+    }
+  )
+
+  it('does not continue with only one draft key', async () => {
     const user = userEvent.setup()
     const onContinue = vi.fn()
     render(<DesktopApiKeysCard appearance="onboarding" onContinue={onContinue} />)
     await user.type(screen.getByLabelText('TypeSafe API key (Jev)'), 'fake-key')
-    await user.click(screen.getByRole('button', { name: 'Set up later' }))
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(screen.getByLabelText('DeepSeek API key')).toHaveAttribute('aria-invalid', 'true')
+    expect(onContinue).not.toHaveBeenCalled()
+    expect(api.put).not.toHaveBeenCalled()
+  })
+
+  it('continues with both saved keys without writing them again', async () => {
+    const user = userEvent.setup()
+    const onContinue = vi.fn()
+    api.get.mockResolvedValue({ configured: { typesafe: true, deepseek: true } })
+    render(<DesktopApiKeysCard appearance="onboarding" onContinue={onContinue} />)
+    await waitFor(() =>
+      expect(screen.getByLabelText('DeepSeek API key')).toHaveAttribute('placeholder', '••••••••')
+    )
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
     await waitFor(() => expect(onContinue).toHaveBeenCalledOnce())
     expect(api.put).not.toHaveBeenCalled()
   })

@@ -21,8 +21,6 @@ const state = {
   version: 1,
   draft: {
     preferred_name: 'Ada',
-    age_band: '25–34',
-    employment_status: 'employed',
   },
   createdAt: '2026-09-03T00:00:00Z',
   updatedAt: null,
@@ -121,8 +119,6 @@ vi.mock('./CsvOnboardingFlow', () => ({
             void props.onCheckpoint('manual-account', {
               source: 'manual',
               preferredName: 'Ada',
-              ageBand: '25–34',
-              employmentStatus: 'employed',
               reportingCurrency: 'HKD',
               averageMonthlyIncome: '50,000',
               averageMonthlyExpenses: '28,000',
@@ -154,8 +150,6 @@ vi.mock('./CsvOnboardingFlow', () => ({
                 {
                   source: 'csv',
                   preferredName: 'Ada',
-                  ageBand: '25–34',
-                  employmentStatus: 'employed',
                   reportingCurrency: 'HKD',
                   averageMonthlyIncome: '',
                   averageMonthlyExpenses: '',
@@ -178,8 +172,6 @@ vi.mock('./CsvOnboardingFlow', () => ({
               source: 'manual',
               preferredName: 'Ada',
               profilePhoto: null,
-              ageBand: '25–34',
-              employmentStatus: 'employed',
               reportingCurrency: 'HKD',
               averageMonthlyIncome: '50000',
               averageMonthlyExpenses: '28000',
@@ -232,14 +224,14 @@ describe('OnboardingPage', () => {
     })
   })
 
-  it('restores the new form flow and persists canonical draft fields', async () => {
+  it('resumes a retired source step at blank account setup and persists canonical draft fields', async () => {
     render(
       <MemoryRouter>
         <OnboardingPage />
       </MemoryRouter>
     )
 
-    expect(screen.getByTestId('initial-step')).toHaveTextContent('source')
+    expect(screen.getByTestId('initial-step')).toHaveTextContent('manual-account')
     expect(screen.getByTestId('preferred-name')).toHaveTextContent('Ada')
     fireEvent.click(screen.getByRole('button', { name: 'checkpoint' }))
 
@@ -329,6 +321,7 @@ describe('OnboardingPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'upload CSV' }))
 
     await waitFor(() => expect(uploadCsvImport).toHaveBeenCalledOnce())
+    expect(vi.mocked(uploadCsvImport).mock.calls[0].slice(1)).toEqual([true, undefined, true])
     await waitFor(() => expect(onboardingApi.saveDraft).toHaveBeenCalledOnce())
     await waitFor(() => expect(mocks.flowMounts).toBe(1))
     expect(screen.getByTestId('analyzed-prefill')).toHaveTextContent(

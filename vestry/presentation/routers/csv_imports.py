@@ -255,6 +255,10 @@ async def upload_csv(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     service: Annotated[CsvImportService, Depends(get_csv_import_service)],
     file: UploadFile = File(..., description="Transaction CSV file"),
+    initialization_only: bool = Form(
+        False,
+        description="Extract onboarding entities without transaction posting analysis.",
+    ),
     ai_enabled: bool = Form(
         False,
         description=(
@@ -269,6 +273,7 @@ async def upload_csv(
             content_type=file.content_type,
             raw_bytes=await _read_upload(file),
             ai_enabled=ai_enabled,
+            initialization_only=initialization_only,
         )
     except CsvImportValidationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

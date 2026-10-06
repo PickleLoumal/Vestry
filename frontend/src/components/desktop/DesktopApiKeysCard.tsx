@@ -1,5 +1,6 @@
 import { Input } from '@/components/ui/Input'
 import deepseekIconUrl from '@/assets/icons/deepseek.svg'
+import typesafeIconUrl from '@/assets/icons/typesafe.svg'
 import { Button } from '@/components/ui/Button'
 import { ArrowLeft01Icon } from '@/components/common/sharpArrowIcons'
 import { cn } from '@/lib/utils'
@@ -17,7 +18,8 @@ const KEY_FIELDS = [
   { name: 'deepseek', label: 'DeepSeek API key' },
 ] as const
 
-const PROVIDER_LOGOS: Partial<Record<(typeof KEY_FIELDS)[number]['name'], string>> = {
+const PROVIDER_LOGOS: Record<(typeof KEY_FIELDS)[number]['name'], string> = {
+  typesafe: typesafeIconUrl,
   deepseek: deepseekIconUrl,
 }
 
@@ -112,22 +114,6 @@ export function DesktopApiKeysCard({
     })
   }
 
-  async function continueWithoutSaving() {
-    if (submitting.current) return
-    submitting.current = true
-    setBusyKey('continue')
-    setError(null)
-    try {
-      await onContinue?.()
-    } catch {
-      setError('Your progress could not be saved. Try again.')
-      shake()
-    } finally {
-      submitting.current = false
-      setBusyKey(null)
-    }
-  }
-
   function verifyAndSave(provider: string, value: string): Promise<boolean> {
     const pending = pendingVerifications.current.get(provider)
     if (pending) return pending
@@ -175,6 +161,19 @@ export function DesktopApiKeysCard({
       const value = (drafts[field.name] ?? '').trim()
       return value ? [{ name: field.name, value }] : []
     })
+    if (onboarding) {
+      const missingKeys = fields.filter(
+        (field) => !status[field.name] && !pendingKeys.some((key) => key.name === field.name)
+      )
+      if (missingKeys.length > 0) {
+        setFieldErrors(
+          Object.fromEntries(missingKeys.map((field) => [field.name, 'Enter an API key.']))
+        )
+        setError('Configure both API keys before continuing.')
+        shake()
+        return
+      }
+    }
     if (pendingKeys.length === 0 && !onContinue) return
     submitting.current = true
     setBusyKey('all')
@@ -243,7 +242,7 @@ export function DesktopApiKeysCard({
                 {field.label}
               </label>
               <div className="relative min-w-0 flex-1">
-                {onboarding && PROVIDER_LOGOS[field.name] ? (
+                {onboarding ? (
                   <img
                     src={PROVIDER_LOGOS[field.name]}
                     alt=""
@@ -265,7 +264,7 @@ export function DesktopApiKeysCard({
                   value={draftValue}
                   aria-busy={Boolean(verifying[field.name])}
                   onBlur={(event) => {
-                    // Buttons own submit/skip/back intent; do not race their click.
+                    // Buttons own submit/back intent; do not race their click.
                     if (!onboarding || submitting.current || event.relatedTarget?.closest('button'))
                       return
                     const value = event.currentTarget.value.trim()
@@ -380,21 +379,11 @@ export function DesktopApiKeysCard({
           ) : (
             <span />
           )}
-          <div className="ml-auto flex items-center gap-2">
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={isSaving || isVerifying}
-              onClick={() => void continueWithoutSaving()}
-            >
-              Set up later
+          <motion.div className="ml-auto flex" animate={submitShake}>
+            <Button type="submit" disabled={isSaving} aria-busy={isSaving || isVerifying}>
+              Continue
             </Button>
-            <motion.div className="flex" animate={submitShake}>
-              <Button type="submit" disabled={isSaving}>
-                Continue
-              </Button>
-            </motion.div>
-          </div>
+          </motion.div>
         </div>
       ) : null}
     </form>

@@ -108,6 +108,7 @@ class CsvImportService:
         content_type: str | None,
         raw_bytes: bytes,
         ai_enabled: bool = False,
+        initialization_only: bool = False,
     ) -> CsvImportSession:
         await self._ensure_dispatcher_ready()
         safe_filename = PurePath(filename).name.strip()
@@ -143,7 +144,10 @@ class CsvImportService:
                 "duplicates": 0,
                 "issues": 0,
             },
-            mapping={"ai_enabled": ai_enabled},
+            mapping={
+                "ai_enabled": ai_enabled,
+                "initialization_only": initialization_only,
+            },
             account_matches=(),
             category_matches=(),
             allowed_actions=("view", "delete_raw_data"),
@@ -788,12 +792,14 @@ class CsvImportService:
             session_id=session_id,
             owner_user_id=owner_user_id,
         )
+        if current is not None and current.mapping.get("initialization_only") is True:
+            raise CsvImportStateError(
+                "Onboarding CSV initializes accounts and categories only"
+            )
         if current is not None and current.status not in {
             CsvImportStatus.COMMITTING,
             CsvImportStatus.COMMITTED,
         }:
-            from vestry.imports.errors import CsvImportStateError
-
             if not current.entity_setup.get("accounts_confirmed_at"):
                 raise CsvImportStateError(
                     "Confirm accounts before approving this import"

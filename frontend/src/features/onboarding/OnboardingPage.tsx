@@ -1,6 +1,5 @@
-import { readAccountCardColor, setAccountCardColor } from '@/components/accounts/accountCardColor'
 import { readAccountCardArt, setAccountCardArt } from '@/components/accounts/accountCardArt'
-import { toast } from 'sonner'
+import { readAccountCardColor, setAccountCardColor } from '@/components/accounts/accountCardColor'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import {
   confirmCsvImportAccounts,
@@ -21,6 +20,7 @@ import {
 } from '@/shared/userStorage'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { toast } from 'sonner'
 import {
   type CsvOnboardingCategoryConfirmation,
   CsvOnboardingFlow,
@@ -104,13 +104,12 @@ function serializeDraft(
   return {
     source: values.source,
     preferred_name: values.preferredName,
-    age_band: values.ageBand,
-    employment_status: values.employmentStatus,
     reporting_currency: values.reportingCurrency,
     average_monthly_take_home_income: values.averageMonthlyIncome.replaceAll(',', ''),
     average_monthly_all_in_expenses: values.averageMonthlyExpenses.replaceAll(',', ''),
     income_stability: values.incomeStability,
     accounts: values.accounts.map(serializeAccount),
+    manual_account_drafts: values.accountDrafts ?? [],
     categories: values.categoryTree.map(serializeCategory),
     csv_import_session_id:
       values.source === 'csv' ? (prefill?.accountImportSession?.id ?? null) : null,
@@ -122,8 +121,6 @@ function restoredPrefill(state: OnboardingState, session?: CsvImportSession): Cs
   return {
     ...sessionPrefill,
     preferredName: state.draft.preferred_name,
-    ageBand: state.draft.age_band,
-    employmentStatus: state.draft.employment_status,
     reportingCurrency: state.draft.reporting_currency ?? sessionPrefill.reportingCurrency,
     averageMonthlyIncome:
       state.draft.average_monthly_take_home_income ?? sessionPrefill.averageMonthlyIncome,
@@ -132,6 +129,7 @@ function restoredPrefill(state: OnboardingState, session?: CsvImportSession): Cs
     incomeStability: (state.draft.income_stability ??
       sessionPrefill.incomeStability) as CsvOnboardingPrefill['incomeStability'],
     accounts: state.draft.accounts,
+    accountDrafts: state.draft.manual_account_drafts,
     categoryTree: state.draft.categories,
     categories: categoryNames(state.draft.categories ?? []),
   }
@@ -152,6 +150,13 @@ export function OnboardingPage() {
     state.draft.source === 'csv' && Boolean(state.draft.csv_import_session_id)
   )
   const [restoreError, setRestoreError] = useState<string | null>(null)
+  // Drafts saved on the retired source picker resume at account setup.
+  const restoredStep =
+    state.currentStep === 'source'
+      ? state.draft.source === 'csv'
+        ? 'upload'
+        : 'manual-account'
+      : (state.currentStep ?? 'profile-setup')
 
   useEffect(() => {
     stateRef.current = state
@@ -249,12 +254,12 @@ export function OnboardingPage() {
         initialStep={
           me && state.status === 'completed' && hasPendingOnboardingCompletion(me.id)
             ? 'complete'
-            : (state.currentStep ?? 'profile-setup')
+            : restoredStep
         }
         prefill={prefill}
         onCheckpoint={checkpoint}
         onAnalyzeCsv={async (file) => {
-          let session = await waitForCsvAnalysis(await uploadCsvImport(file))
+          let session = await waitForCsvAnalysis(await uploadCsvImport(file, true, undefined, true))
           if ((session.account_matches?.length ?? 0) === 0) {
             session = await confirmCsvImportAccounts(session.id, {
               version: session.version,
