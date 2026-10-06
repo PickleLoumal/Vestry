@@ -9,7 +9,7 @@ import httpx
 import pytest
 from sentry_sdk.utils import event_from_exception
 
-from vestry.desktop.sentry import structure_sentry_breadcrumb, enrich_sentry_event
+from vestry.desktop.sentry import enrich_sentry_event, structure_sentry_breadcrumb
 from vestry.infrastructure.clients.qwen_responses import QwenResponsesClient
 
 BULK_CONTENT = "BULK_" + "CONTENT_CANARY"

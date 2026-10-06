@@ -13,11 +13,11 @@ from sentry_sdk.transport import Transport
 
 from tests.orchestrator.test_tool_scheduler import _buffered_call
 from tests.test_vestry_loop_engine import _loop
-from vestry.desktop.sentry import structure_sentry_breadcrumb, enrich_sentry_event
+from vestry.desktop.sentry import enrich_sentry_event, structure_sentry_breadcrumb
 from vestry.infrastructure.sentry_telemetry import (
+    authorize_sentry_log,
     runtime_trace_id,
     sample_runtime_trace,
-    authorize_sentry_log,
 )
 from vestry.logging import _wrap_for_formatter
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState

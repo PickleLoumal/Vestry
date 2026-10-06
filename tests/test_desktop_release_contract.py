@@ -1078,13 +1078,17 @@ def test_release_runbook_requires_update_and_rollback_drills() -> None:
     assert "pre-migration snapshot" in runbook
 
 
-def test_desktop_sentry_disables_unscrubbable_native_payloads() -> None:
+def test_desktop_sentry_preserves_opt_in_diagnostics_with_offline_delivery() -> None:
     main = (ROOT / "desktop/src/main.ts").read_text(encoding="utf-8")
 
-    assert "Sentry.makeElectronTransport" in main
+    assert "Sentry.makeElectronOfflineTransport" in main
     boundary = (ROOT / "packages/telemetry/sentry.ts").read_text()
-    assert "hint.attachments = []" in boundary
-    assert "sendClientReports: false" in main
+    assert "requestBodyDiagnostics" in boundary
+    assert "hint.attachments = []" not in boundary
+    assert "shouldSend: () => readTelemetryPreferences().crashReports" in main
+    assert "shouldStore: () => readTelemetryPreferences().crashReports" in main
+    assert "if (!readTelemetryPreferences().crashReports) return null" in main
+    assert "sendClientReports: true" in main
     assert "profilesSampleRate: 0" in main
     assert "enableLogs: false" in main
     for integration in (
