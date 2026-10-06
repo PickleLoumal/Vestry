@@ -1,14 +1,23 @@
 import { toastIcons } from '@/components/ui/toast-icons'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { Button } from '@/components/ui/Button'
+import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useUserAuth } from '@/contexts/UserAuthContext'
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import {
+  SESSION_STORAGE_KEY,
+  scopedChatStorageKey,
+  setStorageItem,
+} from '@/pages/ChatPage/chatStreamUtils'
 import { customFetch } from '@/shared/api'
 import type { SessionOrganizationResponse, SessionSummary } from '@/shared/api/generated/model'
 import { Archive03Icon, ArchiveRestoreIcon, Delete02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useCallback, useEffect, useState } from 'react'
+import { useNavigate } from 'react-router'
+import { toast } from 'sonner'
 
 function archivedChatTitle(session: SessionSummary): string {
   return session.title?.trim() || `Session ${session.session_id.slice(0, 8)}`
@@ -28,6 +37,8 @@ function formatArchivedAt(value: string | null | undefined, timezone: string): s
 
 export function ArchivedChatsPage() {
   const profileTimezone = useProfileTimezone()
+  const navigate = useNavigate()
+  const { me } = useUserAuth()
   const [sessions, setSessions] = useState<SessionSummary[]>([])
   const [isLoading, setIsLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -84,35 +95,92 @@ export function ArchivedChatsPage() {
             current.filter((candidate) => candidate.session_id !== session.session_id)
           )
           invalidateChatSessionList()
+          let undoing = false
+          const toastId = toast.success('Chat restored', {
+            icon: toastIcons.restore,
+            duration: 5_000,
+            action: (
+              <Button
+                size="xs"
+                onClick={() => {
+                  toast.dismiss(toastId)
+                  setStorageItem(
+                    scopedChatStorageKey(SESSION_STORAGE_KEY, me?.id),
+                    session.session_id
+                  )
+                  navigate('/chat')
+                }}
+              >
+                View
+              </Button>
+            ),
+            cancel: (
+              <Button
+                size="xs"
+                variant="outline"
+                className="ml-auto"
+                onClick={async () => {
+                  if (undoing) return
+                  undoing = true
+                  try {
+                    const archived = await customFetch<SessionOrganizationResponse>(
+                      `/agents/sessions/${session.session_id}/organization`,
+                      { method: 'PUT', body: { is_archived: true } }
+                    )
+                    if (!archived.is_archived) throw new Error('Chat was not archived')
+                    setSessions((current) => [
+                      { ...session, archived_at: archived.archived_at },
+                      ...current.filter((item) => item.session_id !== session.session_id),
+                    ])
+                    invalidateChatSessionList()
+                    toast.dismiss(toastId)
+                  } catch (undoError) {
+                    undoing = false
+                    console.error('Failed to undo chat restore:', undoError)
+                    toast.error('Could not undo restore')
+                  }
+                }}
+              >
+                Undo
+              </Button>
+            ),
+          })
         }
         setError(null)
       } catch (restoreError) {
         console.error('Failed to restore archived chat:', restoreError)
-        setError('The chat could not be restored. Please try again.')
+        toast.error('Could not restore chat')
       } finally {
         setSessionPending(session.session_id, false)
       }
     },
-    [setSessionPending]
+    [setSessionPending, me?.id, navigate]
   )
 
   const deleteSession = useCallback(
-    async (session: SessionSummary) => {
-      const title = archivedChatTitle(session)
-      if (!window.confirm(`Permanently delete “${title}” and its history?`)) return
-
-      setSessionPending(session.session_id, true)
-      try {
-        await customFetch(`/agents/sessions/${session.session_id}`, { method: 'DELETE' })
-        setSessions((current) =>
-          current.filter((candidate) => candidate.session_id !== session.session_id)
-        )
-        setError(null)
-      } catch (deleteError) {
-        console.error('Failed to delete archived chat:', deleteError)
-        setError('The chat could not be deleted. Please try again.')
-      } finally {
-        setSessionPending(session.session_id, false)
+    (session: SessionSummary) => {
+      const originalIndex = sessions.findIndex((item) => item.session_id === session.session_id)
+      const putBack = () => {
+        setSessions((current) => {
+          if (current.some((item) => item.session_id === session.session_id)) return current
+          const next = [...current]
+          next.splice(Math.min(originalIndex, next.length), 0, session)
+          return next
+        })
+      }
+      setSessions((current) => current.filter((item) => item.session_id !== session.session_id))
+      setError(null)
+      let settled = false
+      const commitDelete = () => {
+        if (settled) return
+        settled = true
+        void customFetch(`/agents/sessions/${session.session_id}`, { method: 'DELETE' })
+          .then(() => invalidateChatSessionList())
+          .catch((deleteError) => {
+            console.error('Failed to delete archived chat:', deleteError)
+            putBack()
+            toast.error('Could not delete chat')
+          })
       }
       const toastId = toast.success('Chat deleted', {
         icon: toastIcons.delete,
@@ -136,7 +204,7 @@ export function ArchivedChatsPage() {
         ),
       })
     },
-    [setSessionPending]
+    [sessions]
   )
 
   return (
@@ -156,9 +224,12 @@ export function ArchivedChatsPage() {
           ) : null}
 
           {isLoading ? (
-            <div className="divide-y divide-zinc-100 border-y border-zinc-100">
+            <div className="vestry-data-table-shell divide-y divide-zinc-100">
               {[0, 1, 2].map((index) => (
-                <div key={index} className="flex h-[72px] items-center justify-between gap-6 py-3">
+                <div
+                  key={index}
+                  className="flex h-[72px] items-center justify-between gap-6 px-4 py-3"
+                >
                   <div className="min-w-0 flex-1 space-y-2">
                     <Skeleton className="h-3 w-56" />
                     <Skeleton className="h-2.5 w-24" />
@@ -167,7 +238,7 @@ export function ArchivedChatsPage() {
               ))}
             </div>
           ) : sessions.length === 0 ? (
-            <div className="flex min-h-48 flex-col items-center justify-center border-y border-zinc-100 text-center">
+            <div className="vestry-data-table-shell flex min-h-48 flex-col items-center justify-center text-center">
               <HugeiconsIcon
                 icon={Archive03Icon}
                 size={24}
@@ -179,61 +250,62 @@ export function ArchivedChatsPage() {
               <p className="mt-1 text-xs text-zinc-400">Chats you archive will appear here.</p>
             </div>
           ) : (
-            <ul className="divide-y divide-zinc-100 border-y border-zinc-100">
-              {sessions.map((session) => {
-                const title = archivedChatTitle(session)
-                const pending = pendingSessionIds.has(session.session_id)
-                return (
-                  <li
-                    key={session.session_id}
-                    className="flex min-h-[72px] items-center justify-between gap-6 py-3"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium tracking-[-0.01em] text-zinc-800">
-                        {title}
-                      </p>
-                      <p className="mt-1 text-xs text-zinc-400">
-                        {formatArchivedAt(session.archived_at, profileTimezone)}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={pending}
-                        aria-label={`Restore ${title}`}
-                        onClick={() => void restoreSession(session)}
-                      >
-                        <HugeiconsIcon
-                          icon={ArchiveRestoreIcon}
-                          size={15}
-                          strokeWidth={1.5}
-                          aria-hidden
-                        />
-                        Restore
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        disabled={pending}
-                        aria-label={`Delete ${title}`}
-                        className="text-zinc-400 hover:text-red-600"
-                        onClick={() => void deleteSession(session)}
-                      >
-                        <HugeiconsIcon
-                          icon={Delete02Icon}
-                          size={15}
-                          strokeWidth={1.5}
-                          aria-hidden
-                        />
-                      </Button>
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
+            <VestryDataTable aria-label="Archived chats">
+              <tbody>
+                {sessions.map((session) => {
+                  const title = archivedChatTitle(session)
+                  const pending = pendingSessionIds.has(session.session_id)
+                  return (
+                    <tr key={session.session_id} className="h-[72px]">
+                      <td className="min-w-0">
+                        <p className="truncate text-sm font-medium tracking-[-0.01em] text-zinc-800">
+                          {title}
+                        </p>
+                        <p className="mt-1 text-xs text-zinc-400">
+                          {formatArchivedAt(session.archived_at, profileTimezone)}
+                        </p>
+                      </td>
+                      <td className="w-40">
+                        <div className="flex items-center justify-end gap-1">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={pending}
+                            aria-label={`Restore ${title}`}
+                            onClick={() => void restoreSession(session)}
+                          >
+                            <HugeiconsIcon
+                              icon={ArchiveRestoreIcon}
+                              size={15}
+                              strokeWidth={1.5}
+                              aria-hidden
+                            />
+                            Restore
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            disabled={pending}
+                            aria-label={`Delete ${title}`}
+                            className="text-zinc-400 hover:text-red-600"
+                            onClick={() => void deleteSession(session)}
+                          >
+                            <HugeiconsIcon
+                              icon={Delete02Icon}
+                              size={15}
+                              strokeWidth={1.5}
+                              aria-hidden
+                            />
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </VestryDataTable>
           )}
         </div>
       </main>
