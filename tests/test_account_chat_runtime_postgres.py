@@ -696,7 +696,6 @@ async def test_read_tools_keep_accounts_with_incomplete_card_calendar(
     assert upcoming["source_currency_totals"] == [
         {
             "source_type": "card_statement",
-            "payment_effect": "cash_payment",
             "currency": "HKD",
             "amount": 456.78,
             "count": 1,

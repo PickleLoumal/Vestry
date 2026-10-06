@@ -1099,6 +1099,7 @@ class LedgerReadService:
         ]
 
         card_options: list[dict[str, Any]] = []
+        schedule_issues: list[dict[str, Any]] = []
         for account in cards:
             card_id = str(account.get("id") or "")
             currency = self._required_currency(
@@ -1171,6 +1172,20 @@ class LedgerReadService:
                 if isinstance(account.get("credit_card"), dict)
                 else {}
             )
+            if not statements and (
+                profile.get("statement_day") is None
+                or profile.get("payment_due_day") is None
+            ):
+                schedule_issues.append(
+                    ObligationProjectionIssue(
+                        source_type=ObligationSourceType.CARD_STATEMENT,
+                        source_id=card_id,
+                        code="missing_card_schedule",
+                        reason=(
+                            "Credit card statement and payment due days are missing."
+                        ),
+                    ).to_dict()
+                )
             card_options.append(
                 {
                     **self._account_identity(account),
@@ -1182,11 +1197,18 @@ class LedgerReadService:
                 }
             )
 
+        has_payable = any(card["payable_statements"] for card in card_options)
         return {
             "availability": {
-                "state": "available",
-                "reason": None,
-                "issues": [],
+                "state": ("partial" if has_payable else "unavailable")
+                if schedule_issues
+                else "available",
+                "reason": (
+                    "Credit card payment dates are unavailable."
+                    if schedule_issues
+                    else None
+                ),
+                "issues": schedule_issues,
             },
             "query_scope": query_scope,
             "scope_fingerprint": query_scope["scope_fingerprint"],
@@ -1297,6 +1319,22 @@ class LedgerReadService:
             for account in accounts:
                 account_id = str(account.get("id") or "")
                 covered_statement_amount = Decimal("0")
+                profile = account.get("credit_card") or {}
+                if not actionable_by_account.get(account_id) and (
+                    profile.get("statement_day") is None
+                    or profile.get("payment_due_day") is None
+                ):
+                    issues.append(
+                        ObligationProjectionIssue(
+                            source_type=ObligationSourceType.CARD_STATEMENT,
+                            source_id=account_id,
+                            code="missing_card_schedule",
+                            reason=(
+                                "Credit card statement and payment due days "
+                                "are missing."
+                            ),
+                        )
+                    )
                 for statement in actionable_by_account.get(account_id, []):
                     due = self._parse_date(statement.get("due_date"))
                     if due is None:
@@ -1360,11 +1398,8 @@ class LedgerReadService:
             serialized_obligations.append(payload)
         query_scope = scope.metadata()
         availability = availability_payload(obligations=obligations, issues=issues)
-        summaries = (
-            self._obligation_summary(serialized_obligations)
-            if availability["state"] == "available"
-            else []
-        )
+        # Totals cover the returned obligations; availability retains missing sources.
+        summaries = self._obligation_summary(serialized_obligations)
         return {
             "availability": availability,
             "obligations": serialized_obligations,

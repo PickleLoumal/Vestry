@@ -816,6 +816,7 @@ async def test_upcoming_payments_merges_installments_and_subscriptions() -> None
                 "currency_code": "HKD",
                 "card_network": "visa",
                 "card_last4": "9876",
+                "credit_card": {"statement_day": 14, "payment_due_day": 8},
             }
         ],
         categories=[

@@ -450,9 +450,9 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             if anchor is not None and row.closing_date <= anchor
         ]
         if not scheduled and not preserved:
-            raise ValueError(
-                "Credit card statement_day and payment_due_day are required"
-            )
+            # Missing calendar prevents derived cycles, not account reads.
+            # Recorded cycles remain available without inventing dates.
+            return []
         starts = [
             row.cycle_start_date
             for row in rows
