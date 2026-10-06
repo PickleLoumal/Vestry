@@ -99,6 +99,7 @@ from vestry.orchestrator.tools.model_projection import (
     project_card_statement_for_model,
     project_credit_card_payment_options_for_model,
     project_goal_result_for_model,
+    project_installments_for_model,
     project_macro_indicators_for_model,
     project_merchant_spending_summary_for_model,
     project_subscriptions_for_model,
@@ -306,8 +307,7 @@ _BUDGET_TOOLS: list[dict[str, Any]] = [
             "statistics. Use this before approval-gated replacement proposals; use "
             "budget_analyze_execution for current-month performance and "
             "budget_history_read plus analysis_exec for historical fit. "
-            "All planned amounts are spending rates per calendar month, with "
-            "the selected plan month retained as their scope. Repeating "
+            "Allocations are amounts for the selected calendar month. Repeating "
             "this allocation in future months is a scenario, not a saved plan."
         ),
         parameters={
@@ -556,7 +556,7 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
                     "uniqueItems": True,
                     "description": (
                         "Exclude these original transaction currencies. To read all "
-                        "non-HKD records, set [\"HKD\"] and omit currencies_any; "
+                        'non-HKD records, set ["HKD"] and omit currencies_any; '
                         "do not enumerate other currencies."
                     ),
                 },
@@ -685,25 +685,62 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="ledger_accounts_read",
         description=(
-            "Read-only: list the user's ledger accounts and credit-card repayment "
-            "summaries. A profile_forecast is an open-cycle forecast, never an amount "
-            "currently due or overdue; only an actionable pending_statement may support "
-            "repayment advice. Use this for 'what accounts do I have' and 'when is my "
-            "next card repayment'. Do not use quant_account_snapshot unless the user "
-            "asks about one specific mentioned account."
+            "Read-only account inventory and balance reconciliation. "
+            "A card's signed_balance_including_unposted_installments is its signed "
+            "posted balance minus unposted_installment_commitments; those commitments "
+            "are already included in this balance, but not in pending_statement. "
+            "Positive card balances are ledger credit positions, negative balances are debt; "
+            "neither is a credit limit. "
+            "liquidity_class is the stored asset classification; unclassified "
+            "does not establish accessible cash. A goal binding does not by itself "
+            "restrict the whole account balance. "
+            "Net-worth asset breakdowns use posted balances and carry installments "
+            "separately as liabilities; these are different balance bases. "
+            "For obligations due within a date window, use ledger_upcoming_payments_read "
+            "with horizon_days and source_types: total installment commitments are not "
+            "that window's payments. ledger_card_statement_read owns finalized bills, "
+            "payments and unbilled forecasts."
         ),
         parameters={"type": "object", "properties": {}, "additionalProperties": False},
     ),
     _function_tool(
+        name="ledger_installments_read",
+        description=(
+            "Read all installment contracts and their persisted schedule progress; "
+            "active_only defaults to false. Includes completed, cancelled and "
+            "needs-repair plans, remaining principal, fees, amount and period count. "
+            "progress_basis identifies posted entries or reported history. "
+            "schedule_status describes this schedule, not cash "
+            "settlement. A completed card installment schedule does not prove "
+            "that its card bills have been paid. next_scheduled_date is the account "
+            "charge date, not the card repayment date. "
+            "Concurrent remaining installment counts are not elapsed months. "
+            "Fee/principal ratios cover each plan's own tenor, not comparable "
+            "annual borrowing costs. Early-settlement terms are not in this read. "
+            "For card-funded plans: remaining_schedule_amount is unposted debt. "
+            "It is already included in the total account balance. It is excluded "
+            "from finalized statement remaining due. Adding it to that statement "
+            "forms debt across different due dates, not duplicate debt and not "
+            "cash due now. Adding it again to the total account balance doubles it. "
+            "Inventory totals need no upcoming-payment window. The saved result "
+            "contains each full schedule and recorded progress amounts/periods "
+            "for historical reconciliation and custom calculations."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {"active_only": {"type": "boolean", "default": False}},
+            "additionalProperties": False,
+        },
+    ),
+    _function_tool(
         name="ledger_subscriptions_read",
         description=(
-            "Read-only: list recurring subscriptions and conservative duplicate "
-            "groups. Use this for 'what subscriptions do I have' and 'which "
-            "subscriptions are duplicated' instead of subscription_search unless the "
-            "user is preparing a subscription edit. Each current recurring charge is "
-            "returned beside its cadence and evidence ref. The ledger amount is not "
-            "an external annual-plan quote: an exact annual offer requires its own "
-            "evidence-producing source before analysis_exec may use it."
+            "Read subscription records, recurring charges with their cadence and "
+            "evidence refs, and possible duplicate groups. active and auto_post "
+            "control the Vestry schedule only; pausing it does not cancel a "
+            "merchant contract or stop the merchant charging. Planned charges "
+            "are not proof of cancellation terms or future annual offers. "
+            "For renewal dates use ledger_upcoming_payments_read."
         ),
         parameters={
             "type": "object",
@@ -718,11 +755,17 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="ledger_card_statement_read",
         description=(
-            "Read-only: preview next credit-card statement amounts. The main result "
-            "is the open-cycle forecast (next_statement_amount/new charges/cycle dates); "
-            "actionable finalized statements may be included separately. Statements "
-            "that are settled or explicitly reminder-suppressed by manual close are omitted from that actionable field. Use this "
-            "for 'how much is my next card bill'."
+            "Read recorded credit-card bills and the open cycle as of today. "
+            "Omit account_id for all cards. pending_statement contains the billed "
+            "amount, paid amount and remaining due. is_confirmed=false means a "
+            "derived ledger record, not bank confirmation. Settled and manually "
+            "reminder-suppressed statements are omitted from this actionable field. "
+            "forecast contains the open cycle's current balance and recorded "
+            "movements. It does not include charges that have not posted yet. "
+            "Its remaining balance includes carry; it is not new debt or an "
+            "additional confirmed cash repayment. Do not add it to older bills. "
+            "The saved result retains carry, corrections and settlement components "
+            "for reconciliation when a separate forecast scenario is requested."
         ),
         parameters={
             "type": "object",
@@ -738,15 +781,15 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="ledger_credit_card_payment_options_read",
         description=(
-            "Read-only intake for paying a credit-card statement through chat. "
-            "Returns exact payable statement IDs and eligible asset funding "
-            "account IDs. Finalized unpaid statements and the accruing open cycle are "
-            "both payable; an open-cycle entry (cycle_state='open', "
-            "obligation_state='forecast') supports mid-cycle prepayment of any amount. "
-            "Reminder "
-            "suppression remains visible but does not erase a finalized unpaid obligation. "
-            "Call this before propose_credit_card_payment; do not guess IDs, currencies, "
-            "remaining balances, or funding accounts."
+            "Select a recorded statement and asset funding account for "
+            "propose_credit_card_payment. Omit account_id for all cards. "
+            "These are payment choices, not additive cash obligations: both old "
+            "closed bills and the open cycle may contain carried balances. "
+            "remaining_due deducts applied payments but does not remove carry "
+            "overlap between statements. For payment-window totals, use "
+            "ledger_upcoming_payments_read, which removes that overlap. "
+            "is_confirmed distinguishes issuer confirmation from derived ledger "
+            "bills. Reminder suppression does not erase debt."
         ),
         parameters={
             "type": "object",
@@ -757,10 +800,10 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
                 },
                 "account_id": {
                     "type": "string",
-                    "description": "Required credit-card account id.",
+                    "description": "Optional card account id; omit for all cards.",
                 },
             },
-            "required": ["as_of", "account_id"],
+            "required": ["as_of"],
             "additionalProperties": False,
         },
     ),
@@ -769,13 +812,27 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
         description=(
             "Read-only query over canonical upcoming obligations projected from "
             "installments, subscriptions, and actionable finalized credit-card "
-            "statements. It filters and sorts source-owned records, preserves each "
+            "statements. Each source has dated occurrences; unchanged plan details "
+            "appear once. Installment detail includes category and budget/income "
+            "exclusion flags. It preserves each "
             "source and occurrence identity, and returns attributable totals by source "
-            "type and currency. Open-cycle forecasts, settled statements, and statements "
+            "type and currency for the returned known obligations. When availability "
+            "is partial, totals exclude the listed missing sources; they are not the "
+            "complete liability. A zero count with missing sources means no known rows, "
+            "not confirmation that nothing is due. The date for installments and "
+            "subscriptions is their scheduled account charge; when account_type "
+            "is credit_card, it is a debt addition on the charge date. "
+            "projected_statement_date and projected_payment_due_date use the "
+            "card's billing calendar, assuming that charge posts on schedule. "
+            "cash_payments and "
+            "scheduled_debt_charges are separate event types, not one cash-flow total. "
+            "Open-cycle forecasts, settled statements, and statements "
             "explicitly reminder-suppressed by manual close "
             "are excluded. Never infer an overdue recommendation for an excluded "
-            "statement. Defaults to overdue plus the next 7 days. Use this for 'what "
-            "payments are due in the next 7 days'."
+            "statement. Query horizon_days for the requested payment window (up to a year), "
+            "including cash coverage and repayment planning. Defaults to overdue plus "
+            "the next 7 days. Filter source_types to the obligations requested; subscriptions "
+            "are separate from credit-card and installment debt."
         ),
         parameters={
             "type": "object",
@@ -805,12 +862,13 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
                         ],
                     },
                     "description": (
-                        "Optional source filter. Omit to query all canonical "
-                        "obligation sources."
+                        "Select the obligation sources requested. Card and installment "
+                        "debt uses ['card_statement','installment']; include subscription "
+                        "for subscription or all-obligation questions."
                     ),
                 },
             },
-            "required": ["as_of"],
+            "required": ["as_of", "source_types"],
             "additionalProperties": False,
         },
     ),
@@ -897,8 +955,9 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
         name="quant_get_balance",
         description=(
             "Canonical point-in-time ledger balances in reporting currency: net worth, "
-            "assets, liabilities and classified liquid assets. One observation "
-            "cannot establish growth."
+            "assets, liabilities, ledger-classified liquid assets and classified cash. "
+            "Ledger liquidity includes unclassified accounts; it does not establish "
+            "withdrawable funds. One observation cannot establish growth."
         ),
         parameters={
             "type": "object",
@@ -1539,7 +1598,7 @@ def _custom_tool_def(
                 "quant_get_expenses": "8",
                 "quant_get_income": "7",
                 "quant_deep_scan": "8",
-                "budget_get_plan": "6",
+                "budget_get_plan": "7",
                 "budget_analyze_execution": "3",
             }.get(name, "2" if group in {"budget", "quant"} else "1"),
             open_input_schema_paths=(),
@@ -1683,6 +1742,7 @@ def _ledger_read_tool_def(
             project_merchant_spending_summary_for_model
         ),
         "ledger_subscriptions_read": project_subscriptions_for_model,
+        "ledger_installments_read": project_installments_for_model,
         "ledger_card_statement_read": project_card_statement_for_model,
         "ledger_credit_card_payment_options_read": (
             project_credit_card_payment_options_for_model
@@ -1744,17 +1804,23 @@ def _ledger_read_tool_def(
             contract_version=(
                 "7"
                 if name == "ledger_transactions_query"
+                else "7"
+                if name == "ledger_upcoming_payments_read"
+                else "5"
+                if name == "ledger_credit_card_payment_options_read"
+                else "4"
+                if name == "ledger_installments_read"
                 else "3"
                 if name
                 in {
-                    "ledger_credit_card_payment_options_read",
-                    "ledger_upcoming_payments_read",
+                    "ledger_card_statement_read",
                 }
                 else "2"
                 if name
                 in {
                     "ledger_merchant_spending_summary",
                     "ledger_subscriptions_read",
+                    "ledger_accounts_read",
                 }
                 else "1"
             ),
@@ -1854,17 +1920,13 @@ def _proposal_tool_def(
                 "propose_goal_funding_binding_change": "3",
                 "propose_goal_funds_transfer": "2",
                 "propose_goal_archive": "2",
-                "propose_installment": "4",
+                "propose_installment": "5",
                 "propose_subscription_change": "6",
                 "propose_transaction": "4",
                 "propose_transactions": "4",
             }.get(name, "1"),
             permission_class="write",
-            open_input_schema_paths=(
-                ("$.properties.conversion_context",)
-                if name == "propose_installment"
-                else ()
-            ),
+            open_input_schema_paths=(),
             resource_claims=_write_claim(
                 "ledger",
                 "ledger_id",

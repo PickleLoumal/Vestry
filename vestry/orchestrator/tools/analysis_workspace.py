@@ -87,7 +87,7 @@ from vestry.orchestrator.tool_outcome import (
 from vestry.orchestrator.tool_policy import PermissionDecision
 from vestry.runtime.contracts import ArtifactPayload
 
-_ANALYSIS_EXEC_CONTRACT_VERSION = "56"
+_ANALYSIS_EXEC_CONTRACT_VERSION = "60"
 _ANALYSIS_CONTROL_CONTRACT_VERSION = "44"
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
 
@@ -460,16 +460,24 @@ async def _prepare_analysis_exec(
     input_locations: dict[str, str] = {}
     published_names: set[str] = set()
     known_snapshots: dict[tuple[str, str], ToolResultSnapshot] = {}
-    if isinstance(arguments.get("results"), dict):
+    if "values" in arguments or "artifacts" in arguments:
         # A recipe is the same results file that a script writes. Serialize it
         # once here; the existing executor, materializer and receipt own it.
         publish = (
             "printf %s "
-            + shlex.quote(canonical_json_bytes(arguments["results"]).decode("utf-8"))
+            + shlex.quote(
+                canonical_json_bytes(
+                    {
+                        key: arguments[key]
+                        for key in ("values", "artifacts")
+                        if key in arguments
+                    }
+                ).decode("utf-8")
+            )
             + ' > "$VESTRY_RESULTS_PATH"'
         )
         command = f"{command} && {publish}" if command else publish
-        values = arguments["results"].get("values", [])
+        values = arguments.get("values", [])
         names = {value["key"] for value in values}
         names.update(item if isinstance(item, str) else item["name"] for item in inputs)
         record_names = {
@@ -487,9 +495,9 @@ async def _prepare_analysis_exec(
                 name = reference if isinstance(reference, str) else reference["name"]
                 if name not in names:
                     input_locations[name] = (
-                        f"$.results.values[{index}].expression"
+                        f"$.values[{index}].expression"
                         if inferred
-                        else f"$.results.values[{index}].inputs[{input_index}]"
+                        else f"$.values[{index}].inputs[{input_index}]"
                     )
                     if re.fullmatch(r"v[1-9][0-9]*", name):
                         inputs.append(name)
@@ -797,6 +805,7 @@ def _analysis_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
             "transactions",
             "transaction",
             "scalar",
+            "ratio",
             "1",
         }:
             display_value = f"{display_value} {value.unit}"
@@ -850,6 +859,15 @@ def _analysis_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                         else {}
                     ),
                     "analysis_value_kind": value.kind,
+                    **(
+                        {
+                            "source_text_locator": local_outputs[value.key][
+                                "source_text_locator"
+                            ]
+                        }
+                        if local_outputs.get(value.key, {}).get("source_text_locator")
+                        else {}
+                    ),
                     **(
                         {"is_partial": True}
                         if local_outputs.get(value.key, {}).get("is_partial") is True
@@ -937,7 +955,6 @@ def _model_projection(value: Any) -> Any:
                     "unit",
                     "currency",
                     "per_unit",
-                    "measure",
                     "temporal_scope",
                     "entity_scope",
                     "aggregation",
@@ -1027,12 +1044,23 @@ def _exec_schema() -> dict[str, Any]:
     definitions = recipe.pop("$defs")
     # Recipes omit the values and bindings that the materializer computes.
     value_schema = definitions["AnalysisValue"]
-    value_schema["required"] = ["key"]
+    value_schema["required"] = ["key", "expression"]
     value_schema["properties"]["key"]["pattern"] = ANALYSIS_VARIABLE_PATTERN
+    value_schema["properties"]["kind"] = {
+        "type": "string",
+        "enum": ["simulation"],
+        "description": (
+            "Set only for a hypothetical scenario. Omit for source calculations; "
+            "the host derives their kind. A literal expression is an assumption."
+        ),
+    }
     definitions["AnalysisDerivationInput"]["properties"]["name"].update(
         pattern=ANALYSIS_VARIABLE_PATTERN, maxLength=128
     )
     for field in (
+        "value",
+        "currency",
+        "per_unit",
         "precision",
         "rounding",
         "scope_relation",
@@ -1041,14 +1069,14 @@ def _exec_schema() -> dict[str, Any]:
     ):
         value_schema["properties"].pop(field, None)
     value_schema["properties"]["unit"]["description"] = (
-        "For a percent result use percent (15 means 15%); differences between "
-        "percent values are published in percentage points (pp). "
-        "for other non-money quantities use scalar, month, day or count. "
-        "Explicit units are constraints. Raw text with unspecified units/cadence needs "
-        "source-bound interpreted rows in the same batch; do not relabel structured "
-        "producer quantities."
+        "Output unit: HKD for an amount, HKD/month for a monthly rate, "
+        "percent (15 means 15%), month, day, count or scalar. "
+        "Omit to inherit units from the expression. A unit does not convert "
+        "source currency or cadence; include the conversion in the expression."
     )
     derivation = definitions.pop("AnalysisDerivation")
+    derivation["properties"].pop("precision", None)
+    derivation["properties"].pop("rounding_mode", None)
     derivation["properties"]["inputs"].pop("minItems", None)
     derivation["properties"]["inputs"]["items"] = {
         "anyOf": [{"type": "string"}, {"$ref": "#/$defs/AnalysisDerivationInput"}]
@@ -1060,8 +1088,9 @@ def _exec_schema() -> dict[str, Any]:
         "additionalProperties": False,
         "$defs": definitions,
         "properties": {
-            "results": {
-                **recipe,
+            **recipe["properties"],
+            "values": {
+                **recipe["properties"]["values"],
                 "description": (
                     "Publish source-bound calculations directly, without shell code. "
                     "If cmd is also supplied, publish this recipe after it succeeds."
@@ -1073,7 +1102,7 @@ def _exec_schema() -> dict[str, Any]:
                 "maxLength": 1_048_576,
                 "description": (
                     "For file analysis or other programs pass a shell command "
-                    "in the persistent workspace. For source calculations use results. "
+                    "in the persistent workspace. For source calculations use values. "
                     "Use relative paths "
                     "or $TMPDIR for scratch files; /tmp is not writable on macOS. "
                     "Programs write the recipe object {values: [...], artifacts: [...]} "
@@ -1103,7 +1132,7 @@ def _exec_schema() -> dict[str, Any]:
             "inputs": {
                 "type": "array",
                 "description": (
-                    "For results, source vN identifiers in expressions bind automatically. "
+                    "For values, source vN identifiers in expressions bind automatically. "
                     "For shell programs list numeric evidence refs, e.g. "
                     "['v1','v2']; those exact names are the expression variables. "
                     "No second name/locator declaration is needed for scalars. "
@@ -1112,7 +1141,8 @@ def _exec_schema() -> dict[str, Any]:
                     "$VESTRY_INPUTS_JSON maps each name to its immutable JSON file path. "
                     "A results.json expression resolves these names directly; no "
                     "file-reading or duplicate calculation code is needed. For "
-                    "general file analysis, read the file's 'data' member: value "
+                    "general file analysis, read the file's 'data' member, containing "
+                    "raw JSON scalars/records, not the displayed evidence cells: value "
                     "selects the canonical scalar, "
                     "record selects its row, result selects the full tool result. "
                     "Use result for transaction lists. Do not match display labels."
@@ -1157,7 +1187,11 @@ def _exec_schema() -> dict[str, Any]:
                 "default": 10_000,
             },
         },
-        "anyOf": [{"required": ["cmd"]}, {"required": ["results"]}],
+        "anyOf": [
+            {"required": ["cmd"]},
+            {"required": ["values"]},
+            {"required": ["artifacts"]},
+        ],
     }
 
 
@@ -1279,96 +1313,55 @@ def make_analysis_tool_defs(
         input_schema=_exec_schema(),
         handler=execute,
         description_builder=(
-            "Publish source calculations with results, or run installed languages and "
+            "Publish source calculations with values, or run installed languages and "
             "CLIs with cmd in the Chat session's persistent analysis workspace. "
             "The host "
             "reads bound source values and computes exact Decimal results. Stdout/stderr "
             "are diagnostics, not published values. "
             "Complete example (replace example refs with actual tool refs): "
-            '{"results":{"values":[{"key":"change_percent",'
-            '"unit":"percent","expression":"(v1-v2)/v2*100"}]}}. '
-            "The example is a tool call. A program instead writes only its results "
-            'object to $VESTRY_RESULTS_PATH: {"values":[{"key":"change_percent", '
-            '"unit":"percent","expression":"(v1-v2)/v2*100"}]}, '
-            "without an outer results key. "
-            "In results, vN identifiers resolve actual evidence directly; no repeated "
+            '{"values":[{"key":"change_percent",'
+            '"unit":"percent","expression":"(v1-v2)/v2*100"}]}. '
+            "A program can write the same values/artifacts object to $VESTRY_RESULTS_PATH. "
+            "In values, vN identifiers resolve actual evidence directly; no repeated "
             "inputs list is needed. Names also resolve named files and other "
             "values[].key entries in this batch, including forward references. "
             "A unique published key from an earlier call in this run also resolves "
             "its original source; use vN when a key was reused. "
-            "The host computes the exact value and checks source units; explicit "
-            "output units are constraints. Unspecified raw-text units/cadence "
-            "are unknown, not dimensionless measurements. Interpret raw source "
-            "amounts in source-derived rows in the SAME batch, then bind their "
-            "names: "
-            '{"key":"cash_amount","currency":"CNY","per_unit":null,'
-            '"expression":"v1"} and '
-            '{"key":"monthly_expense","currency":"CNY","per_unit":"month",'
-            '"expression":"v2"}; coverage uses cash_amount/monthly_expense, '
-            "unit=month. Structured producer quantities retain their complete "
-            "identities. "
+            "The host supplies value, currency and units; "
             "do not repeat source numbers or write a second calculation in Python. "
-            "Arithmetic supports +, -, *, /, parentheses, round(expression, places), abs(expression), min(a,b,...) and max(a,b,...). Extremum operands must share units and cadence. "
-            "Currency alone preserves source cadence. Declare per_unit when a numeric factor "
-            "represents time (month/year for a rate, null for a total), or bind a duration ref. "
-            "For example, 6 * monthly_expense - liquid_assets with currency=HKD "
-            "is a six-month reserve gap; assets / (quarter_expense / 3) with unit=month "
-            "is coverage in months; balance + 1 * monthly_net advances a balance by one month. "
-            "A total divided by a period count with "
-            "per_unit=month is a monthly average or allocation. Bind a returned "
-            "duration ref when available. An annual rate divided "
-            "by 12 converts to per_unit=month; a monthly rate multiplied by 12 "
-            "converts to per_unit=year. Rates added together must share a cadence. "
-            "per_unit also applies to non-money rates: percent/year and day/month. "
-            "Bind a named day/month convention before converting months to days; "
-            "principal * annual_percent / 100 is money/year, then multiply by a year duration for money. "
-            "An explicitly kind=simulation formula may include inline monetary assumptions; "
-            "additive constants inherit the source amount's currency and cadence. "
-            "For a separately citable assumption, publish kind=simulation with value and currency or unit; monthly "
-            "assumptions also set per_unit=month. Their dependent results retain the "
-            "scenario identity. Currency is an ISO 4217 code; non-money uses unit "
-            "(percent, scalar, month, count). Percent values store 15, not 0.15: "
-            "divide a percent input by 100 before applying it to money, or multiply "
-            "a ratio by 100 and declare unit=percent. "
+            "Arithmetic supports +, -, *, /, parentheses and round(expression, places), abs(expression), min(a,b,...) and max(a,b,...). Extremum operands must share units and cadence. "
+            "Declare one output unit when needed: HKD is an amount, HKD/month "
+            "is a monthly rate, percent stores 15 for 15%, and month is a duration. "
+            "Omit unit to inherit the source calculation's units. "
+            "Time conversions belong in the expression: total / 3 with unit=HKD/month "
+            "gives a three-month average; monthly_cost * 6 with unit=HKD gives "
+            "six months of spending. To compare one calendar month's amount "
+            "with a monthly rate, use amount / 1 with unit=HKD/month. "
+            "Use /12 or *12 for annual/monthly conversions, and a bound FX rate "
+            "for currency conversion. Assets / monthly_cost with unit=month "
+            "gives coverage. "
+            "Use kind=simulation for hypothetical monetary assumptions or an "
+            "assumed days-per-month conversion. A literal expression creates "
+            "a separately citable assumption, e.g. "
+            "{key:'income', expression:'0', unit:'HKD/month'}. "
+            "Dependent calculations retain their scenario identity. "
+            "Divide percent inputs by 100 before applying them to money; "
+            "multiply a ratio by 100 and use unit=percent to publish a percentage. "
             "General file analysis reads json.load(open(paths['name']))['data'], where "
-            "paths=json.loads(os.environ['VESTRY_INPUTS_JSON']). This map is per command; "
+            "paths=json.loads(os.environ['VESTRY_INPUTS_JSON']). These are raw JSON "
+            "values, not model-facing evidence cells: status is a string and numeric "
+            "fields are scalars. This map is per command; "
             "To derive from a field in a record/result file, bind it once in that "
             "value: expression:'x0/2', "
             "inputs:[{name:'rows',locator:'items.0.amount'}]. "
-            "immutable files persist in $VESTRY_DATA_DIR. The manifest lists attachments "
-            "and other data. The working directory is already $VESTRY_WORKSPACE_DIR. "
-            "Generated files are declared in the same JSON's artifacts array with "
+            "Immutable files and Chat attachments are listed in "
+            "$VESTRY_DATA_DIR/_manifest.json. The working directory is already "
+            "$VESTRY_WORKSPACE_DIR. Write generated files in $VESTRY_OUTPUTS_DIR "
+            "and declare them in the same JSON's artifacts array with "
             "artifact_id, relative_path and mime_type. Observations describe program "
             "outputs without asserting financial derivation proof. Preserve full "
             "precision and consistent aggregation inputs; display rounding is automatic. "
             "Chain dependent shell steps with && so failures retain their exit status."
-        ),
-        prompt_builder=(
-            "The host resolves recipe inputs; general file analysis reads named "
-            "inputs via $VESTRY_INPUTS_JSON. "
-            "Use $VESTRY_DATA_DIR/_manifest.json to discover other persisted data "
-            "and Chat attachments. "
-            "Write working files in $VESTRY_WORKSPACE_DIR and generated artifacts "
-            "in $VESTRY_OUTPUTS_DIR. The runtime binds successful outputs to its "
-            "inherited data manifest and the workspace input/output manifests in its "
-            "execution receipt; never emit evidence IDs, lineage, or confidence values. "
-            "Use the returned value_marker in the answer for every published number. "
-            "Never cite or copy a number from diagnostics into the final answer. "
-            "Financial scope: keep gross cash movements, earned income and verified "
-            "consumption separate. Exclude only confirmed own-account transfers; "
-            "a transfer/QR channel does not prove ownership or purpose. Keep unknown "
-            "purposes explicit. Net refunds only against the same original-payment "
-            "population; preserve unmatched/prior-period receipts and never subtract "
-            "both refund status amounts and refund rows. Reconcile posted, pending, "
-            "failed and duplicate rows before totals. Keep currencies separate "
-            "without dated FX. Use declared export coverage, not the first observed "
-            "payment, to identify full months; activity gaps do not establish why. "
-            "Publish the arithmetic bridge for each difference, share or average "
-            "you intend to explain, including its exact populations/periods and "
-            "denominator; do not substitute a nearby metric when writing prose. "
-            "Inspect item descriptions as well as merchants for categories. "
-            "A receipt proves execution and inputs, not economic interpretation. "
-            "Analysis alone does not authorize any ledger mutation."
         ),
         semantics=ToolSemanticsSpec(interrupt_behavior="cancel"),
         runtime=ToolRuntimeSpec(

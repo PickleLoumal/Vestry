@@ -21,6 +21,7 @@ from vestry.analysis_runtime import (
     analysis_request_hash,
     resolve_native_analysis_sandbox,
 )
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.authoring import EvidenceAuthoringResolver
 from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
 from vestry.attribution.run import AttributionRun
@@ -233,17 +234,15 @@ async def test_recipe_references_respect_local_outputs_and_reject_unknown_eviden
     context = _calculation_context()
     prepared = await _prepare_analysis_exec(
         {
-            "results": {
-                "values": [
-                    {"key": "difference", "expression": "v1-v2"},
-                    {
-                        "key": "v2",
-                        "kind": "simulation",
-                        "value": "10",
-                        "currency": "HKD",
-                    },
-                ]
-            }
+            "values": [
+                {"key": "difference", "expression": "v1-v2"},
+                {
+                    "key": "v2",
+                    "kind": "simulation",
+                    "value": "10",
+                    "currency": "HKD",
+                },
+            ]
         },
         context,
     )
@@ -255,14 +254,12 @@ async def test_recipe_references_respect_local_outputs_and_reject_unknown_eviden
     with pytest.raises(ToolInputRepairError):
         await _prepare_analysis_exec(
             {
-                "results": {
-                    "values": [
-                        {
-                            "key": "unavailable",
-                            "expression": "v999 * 2",
-                        },
-                    ]
-                }
+                "values": [
+                    {
+                        "key": "unavailable",
+                        "expression": "v999 * 2",
+                    },
+                ]
             },
             context,
         )
@@ -326,7 +323,7 @@ async def test_named_formula_uses_actual_bound_variables_not_a_duplicate_input_l
                     {"name": "current", "selection": "value", "evidence_ref": "v1"},
                     {"name": "previous", "selection": "value", "evidence_ref": "v2"},
                 ],
-                "results": {"values": [value]},
+                "values": [value],
             },
             context,
         )
@@ -350,15 +347,13 @@ async def test_direct_recipe_ignores_unused_ref_and_points_to_authored_unknown_r
     context = _calculation_context()
     prepared = await _prepare_analysis_exec(
         {
-            "results": {
-                "values": [
-                    {
-                        "key": "difference",
-                        "expression": "v1 - v2",
-                        "inputs": ["v999"],
-                    }
-                ]
-            },
+            "values": [
+                {
+                    "key": "difference",
+                    "expression": "v1 - v2",
+                    "inputs": ["v999"],
+                }
+            ],
         },
         context,
     )
@@ -370,13 +365,11 @@ async def test_direct_recipe_ignores_unused_ref_and_points_to_authored_unknown_r
     with pytest.raises(ToolInputRepairError) as error:
         await _prepare_analysis_exec(
             {
-                "results": {
-                    "values": [{"key": "difference", "expression": "v1 - v999"}]
-                },
+                "values": [{"key": "difference", "expression": "v1 - v999"}],
             },
             context,
         )
-    assert error.value.details["validation_path"] == "$.results.values[0].expression"
+    assert error.value.details["validation_path"] == "$.values[0].expression"
 
 
 @pytest.mark.asyncio
@@ -389,15 +382,13 @@ async def test_analysis_names_have_one_expression_grammar(runtime, name):
 
     arguments = {
         "inputs": [{"name": name, "selection": "value", "evidence_ref": "v1"}],
-        "results": {
-            "values": [{"key": "difference", "expression": "x0 * 2", "inputs": [name]}]
-        },
+        "values": [{"key": "difference", "expression": "x0 * 2", "inputs": [name]}],
     }
     schema = make_analysis_tool_defs(runtime)[0].input_schema
     assert list(Draft202012Validator(schema).iter_errors(arguments))
     with pytest.raises(ToolInputRepairError, match="expression identifiers"):
         await _prepare_analysis_exec(arguments, _calculation_context())
-    output_key = {"results": {"values": [{"key": name, "expression": "v1 * 2"}]}}
+    output_key = {"values": [{"key": name, "expression": "v1 * 2"}]}
     assert list(Draft202012Validator(schema).iter_errors(output_key))
     # A program's result file uses the same grammar even without the tool schema.
     result = await _execute_calculation(
@@ -416,12 +407,10 @@ async def test_named_direct_recipe_accepts_the_formula_lexer_identifiers(runtime
 
     arguments = {
         "inputs": [{"name": name, "selection": "value", "evidence_ref": "v1"}],
-        "results": {
-            "values": [
-                {"key": "差额", "expression": f"{name} - v2"},
-                {"key": "doubled", "expression": "差额 * 2"},
-            ]
-        },
+        "values": [
+            {"key": "差额", "expression": f"{name} - v2"},
+            {"key": "doubled", "expression": "差额 * 2"},
+        ],
     }
     schema = make_analysis_tool_defs(runtime)[0].input_schema
     Draft202012Validator(schema).validate(arguments)
@@ -621,7 +610,8 @@ async def test_local_dependency_cannot_use_cycle_or_unproved_observation(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("named_expression", [False, True])
 @pytest.mark.parametrize(
-    "parameter_metadata", [True, False, "currency_unit", "literal_expression"]
+    "parameter_metadata",
+    [True, False, "currency_unit", "literal_expression", "constant_expression"],
 )
 async def test_simulation_premise_remains_explicit_through_source_calculations(
     runtime, named_expression, parameter_metadata
@@ -665,6 +655,9 @@ async def test_simulation_premise_remains_explicit_through_source_calculations(
     if parameter_metadata == "literal_expression":
         values[2]["expression"] = values[2].pop("value")
         values[2].pop("kind")
+    if parameter_metadata == "constant_expression":
+        values[2].pop("value")
+        values[2]["expression"] = "100 - 60"
     result = await _execute_calculation(runtime, context, values)
     assert result.status == "succeeded", result.error_message
     assert [v.value for v in result.values] == ["8.10", "34.00", "40"]
@@ -837,12 +830,10 @@ async def test_rounded_model_values_rebind_exact_receipted_operands(
     first = await handlers["analysis_exec"](
         {
             "inputs": ["v1", "v2"],
-            "results": {
-                "values": [
-                    {"key": "required_cut", "expression": "v1 * 1"},
-                    {"key": "subscription_cut", "expression": "v2 * 1"},
-                ]
-            },
+            "values": [
+                {"key": "required_cut", "expression": "v1 * 1"},
+                {"key": "subscription_cut", "expression": "v2 * 1"},
+            ],
         },
         call_id="precise-amounts",
     )
@@ -852,9 +843,10 @@ async def test_rounded_model_values_rebind_exact_receipted_operands(
     model_values = projected["values"]
     refs = [value["evidence_ref"] for value in model_values]
     assert [value["value_marker"] for value in model_values] == [
-        f"[5,757.91 HKD/month](value:{refs[0]})",
-        f"[2,083.53 HKD/month](value:{refs[1]})",
+        value_anchor(refs[0], "5,757.91 HKD/month"),
+        value_anchor(refs[1], "2,083.53 HKD/month"),
     ]
+    assert all("display_value" not in value for value in model_values)
     assert all("value" not in value for value in model_values)
     assert "formula_value" not in json.dumps(projected)
     assert "decimal_value" not in json.dumps(projected)
@@ -882,11 +874,9 @@ async def test_rounded_model_values_rebind_exact_receipted_operands(
     )
     second = await handlers["analysis_exec"](
         {
-            "results": {
-                "values": [
-                    {"key": "remaining_cut", "expression": expression},
-                ]
-            },
+            "values": [
+                {"key": "remaining_cut", "expression": expression},
+            ],
         },
         call_id="remaining-cut",
     )
@@ -905,9 +895,10 @@ async def test_rounded_model_values_rebind_exact_receipted_operands(
     } == {required_cut, subscription_cut}
     projected_second = project_tool_model_output(second_output, definitions[0])
     final_value = projected_second["values"][0]
-    assert final_value["value_marker"] == (
-        f"[3,674.37 HKD/month](value:{final_value['evidence_ref']})"
+    assert final_value["value_marker"] == value_anchor(
+        final_value["evidence_ref"], "3,674.37 HKD/month"
     )
+    assert "display_value" not in final_value
     assert Decimal("5757.91") - Decimal("2083.53") == Decimal("3674.38")
     graph = run.freeze()
     assert graph.evidence[-1].quantity.decimal_value == expected
@@ -915,21 +906,19 @@ async def test_rounded_model_values_rebind_exact_receipted_operands(
 
     if operand_style == "keys":
         reused = await handlers["analysis_exec"](
-            {"results": {"values": [{"key": "required_cut", "expression": "v1 * 2"}]}},
+            {"values": [{"key": "required_cut", "expression": "v1 * 2"}]},
             call_id="other-scenario",
         )
         assert reused.succeeded
         ambiguous = await handlers["analysis_exec"](
             {
-                "results": {
-                    "values": [
-                        {"key": "valid", "expression": f"{refs[0]} - {refs[1]}"},
-                        {
-                            "key": "ambiguous",
-                            "expression": "required_cut - subscription_cut",
-                        },
-                    ]
-                }
+                "values": [
+                    {"key": "valid", "expression": f"{refs[0]} - {refs[1]}"},
+                    {
+                        "key": "ambiguous",
+                        "expression": "required_cut - subscription_cut",
+                    },
+                ]
             },
             call_id="ambiguous-name",
         )
@@ -938,20 +927,41 @@ async def test_rounded_model_values_rebind_exact_receipted_operands(
         assert ambiguous.public_payload()["value_errors"]
         shadowed = await handlers["analysis_exec"](
             {
-                "results": {
-                    "values": [
-                        {"key": "required_cut", "expression": "v1 * 1"},
-                        {
-                            "key": "local_remaining",
-                            "expression": "required_cut - subscription_cut",
-                        },
-                    ]
-                }
+                "values": [
+                    {"key": "required_cut", "expression": "v1 * 1"},
+                    {
+                        "key": "local_remaining",
+                        "expression": "required_cut - subscription_cut",
+                    },
+                ]
             },
             call_id="local-name",
         )
         assert shadowed.succeeded and not shadowed.public_payload().get("value_errors")
         assert Decimal(shadowed.public_payload()["values"][1]["value"]) == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("unit", ["scalar", "1", "ratio"])
+async def test_subscription_target_multiple_keeps_canonical_dimensionless_ratio(
+    runtime, unit
+):
+    result = await _execute_calculation(
+        runtime,
+        _calculation_context(amount="1000", previous="107", per_unit="month"),
+        {
+            "key": "target_multiple",
+            "unit": unit,
+            "expression": "current / previous",
+        },
+    )
+    assert result.status == "succeeded", result.error_message
+    assert not result.value_errors
+    assert Decimal(result.values[0].value) == Decimal("1000") / Decimal("107")
+    assert result.values[0].unit == "ratio"
+    assert result.values[0].currency is None
+    assert result.values[0].per_unit is None
+    assert result.receipt is not None
 
 
 @pytest.mark.asyncio
@@ -1668,29 +1678,56 @@ async def test_scenario_parameters_replay_through_the_canonical_source_proof(run
     context = _calculation_context()
     prepared = await _prepare_analysis_exec(
         {
-            "results": {
-                "values": [
-                    {
-                        "key": "month",
-                        "kind": "simulation",
-                        "value": "1",
-                        "unit": "month",
-                    },
-                    {
-                        "key": "income",
-                        "kind": "simulation",
-                        "value": "100",
-                        "currency": "HKD",
-                        "per_unit": "month",
-                    },
-                    {"key": "amount", "expression": "income * month"},
-                ]
-            }
+            "values": [
+                {
+                    "key": "month",
+                    "kind": "simulation",
+                    "expression": "1",
+                    "unit": "month",
+                },
+                {
+                    "key": "income",
+                    "kind": "simulation",
+                    "expression": "100",
+                    "currency": "HKD",
+                    "per_unit": "month",
+                },
+                {"key": "amount", "expression": "income * month"},
+                {
+                    "key": "days",
+                    "kind": "simulation",
+                    "expression": "45",
+                    "unit": "day",
+                },
+                {
+                    "key": "scenario_months",
+                    "kind": "simulation",
+                    "expression": "days / 30",
+                    "unit": "month",
+                },
+                {"key": "scenario_amount", "expression": "income * scenario_months"},
+                {
+                    "key": "inline_amount",
+                    "kind": "simulation",
+                    "currency": "HKD",
+                    "per_unit": None,
+                    "expression": "income * days / 30",
+                },
+            ]
         },
         context,
     )
     result = await runtime.analysis_exec(prepared.handler_arguments["request"])
     assert result.status == "succeeded"
+    by_key = {value.key: value for value in result.values}
+    assert by_key["scenario_months"].unit == "month"
+    assert Decimal(by_key["scenario_amount"].value) == Decimal("150")
+    assert by_key["scenario_amount"].per_unit is None
+    assert not result.value_errors
+    assert Decimal(by_key["inline_amount"].value) == Decimal(
+        by_key["scenario_amount"].value
+    )
+    assert by_key["inline_amount"].per_unit is None
     restored = runtime.store.terminal_result(result.workspace_id, result.execution_id)
     assert restored == result
     tool, _ = make_analysis_tool_defs(runtime)
@@ -1714,8 +1751,13 @@ async def test_scenario_parameters_replay_through_the_canonical_source_proof(run
         for e in graph.evidence[:2]
     )
     anchor = value_anchor(handles[2].alias, handles[2].display_value)
+    scenario_anchor = value_anchor(handles[5].alias, handles[5].display_value)
+    inline_anchor = value_anchor(handles[6].alias, handles[6].display_value)
     answer = AnswerAttributor.compile(
-        raw_markdown=f"Conditional income: {anchor}.",
+        raw_markdown=(
+            f"Conditional income: {anchor}. 45-day scenario: {scenario_anchor}. "
+            f"Same calculation inline: {inline_anchor}."
+        ),
         evidence=graph,
     )
     snapshot = ToolResultSnapshot.capture(
@@ -1751,6 +1793,137 @@ async def test_scenario_parameters_replay_through_the_canonical_source_proof(run
     )
     assert rejected.status == "failed"
     assert "FORMULA_INPUT_PROOF_FAILED" in rejected.evidence[0].reason_codes
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("explicit_unit", [False, True])
+async def test_user_target_identity_survives_receipt_and_later_monthly_calculation(
+    runtime, explicit_unit
+):
+    from dataclasses import replace
+
+    from vestry.attribution.anchors import value_anchor
+    from vestry.attribution.compiler import AnswerAttributor
+    from vestry.attribution.source_snapshot import ToolResultProofPersistenceResult
+    from vestry.attribution.tool_evidence import observations_to_evidence
+    from vestry.attribution.validation import validate_attribution
+    from vestry.orchestrator.tools.analysis_workspace import (
+        _analysis_evidence,
+        _tool_output,
+    )
+    from vestry.runtime.loop.source_evidence import (
+        current_turn_evidence_sources,
+        persist_and_ingest_current_turn_evidence,
+    )
+
+    context = _calculation_context(amount="1569.24", per_unit="month")
+    run = context.attribution_run
+    snapshots = list(await context.source_snapshot_resolver(()))
+
+    async def persist(snapshot):
+        snapshots.append(snapshot)
+        return ToolResultProofPersistenceResult(status="available", attempts=1)
+
+    await persist_and_ingest_current_turn_evidence(
+        attribution_run=run,
+        user_id="user",
+        ledger_id="ledger",
+        sources=current_turn_evidence_sources(
+            query="每月省下 1000 HKD。",
+            reporting_currency="HKD",
+            ledger_id="ledger",
+            automation_trigger_evidence=(),
+        ),
+        snapshot_sink=persist,
+    )
+
+    async def resolve(refs):
+        wanted = {(ref.run_id, ref.call_id) for ref in refs}
+        return tuple(s for s in snapshots if (s.run_id, s.call_id) in wanted)
+
+    target = {"key": "target", "expression": "v3"}
+    if explicit_unit:
+        target["unit"] = "HKD/month"
+    for call_id, values in (
+        ("target", [target]),
+        ("difference", [{"key": "above_target", "expression": "v1 - target"}]),
+    ):
+        context = replace(
+            context,
+            evidence_resolver=EvidenceAuthoringResolver.from_snapshot(run.freeze()),
+            source_snapshot_resolver=resolve,
+        )
+        prepared = await _prepare_analysis_exec({"values": values}, context)
+        result = await runtime.analysis_exec(prepared.handler_arguments["request"])
+        assert result.status == "succeeded", result.error_message
+        assert not result.value_errors
+        restored = runtime.store.terminal_result(
+            result.workspace_id, result.execution_id
+        )
+        output = _tool_output(restored, chat_session_id="chat")
+        observations = _analysis_evidence(output)
+        if call_id == "target":
+            assert observations[0].metadata["source_text_locator"]
+        handles = run.ingest_tool_result(
+            call_id=call_id,
+            tool_name="analysis_exec",
+            drafts=observations_to_evidence(observations, source_revision=call_id),
+        )
+        snapshots.append(
+            ToolResultSnapshot.capture(
+                interaction_id=run.run_id,
+                user_id="user",
+                session_id="chat",
+                run_id=run.run_id,
+                call_id=call_id,
+                tool_name="analysis_exec",
+                arguments=prepared.snapshot_arguments,
+                payload=output,
+            )
+        )
+    assert result.values[0].value == "569.24"
+    assert result.values[0].per_unit == "month"
+    answer = AnswerAttributor.compile(
+        raw_markdown="Monthly savings above target: "
+        + value_anchor(handles[0].alias, handles[0].display_value),
+        evidence=run.freeze(),
+    )
+    report = validate_attribution(
+        document=answer.document, attribution=answer.attribution
+    )
+    assert report.is_valid, report.issues
+    assert report.checked_formula_count == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("conflicting", [False, True])
+async def test_repeated_result_definition_does_not_discard_independent_calculations(
+    runtime, conflicting
+):
+    value = {"key": "difference", "expression": "current - previous"}
+    duplicate = {**value, "expression": "current + previous"} if conflicting else value
+    result = await _execute_calculation(
+        runtime,
+        _calculation_context(),
+        [value, duplicate, {"key": "half_difference", "expression": "difference / 2"}],
+    )
+    if conflicting:
+        assert result.status == "failed"
+        assert "keys must be unique" in result.error_message
+    else:
+        assert result.status == "succeeded", result.error_message
+        assert not result.value_errors
+        assert [(v.key, v.value) for v in result.values] == [
+            ("difference", "-9.10"),
+            ("half_difference", "-4.55"),
+        ]
+        from vestry.orchestrator.tools.analysis_workspace import (
+            _analysis_evidence,
+            _tool_output,
+        )
+
+        observations = _analysis_evidence(_tool_output(result, chat_session_id="chat"))
+        assert observations[1].derivation.inputs[0].locator == "values.0.value"
 
 
 @pytest.mark.parametrize(
@@ -1814,9 +1987,13 @@ async def test_compound_rates_survive_publication_and_source_proof(
     context = _calculation_context()
     prepared = await _prepare_analysis_exec(
         {
-            "results": {
-                "values": values,
-            }
+            "values": [
+                {
+                    **{k: v for k, v in item.items() if k != "value"},
+                    "expression": item.get("expression", item.get("value")),
+                }
+                for item in values
+            ]
         },
         context,
     )

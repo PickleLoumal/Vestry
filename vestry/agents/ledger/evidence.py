@@ -905,6 +905,8 @@ def extract_accounts_read_evidence(
                 "entity_type": "account",
                 "source_record_key": account_id,
                 "account_type": str(account.get("type") or "").strip(),
+                "liquidity_class": account.get("liquidity_class"),
+                "debt_class": account.get("debt_class"),
                 "currency": currency,
                 "last_activity_date": str(
                     account.get("last_activity_date") or ""
@@ -916,16 +918,39 @@ def extract_accounts_read_evidence(
         )
         _add_currency_evidence(
             rows,
-            label=f"{name} account balance",
+            label=(
+                f"{name} signed balance including unposted installment commitments"
+                if account.get("type") == "credit_card"
+                else f"{name} account balance"
+            ),
             value=account.get("current_balance"),
             currency=currency,
             locator=f"accounts.{idx}.current_balance",
             api_endpoint="GET /accounts/read-summary",
-            calculation_method="Ledger account current balance",
+            calculation_method=(
+                "Posted ledger balance minus unposted installment commitments; "
+                "positive is overpayment, negative is debt"
+                if account.get("type") == "credit_card"
+                else "Ledger account current balance"
+            ),
             group="accounts",
             metadata=account_metadata,
             entity_scope=account_id or name,
             measure="current_balance",
+        )
+
+        _add_currency_evidence(
+            rows,
+            label=f"{name} unposted installment commitments",
+            value=account.get("installment_outstanding_amount"),
+            currency=currency,
+            locator=f"accounts.{idx}.installment_outstanding_amount",
+            api_endpoint="GET /accounts/read-summary",
+            calculation_method="Unposted contractual installments in account currency",
+            group="accounts",
+            metadata=account_metadata,
+            entity_scope=account_id or name,
+            measure="installment_outstanding_amount",
         )
 
         repayment = account.get("repayment_summary")
@@ -983,6 +1008,112 @@ def extract_accounts_read_evidence(
                 ),
             )
 
+    return _materialize_observations(rows)
+
+
+def extract_installments_read_evidence(
+    payload: dict[str, Any],
+) -> list[EvidenceObservation]:
+    rows: list[dict[str, Any]] = []
+    endpoint = "GET /installments"
+    _add_scalar_evidence(
+        rows,
+        label="Installment plan count",
+        value=payload.get("total"),
+        display_value=str(payload.get("total")),
+        unit="count",
+        locator="total",
+        api_endpoint=endpoint,
+        calculation_method="Count of returned installment plans",
+        group="installments",
+        entity_scope="installments",
+        measure="installment_count",
+    )
+    for index, plan in enumerate(payload.get("items") or []):
+        name, plan_id = plan["name"], plan["id"]
+        metadata = {
+            "entity_type": "installment",
+            "source_record_key": plan_id,
+            "name": name,
+            "account_id": plan["account_id"],
+            "status": plan["status"],
+            "frequency": plan["frequency"],
+            "progress_basis": plan["progress_basis"],
+        }
+        for field in ("name", "status", "start_date", "next_due_date"):
+            _add_literal_evidence(
+                rows,
+                label=f"{name} next scheduled date"
+                if field == "next_due_date"
+                else f"{name} {field.replace('_', ' ')}",
+                value=plan.get(field),
+                datatype="date" if field.endswith("date") else "string",
+                field_id=f"installment_{field}",
+                entity_id=plan_id,
+                locator=f"items.{index}.{field}",
+                api_endpoint=endpoint,
+                calculation_method="Recorded installment plan field",
+                group="installments",
+                metadata=metadata,
+            )
+        for field in (
+            "amount",
+            "fee_amount",
+            "repayment_total",
+            "principal_total",
+            "fee_total",
+            "fee_per_period",
+            "regular_payment_amount",
+            "final_payment_amount",
+            "paid_amount",
+            "remaining_amount",
+            "remaining_principal",
+            "remaining_fee",
+        ):
+            _add_currency_evidence(
+                rows,
+                label=(
+                    f"{name} remaining scheduled amount"
+                    if field == "remaining_amount"
+                    else f"{name} recorded schedule progress amount"
+                    if field == "paid_amount"
+                    else f"{name} {field.replace('_', ' ')}"
+                ),
+                value=plan.get(field),
+                currency=plan["currency"],
+                locator=f"items.{index}.{field}",
+                api_endpoint=endpoint,
+                calculation_method="Canonical installment contract and progress",
+                group="installments",
+                metadata=metadata,
+                entity_scope=f"installment:{plan_id}",
+                measure="installment_recorded_progress_amount"
+                if field == "paid_amount"
+                else f"installment_{field}",
+            )
+        for field in (
+            "installments_total",
+            "installments_paid",
+            "installments_remaining",
+        ):
+            _add_scalar_evidence(
+                rows,
+                label=f"{name} recorded schedule progress periods"
+                if field == "installments_paid"
+                else f"{name} {field.replace('_', ' ')}",
+                value=plan.get(field),
+                display_value=str(plan.get(field)),
+                unit="count",
+                locator=f"items.{index}.{field}",
+                api_endpoint=endpoint,
+                calculation_method="Recorded installment period count",
+                group="installments",
+                metadata=metadata,
+                entity_scope=f"installment:{plan_id}",
+                measure="installment_recorded_progress_periods"
+                if field == "installments_paid"
+                else field,
+            )
     return _materialize_observations(rows)
 
 
@@ -1222,96 +1353,101 @@ def extract_card_statement_read_evidence(
         account_name = str(card.get("account_name") or "Credit card")
         account_id = str(card.get("account_id") or "").strip()
         currency = str(card.get("currency") or "")
-        forecast = card.get("forecast")
-        if isinstance(forecast, dict):
-            _add_currency_evidence(
-                rows,
-                label=f"{account_name} next statement forecast",
-                value=forecast.get("statement_amount"),
-                currency=currency,
-                locator=f"cards.{idx}.forecast.statement_amount",
-                api_endpoint="GET /accounts/credit-cards/statement-preview",
-                calculation_method="Open-cycle credit card statement forecast",
-                group="card_statement_forecast",
-                source="calc",
-                kind="derived",
-                metadata=_metadata_with_account_identity(
-                    {
-                        "entity_type": "statement",
-                        "source_record_key": account_id,
-                        "amount_kind": "open_cycle_forecast",
-                        "due_date": str(forecast.get("due_date") or "").strip(),
-                        "status": "forecast",
-                        "currency": currency,
-                    },
-                    card,
-                    account_id=account_id,
-                    account_name=account_name,
+        for section, fields in (
+            (
+                "forecast",
+                (
+                    (
+                        "statement_amount",
+                        "next statement forecast",
+                        "open_cycle_forecast",
+                    ),
+                    ("new_charges", "open-cycle new charges", "open_cycle_new_charges"),
+                    (
+                        "previous_balance",
+                        "open-cycle carried balance",
+                        "carried_balance",
+                    ),
+                    ("payments_credits", "open-cycle credits", "payments_credits"),
+                    (
+                        "statement_balance",
+                        "open-cycle statement balance",
+                        "statement_balance",
+                    ),
+                    ("paid_amount", "open-cycle paid amount", "paid_amount"),
+                    (
+                        "excluded_carry_amount",
+                        "open-cycle excluded carry",
+                        "excluded_carry_amount",
+                    ),
+                    (
+                        "balance_correction_amount",
+                        "open-cycle balance correction",
+                        "balance_correction_amount",
+                    ),
                 ),
-                temporal_scope=str(forecast.get("due_date") or "").strip() or None,
-                entity_scope=account_id or account_name,
-                measure="open_cycle_forecast",
-            )
-            _add_currency_evidence(
-                rows,
-                label=f"{account_name} open-cycle new charges",
-                value=forecast.get("new_charges"),
-                currency=currency,
-                locator=f"cards.{idx}.forecast.new_charges",
-                api_endpoint="GET /accounts/credit-cards/statement-preview",
-                calculation_method="Open-cycle credit card statement forecast",
-                group="card_statement_forecast",
-                source="calc",
-                kind="derived",
-                metadata=_metadata_with_account_identity(
-                    {
-                        "entity_type": "statement",
-                        "source_record_key": account_id,
-                        "amount_kind": "open_cycle_new_charges",
-                        "due_date": str(forecast.get("due_date") or "").strip(),
-                        "status": "forecast",
-                        "currency": currency,
-                    },
-                    card,
-                    account_id=account_id,
-                    account_name=account_name,
+            ),
+            (
+                "pending_statement",
+                (
+                    (
+                        "remaining_due",
+                        "pending statement remaining due",
+                        "settlement_remaining_due",
+                    ),
+                    (
+                        "statement_balance",
+                        "pending statement balance",
+                        "statement_balance",
+                    ),
+                    ("paid_amount", "pending statement paid amount", "paid_amount"),
                 ),
-                temporal_scope=str(forecast.get("due_date") or "").strip() or None,
-                entity_scope=account_id or account_name,
-                measure="open_cycle_new_charges",
-            )
-
-        pending = card.get("pending_statement")
-        if isinstance(pending, dict):
-            _add_currency_evidence(
-                rows,
-                label=f"{account_name} pending statement remaining due",
-                value=pending.get("remaining_due"),
-                currency=currency,
-                locator=f"cards.{idx}.pending_statement.remaining_due",
-                api_endpoint="GET /accounts/credit-cards/statement-preview",
-                calculation_method=(
-                    "Existing closed credit card statement less recorded payments"
-                ),
-                group="card_statement_pending",
-                metadata=_metadata_with_account_identity(
-                    {
-                        "entity_type": "statement",
-                        "source_record_key": str(pending.get("id") or "").strip(),
-                        "statement_id": str(pending.get("id") or "").strip(),
-                        "amount_kind": "settlement_remaining_due",
-                        "due_date": str(pending.get("due_date") or "").strip(),
-                        "status": str(pending.get("status") or "").strip(),
-                        "currency": currency,
-                    },
-                    card,
-                    account_id=str(pending.get("account_id") or account_id).strip(),
-                    account_name=account_name,
-                ),
-                temporal_scope=str(pending.get("due_date") or "").strip() or None,
-                entity_scope=str(pending.get("account_id") or account_id),
-                measure="settlement_remaining_due",
-            )
+            ),
+        ):
+            statement = card.get(section)
+            if not isinstance(statement, dict):
+                continue
+            is_forecast = section == "forecast"
+            for field, label, measure in fields:
+                _add_currency_evidence(
+                    rows,
+                    label=f"{account_name} {label}",
+                    value=statement.get(field),
+                    currency=currency,
+                    locator=f"cards.{idx}.{section}.{field}",
+                    api_endpoint="GET /accounts/credit-cards/statement-preview",
+                    calculation_method=(
+                        "Canonical open-cycle statement component"
+                        if is_forecast
+                        else "Recorded statement settlement component"
+                    ),
+                    group="card_statement_forecast"
+                    if is_forecast
+                    else "card_statement_pending",
+                    source="calc" if is_forecast else "ledger",
+                    kind="derived" if is_forecast else "metric",
+                    metadata=_metadata_with_account_identity(
+                        {
+                            "entity_type": "statement",
+                            "source_record_key": account_id
+                            if is_forecast
+                            else statement.get("id"),
+                            "statement_id": statement.get("id"),
+                            "amount_kind": measure,
+                            "due_date": statement.get("due_date"),
+                            "status": "forecast"
+                            if is_forecast
+                            else statement.get("status"),
+                            "currency": currency,
+                        },
+                        card,
+                        account_id=account_id,
+                        account_name=account_name,
+                    ),
+                    temporal_scope=str(statement.get("due_date") or "").strip() or None,
+                    entity_scope=account_id or account_name,
+                    measure=measure,
+                )
 
     return _materialize_observations(rows)
 
@@ -1380,6 +1516,7 @@ def extract_credit_card_payment_options_evidence(
                     "due_date": str(statement.get("due_date") or ""),
                     "cycle_state": str(statement.get("cycle_state") or ""),
                     "obligation_state": str(statement.get("obligation_state") or ""),
+                    "is_confirmed": statement.get("is_confirmed"),
                     "payment_attribution_basis": str(
                         statement.get("payment_attribution_basis") or ""
                     ),
@@ -1430,7 +1567,7 @@ def extract_credit_card_payment_options_evidence(
         currency = str(account.get("currency") or "")
         _add_currency_evidence(
             rows,
-            label=f"{funding_name} available account balance",
+            label=f"{funding_name} ledger account balance",
             value=account.get("current_balance"),
             currency=currency,
             locator=f"funding_accounts.{account_idx}.current_balance",
@@ -1443,6 +1580,8 @@ def extract_credit_card_payment_options_evidence(
                 "source_record_key": funding_id,
                 "source_id": funding_id,
                 "currency": currency,
+                "liquidity_class": account.get("liquidity_class"),
+                "managed_by_goal_id": account.get("managed_by_goal_id"),
             },
             entity_scope=funding_id,
             measure="account_balance",
@@ -1463,18 +1602,21 @@ def extract_upcoming_payments_read_evidence(
     if _coerce_decimal(obligation_count) is not None:
         _add_scalar_evidence(
             rows,
-            label="Upcoming payment count",
+            label="Known scheduled occurrence count",
             value=obligation_count,
             display_value=str(obligation_count),
             unit="count",
             locator="count",
             api_endpoint="GET /ledgers/upcoming-payments",
-            calculation_method="Count of obligations in the canonical payment query",
+            calculation_method=(
+                "Count of returned known obligations in the payment query"
+            ),
             group="upcoming_payments_summary",
             metadata=_clean_metadata(
                 {
                     "query_scope_fingerprint": query_scope_fingerprint,
                     "scope_payload": canonical_scope_payload(query_scope),
+                    "availability": payload.get("availability"),
                 }
             ),
             temporal_scope=query_temporal_scope,
@@ -1512,7 +1654,8 @@ def extract_upcoming_payments_read_evidence(
             _nested_value(obligation, detail, "account_name") or ""
         ).strip()
         scope_fingerprint = _upcoming_scope_fingerprint(payload, obligation)
-        label = f"{name} due"
+        effect = str(obligation.get("payment_effect") or "unknown")
+        label = f"{name} {effect.replace('_', ' ')}"
         if due_date:
             label = f"{label} ({due_date})"
         _add_currency_evidence(
@@ -1540,6 +1683,14 @@ def extract_upcoming_payments_read_evidence(
                     ).strip(),
                     "source_type": source_type,
                     "source_status": _nested_value(obligation, detail, "source_status"),
+                    "account_type": obligation.get("account_type"),
+                    "payment_effect": effect,
+                    "projected_statement_date": obligation.get(
+                        "projected_statement_date"
+                    ),
+                    "projected_payment_due_date": obligation.get(
+                        "projected_payment_due_date"
+                    ),
                     "currency": str(obligation.get("currency") or "").strip(),
                     "frequency": _nested_value(obligation, detail, "frequency"),
                     "category_id": _nested_value(obligation, detail, "category_id"),
@@ -1567,6 +1718,8 @@ def extract_upcoming_payments_read_evidence(
                     "payment_number": _nested_value(
                         obligation, detail, "payment_number"
                     ),
+                    "exclude_from_budget": detail.get("exclude_from_budget"),
+                    "exclude_from_ei": detail.get("exclude_from_ei"),
                     "installments_total": _nested_value(
                         obligation, detail, "installments_total"
                     ),
@@ -1678,10 +1831,12 @@ def extract_upcoming_payments_read_evidence(
             continue
         currency = str(total.get("currency") or "")
         source_type = _safe_name(total.get("source_type"), "payment")
+        effect = str(total.get("payment_effect") or "unknown")
         input_locators = tuple(
             f"obligations.{obligation_idx}.amount"
             for obligation_idx, obligation in obligation_rows
             if str(obligation.get("source_type") or "").strip() == source_type
+            and str(obligation.get("payment_effect") or "unknown") == effect
             and str(obligation.get("currency") or "").strip().upper()
             == currency.strip().upper()
             and _coerce_decimal(obligation.get("amount")) is not None
@@ -1698,16 +1853,16 @@ def extract_upcoming_payments_read_evidence(
                 "evaluator_version": "decimal-expression-v1",
                 "inputs": tuple({"locator": locator} for locator in input_locators),
             }
-        summary_entity_scope = f"upcoming:{source_type}:{currency.upper()}"
+        summary_entity_scope = f"upcoming:{source_type}:{effect}:{currency.upper()}"
         _add_currency_evidence(
             rows,
-            label=f"Upcoming {source_type} total ({currency})",
+            label=f"Known {source_type} {effect.replace('_', ' ')} total ({currency})",
             value=total.get("amount"),
             currency=currency,
             locator=f"source_currency_totals.{idx}.amount",
             api_endpoint="GET /ledgers/upcoming-payments",
             calculation_method=(
-                "Sum of upcoming payment obligations by source type and currency"
+                "Sum of known occurrences by source, payment effect and currency"
             ),
             group="upcoming_payments_summary",
             kind="derived",
@@ -1715,8 +1870,10 @@ def extract_upcoming_payments_read_evidence(
                 {
                     "entity_type": "payment_obligation_summary",
                     "source_type": source_type,
+                    "payment_effect": effect,
                     "currency": currency,
                     "obligation_count": total.get("count"),
+                    "availability": payload.get("availability"),
                     "query_scope_fingerprint": query_scope_fingerprint,
                     "scope_fingerprint": query_scope_fingerprint,
                     "scope_kind": "obligation_query",
@@ -1739,19 +1896,23 @@ def extract_upcoming_payments_read_evidence(
         if expected_count is not None:
             _add_scalar_evidence(
                 rows,
-                label=f"Upcoming {source_type} count ({currency})",
+                label=(
+                    f"Known {source_type} {effect.replace('_', ' ')} count ({currency})"
+                ),
                 value=total.get("count"),
                 display_value=str(total.get("count")),
                 unit="count",
                 locator=f"source_currency_totals.{idx}.count",
                 api_endpoint="GET /ledgers/upcoming-payments",
                 calculation_method=(
-                    "Count of upcoming obligations by source type and currency"
+                    "Count of known occurrences by source, payment effect and currency"
                 ),
                 group="upcoming_payments_summary",
                 metadata=_clean_metadata(
                     {
                         "source_type": source_type,
+                        "payment_effect": effect,
+                        "availability": payload.get("availability"),
                         "currency": currency,
                         "query_scope_fingerprint": query_scope_fingerprint,
                         "scope_payload": canonical_scope_payload(query_scope),
@@ -1981,8 +2142,6 @@ def extract_merchant_spending_summary_evidence(
 
 def extract_budget_plan_evidence(
     payload: dict[str, Any],
-    *,
-    monthly_allocations: bool = False,
 ) -> list[EvidenceObservation]:
     """Expose complete as-of budget execution as attributable evidence."""
 
@@ -2071,7 +2230,6 @@ def extract_budget_plan_evidence(
             temporal_scope=month or None,
             entity_scope="budget_plan",
             measure="cash_flow_amount",
-            per_unit="month" if monthly_allocations else None,
         )
 
     for key, label in (
@@ -2141,7 +2299,6 @@ def extract_budget_plan_evidence(
         expression="x0 - x1",
         input_keys=("total_amount", "allocated_amount"),
         calculation_method="Monthly budget - allocated category budget",
-        per_unit="month" if monthly_allocations else None,
     )
     add_derived_currency(
         key="remaining",
@@ -2364,7 +2521,6 @@ def extract_budget_plan_evidence(
                     temporal_scope=month or None,
                     entity_scope=entity_scope,
                     measure="cash_flow_amount",
-                    per_unit="month" if monthly_allocations else None,
                 )
 
             allocated = _coerce_decimal(item.get("allocated_amount"))
@@ -2720,9 +2876,9 @@ def extract_budget_plan_definition_evidence(
         if isinstance(tags, list)
         else []
     )
-    # An authored plan defines spending per calendar month, for totals and each
-    # allocation alike. Execution evidence keeps actual period amounts instead.
-    return extract_budget_plan_evidence(definition, monthly_allocations=True)
+    # Both reads resolve the budget for one named calendar month. Its allocations
+    # and spending are period amounts; only explicit pace metrics are rates.
+    return extract_budget_plan_evidence(definition)
 
 
 __all__ = [
@@ -2733,6 +2889,7 @@ __all__ = [
     "extract_budget_plan_evidence",
     "extract_card_statement_read_evidence",
     "extract_credit_card_payment_options_evidence",
+    "extract_installments_read_evidence",
     "extract_merchant_spending_summary_evidence",
     "extract_subscriptions_read_evidence",
     "extract_transactions_query_evidence",
