@@ -1,5 +1,3 @@
-import { useEffect, useState } from "react";
-import vestryLogoUrl from "./assets/vestry-logo-pencil-doodle-v4.png";
 import quoteLeftImageUrl from "./assets/highlighter-quote-left-v1.png";
 import quoteRightImageUrl from "./assets/highlighter-quote-right-v1.png";
 import "./beta-plan.css";
@@ -123,40 +121,6 @@ function ProgrammeCalendar() {
 }
 
 export function BetaPlan() {
-	const [downloadUrl, setDownloadUrl] = useState(
-		"https://github.com/PickleLoumal/Vestry-Releases/releases/download/v0.2.95/Vestry-0.2.95-arm64.dmg",
-	);
-	useEffect(() => {
-		const controller = new AbortController();
-		async function refreshDownload() {
-			try {
-				const response = await fetch(
-					"https://api.github.com/repos/PickleLoumal/Vestry-Releases/releases?per_page=100",
-					{ signal: controller.signal },
-				);
-				if (!response.ok) return;
-				const releases: {
-					draft: boolean;
-					published_at: string;
-					assets: { name: string; browser_download_url: string }[];
-				}[] = await response.json();
-				const latestDmg = releases
-					.filter((release) => !release.draft)
-					.sort(
-						(a, b) => Date.parse(b.published_at) - Date.parse(a.published_at),
-					)
-					.flatMap((release) => release.assets)
-					.find((asset) => asset.name.endsWith("-arm64.dmg"));
-				if (latestDmg && !controller.signal.aborted) {
-					setDownloadUrl(latestDmg.browser_download_url);
-				}
-			} catch {
-				// Keep the verified direct download if GitHub is unavailable or rate-limited.
-			}
-		}
-		void refreshDownload();
-		return () => controller.abort();
-	}, []);
 	return (
 		<section
 			className="programme"
@@ -202,7 +166,7 @@ export function BetaPlan() {
 							individually.
 						</p>
 						<p>
-							You can also share feedback between interviews. I’ll cover
+							You can also share feedback between interviews. We’ll cover
 							software access and AI usage costs throughout the beta.
 						</p>
 						<p>
@@ -227,7 +191,7 @@ export function BetaPlan() {
 									/>
 								</span>
 							</span>{" "}
-							at the highest tier.
+							at the highest tier, including all AI usage.
 						</p>
 					</div>
 				</div>
@@ -248,85 +212,56 @@ export function BetaPlan() {
 				</header>
 				<div className="schedule-index">
 					<ol className="timeline">
-						<li id="conversation-1" tabIndex="-1">
+						<li id="conversation-1" tabIndex={-1}>
 							<div className="conversation-week">
 								<span>Week</span>
 								<span>03</span>
 							</div>
-							<div className="timeline-date">
-								<time dateTime="2026-10-21">21 OCT 2026</time>
-								<p className="meeting-label">Wednesday · 30 min</p>
-							</div>
 							<div className="conversation-copy">
 								<p>
-									Your first two weeks with Vestry: what you used it for, how it
-									went, and where you needed help.
+									We’ll discuss your first experiences with Vestry: the financial tasks you brought to it, what you were able to accomplish, and any difficulties getting started.
 								</p>
 							</div>
 						</li>
-						<li id="conversation-2" tabIndex="-1">
+						<li id="conversation-2" tabIndex={-1}>
 							<div className="conversation-week">
 								<span>Week</span>
 								<span>04</span>
 							</div>
-							<div className="timeline-date">
-								<time dateTime="2026-11-04">04 NOV 2026</time>
-								<p className="meeting-label">Wednesday · 30 min</p>
-							</div>
 							<div className="conversation-copy">
 								<p>
-									How Vestry fits into the way you manage your money, what
-									brings you back, and the other tools you use alongside it.
+									We’ll explore how Vestry fits into your financial routines: when you choose to use it, when you turn to other methods, and what supports or limits continued use.
 								</p>
 							</div>
 						</li>
-						<li id="conversation-3" tabIndex="-1">
+						<li id="conversation-3" tabIndex={-1}>
 							<div className="conversation-week">
 								<span>Week</span>
 								<span>06</span>
 							</div>
-							<div className="timeline-date">
-								<time dateTime="2026-11-18">18 NOV 2026</time>
-								<p className="meeting-label">Wednesday · 30 min</p>
-							</div>
 							<div className="conversation-copy">
 								<p>
-									A closer look at the answers and results you receive: how you
-									check them, what you rely on, and what happens when something
-									goes wrong.
+									We’ll review specific answers and actions: how you assess their accuracy, understand the supporting evidence, and decide when to rely on them or seek further confirmation.
 								</p>
 							</div>
 						</li>
-						<li id="conversation-4" tabIndex="-1">
+						<li id="conversation-4" tabIndex={-1}>
 							<div className="conversation-week">
 								<span>Week</span>
 								<span>08</span>
 							</div>
-							<div className="timeline-date">
-								<time dateTime="2026-12-02">02 DEC 2026</time>
-								<p className="meeting-label">Wednesday · 30 min</p>
-							</div>
 							<div className="conversation-copy">
 								<p>
-									Looking back over the beta: what has been useful, what could
-									be better, and your thoughts on continuing with a paid plan.
+									We’ll reflect on the value Vestry has provided, the gaps that remain, and what you would need from a paid offering to consider continuing beyond the beta.
 								</p>
 							</div>
 						</li>
 					</ol>
+					<p className="timeline-note">
+						These topics are provisional. The final focus will be confirmed at the time of each conversation.
+					</p>
 					<div className="timeline-closing">
-						<p>
-							<span className="download-intro">Thank you for helping shape Vestry. You can download Vestry </span>{" "}
-							<a
-								className="download-here"
-								href={downloadUrl}
-								aria-label="Download Vestry for Mac (Apple Silicon)"
-							>
-								<img src={vestryLogoUrl} alt="" className="download-logo" />
-								<span>here</span>
-							</a>
-							<span className="download-punctuation">.</span>
-						</p>
+						<p>Thank you again for helping shape Vestry.</p>
 					</div>
 				</div>
 				<footer className="folio">

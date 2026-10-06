@@ -1,0 +1,122 @@
+.invitation-letter-stack {
+	margin-top: var(--invitation-name-offset, 0px);
+	display: grid;
+	place-items: center;
+	gap: 24px;
+	width: 100%;
+	transform-origin: center bottom;
+	will-change: transform;
+}
+.invitation-stage {
+	position: relative;
+	z-index: 1;
+	background: #e6e3dc;
+}
+.invitation-statement-foreground {
+	padding-bottom: clamp(48px, 6vw, 96px);
+	position: relative;
+	z-index: 105;
+	background: white;
+}
+.invitation-statement-foreground .hero-statement-heading {
+	font-size: clamp(29px, 3.64vw, 74px);
+}
+@media (max-width: 650px) {
+	.invitation-letter-stack {
+		gap: 18px;
+	}
+}
+@media print {
+	.invitation-statement-foreground {
+		display: none;
+	}
+}
+
+@media print {
+	.invitation-letter-stack {
+		margin-top: 0;
+	}
+}
+
+.invitation-mac-download {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 24px;
+	margin-top: calc(64px - clamp(180px, 20vw, 300px));
+	font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
+}
+.invitation-mac-download img {
+	display: block;
+	width: 96px;
+	height: 96px;
+	object-fit: contain;
+}
+.invitation-mac-download-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 7px;
+	min-height: 36px;
+	padding: 0 16px;
+	border-radius: 999px;
+	background: #18181b;
+	color: #fff;
+	font-size: 13px;
+	font-weight: 500;
+	text-decoration: none;
+}
+.invitation-mac-download-button:hover {
+	background: #3f3f46;
+}
+.invitation-mac-download-version {
+	font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	opacity: 0.65;
+	font-variant-numeric: tabular-nums;
+}
+.invitation-mac-download-button:focus-visible {
+	outline: 2px solid #71717a;
+	outline-offset: 4px;
+}
+@media (max-width: 768px) {
+	.invitation-mac-download {
+		margin-top: calc(48px - clamp(150px, 36vw, 220px));
+	}
+}
+
+.invitation-desktop-preview {
+	display: block;
+	width: min(1080px, calc(100% - 96px));
+	height: auto;
+	margin: 96px auto 0;
+	border-radius: 1% / 1.61%;
+	border: 1px solid rgb(0 0 0 / 8%);
+	box-sizing: border-box;
+	overflow: hidden;
+	background: white;
+	box-shadow: 0 2px 5px rgb(0 0 0 / 4%), 0 12px 28px -12px rgb(0 0 0 / 12%);
+}
+.invitation-desktop-preview img {
+	display: block;
+	width: 100%;
+	height: auto;
+}
+@supports (corner-shape: squircle) {
+	.invitation-desktop-preview {
+		border-radius: 1.8% / 2.9%;
+		corner-shape: squircle;
+	}
+}
+@media (max-width: 768px) {
+	.invitation-desktop-preview {
+		width: calc(100% - 32px);
+		margin-top: 64px;
+	}
+}
+
+.invitation-mac-download img,
+.invitation-mac-download-button {
+  box-shadow: none;
+  filter: none;
+}

@@ -49,7 +49,7 @@
 .programme .running-head { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 17px; border-bottom: 1px solid var(--rule); font-size: 11px; color: #6c7881; }
 .programme .running-head > span:first-child { color: var(--navy); font: 20px/1.2 Baskerville, "Times New Roman", serif; font-variant-caps: small-caps; letter-spacing: .025em; }
 .programme .running-head sup { color: var(--blue); font-size: 9px; }
-.programme .schedule-index { --index-columns: 32px 168px minmax(0, 1fr); --index-gap: 22px; margin: 130px 0 0 40px; }
+.programme .schedule-index { --index-columns: 32px minmax(0, 1fr); --index-gap: 22px; margin: 130px 0 0 40px; }
 .programme .timeline { padding: 0; margin: 0; list-style: none; }
 .programme .timeline li { display: grid; grid-template-columns: var(--index-columns); gap: var(--index-gap); padding: 13px 0 25px; border-top: 1px solid var(--rule); scroll-margin-top: 50px; }
 .programme .conversation-week { color: var(--navy); line-height: 1.25; }
@@ -57,31 +57,12 @@
 .programme .conversation-week span:first-child { margin-bottom: 6px; color: #657789; font-size: 9px; text-transform: uppercase; }
 .programme .conversation-week span:last-child { font-size: 17px; }
 .programme .conversation-copy { min-width: 0; }
-.programme .timeline-date { color: var(--navy); font-size: 14px; line-height: 1.4; }
-.programme .timeline-date time { white-space: nowrap; }
-.programme .meeting-label { margin: 10px 0; font-size: 10px; color: #657789; }
-.programme .conversation-copy > p { font-size: 11px; line-height: 1.65; margin: 0; }
-.programme .timeline-closing { margin: 0; padding-top: calc(17px + 3cm); border-top: 1px solid var(--rule); }
+.programme .conversation-copy > p { font-size: 12px; line-height: 1.65; margin: 0; }
+.programme .timeline-note { margin: 0; padding: 14px 0 20px; border-top: 1px solid var(--rule); font-size: 10px; line-height: 1.6; color: #657789; }
+.programme .timeline-closing { margin: 0; padding-top: calc(17px + 3cm); }
 .programme .timeline-closing p { font-size: 16px; line-height: 1.7; margin: 0; }
-.programme .download-here { display: inline; white-space: nowrap; color: var(--navy); text-decoration: none; }
-.programme .download-here > span { background: url("./assets/highlighter-underline-v1.png") left bottom / 100% .42em no-repeat; padding-bottom: .08em; }
-.programme .download-logo { display: inline-block; height: 2em; width: auto; margin-right: .3em; vertical-align: middle; transform: translateY(-1px); }
-.programme .download-here > span, .programme .download-logo { transition: filter 180ms ease; }
-.programme .download-here:is(:hover, :focus-visible) > span { text-decoration: none; filter: saturate(1.4) brightness(.9); }
-.programme .download-here:is(:hover, :focus-visible) .download-logo { filter: contrast(1.3); }
-@media screen {
-  .invitation-folio, .programme .paper, .programme .running-head, .programme .timeline, .programme .folio, .programme .download-intro, .programme .download-punctuation { transition: opacity 180ms ease; }
-  .invitation-stage:has(.download-here:is(:hover, :focus-visible)) .invitation-folio,
-  .invitation-stage:has(.download-here:is(:hover, :focus-visible)) .programme .paper:not(:has(.download-here)),
-  .invitation-stage:has(.download-here:is(:hover, :focus-visible)) .programme .paper:has(.download-here) > .running-head,
-  .invitation-stage:has(.download-here:is(:hover, :focus-visible)) .programme .paper:has(.download-here) > .folio,
-  .invitation-stage:has(.download-here:is(:hover, :focus-visible)) .programme .timeline,
-  .invitation-stage:has(.download-here:is(:hover, :focus-visible)) .programme .download-intro,
-  .invitation-stage:has(.download-here:is(:hover, :focus-visible)) .programme .download-punctuation { opacity: .25; }
-  .invitation-stage:has(.download-here:is(:hover, :focus-visible)) .programme .timeline-closing { border-top-color: transparent; }
-}
 @media (prefers-reduced-motion: reduce) {
-  .invitation-stage *, .programme .download-here > span { transition: none; }
+  .invitation-stage * { transition: none; }
 }
 @media (max-width: 650px) {
   .programme { padding: 0; gap: 18px; }
@@ -112,7 +93,7 @@
   .programme .paper .month { display: block; }
   .programme .paper .month h3 { padding-top: 0; }
   .programme .paper .folio { left: 20mm; right: 20mm; bottom: 8mm; }
-  .programme .schedule-index { --index-columns: 28px 155px minmax(0, 1fr); --index-gap: 18px; margin: 95px 0 0 30px; }
+  .programme .schedule-index { --index-columns: 28px minmax(0, 1fr); --index-gap: 18px; margin: 95px 0 0 30px; }
   .programme .conversation-copy { grid-column: auto; }
   .programme .timeline li { break-inside: avoid; }
 }

@@ -364,3 +364,23 @@ button {
     font-size: 12pt;
   }
 }
+.invitation-desktop-required {
+  min-height: 100svh;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 32px;
+  background: #fff;
+  color: #52525b;
+  text-align: center;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+.invitation-desktop-required p {
+  margin: 0;
+  max-width: 280px;
+  font-size: 15px;
+  line-height: 1.5;
+}
