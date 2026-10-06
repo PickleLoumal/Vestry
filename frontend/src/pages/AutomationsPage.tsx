@@ -114,7 +114,7 @@ export function AutomationsPage() {
     setBusyAction(`${automation.id}:${action}`)
     try {
       await callback(automation.id)
-      toast.success(
+      const message =
         action === 'run'
           ? 'Run queued'
           : action === 'pause'
