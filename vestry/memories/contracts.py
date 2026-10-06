@@ -12,11 +12,19 @@ class MemoryArguments(BaseModel):
 class ListArguments(MemoryArguments):
     path: str | None = None
     cursor: str | None = None
-    max_results: int | None = Field(default=None, ge=0, json_schema_extra={"minimum": 1})
+    max_results: int | None = Field(
+        default=None, ge=0, json_schema_extra={"minimum": 1}
+    )
 
 
 class ReadArguments(MemoryArguments):
-    path: str
+    path: str = Field(
+        description=(
+            "Path relative to the memory root. A topic ID projects/example is read "
+            "at knowledge/projects/example.md; original evidence uses the cited "
+            "sessions/<id>.jsonl path."
+        )
+    )
     line_offset: int | None = Field(default=None, ge=1)
     max_lines: int | None = Field(default=None, ge=1)
 
@@ -36,25 +44,20 @@ class LineWindowMatch(MemoryArguments):
 
 class SearchArguments(MemoryArguments):
     queries: list[str] = Field(min_length=1)
-    match_mode: Annotated[
-        AnyMatch | SameLineMatch | LineWindowMatch, Field(discriminator="type")
-    ] | None = None
+    match_mode: (
+        Annotated[
+            AnyMatch | SameLineMatch | LineWindowMatch, Field(discriminator="type")
+        ]
+        | None
+    ) = None
     path: str | None = None
     cursor: str | None = None
     context_lines: int | None = Field(default=None, ge=0)
     case_sensitive: bool | None = None
     normalized: bool | None = None
-    max_results: int | None = Field(default=None, ge=0, json_schema_extra={"minimum": 1})
-
-
-class NoteArguments(MemoryArguments):
-    filename: str = Field(
-        json_schema_extra={
-            "minLength": 24, "maxLength": 128,
-            "pattern": r"^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-[a-z0-9][a-z0-9-]{0,79}\.md$",
-        },
+    max_results: int | None = Field(
+        default=None, ge=0, json_schema_extra={"minimum": 1}
     )
-    note: str = Field(min_length=1)
 
 
 class ExtractionOutput(MemoryArguments):
@@ -65,7 +68,10 @@ class ExtractionOutput(MemoryArguments):
 # codex-rs/memories/write/src/phase1_output.rs::output_schema(MemoryVersion::V2)
 EXTRACTION_OUTPUT_SCHEMA = {
     "type": "object",
-    "properties": {"rollout_summary": {"type": "string"}, "rollout_slug": {"type": "string"}},
+    "properties": {
+        "rollout_summary": {"type": "string"},
+        "rollout_slug": {"type": "string"},
+    },
     "required": ["rollout_summary", "rollout_slug"],
     "additionalProperties": False,
 }

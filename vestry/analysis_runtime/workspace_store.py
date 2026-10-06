@@ -941,15 +941,16 @@ class AnalysisWorkspaceStore:
         data_files: tuple[AnalysisDataBinding, ...] = (),
         input_paths: dict[str, str] | None = None,
         require_source_derivations: bool = False,
-    ) -> AnalysisStructuredOutput:
+    ) -> tuple[AnalysisStructuredOutput, tuple[str, ...]]:
         try:
             handle = self.open_generated_file(layout.outputs_dir, "results.json")
         except FileNotFoundError:
-            return AnalysisStructuredOutput()
+            return AnalysisStructuredOutput(), ()
         with handle:
             # JSON numeric parameters must not pass through binary floats.
             # Normalize only new result values; receipts keep decimal strings.
             payload = json.loads(handle.read(), parse_float=Decimal)
+            value_errors: tuple[str, ...] = ()
             # This former model-authored enum never validated comparability.
             # Discard it only at program ingestion, preserving historical receipt
             # deserialization and all remaining strict output validation.
@@ -967,7 +968,10 @@ class AnalysisWorkspaceStore:
                             value["derivation"] = {
                                 key: value.pop(key)
                                 for key in (
-                                    "expression", "inputs", "precision", "rounding_mode"
+                                    "expression",
+                                    "inputs",
+                                    "precision",
+                                    "rounding_mode",
                                 )
                                 if key in value
                             }
@@ -985,15 +989,18 @@ class AnalysisWorkspaceStore:
                                     "numeric output exceeds the file size limit"
                                 )
                             value["value"] = format(number, "f")
-                payload["values"], _ = materialize_analysis_values(
+                payload["values"], _, value_errors = materialize_analysis_values(
                     payload["values"],
                     data_files=data_files,
                     input_paths=input_paths or {},
                     require_source_derivations=require_source_derivations,
                 )
-            return AnalysisStructuredOutput.model_validate_json(
+            structured = AnalysisStructuredOutput.model_validate_json(
                 json.dumps(payload, ensure_ascii=False, allow_nan=False), strict=True
             )
+            if value_errors and not structured.values and not structured.artifacts:
+                raise ValueError("\n".join(value_errors))
+            return structured, value_errors
 
     def materialize_artifacts(
         self,

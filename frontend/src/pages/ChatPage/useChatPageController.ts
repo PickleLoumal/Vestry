@@ -1,3 +1,6 @@
+import { toastIcons } from '@/components/ui/toast-icons'
+import type { AccountCardSelection } from '@/components/accounts/AccountCardDialog'
+import { fetchAccountPreview } from '@/components/accounts/accountPreviewApi'
 import { useChatStream } from '@/components/chat/ChatStreamProvider'
 import type { ChatTurnSendPayload, ChatTurnSubmission } from '@/components/chat/chatTurnQueue'
 import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
@@ -19,6 +22,7 @@ import {
   getModelById,
   isAllowedChatModelId,
 } from './chatModelSelection'
+import { migrateStoredDeepSeekModelPreference } from './chatModelPreferenceMigration'
 import { type ChatPageAction, chatPageActions } from './chatPageReducer'
 import {
   MODEL_STORAGE_KEY,
@@ -161,6 +165,11 @@ export function useChatPageController({
   const queryClient = useQueryClient()
   const location = useLocation()
   const navigate = useNavigate()
+  const [accountCardSelection, setAccountCardSelection] = useState<AccountCardSelection | null>(null)
+  const openAccountCard = useCallback(async (accountId: string) => {
+    const preview = await fetchAccountPreview(accountId)
+    setAccountCardSelection({ account: preview.account, width: 371, trigger: null })
+  }, [])
   const { me } = useUserAuth()
   const {
     store,
@@ -195,7 +204,9 @@ export function useChatPageController({
   }, [])
 
   const [modelPreference, setModelPreference] = useState<string>(() => {
-    const stored = getStorageItem(MODEL_STORAGE_KEY)
+    const stored = migrateStoredDeepSeekModelPreference({
+      modelKey: MODEL_STORAGE_KEY, read: getStorageItem, write: setStorageItem,
+    })
     return stored && isAllowedChatModelId(stored) ? stored : DEFAULT_MODEL
   })
   const initialSessionId = useMemo(() => {
@@ -770,9 +781,9 @@ export function useChatPageController({
         )
         const vote = response.feedback_vote
         if (vote === 1) {
-          toast.success('Thanks', { description: 'We saved your helpful vote.' })
+          toast.success('Thanks', { icon: toastIcons.thumbsUp, description: 'We saved your helpful vote.' })
         } else if (vote === -1) {
-          toast.success('Thanks', { description: 'We saved your feedback.' })
+          toast.success('Thanks', { icon: toastIcons.thumbsDown, description: 'We saved your feedback.' })
           const failedTools = message.runTimeline?.filter(
             (item) => item.kind === 'tool' && item.details?.status === 'error'
           ) ?? []
@@ -785,7 +796,10 @@ export function useChatPageController({
             ...(failedTool ? { callId: failedTool.callId, toolName: failedTool.toolName } : {}),
           })
         } else {
-          toast.success('Feedback cleared', { description: 'Your vote was removed.' })
+          toast.success('Feedback cleared', {
+            icon: toastIcons.delete,
+            description: 'Your vote was removed.',
+          })
         }
       } catch (error) {
         dispatchChatHistory(chatPageActions.setMessageFeedback(messageId, previousFeedback, false))
@@ -879,7 +893,7 @@ export function useChatPageController({
             (await tryRefreshProposalGroupFromServer(messageId, groupId))
           setSessionRefreshTrigger((prev) => prev + 1)
           void invalidateLedgerDerivedQueries(queryClient)
-          if (approved) showApprovedProposalToast(approved, navigate, queryClient)
+          if (approved) showApprovedProposalToast(approved, navigate, queryClient, openAccountCard)
           else toast.warning('Approved, but the result could not be loaded. Refresh to view it.')
           return
         } catch (error) {
@@ -902,6 +916,7 @@ export function useChatPageController({
                 continue
               }
               toast.info('Proposal synced', {
+                icon: toastIcons.sync,
                 description: 'Your view was updated to match the latest version on the server.',
               })
               return
@@ -925,7 +940,7 @@ export function useChatPageController({
         }
       }
     },
-    [applyProposalGroupFromApi, navigate, queryClient, tryRefreshProposalGroupFromServer]
+    [applyProposalGroupFromApi, navigate, queryClient, tryRefreshProposalGroupFromServer, openAccountCard]
   )
 
   const handleApproveProposalGroupItem = useCallback(
@@ -956,7 +971,7 @@ export function useChatPageController({
             (await tryRefreshProposalGroupFromServer(messageId, groupId))
           setSessionRefreshTrigger((prev) => prev + 1)
           void invalidateLedgerDerivedQueries(queryClient)
-          if (approved) showApprovedProposalToast(approved, navigate, queryClient)
+          if (approved) showApprovedProposalToast(approved, navigate, queryClient, openAccountCard)
           else toast.warning('Approved, but the result could not be loaded. Refresh to view it.')
           return
         } catch (error) {
@@ -979,6 +994,7 @@ export function useChatPageController({
                 continue
               }
               toast.info('Proposal synced', {
+                icon: toastIcons.sync,
                 description: 'Your view was updated to match the latest version on the server.',
               })
               return
@@ -1002,7 +1018,7 @@ export function useChatPageController({
         }
       }
     },
-    [applyProposalGroupFromApi, navigate, queryClient, tryRefreshProposalGroupFromServer]
+    [applyProposalGroupFromApi, navigate, queryClient, tryRefreshProposalGroupFromServer, openAccountCard]
   )
 
   const handleRejectProposalGroup = useCallback(
@@ -1037,6 +1053,7 @@ export function useChatPageController({
                 continue
               }
               toast.info('Proposal synced', {
+                icon: toastIcons.sync,
                 description: 'Your view was updated to match the latest version on the server.',
               })
               return
@@ -1044,6 +1061,7 @@ export function useChatPageController({
             const refreshed = await tryRefreshProposalGroupFromServer(messageId, groupId)
             if (refreshed) {
               toast.info('Proposal status updated', {
+                icon: toastIcons.sync,
                 description:
                   'The server could not complete that action. The card now shows the latest status.',
               })
@@ -1093,6 +1111,7 @@ export function useChatPageController({
                 continue
               }
               toast.info('Proposal synced', {
+                icon: toastIcons.sync,
                 description: 'Your view was updated to match the latest version on the server.',
               })
               return
@@ -1100,6 +1119,7 @@ export function useChatPageController({
             const refreshed = await tryRefreshProposalGroupFromServer(messageId, groupId)
             if (refreshed) {
               toast.info('Proposal status updated', {
+                icon: toastIcons.sync,
                 description:
                   'The server could not complete that action. The card now shows the latest status.',
               })
@@ -1156,6 +1176,8 @@ export function useChatPageController({
 
   return {
     input,
+    accountCardSelection,
+    setAccountCardSelection,
     setInput,
     mentions,
     setMentions: setComposerMentions,

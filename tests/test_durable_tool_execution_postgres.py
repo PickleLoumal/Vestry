@@ -26,6 +26,7 @@ from vestry.orchestrator.tool_contract import (
     ToolRuntimeSpec,
     ToolSemanticsSpec,
 )
+from vestry.orchestrator.tool_outcome import ToolOutcome, ToolRuntimeFatalError
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.runtime.durable_intent import (
     DurableIntentCheckpointStore,
@@ -217,6 +218,109 @@ async def test_postgres_audit_distinguishes_logical_dedupe_replay_and_physical()
         deduplicated = next(row for row in rows if row["stage"] == "deduplicated")
         assert deduplicated["related_attempt_id"] is not None
 
+        # Preparation can fail after admission but before a physical operation.
+        # The durable receipt must say not_started, never leave executing behind.
+        def broken_preparation(_arguments, _context):
+            raise KeyError("missing canonical field")
+
+        broken_def = ToolDef(
+            name="broken_preparation",
+            input_schema={"type": "object", "properties": {}},
+            handler=ledger_read,
+            runtime=ToolRuntimeSpec(prepare_arguments=broken_preparation),
+        )
+        broken_handler = build_runtime_tool_handlers(
+            custom_tool_handlers={broken_def.name: ledger_read},
+            tool_defs=(broken_def,),
+            attribution_run=AttributionRun.open(run_id=run_id, session_id=session_id),
+            intent_store=store,
+            intent_user_id=user_id,
+            intent_session_id=session_id,
+            intent_run_id=run_id,
+            intent_lease_id=lease_id,
+        )[broken_def.name]
+        with pytest.raises(ToolRuntimeFatalError, match="argument preparation"):
+            await broken_handler({}, call_id="broken-preparation-call")
+        async with service._connection() as conn:
+            receipt = await conn.fetchrow(
+                "SELECT status, output FROM rag_intent_tool_executions "
+                "WHERE call_id=$1",
+                "broken-preparation-call",
+            )
+            started = await conn.fetchval(
+                "SELECT count(*) FROM rag_intent_tool_execution_attempts "
+                "WHERE provider_call_id=$1 "
+                "AND stage IN ('physical_started', 'physical_completed')",
+                "broken-preparation-call",
+            )
+        assert receipt["status"] == "completed"
+        outcome = ToolOutcome.from_durable_payload(json.loads(receipt["output"]))
+        assert outcome.execution_state.value == "not_started"
+        assert outcome.side_effect_state.value == "none"
+        assert started == 0
+
+        # Stop respects the admitted tool contract while the handler is still
+        # running. Workspace analysis is cancelable; a blocking operation is not.
+        for behavior in ("cancel", "block"):
+            entered = asyncio.Event()
+            released = asyncio.Event()
+
+            async def pending_operation(_arguments, entered=entered, released=released):
+                entered.set()
+                await released.wait()
+                return {"finished": True}
+
+            pending_def = ToolDef(
+                name=f"pending_{behavior}",
+                input_schema={"type": "object", "properties": {}},
+                handler=pending_operation,
+                runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.WORKSPACE_WRITE),
+                semantics=ToolSemanticsSpec(interrupt_behavior=behavior),
+            )
+            pending_handler = build_runtime_tool_handlers(
+                custom_tool_handlers={pending_def.name: pending_operation},
+                tool_defs=(pending_def,),
+                attribution_run=AttributionRun.open(
+                    run_id=run_id, session_id=session_id
+                ),
+                intent_store=store,
+                intent_user_id=user_id,
+                intent_session_id=session_id,
+                intent_run_id=run_id,
+                intent_lease_id=lease_id,
+            )[pending_def.name]
+            task = asyncio.create_task(
+                pending_handler({}, call_id=f"pending-{behavior}")
+            )
+            try:
+                await asyncio.wait_for(entered.wait(), 5)
+                await store.request_cancellation(
+                    user_id=user_id, session_id=session_id, run_id=run_id
+                )
+                assert await store.cancellation_ready(
+                    user_id=user_id,
+                    session_id=session_id,
+                    run_id=run_id,
+                    lease_id=lease_id,
+                ) is (behavior == "cancel")
+                released.set()
+                await asyncio.wait_for(task, 5)
+                assert await store.cancellation_ready(
+                    user_id=user_id,
+                    session_id=session_id,
+                    run_id=run_id,
+                    lease_id=lease_id,
+                )
+            finally:
+                released.set()
+                await asyncio.gather(task, return_exceptions=True)
+                async with service._connection() as conn:
+                    await conn.execute(
+                        "UPDATE rag_intent_checkpoints SET cancel_requested_at=NULL "
+                        "WHERE run_id=$1",
+                        run_id,
+                    )
+
         # Simulate the old worker crossing the physical-write boundary and
         # disappearing before it can commit the journal result.
         write_arguments = {"amount": "25.00", "currency": "HKD"}
@@ -274,9 +378,9 @@ async def test_postgres_audit_distinguishes_logical_dedupe_replay_and_physical()
                 continuation_call_id,
                 run_id,
                 continuation_lease_id,
-                json.dumps({
-                    "loop_state": ResponsesLoopState.create().model_dump(mode="json")
-                }),
+                json.dumps(
+                    {"loop_state": ResponsesLoopState.create().model_dump(mode="json")}
+                ),
             )
 
         takeover = await store.claim_for_tool_continuation(

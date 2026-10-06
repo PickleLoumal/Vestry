@@ -87,7 +87,7 @@ export function AdminLoginCard({
             </p>
           ) : null}
           <Button type="submit" disabled={submitting || token.trim().length === 0}>
-            {submitting ? 'Signing in…' : 'Sign in'}
+            Sign in
           </Button>
         </form>
       </CardContent>

@@ -34,8 +34,9 @@ export function AiProviderKeysPage() {
             size="sm"
             form={DESKTOP_API_KEYS_FORM_ID}
             disabled={!saveState.hasChanges || saveState.isSaving}
+            aria-busy={saveState.isSaving}
           >
-            {saveState.isSaving ? 'Saving...' : 'Save changes'}
+            Save changes
           </Button>
         </div>
       </footer>

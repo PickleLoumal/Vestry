@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 /**
  * AI-powered one-sentence transaction input (Transactions quick-add).
  */
@@ -97,6 +98,7 @@ export function AiParseInput({
         const createdRevision = created?.journal_entry_id
         let undoing = false
         const toastId = toast.success('记账成功', {
+          icon: toastIcons.add,
           description: savedDescription,
           duration: 5_000,
           cancel:
@@ -105,7 +107,7 @@ export function AiParseInput({
                   <Button
                     size="xs"
                     variant="outline"
-                    className="ml-auto rounded-full"
+                    className="ml-auto"
                     onClick={() => {
                       if (undoing) return
                       undoing = true
@@ -115,7 +117,7 @@ export function AiParseInput({
                           void invalidateLedgerDerivedQueries(queryClient).catch(() => {
                             toast.warning('撤销成功；请刷新以查看最新账本')
                           })
-                          toast.success('已撤销这笔新增交易')
+                          toast.success('已撤销这笔新增交易', { icon: toastIcons.undo })
                         })
                         .catch((error) => {
                           toast.dismiss(toastId)

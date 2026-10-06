@@ -179,7 +179,6 @@ def test_project_model_output_evidence_only_drops_bare_numbers() -> None:
         {
             "ref": "v1",
             "value_marker": "[HKD 163,850](value:v1)",
-            "formula_value": "163850",
             "dimension": "currency",
             "unit": "HKD",
             "label": "Liquid Assets",
@@ -198,6 +197,7 @@ def test_project_model_output_evidence_only_drops_bare_numbers() -> None:
     ]
     assert "evidence_id" not in json.dumps(result)
     assert "decimal_value" not in json.dumps(result)
+    assert "formula_value" not in json.dumps(result)
     assert thaw_json_value(freeze_json_value(result)) == result
 
 
@@ -250,6 +250,63 @@ def test_evidence_catalog_preserves_matcher_scope_facets() -> None:
     assert "copy the value_marker" in catalog
     assert "without also typing its number or unit" in catalog
     assert "Use prose or a real Markdown table" in catalog
+
+
+def test_saved_nested_analysis_projection_cleans_only_owned_numeric_copies():
+    from vestry.orchestrator.tool_result_store import project_model_output
+
+    exact = "5757.906280050194333333333333"
+    marker = "[5,757.91 HKD/month](value:v2)"
+    output = {
+        "result": {
+            "values": [{
+                "evidence_ref": "v2",
+                "value_marker": marker,
+                "formula_value": exact,
+                "value": exact,
+                "currency": "HKD",
+                "per_unit": "month",
+                "temporal_scope": "2026-07",
+                "calculation": {
+                    "expression": "x0 - x1",
+                    "inputs": [{"evidence_ref": "v1"}],
+                    "operands": [{
+                        "evidence_ref": "v1",
+                        "field": "monthly_income",
+                        "decimal_value": "33038.000000",
+                        "canonical_unit": "HKD",
+                        "per_unit": "month",
+                        "temporal_scope": "2026-07",
+                    }],
+                },
+            }],
+        },
+        "business": [
+            {"value": "keep", "formula_value": "business-formula"},
+            {"ref": "invoice-2", "value_marker": "literal", "value": "keep"},
+            {"ref": "v3", "value": "not an authoring cell"},
+            {"calculation": {"operands": [{"decimal_value": "1.2345"}]}},
+        ],
+    }
+    saved = json.dumps(output, sort_keys=True)
+
+    retained = json.loads(saved)
+    projected = project_model_output(retained, "full")
+    restored = project_model_output(json.loads(json.dumps(projected)), "full")
+
+    assert restored == projected
+    cell = restored["result"]["values"][0]
+    assert cell["evidence_ref"] == "v2"
+    assert cell["value_marker"] == marker
+    assert cell["currency"] == "HKD"
+    assert cell["per_unit"] == "month"
+    assert cell["temporal_scope"] == "2026-07"
+    assert "value" not in cell
+    assert "formula_value" not in cell
+    assert "calculation" not in cell
+    assert restored["business"] == output["business"]
+    assert json.dumps(retained, sort_keys=True) == saved
+    assert json.dumps(output, sort_keys=True) == saved
 
 
 def test_evidence_working_set_does_not_project_unrelated_historical_evidence() -> None:
@@ -1313,7 +1370,8 @@ def test_merchant_spending_projection_uses_canonical_aggregates_and_value_refs()
             cell["ref"], source_values[cell["ref"]]
         )
         assert "value" not in cell
-        assert "formula_value" in cell
+        assert "formula_value" not in cell
+        assert "decimal_value" not in cell
     assert item["first_transaction_date"]["citation_marker"].startswith("[cite:v")
     assert item["last_transaction_date"]["citation_marker"].startswith("[cite:v")
     assert projected["currency_totals"][0]["amount"]["value_marker"] == value_anchor(

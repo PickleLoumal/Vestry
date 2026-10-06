@@ -29,7 +29,7 @@ export const CreateResponseAiResponsesPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const createResponseAiResponsesPostBodyModelDefault = `deepseek-v4-flash-vision-exp`
+export const createResponseAiResponsesPostBodyModelDefault = `deepseek-flash`
 export const createResponseAiResponsesPostBodyEffortDefault = `low`
 export const createResponseAiResponsesPostBodyInputItemContentOneMax = 1048576
 
@@ -1274,6 +1274,315 @@ export const GetAttributionEvaluationMetricsAgentsAttributionEvaluationsMetricsG
         getAttributionEvaluationMetricsAgentsAttributionEvaluationsMetricsGetResponseFailureCountMin
       ),
   })
+
+/**
+ * @summary Memory Knowledge
+ */
+export const MemoryKnowledgeMemoryKnowledgeGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const memoryKnowledgeMemoryKnowledgeGetResponsePagesItemIdRegExp = new RegExp(
+  '^[a-z0-9][a-z0-9-]{0,39}/[a-z0-9][a-z0-9-]{0,79}$'
+)
+export const memoryKnowledgeMemoryKnowledgeGetResponsePagesItemTitleMax = 120
+
+export const memoryKnowledgeMemoryKnowledgeGetResponsePagesItemSummaryMax = 300
+
+export const memoryKnowledgeMemoryKnowledgeGetResponsePagesItemAliasesMax = 20
+
+export const memoryKnowledgeMemoryKnowledgeGetResponsePagesItemSourcesItemLabelMax = 200
+
+export const memoryKnowledgeMemoryKnowledgeGetResponsePagesItemSourcesMax = 100
+
+export const memoryKnowledgeMemoryKnowledgeGetResponseLearnFromConversationsDefault = true
+export const memoryKnowledgeMemoryKnowledgeGetResponseUseInAnswersDefault = true
+export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneProgressDefault = 0
+export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneProgressMin = 0
+export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneProgressMax = 100
+
+export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneStageDefault = `queued`
+
+export const MemoryKnowledgeMemoryKnowledgeGetResponse = zod.object({
+  pages: zod.array(
+    zod.object({
+      id: zod.string().regex(memoryKnowledgeMemoryKnowledgeGetResponsePagesItemIdRegExp),
+      title: zod.string().min(1).max(memoryKnowledgeMemoryKnowledgeGetResponsePagesItemTitleMax),
+      summary: zod
+        .string()
+        .min(1)
+        .max(memoryKnowledgeMemoryKnowledgeGetResponsePagesItemSummaryMax),
+      aliases: zod
+        .array(zod.string())
+        .max(memoryKnowledgeMemoryKnowledgeGetResponsePagesItemAliasesMax)
+        .optional(),
+      sources: zod
+        .array(
+          zod.object({
+            path: zod.string(),
+            line_start: zod.number().min(1),
+            line_end: zod.number().min(1),
+            label: zod
+              .string()
+              .min(1)
+              .max(memoryKnowledgeMemoryKnowledgeGetResponsePagesItemSourcesItemLabelMax),
+          })
+        )
+        .max(memoryKnowledgeMemoryKnowledgeGetResponsePagesItemSourcesMax)
+        .optional(),
+      body: zod.string(),
+      updated_at: zod.string(),
+      links: zod.array(zod.string()).optional(),
+      backlinks: zod.array(zod.string()).optional(),
+    })
+  ),
+  state: zod.enum(['empty', 'ready', 'updating', 'failed', 'migration_needed']),
+  updated_at: zod.union([zod.string(), zod.null()]).optional(),
+  learn_from_conversations: zod
+    .boolean()
+    .default(memoryKnowledgeMemoryKnowledgeGetResponseLearnFromConversationsDefault),
+  use_in_answers: zod
+    .boolean()
+    .default(memoryKnowledgeMemoryKnowledgeGetResponseUseInAnswersDefault),
+  organization: zod
+    .union([
+      zod.object({
+        id: zod.string(),
+        progress: zod
+          .number()
+          .min(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneProgressMin)
+          .max(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneProgressMax)
+          .default(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneProgressDefault),
+        stage: zod
+          .enum([
+            'queued',
+            'preparing',
+            'organizing',
+            'reviewing',
+            'publishing',
+            'completed',
+            'failed',
+            'cancelled',
+          ])
+          .default(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneStageDefault),
+      }),
+      zod.null(),
+    ])
+    .optional(),
+})
+
+/**
+ * @summary Create Memory Page
+ */
+export const CreateMemoryPageMemoryKnowledgePostHeader = zod.object({
+  'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const createMemoryPageMemoryKnowledgePostBodyTitleMax = 120
+
+export const createMemoryPageMemoryKnowledgePostBodySummaryMax = 300
+
+export const createMemoryPageMemoryKnowledgePostBodyGroupRegExp = new RegExp(
+  '^[a-z0-9][a-z0-9-]{0,39}$'
+)
+export const createMemoryPageMemoryKnowledgePostBodyBodyMax = 40000
+
+export const createMemoryPageMemoryKnowledgePostBodyAliasesMax = 20
+
+export const CreateMemoryPageMemoryKnowledgePostBody = zod.object({
+  title: zod.string().min(1).max(createMemoryPageMemoryKnowledgePostBodyTitleMax),
+  summary: zod.string().min(1).max(createMemoryPageMemoryKnowledgePostBodySummaryMax),
+  group: zod.string().regex(createMemoryPageMemoryKnowledgePostBodyGroupRegExp),
+  body: zod.string().min(1).max(createMemoryPageMemoryKnowledgePostBodyBodyMax),
+  aliases: zod
+    .array(zod.string())
+    .max(createMemoryPageMemoryKnowledgePostBodyAliasesMax)
+    .optional(),
+})
+
+export const createMemoryPageMemoryKnowledgePostResponseIdRegExp = new RegExp(
+  '^[a-z0-9][a-z0-9-]{0,39}/[a-z0-9][a-z0-9-]{0,79}$'
+)
+export const createMemoryPageMemoryKnowledgePostResponseTitleMax = 120
+
+export const createMemoryPageMemoryKnowledgePostResponseSummaryMax = 300
+
+export const createMemoryPageMemoryKnowledgePostResponseAliasesMax = 20
+
+export const createMemoryPageMemoryKnowledgePostResponseSourcesItemLabelMax = 200
+
+export const createMemoryPageMemoryKnowledgePostResponseSourcesMax = 100
+
+export const CreateMemoryPageMemoryKnowledgePostResponse = zod.object({
+  id: zod.string().regex(createMemoryPageMemoryKnowledgePostResponseIdRegExp),
+  title: zod.string().min(1).max(createMemoryPageMemoryKnowledgePostResponseTitleMax),
+  summary: zod.string().min(1).max(createMemoryPageMemoryKnowledgePostResponseSummaryMax),
+  aliases: zod
+    .array(zod.string())
+    .max(createMemoryPageMemoryKnowledgePostResponseAliasesMax)
+    .optional(),
+  sources: zod
+    .array(
+      zod.object({
+        path: zod.string(),
+        line_start: zod.number().min(1),
+        line_end: zod.number().min(1),
+        label: zod
+          .string()
+          .min(1)
+          .max(createMemoryPageMemoryKnowledgePostResponseSourcesItemLabelMax),
+      })
+    )
+    .max(createMemoryPageMemoryKnowledgePostResponseSourcesMax)
+    .optional(),
+  body: zod.string(),
+  updated_at: zod.string(),
+  links: zod.array(zod.string()).optional(),
+  backlinks: zod.array(zod.string()).optional(),
+})
+
+/**
+ * @summary Update Memory Preferences
+ */
+export const UpdateMemoryPreferencesMemoryKnowledgePreferencesPutHeader = zod.object({
+  'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const UpdateMemoryPreferencesMemoryKnowledgePreferencesPutBody = zod.object({
+  learn_from_conversations: zod.boolean(),
+  use_in_answers: zod.boolean(),
+})
+
+export const UpdateMemoryPreferencesMemoryKnowledgePreferencesPutResponse = zod.object({
+  learn_from_conversations: zod.boolean(),
+  use_in_answers: zod.boolean(),
+})
+
+/**
+ * @summary Rebuild Memory Knowledge
+ */
+export const RebuildMemoryKnowledgeMemoryKnowledgeRebuildPostHeader = zod.object({
+  'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseProgressDefault = 0
+export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseProgressMin = 0
+export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseProgressMax = 100
+
+export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseStageDefault = `queued`
+
+export const RebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponse = zod.object({
+  id: zod.string(),
+  progress: zod
+    .number()
+    .min(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseProgressMin)
+    .max(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseProgressMax)
+    .default(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseProgressDefault),
+  stage: zod
+    .enum([
+      'queued',
+      'preparing',
+      'organizing',
+      'reviewing',
+      'publishing',
+      'completed',
+      'failed',
+      'cancelled',
+    ])
+    .default(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseStageDefault),
+})
+
+/**
+ * @summary Update Memory Page
+ */
+export const UpdateMemoryPageMemoryKnowledgePageIdPutParams = zod.object({
+  page_id: zod.string(),
+})
+
+export const UpdateMemoryPageMemoryKnowledgePageIdPutHeader = zod.object({
+  'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const updateMemoryPageMemoryKnowledgePageIdPutBodyTitleMax = 120
+
+export const updateMemoryPageMemoryKnowledgePageIdPutBodySummaryMax = 300
+
+export const updateMemoryPageMemoryKnowledgePageIdPutBodyGroupRegExp = new RegExp(
+  '^[a-z0-9][a-z0-9-]{0,39}$'
+)
+export const updateMemoryPageMemoryKnowledgePageIdPutBodyBodyMax = 40000
+
+export const updateMemoryPageMemoryKnowledgePageIdPutBodyAliasesMax = 20
+
+export const UpdateMemoryPageMemoryKnowledgePageIdPutBody = zod.object({
+  title: zod.string().min(1).max(updateMemoryPageMemoryKnowledgePageIdPutBodyTitleMax),
+  summary: zod.string().min(1).max(updateMemoryPageMemoryKnowledgePageIdPutBodySummaryMax),
+  group: zod.string().regex(updateMemoryPageMemoryKnowledgePageIdPutBodyGroupRegExp),
+  body: zod.string().min(1).max(updateMemoryPageMemoryKnowledgePageIdPutBodyBodyMax),
+  aliases: zod
+    .array(zod.string())
+    .max(updateMemoryPageMemoryKnowledgePageIdPutBodyAliasesMax)
+    .optional(),
+})
+
+export const updateMemoryPageMemoryKnowledgePageIdPutResponseIdRegExp = new RegExp(
+  '^[a-z0-9][a-z0-9-]{0,39}/[a-z0-9][a-z0-9-]{0,79}$'
+)
+export const updateMemoryPageMemoryKnowledgePageIdPutResponseTitleMax = 120
+
+export const updateMemoryPageMemoryKnowledgePageIdPutResponseSummaryMax = 300
+
+export const updateMemoryPageMemoryKnowledgePageIdPutResponseAliasesMax = 20
+
+export const updateMemoryPageMemoryKnowledgePageIdPutResponseSourcesItemLabelMax = 200
+
+export const updateMemoryPageMemoryKnowledgePageIdPutResponseSourcesMax = 100
+
+export const UpdateMemoryPageMemoryKnowledgePageIdPutResponse = zod.object({
+  id: zod.string().regex(updateMemoryPageMemoryKnowledgePageIdPutResponseIdRegExp),
+  title: zod.string().min(1).max(updateMemoryPageMemoryKnowledgePageIdPutResponseTitleMax),
+  summary: zod.string().min(1).max(updateMemoryPageMemoryKnowledgePageIdPutResponseSummaryMax),
+  aliases: zod
+    .array(zod.string())
+    .max(updateMemoryPageMemoryKnowledgePageIdPutResponseAliasesMax)
+    .optional(),
+  sources: zod
+    .array(
+      zod.object({
+        path: zod.string(),
+        line_start: zod.number().min(1),
+        line_end: zod.number().min(1),
+        label: zod
+          .string()
+          .min(1)
+          .max(updateMemoryPageMemoryKnowledgePageIdPutResponseSourcesItemLabelMax),
+      })
+    )
+    .max(updateMemoryPageMemoryKnowledgePageIdPutResponseSourcesMax)
+    .optional(),
+  body: zod.string(),
+  updated_at: zod.string(),
+  links: zod.array(zod.string()).optional(),
+  backlinks: zod.array(zod.string()).optional(),
+})
+
+/**
+ * @summary Delete Memory Page
+ */
+export const DeleteMemoryPageMemoryKnowledgePageIdDeleteParams = zod.object({
+  page_id: zod.string(),
+})
+
+export const DeleteMemoryPageMemoryKnowledgePageIdDeleteHeader = zod.object({
+  'X-Vestry-User': zod.union([zod.string(), zod.null()]).optional(),
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const DeleteMemoryPageMemoryKnowledgePageIdDeleteResponse = zod.unknown()
 
 /**
  * @summary List Memory Files
@@ -3966,8 +4275,6 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCa
 
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardOnePaymentDueDayOneMax = 31
 
-export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardOneMinimumPaymentFixedAmountOneMin = 0
-
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardOneAprOneMin = 0
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardOneAprOneMax = 100
 
@@ -4068,7 +4375,8 @@ export const GetAccountPreviewAccountsAccountIdPreviewGetResponse = zod
                     ),
                   zod.null(),
                 ])
-                .optional(),
+                .optional()
+                .describe('Statement closing day; required when creating a credit card.'),
               payment_due_day: zod
                 .union([
                   zod
@@ -4079,26 +4387,8 @@ export const GetAccountPreviewAccountsAccountIdPreviewGetResponse = zod
                     ),
                   zod.null(),
                 ])
-                .optional(),
-              autopay_mode: zod
-                .union([
-                  zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
-                  zod.null(),
-                ])
-                .optional(),
-              minimum_payment_rule: zod
-                .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
-                .optional(),
-              minimum_payment_fixed_amount: zod
-                .union([
-                  zod
-                    .number()
-                    .min(
-                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardOneMinimumPaymentFixedAmountOneMin
-                    ),
-                  zod.null(),
-                ])
-                .optional(),
+                .optional()
+                .describe('Payment due day; required when creating a credit card.'),
               default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
               repayment_behavior: zod
                 .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -4458,7 +4748,7 @@ export const ReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetRes
             ),
           cycle_state: zod.enum(['open', 'naturally_closed', 'manually_closed']),
           obligation_state: zod.enum(['forecast', 'unpaid', 'partially_paid']),
-          payment_attribution_basis: zod.literal('effective_fifo_allocated'),
+          payment_attribution_basis: zod.literal('posting_date'),
           reminder_state: zod.string(),
           reminder_reason: zod.string(),
           recommendation_allowed: zod.boolean(),
@@ -4505,6 +4795,7 @@ export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePayme
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponsePaymentProgressOverpaidPercentOneMin = 0
 
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseCarryForwardDisabledDefault = false
+export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseExcludedCarryAmountDefault = 0
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseManuallyClosedDefault = false
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseManualCloseActionableDefault = false
 export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseReminderDispositionDefault = `active`
@@ -4581,6 +4872,11 @@ export const ListCreditCardStatementsAccountsAccountIdStatementsGetResponseItem 
     ),
   carry_forward_note: zod.union([zod.string(), zod.null()]).optional(),
   carry_forward_updated_at: zod.union([zod.string(), zod.null()]).optional(),
+  excluded_carry_amount: zod
+    .number()
+    .default(
+      listCreditCardStatementsAccountsAccountIdStatementsGetResponseExcludedCarryAmountDefault
+    ),
   manually_closed: zod
     .boolean()
     .default(listCreditCardStatementsAccountsAccountIdStatementsGetResponseManuallyClosedDefault),
@@ -4594,7 +4890,7 @@ export const ListCreditCardStatementsAccountsAccountIdStatementsGetResponseItem 
     ),
   cycle_state: zod.enum(['open', 'naturally_closed', 'manually_closed']),
   obligation_state: zod.enum(['forecast', 'unpaid', 'partially_paid', 'paid']),
-  payment_attribution_basis: zod.literal('effective_fifo_allocated'),
+  payment_attribution_basis: zod.literal('posting_date'),
   reminder_disposition: zod
     .enum(['active', 'user_suppressed'])
     .default(
@@ -4747,6 +5043,7 @@ export const PayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
     ])
     .optional()
     .describe('Amount debited from the funding account in its own currency'),
+  payment_date: zod.union([zod.string().date(), zod.null()]).optional(),
   idempotency_key: zod
     .string()
     .min(payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostBodyIdempotencyKeyMin)
@@ -4775,6 +5072,7 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementPaymentProgressOverpaidPercentOneMin = 0
 
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementCarryForwardDisabledDefault = false
+export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementExcludedCarryAmountDefault = 0
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementManuallyClosedDefault = false
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementManualCloseActionableDefault = false
 export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementReminderDispositionDefault = `active`
@@ -4853,6 +5151,11 @@ export const PayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
         ),
       carry_forward_note: zod.union([zod.string(), zod.null()]).optional(),
       carry_forward_updated_at: zod.union([zod.string(), zod.null()]).optional(),
+      excluded_carry_amount: zod
+        .number()
+        .default(
+          payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPostResponseStatementExcludedCarryAmountDefault
+        ),
       manually_closed: zod
         .boolean()
         .default(
@@ -4868,7 +5171,7 @@ export const PayCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
         ),
       cycle_state: zod.enum(['open', 'naturally_closed', 'manually_closed']),
       obligation_state: zod.enum(['forecast', 'unpaid', 'partially_paid', 'paid']),
-      payment_attribution_basis: zod.literal('effective_fifo_allocated'),
+      payment_attribution_basis: zod.literal('posting_date'),
       reminder_disposition: zod
         .enum(['active', 'user_suppressed'])
         .default(
@@ -4922,6 +5225,7 @@ export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponsePaymentProgressOverpaidPercentOneMin = 0
 
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseCarryForwardDisabledDefault = false
+export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseExcludedCarryAmountDefault = 0
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseManuallyClosedDefault = false
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseManualCloseActionableDefault = false
 export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseReminderDispositionDefault = `active`
@@ -4999,6 +5303,11 @@ export const UpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
       ),
     carry_forward_note: zod.union([zod.string(), zod.null()]).optional(),
     carry_forward_updated_at: zod.union([zod.string(), zod.null()]).optional(),
+    excluded_carry_amount: zod
+      .number()
+      .default(
+        updateCreditCardStatementCarryForwardAccountsAccountIdStatementsStatementIdCarryForwardPatchResponseExcludedCarryAmountDefault
+      ),
     manually_closed: zod
       .boolean()
       .default(
@@ -5014,7 +5323,7 @@ export const UpdateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
       ),
     cycle_state: zod.enum(['open', 'naturally_closed', 'manually_closed']),
     obligation_state: zod.enum(['forecast', 'unpaid', 'partially_paid', 'paid']),
-    payment_attribution_basis: zod.literal('effective_fifo_allocated'),
+    payment_attribution_basis: zod.literal('posting_date'),
     reminder_disposition: zod
       .enum(['active', 'user_suppressed'])
       .default(
@@ -5067,6 +5376,7 @@ export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponsePaymentProgressOverpaidPercentOneMin = 0
 
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseCarryForwardDisabledDefault = false
+export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseExcludedCarryAmountDefault = 0
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseManuallyClosedDefault = false
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseManualCloseActionableDefault = false
 export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseReminderDispositionDefault = `active`
@@ -5144,6 +5454,11 @@ export const UpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
       ),
     carry_forward_note: zod.union([zod.string(), zod.null()]).optional(),
     carry_forward_updated_at: zod.union([zod.string(), zod.null()]).optional(),
+    excluded_carry_amount: zod
+      .number()
+      .default(
+        updateCreditCardStatementManualCloseAccountsAccountIdStatementsStatementIdManualClosePatchResponseExcludedCarryAmountDefault
+      ),
     manually_closed: zod
       .boolean()
       .default(
@@ -5159,7 +5474,7 @@ export const UpdateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
       ),
     cycle_state: zod.enum(['open', 'naturally_closed', 'manually_closed']),
     obligation_state: zod.enum(['forecast', 'unpaid', 'partially_paid', 'paid']),
-    payment_attribution_basis: zod.literal('effective_fifo_allocated'),
+    payment_attribution_basis: zod.literal('posting_date'),
     reminder_disposition: zod
       .enum(['active', 'user_suppressed'])
       .default(
@@ -5200,8 +5515,6 @@ export const getAccountAccountsAccountIdGetResponseCreditCardOneCreditLimitOneMi
 export const getAccountAccountsAccountIdGetResponseCreditCardOneStatementDayOneMax = 31
 
 export const getAccountAccountsAccountIdGetResponseCreditCardOnePaymentDueDayOneMax = 31
-
-export const getAccountAccountsAccountIdGetResponseCreditCardOneMinimumPaymentFixedAmountOneMin = 0
 
 export const getAccountAccountsAccountIdGetResponseCreditCardOneAprOneMin = 0
 export const getAccountAccountsAccountIdGetResponseCreditCardOneAprOneMax = 100
@@ -5288,7 +5601,8 @@ export const GetAccountAccountsAccountIdGetResponse = zod
                 .max(getAccountAccountsAccountIdGetResponseCreditCardOneStatementDayOneMax),
               zod.null(),
             ])
-            .optional(),
+            .optional()
+            .describe('Statement closing day; required when creating a credit card.'),
           payment_due_day: zod
             .union([
               zod
@@ -5297,26 +5611,8 @@ export const GetAccountAccountsAccountIdGetResponse = zod
                 .max(getAccountAccountsAccountIdGetResponseCreditCardOnePaymentDueDayOneMax),
               zod.null(),
             ])
-            .optional(),
-          autopay_mode: zod
-            .union([
-              zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
-              zod.null(),
-            ])
-            .optional(),
-          minimum_payment_rule: zod
-            .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
-            .optional(),
-          minimum_payment_fixed_amount: zod
-            .union([
-              zod
-                .number()
-                .min(
-                  getAccountAccountsAccountIdGetResponseCreditCardOneMinimumPaymentFixedAmountOneMin
-                ),
-              zod.null(),
-            ])
-            .optional(),
+            .optional()
+            .describe('Payment due day; required when creating a credit card.'),
           default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
           repayment_behavior: zod
             .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -5440,6 +5736,8 @@ export const UpdateAccountAccountsAccountIdPutHeader = zod.object({
 export const updateAccountAccountsAccountIdPutBodyOpeningBalanceTwoRegExp = new RegExp(
   '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
 )
+export const updateAccountAccountsAccountIdPutBodyDisplayOrderOneMin = 0
+
 export const updateAccountAccountsAccountIdPutBodyCreditCardOneIssuerOneMax = 255
 
 export const updateAccountAccountsAccountIdPutBodyCreditCardOneCreditLimitOneMin = 0
@@ -5451,10 +5749,6 @@ export const updateAccountAccountsAccountIdPutBodyCreditCardOneStatementDayOneMa
 
 export const updateAccountAccountsAccountIdPutBodyCreditCardOnePaymentDueDayOneMax = 31
 
-export const updateAccountAccountsAccountIdPutBodyCreditCardOneMinimumPaymentFixedAmountOneMin = 0
-
-export const updateAccountAccountsAccountIdPutBodyCreditCardOneMinimumPaymentFixedAmountTwoRegExp =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const updateAccountAccountsAccountIdPutBodyCreditCardOneAprOneMin = 0
 export const updateAccountAccountsAccountIdPutBodyCreditCardOneAprOneMax = 100
 
@@ -5489,6 +5783,13 @@ export const UpdateAccountAccountsAccountIdPutBody = zod
       ])
       .optional()
       .describe('Replacement opening balance in the account currency'),
+    opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+    display_order: zod
+      .union([
+        zod.number().min(updateAccountAccountsAccountIdPutBodyDisplayOrderOneMin),
+        zod.null(),
+      ])
+      .optional(),
     include_net_worth: zod
       .union([zod.boolean(), zod.null()])
       .optional()
@@ -5528,7 +5829,8 @@ export const UpdateAccountAccountsAccountIdPutBody = zod
                 .max(updateAccountAccountsAccountIdPutBodyCreditCardOneStatementDayOneMax),
               zod.null(),
             ])
-            .optional(),
+            .optional()
+            .describe('Statement closing day; required when creating a credit card.'),
           payment_due_day: zod
             .union([
               zod
@@ -5537,31 +5839,8 @@ export const UpdateAccountAccountsAccountIdPutBody = zod
                 .max(updateAccountAccountsAccountIdPutBodyCreditCardOnePaymentDueDayOneMax),
               zod.null(),
             ])
-            .optional(),
-          autopay_mode: zod
-            .union([
-              zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
-              zod.null(),
-            ])
-            .optional(),
-          minimum_payment_rule: zod
-            .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
-            .optional(),
-          minimum_payment_fixed_amount: zod
-            .union([
-              zod
-                .number()
-                .min(
-                  updateAccountAccountsAccountIdPutBodyCreditCardOneMinimumPaymentFixedAmountOneMin
-                ),
-              zod
-                .string()
-                .regex(
-                  updateAccountAccountsAccountIdPutBodyCreditCardOneMinimumPaymentFixedAmountTwoRegExp
-                ),
-              zod.null(),
-            ])
-            .optional(),
+            .optional()
+            .describe('Payment due day; required when creating a credit card.'),
           default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
           repayment_behavior: zod
             .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -5606,8 +5885,6 @@ export const updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOneCre
 export const updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOneStatementDayOneMax = 31
 
 export const updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOnePaymentDueDayOneMax = 31
-
-export const updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOneMinimumPaymentFixedAmountOneMin = 0
 
 export const updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOneAprOneMin = 0
 export const updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOneAprOneMax = 100
@@ -5711,7 +5988,8 @@ export const UpdateAccountAccountsAccountIdPutResponse = zod
                         ),
                       zod.null(),
                     ])
-                    .optional(),
+                    .optional()
+                    .describe('Statement closing day; required when creating a credit card.'),
                   payment_due_day: zod
                     .union([
                       zod
@@ -5722,26 +6000,8 @@ export const UpdateAccountAccountsAccountIdPutResponse = zod
                         ),
                       zod.null(),
                     ])
-                    .optional(),
-                  autopay_mode: zod
-                    .union([
-                      zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
-                      zod.null(),
-                    ])
-                    .optional(),
-                  minimum_payment_rule: zod
-                    .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
-                    .optional(),
-                  minimum_payment_fixed_amount: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(
-                          updateAccountAccountsAccountIdPutResponseAccountOneCreditCardOneMinimumPaymentFixedAmountOneMin
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
+                    .optional()
+                    .describe('Payment due day; required when creating a credit card.'),
                   default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
                   repayment_behavior: zod
                     .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -5909,8 +6169,6 @@ export const listAccountsAccountsGetResponseDataItemCreditCardOneStatementDayOne
 
 export const listAccountsAccountsGetResponseDataItemCreditCardOnePaymentDueDayOneMax = 31
 
-export const listAccountsAccountsGetResponseDataItemCreditCardOneMinimumPaymentFixedAmountOneMin = 0
-
 export const listAccountsAccountsGetResponseDataItemCreditCardOneAprOneMin = 0
 export const listAccountsAccountsGetResponseDataItemCreditCardOneAprOneMax = 100
 
@@ -6005,7 +6263,8 @@ export const ListAccountsAccountsGetResponse = zod
                       .max(listAccountsAccountsGetResponseDataItemCreditCardOneStatementDayOneMax),
                     zod.null(),
                   ])
-                  .optional(),
+                  .optional()
+                  .describe('Statement closing day; required when creating a credit card.'),
                 payment_due_day: zod
                   .union([
                     zod
@@ -6014,26 +6273,8 @@ export const ListAccountsAccountsGetResponse = zod
                       .max(listAccountsAccountsGetResponseDataItemCreditCardOnePaymentDueDayOneMax),
                     zod.null(),
                   ])
-                  .optional(),
-                autopay_mode: zod
-                  .union([
-                    zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
-                    zod.null(),
-                  ])
-                  .optional(),
-                minimum_payment_rule: zod
-                  .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
-                  .optional(),
-                minimum_payment_fixed_amount: zod
-                  .union([
-                    zod
-                      .number()
-                      .min(
-                        listAccountsAccountsGetResponseDataItemCreditCardOneMinimumPaymentFixedAmountOneMin
-                      ),
-                    zod.null(),
-                  ])
-                  .optional(),
+                  .optional()
+                  .describe('Payment due day; required when creating a credit card.'),
                 default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
                 repayment_behavior: zod
                   .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -6177,10 +6418,6 @@ export const createAccountAccountsPostBodyCreditCardOneStatementDayOneMax = 31
 
 export const createAccountAccountsPostBodyCreditCardOnePaymentDueDayOneMax = 31
 
-export const createAccountAccountsPostBodyCreditCardOneMinimumPaymentFixedAmountOneMin = 0
-
-export const createAccountAccountsPostBodyCreditCardOneMinimumPaymentFixedAmountTwoRegExp =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const createAccountAccountsPostBodyCreditCardOneAprOneMin = 0
 export const createAccountAccountsPostBodyCreditCardOneAprOneMax = 100
 
@@ -6260,7 +6497,8 @@ export const CreateAccountAccountsPostBody = zod
               zod.number().min(1).max(createAccountAccountsPostBodyCreditCardOneStatementDayOneMax),
               zod.null(),
             ])
-            .optional(),
+            .optional()
+            .describe('Statement closing day; required when creating a credit card.'),
           payment_due_day: zod
             .union([
               zod
@@ -6269,29 +6507,8 @@ export const CreateAccountAccountsPostBody = zod
                 .max(createAccountAccountsPostBodyCreditCardOnePaymentDueDayOneMax),
               zod.null(),
             ])
-            .optional(),
-          autopay_mode: zod
-            .union([
-              zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
-              zod.null(),
-            ])
-            .optional(),
-          minimum_payment_rule: zod
-            .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
-            .optional(),
-          minimum_payment_fixed_amount: zod
-            .union([
-              zod
-                .number()
-                .min(createAccountAccountsPostBodyCreditCardOneMinimumPaymentFixedAmountOneMin),
-              zod
-                .string()
-                .regex(
-                  createAccountAccountsPostBodyCreditCardOneMinimumPaymentFixedAmountTwoRegExp
-                ),
-              zod.null(),
-            ])
-            .optional(),
+            .optional()
+            .describe('Payment due day; required when creating a credit card.'),
           default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
           repayment_behavior: zod
             .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -6320,7 +6537,9 @@ export const CreateAccountAccountsPostBody = zod
         zod.null(),
       ])
       .optional()
-      .describe('Credit-card specific profile metadata'),
+      .describe(
+        'Required for credit_card accounts; provide statement_day and payment_due_day (1-31).'
+      ),
     seed_statement: zod
       .union([
         zod.object({
@@ -6352,8 +6571,6 @@ export const createAccountAccountsPostResponseAccountOneCreditCardOneCreditLimit
 export const createAccountAccountsPostResponseAccountOneCreditCardOneStatementDayOneMax = 31
 
 export const createAccountAccountsPostResponseAccountOneCreditCardOnePaymentDueDayOneMax = 31
-
-export const createAccountAccountsPostResponseAccountOneCreditCardOneMinimumPaymentFixedAmountOneMin = 0
 
 export const createAccountAccountsPostResponseAccountOneCreditCardOneAprOneMin = 0
 export const createAccountAccountsPostResponseAccountOneCreditCardOneAprOneMax = 100
@@ -6455,7 +6672,8 @@ export const CreateAccountAccountsPostResponse = zod
                         ),
                       zod.null(),
                     ])
-                    .optional(),
+                    .optional()
+                    .describe('Statement closing day; required when creating a credit card.'),
                   payment_due_day: zod
                     .union([
                       zod
@@ -6466,26 +6684,8 @@ export const CreateAccountAccountsPostResponse = zod
                         ),
                       zod.null(),
                     ])
-                    .optional(),
-                  autopay_mode: zod
-                    .union([
-                      zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
-                      zod.null(),
-                    ])
-                    .optional(),
-                  minimum_payment_rule: zod
-                    .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
-                    .optional(),
-                  minimum_payment_fixed_amount: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(
-                          createAccountAccountsPostResponseAccountOneCreditCardOneMinimumPaymentFixedAmountOneMin
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
+                    .optional()
+                    .describe('Payment due day; required when creating a credit card.'),
                   default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
                   repayment_behavior: zod
                     .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -6619,8 +6819,6 @@ export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCard
 
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardOnePaymentDueDayOneMax = 31
 
-export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardOneMinimumPaymentFixedAmountOneMin = 0
-
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardOneAprOneMin = 0
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardOneAprOneMax = 100
 
@@ -6719,7 +6917,8 @@ export const ArchiveAccountAccountsAccountIdArchivePostResponse = zod
                     ),
                   zod.null(),
                 ])
-                .optional(),
+                .optional()
+                .describe('Statement closing day; required when creating a credit card.'),
               payment_due_day: zod
                 .union([
                   zod
@@ -6730,26 +6929,8 @@ export const ArchiveAccountAccountsAccountIdArchivePostResponse = zod
                     ),
                   zod.null(),
                 ])
-                .optional(),
-              autopay_mode: zod
-                .union([
-                  zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
-                  zod.null(),
-                ])
-                .optional(),
-              minimum_payment_rule: zod
-                .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
-                .optional(),
-              minimum_payment_fixed_amount: zod
-                .union([
-                  zod
-                    .number()
-                    .min(
-                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardOneMinimumPaymentFixedAmountOneMin
-                    ),
-                  zod.null(),
-                ])
-                .optional(),
+                .optional()
+                .describe('Payment due day; required when creating a credit card.'),
               default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
               repayment_behavior: zod
                 .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -6885,8 +7066,6 @@ export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCard
 
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardOnePaymentDueDayOneMax = 31
 
-export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardOneMinimumPaymentFixedAmountOneMin = 0
-
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardOneAprOneMin = 0
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardOneAprOneMax = 100
 
@@ -6985,7 +7164,8 @@ export const RestoreAccountAccountsAccountIdRestorePostResponse = zod
                     ),
                   zod.null(),
                 ])
-                .optional(),
+                .optional()
+                .describe('Statement closing day; required when creating a credit card.'),
               payment_due_day: zod
                 .union([
                   zod
@@ -6996,26 +7176,8 @@ export const RestoreAccountAccountsAccountIdRestorePostResponse = zod
                     ),
                   zod.null(),
                 ])
-                .optional(),
-              autopay_mode: zod
-                .union([
-                  zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
-                  zod.null(),
-                ])
-                .optional(),
-              minimum_payment_rule: zod
-                .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
-                .optional(),
-              minimum_payment_fixed_amount: zod
-                .union([
-                  zod
-                    .number()
-                    .min(
-                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardOneMinimumPaymentFixedAmountOneMin
-                    ),
-                  zod.null(),
-                ])
-                .optional(),
+                .optional()
+                .describe('Payment due day; required when creating a credit card.'),
               default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
               repayment_behavior: zod
                 .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
@@ -18508,7 +18670,7 @@ export const QuantDeepscanQuantDeepscanPostResponse = zod
         savings_rate_percent: zod
           .union([zod.number(), zod.null()])
           .optional()
-          .describe('Savings divided by income in percentage points (20 means 20%).'),
+          .describe('Savings divided by income as a percentage (20 means 20%).'),
         account_activity: zod
           .union([
             zod
@@ -19032,7 +19194,6 @@ export const GlobalSearchSearchGlobalGetResponse = zod.object({
         'chat_session',
         'transaction',
         'memory',
-        'dream',
         'installment',
       ]),
       items: zod.array(
@@ -19044,7 +19205,6 @@ export const GlobalSearchSearchGlobalGetResponse = zod.object({
             'chat_session',
             'transaction',
             'memory',
-            'dream',
             'installment',
           ]),
           id: zod.string(),
@@ -19095,7 +19255,6 @@ export const GlobalSearchSearchGlobalGetResponse = zod.object({
         'chat_session',
         'transaction',
         'memory',
-        'dream',
         'installment',
       ])
     )

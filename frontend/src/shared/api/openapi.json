@@ -1234,6 +1234,518 @@
         }
       }
     },
+    "/memory/knowledge": {
+      "get": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Memory Knowledge",
+        "operationId": "memory_knowledge_memory_knowledge_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiCatalog"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Create Memory Page",
+        "operationId": "create_memory_page_memory_knowledge_post",
+        "parameters": [
+          {
+            "name": "X-Vestry-User",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-User"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WikiWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/knowledge/preferences": {
+      "put": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Update Memory Preferences",
+        "operationId": "update_memory_preferences_memory_knowledge_preferences_put",
+        "parameters": [
+          {
+            "name": "X-Vestry-User",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-User"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WikiPreferences"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiPreferences"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/knowledge/rebuild": {
+      "post": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Rebuild Memory Knowledge",
+        "operationId": "rebuild_memory_knowledge_memory_knowledge_rebuild_post",
+        "parameters": [
+          {
+            "name": "X-Vestry-User",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-User"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiOrganization"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/memory/knowledge/{page_id}": {
+      "put": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Update Memory Page",
+        "operationId": "update_memory_page_memory_knowledge__page_id__put",
+        "parameters": [
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Page Id"
+            }
+          },
+          {
+            "name": "X-Vestry-User",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-User"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WikiWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WikiPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Memory"
+        ],
+        "summary": "Delete Memory Page",
+        "operationId": "delete_memory_page_memory_knowledge__page_id__delete",
+        "parameters": [
+          {
+            "name": "page_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Page Id"
+            }
+          },
+          {
+            "name": "X-Vestry-User",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Vestry-User"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/memory/files": {
       "get": {
         "tags": [
@@ -18811,7 +19323,7 @@
           "model": {
             "type": "string",
             "title": "Model",
-            "default": "deepseek-v4-flash-vision-exp"
+            "default": "deepseek-flash"
           },
           "effort": {
             "type": "string",
@@ -19337,7 +19849,7 @@
                 "type": "null"
               }
             ],
-            "description": "Credit-card specific profile metadata"
+            "description": "Required for credit_card accounts; provide statement_day and payment_due_day (1-31)."
           },
           "seed_statement": {
             "anyOf": [
@@ -19956,6 +20468,30 @@
             ],
             "title": "Opening Balance",
             "description": "Replacement opening balance in the account currency"
+          },
+          "opening_balance_as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opening Balance As Of"
+          },
+          "display_order": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Order"
           },
           "include_net_worth": {
             "anyOf": [
@@ -25370,7 +25906,8 @@
                 "type": "null"
               }
             ],
-            "title": "Statement Day"
+            "title": "Statement Day",
+            "description": "Statement closing day; required when creating a credit card."
           },
           "payment_due_day": {
             "anyOf": [
@@ -25383,55 +25920,8 @@
                 "type": "null"
               }
             ],
-            "title": "Payment Due Day"
-          },
-          "autopay_mode": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "off",
-                  "minimum_due",
-                  "statement_balance",
-                  "full_balance"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Autopay Mode"
-          },
-          "minimum_payment_rule": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "issuer_default",
-                  "fixed_amount"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Minimum Payment Rule"
-          },
-          "minimum_payment_fixed_amount": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Minimum Payment Fixed Amount"
+            "title": "Payment Due Day",
+            "description": "Payment due day; required when creating a credit card."
           },
           "default_funding_account_id": {
             "anyOf": [
@@ -25530,7 +26020,8 @@
                 "type": "null"
               }
             ],
-            "title": "Statement Day"
+            "title": "Statement Day",
+            "description": "Statement closing day; required when creating a credit card."
           },
           "payment_due_day": {
             "anyOf": [
@@ -25543,51 +26034,8 @@
                 "type": "null"
               }
             ],
-            "title": "Payment Due Day"
-          },
-          "autopay_mode": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "off",
-                  "minimum_due",
-                  "statement_balance",
-                  "full_balance"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Autopay Mode"
-          },
-          "minimum_payment_rule": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "issuer_default",
-                  "fixed_amount"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Minimum Payment Rule"
-          },
-          "minimum_payment_fixed_amount": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Minimum Payment Fixed Amount"
+            "title": "Payment Due Day",
+            "description": "Payment due day; required when creating a credit card."
           },
           "default_funding_account_id": {
             "anyOf": [
@@ -25989,6 +26437,18 @@
             "title": "Funding Amount",
             "description": "Amount debited from the funding account in its own currency"
           },
+          "payment_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Date"
+          },
           "idempotency_key": {
             "type": "string",
             "maxLength": 255,
@@ -26327,6 +26787,11 @@
             ],
             "title": "Carry Forward Updated At"
           },
+          "excluded_carry_amount": {
+            "type": "number",
+            "title": "Excluded Carry Amount",
+            "default": 0
+          },
           "manually_closed": {
             "type": "boolean",
             "title": "Manually Closed",
@@ -26392,7 +26857,7 @@
           },
           "payment_attribution_basis": {
             "type": "string",
-            "const": "effective_fifo_allocated",
+            "const": "posting_date",
             "title": "Payment Attribution Basis"
           },
           "reminder_disposition": {
@@ -32976,7 +33441,6 @@
               "chat_session",
               "transaction",
               "memory",
-              "dream",
               "installment"
             ],
             "title": "Entity"
@@ -33046,7 +33510,6 @@
               "chat_session",
               "transaction",
               "memory",
-              "dream",
               "installment"
             ],
             "title": "Entity"
@@ -33153,7 +33616,6 @@
                 "chat_session",
                 "transaction",
                 "memory",
-                "dream",
                 "installment"
               ]
             },
@@ -39948,7 +40410,7 @@
           },
           "payment_attribution_basis": {
             "type": "string",
-            "const": "effective_fifo_allocated",
+            "const": "posting_date",
             "title": "Payment Attribution Basis"
           },
           "reminder_state": {
@@ -44029,7 +44491,7 @@
               }
             ],
             "title": "Savings Rate Percent",
-            "description": "Savings divided by income in percentage points (20 means 20%)."
+            "description": "Savings divided by income as a percentage (20 means 20%)."
           },
           "account_activity": {
             "anyOf": [
@@ -49758,6 +50220,265 @@
         ],
         "title": "VerifiableDerivationObservation",
         "description": "Machine-readable derivation emitted only when every input is localizable.\n\nA prose calculation description is deliberately not a derivation contract.\nThe runtime may promote an observation to ``EvidenceDraft.kind='calculation'``\nonly when this record is complete and can later be bound to concrete input\nevidence IDs."
+      },
+      "WikiCatalog": {
+        "properties": {
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/WikiPage"
+            },
+            "type": "array",
+            "title": "Pages"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "empty",
+              "ready",
+              "updating",
+              "failed",
+              "migration_needed"
+            ],
+            "title": "State"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "learn_from_conversations": {
+            "type": "boolean",
+            "title": "Learn From Conversations",
+            "default": true
+          },
+          "use_in_answers": {
+            "type": "boolean",
+            "title": "Use In Answers",
+            "default": true
+          },
+          "organization": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WikiOrganization"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "pages",
+          "state"
+        ],
+        "title": "WikiCatalog"
+      },
+      "WikiOrganization": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "progress": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Progress",
+            "default": 0
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "preparing",
+              "organizing",
+              "reviewing",
+              "publishing",
+              "completed",
+              "failed",
+              "cancelled"
+            ],
+            "title": "Stage",
+            "default": "queued"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "title": "WikiOrganization"
+      },
+      "WikiPage": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}/[a-z0-9][a-z0-9-]{0,79}$",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Summary"
+          },
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Aliases"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/WikiSource"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Sources"
+          },
+          "body": {
+            "type": "string",
+            "title": "Body"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At"
+          },
+          "links": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Links"
+          },
+          "backlinks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Backlinks"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "summary",
+          "body",
+          "updated_at"
+        ],
+        "title": "WikiPage"
+      },
+      "WikiPreferences": {
+        "properties": {
+          "learn_from_conversations": {
+            "type": "boolean",
+            "title": "Learn From Conversations"
+          },
+          "use_in_answers": {
+            "type": "boolean",
+            "title": "Use In Answers"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "learn_from_conversations",
+          "use_in_answers"
+        ],
+        "title": "WikiPreferences"
+      },
+      "WikiSource": {
+        "properties": {
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "line_start": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Line Start"
+          },
+          "line_end": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Line End"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Label"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "path",
+          "line_start",
+          "line_end",
+          "label"
+        ],
+        "title": "WikiSource"
+      },
+      "WikiWrite": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Summary"
+          },
+          "group": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$",
+            "title": "Group"
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 40000,
+            "minLength": 1,
+            "title": "Body"
+          },
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Aliases"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title",
+          "summary",
+          "group",
+          "body"
+        ],
+        "title": "WikiWrite"
       }
     }
   }

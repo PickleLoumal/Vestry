@@ -1,7 +1,5 @@
 import { Input } from '@/components/ui/Input'
 import deepseekIconUrl from '@/assets/icons/deepseek.svg'
-import qwenIconUrl from '@/assets/icons/qwen.svg'
-import zaiIconUrl from '@/assets/icons/zai.svg'
 import { Button } from '@/components/ui/Button'
 import { ArrowLeft01Icon } from '@/components/common/sharpArrowIcons'
 import { cn } from '@/lib/utils'
@@ -16,32 +14,11 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 
 const KEY_FIELDS = [
   { name: 'typesafe', label: 'TypeSafe API key (Jev)' },
-  {
-    name: 'xai',
-    label: 'xAI API key',
-  },
-  {
-    name: 'gemini',
-    label: 'Google Gemini API key',
-  },
-  {
-    name: 'glm',
-    label: 'GLM API key',
-  },
-  {
-    name: 'deepseek',
-    label: 'DeepSeek API key',
-  },
-  {
-    name: 'qwen',
-    label: 'Qwen API key',
-  },
+  { name: 'deepseek', label: 'DeepSeek API key' },
 ] as const
 
 const PROVIDER_LOGOS: Partial<Record<(typeof KEY_FIELDS)[number]['name'], string>> = {
-  glm: zaiIconUrl,
   deepseek: deepseekIconUrl,
-  qwen: qwenIconUrl,
 }
 
 export const DESKTOP_API_KEYS_FORM_ID = 'desktop-api-keys-form'
@@ -91,9 +68,7 @@ export function DesktopApiKeysCard({
   onBack?: () => void | Promise<void>
 }) {
   const onboarding = appearance === 'onboarding'
-  const fields = onboarding
-    ? KEY_FIELDS.filter((field) => field.name !== 'xai' && field.name !== 'gemini')
-    : KEY_FIELDS
+  const fields = KEY_FIELDS
   const reduceMotion = useReducedMotion()
   const submitShake = useAnimationControls()
   const submitting = useRef(false)
@@ -416,7 +391,7 @@ export function DesktopApiKeysCard({
             </Button>
             <motion.div className="flex" animate={submitShake}>
               <Button type="submit" disabled={isSaving}>
-                {isVerifying && isSaving ? 'Verifying…' : isSaving ? 'Saving…' : 'Continue'}
+                Continue
               </Button>
             </motion.div>
           </div>

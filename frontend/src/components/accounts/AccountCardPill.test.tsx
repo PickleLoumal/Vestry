@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
 import { AccountCardPill, formatAccountCardPillLabel } from './AccountCardPill'
-import { VestryAccountPill } from './VestryAccountPill'
+import { VestryAccountLast4, VestryAccountPill } from './VestryAccountPill'
 
 describe('AccountCardPill', () => {
   it('renders a network logo with a masked last-four label', () => {
@@ -45,6 +45,49 @@ describe('AccountCardPill', () => {
     expect(screen.getByText('HSBC Visa Gold Card')).toHaveClass('flex-1', 'truncate')
     expect(screen.getByText('4821')).toBeInTheDocument()
     expect(screen.queryByText('•••• 4821')).not.toBeInTheDocument()
+  })
+
+  it('keeps list tail typography inside the composer font and compact text reset', () => {
+    const { container } = render(
+      <>
+        <style>{`
+          .vestry-compact-typography span {
+            font-weight: 400;
+            letter-spacing: 0;
+            line-height: 1.5;
+          }
+        `}</style>
+        <div
+          data-testid="composer"
+          className="vestry-compact-typography"
+          style={{ fontFamily: 'Inter', fontFeatureSettings: 'normal' }}
+        >
+          <VestryAccountLast4 cardLast4="5588" />
+        </div>
+        <div data-testid="ledger" style={{ fontFamily: 'var(--font-sans)' }}>
+          <VestryAccountPill variant="account" accountName="Visa Testing" cardLast4="5588" />
+        </div>
+      </>
+    )
+    const [composerTail, ledgerTail] = screen.getAllByText('•••• 5588')
+    const composerStyle = getComputedStyle(composerTail)
+    const ledgerStyle = getComputedStyle(ledgerTail)
+    for (const property of [
+      'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing',
+      'fontVariantNumeric', 'fontFeatureSettings',
+    ] as const) {
+      expect(composerStyle[property]).toBe(ledgerStyle[property])
+    }
+    expect(composerTail).toHaveStyle({
+      fontFamily: 'var(--font-sans)',
+      fontSize: '12px',
+      lineHeight: '16px',
+      letterSpacing: '0.025em',
+      fontVariantNumeric: 'tabular-nums',
+      fontFeatureSettings: '"lnum", "tnum"',
+    })
+    expect(container.querySelector('[data-testid="composer"] [data-slot="vestry-account-pill"]'))
+      .toBeNull()
   })
 
   it('uses a wallet icon for account pills without an issuer network', () => {

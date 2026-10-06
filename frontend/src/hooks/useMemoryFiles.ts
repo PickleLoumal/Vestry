@@ -1,39 +1,64 @@
-import { userClient, UserApiError } from '@/lib/userClient'
-import type { ListOutput, MemoryFileResponse } from '@/shared/api/generated/model'
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import { userClient } from '@/lib/userClient'
+import type {
+  MemoryFileResponse,
+  WikiCatalog,
+  WikiPage,
+  WikiWrite,
+  WikiPreferences,
+  WikiOrganization,
+} from '@/shared/api/generated/model'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-export function useMemoryFiles(userId: string | null, path: string) {
-  return useInfiniteQuery({
-    queryKey: ['memory-files', userId, path],
-    initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) => {
-      const query = new URLSearchParams({ path, max_results: '20' })
-      if (pageParam !== null) query.set('cursor', pageParam)
-      return userClient.get<ListOutput>(`/memory/files?${query}`, { signal })
-    },
-    getNextPageParam: (page) => page.next_cursor ?? undefined,
+export function useMemoryWiki(userId: string | null) {
+  return useQuery({
+    queryKey: ['memory-knowledge', userId],
+    queryFn: ({ signal }) => userClient.get<WikiCatalog>('/memory/knowledge', { signal }),
     enabled: Boolean(userId),
     retry: false,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
-    refetchInterval: 15_000,
+    refetchInterval: (query) => (query.state.data?.state === 'updating' ? 2000 : false),
   })
 }
 
-export function useMemoryFile(userId: string | null, path: string | null) {
+export function useMemoryEdit(userId: string | null) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (change: {
+      id?: string
+      data?: WikiWrite
+      rebuild?: boolean
+      preferences?: WikiPreferences
+    }) => {
+      if (change.preferences)
+        return userClient.put('/memory/knowledge/preferences', change.preferences)
+      if (change.rebuild) return userClient.post<WikiOrganization>('/memory/knowledge/rebuild')
+      if (!change.data) return userClient.delete(`/memory/knowledge/${change.id}`)
+      return change.id
+        ? userClient.put<WikiPage>(`/memory/knowledge/${change.id}`, change.data)
+        : userClient.post<WikiPage>('/memory/knowledge', change.data)
+    },
+    onSuccess: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: ['memory-knowledge', userId] }),
+        client.invalidateQueries({ queryKey: ['global-search', userId] }),
+      ]),
+  })
+}
+
+export function useMemoryFile(
+  userId: string | null,
+  path: string | null,
+  start?: number,
+  end?: number
+) {
   return useQuery({
-    queryKey: ['memory-file', userId, path],
+    queryKey: ['memory-file', userId, path, start, end],
     queryFn: ({ signal }) => {
-      const query = new URLSearchParams({ path: path! })
+      const query = new URLSearchParams({ path: path ?? '' })
+      if (start) query.set('line_offset', String(start))
+      if (end && start) query.set('max_lines', String(end - start + 1))
       return userClient.get<MemoryFileResponse>(`/memory/file?${query}`, { signal })
     },
     enabled: Boolean(userId && path),
     retry: false,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
-    refetchInterval: 15_000,
   })
 }
-
-export const memoryNotFound = (error: unknown) =>
-  error instanceof UserApiError && error.status === 404

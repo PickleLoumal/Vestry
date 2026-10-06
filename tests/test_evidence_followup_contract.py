@@ -115,6 +115,57 @@ def _target(origin):
     return target.freeze()
 
 
+def test_followup_carries_local_verification_limits_without_repeating_pending_claims():
+    store, origin = _store()
+    answer, _ = _compile_answer_for_delivery(
+        draft=(
+            f"Account balance: {value_anchor('v1', origin.evidence[0].display_value)}. "
+            "There is HKD 42.00 left over. The service has reopened. [cite:v2]"
+        ),
+        snapshot=origin,
+        visibility="user",
+    )
+    original_document = answer.document.model_dump_json()
+    original_graph = answer.attribution.model_dump_json()
+    records = []
+    for record in store.records:
+        event = record.event
+        if record.item_kind == "response_item" and event.get("phase") == "final_answer":
+            event = {
+                **event,
+                "content": model_visible_answer_text(
+                    answer.document,
+                    answer.attribution,
+                ),
+            }
+        elif record.item_kind == "emitted_event":
+            event = {
+                **event,
+                "output": {
+                    "document": answer.document.model_dump(mode="json"),
+                    "attribution": answer.attribution.model_dump(mode="json"),
+                },
+            }
+        records.append(replace(record, event=event))
+    store = CanonicalChatTranscriptStore(records=tuple(records))
+    history = store.history_messages_for_attribution(_target(origin))
+    final = next(
+        item["content"] for item in history if item.get("phase") == "final_answer"
+    )
+    assert "UNCITED_VERIFIABLE_CLAIM" in final
+    assert "unsupported" in final
+    assert "There is HKD 42.00 left over." in final
+    assert final.count("Semantic support was not assessed") == 1
+    assert "SEMANTIC_CHECK_PENDING" not in final
+    limits = json.loads(
+        final.split("Known verification limits for the preceding answer: ")[1]
+    )
+    assert all("SEMANTIC_CHECK_PENDING" not in item["reasons"] for item in limits)
+    assert not any(item["claim"] == "The service has reopened." for item in limits)
+    assert answer.document.model_dump_json() == original_document
+    assert answer.attribution.model_dump_json() == original_graph
+
+
 def test_followup_restores_answer_citations_and_remaps_tool_refs_by_identity():
     store, origin = _store()
     target = _target(origin)
@@ -154,18 +205,62 @@ def test_followup_restores_answer_citations_and_remaps_tool_refs_by_identity():
     assert store.history_messages() == before  # persisted canonical text is untouched
 
 
+def test_followup_rebuilds_canonical_numeric_display_before_deduplication():
+    store, origin = _store()
+    original = store.records[2]
+    output = json.loads(original.event["output"])
+    output["evidence"][0] = {
+        "ref": "v1",
+        "value_marker": "[value:v1]",
+        "formula_value": "99999.000000",
+    }
+    output_json = json.dumps(output)
+    modified = replace(original, event={**original.event, "output": output_json})
+    store = CanonicalChatTranscriptStore(
+        records=(
+            *store.records[:2],
+            modified,
+            *store.records[3:],
+        )
+    )
+    target = _target(origin)
+    history = store.history_messages_for_attribution(target)
+    projected = json.loads(
+        next(
+            item["output"]
+            for item in history
+            if item.get("type") == "function_call_output"
+        )
+    )
+    amount = projected["evidence"][0]
+    assert amount["ref"] == "v2"
+    assert amount["value_marker"] == value_anchor(
+        "v2", origin.evidence[0].display_value
+    )
+    assert "formula_value" not in amount and "value" not in amount
+    assert store.records[2].event["output"] == output_json
+    assert target.evidence[-1].quantity == origin.evidence[0].quantity
+
+
 def test_followup_rebinds_failed_recipe_without_turning_unknown_ref_into_a_source():
     store, origin = _store()
-    arguments = {"results": {"values": [{"key": "amount", "derivation": {
-        "expression": "v1 + v999"
-    }}]}, "inputs": ["v1", "v999"]}
+    arguments = {
+        "results": {
+            "values": [{"key": "amount", "derivation": {"expression": "v1 + v999"}}]
+        },
+        "inputs": ["v1", "v999"],
+    }
     call = response_item_from_function_call(
-        call_id="calculation", wire_tool_name="analysis_exec",
-        effective_tool_name="analysis_exec", tool_ref="analysis_exec@43",
-        arguments=json.dumps(arguments), run_id=origin.run_id,
+        call_id="calculation",
+        wire_tool_name="analysis_exec",
+        effective_tool_name="analysis_exec",
+        tool_ref="analysis_exec@43",
+        arguments=json.dumps(arguments),
+        run_id=origin.run_id,
     )
     output = response_item_from_function_call_output(
-        call_id="calculation", output='{"error":true,"status":"failed"}',
+        call_id="calculation",
+        output='{"error":true,"status":"failed"}',
         run_id=origin.run_id,
     )
     records = [
@@ -174,15 +269,20 @@ def test_followup_rebinds_failed_recipe_without_turning_unknown_ref_into_a_sourc
         _record("response_item", output.model_dump(mode="json")),
         *store.records[3:],
     ]
-    store = CanonicalChatTranscriptStore(records=tuple(
-        replace(record, global_seq=i + 1, seq=i) for i, record in enumerate(records)
-    ))
+    store = CanonicalChatTranscriptStore(
+        records=tuple(
+            replace(record, global_seq=i + 1, seq=i) for i, record in enumerate(records)
+        )
+    )
     target = _target(origin)
     history = store.history_messages_for_attribution(target)
-    projected = json.loads(next(
-        item["arguments"] for item in history
-        if item.get("type") == "function_call" and item["call_id"] == "calculation"
-    ))
+    projected = json.loads(
+        next(
+            item["arguments"]
+            for item in history
+            if item.get("type") == "function_call" and item["call_id"] == "calculation"
+        )
+    )
     assert projected["results"]["values"][0]["derivation"]["expression"] == (
         "v2 + unresolved_v999"
     )

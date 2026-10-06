@@ -101,8 +101,6 @@ async def _create_reconciliation_payment_case(
             account_id=card.id,
             statement_day=closing_date.day,
             payment_due_day=(closing_date + timedelta(days=25)).day,
-            minimum_payment_rule="fixed_amount",
-            minimum_payment_fixed_amount=statement_balance / Decimal("10"),
             default_funding_account_id=funding.id,
         )
     )
@@ -431,8 +429,6 @@ async def test_statement_payment_posts_once_through_real_journal_on_retry() -> N
                         account_id=card.id,
                         statement_day=closing_date.day,
                         payment_due_day=(closing_date + timedelta(days=25)).day,
-                        minimum_payment_rule="fixed_amount",
-                        minimum_payment_fixed_amount=Decimal("100.00"),
                         default_funding_account_id=funding.id,
                     )
                 )
@@ -840,7 +836,7 @@ async def test_payment_baseline_unions_date_owned_and_explicit_transactions() ->
                 idempotency_key=f"union-payment-{uuid.uuid4()}",
             )
 
-            assert Decimal(str(result["transaction"]["amount"])) == Decimal("200.00")
+            assert Decimal(str(result["transaction"]["amount"])) == Decimal("500.00")
         finally:
             if ledger_id is not None:
                 await _delete_test_ledger(ledger_id)
@@ -1058,8 +1054,6 @@ async def test_kwd_custom_payment_persists_three_minor_units_and_remaining_due()
                         account_id=card.id,
                         statement_day=closing_date.day,
                         payment_due_day=(closing_date + timedelta(days=25)).day,
-                        minimum_payment_rule="fixed_amount",
-                        minimum_payment_fixed_amount=Decimal("0.100"),
                         default_funding_account_id=funding.id,
                     )
                 )
@@ -1186,8 +1180,6 @@ async def test_clf_confirmed_statement_persists_four_minor_units() -> None:
                         account_id=card.id,
                         statement_day=closing_date.day,
                         payment_due_day=(closing_date + timedelta(days=25)).day,
-                        minimum_payment_rule="fixed_amount",
-                        minimum_payment_fixed_amount=Decimal("1.2345"),
                     )
                 )
                 await db.flush()
@@ -1264,8 +1256,6 @@ async def test_jpy_fractional_statement_is_rejected_without_persisting_a_row() -
                         account_id=card.id,
                         statement_day=closing_date.day,
                         payment_due_day=(closing_date + timedelta(days=25)).day,
-                        minimum_payment_rule="fixed_amount",
-                        minimum_payment_fixed_amount=Decimal("100"),
                     )
                 )
                 await db.flush()
@@ -1338,8 +1328,6 @@ async def test_statement_day_change_preserves_closed_and_replaces_open() -> None
                         account_id=card.id,
                         statement_day=28,
                         payment_due_day=25,
-                        minimum_payment_rule="fixed_amount",
-                        minimum_payment_fixed_amount=Decimal("100.00"),
                     )
                 )
                 closed = CreditCardStatementModel(
@@ -1494,6 +1482,14 @@ async def test_payment_close_reopen_close_preserves_binding_and_next_cycle(
     today = date(2026, 9, 17)
     monkeypatch.setattr(statement_module, "ledger_business_date", lambda: today)
     monkeypatch.setattr(account_module, "ledger_business_date", lambda: today)
+    monkeypatch.setattr(
+        "vestry.application.services.credit_card_payment.ledger_business_date",
+        lambda: today,
+    )
+    monkeypatch.setattr(
+        "vestry.application.services.transaction_write.ledger_business_date",
+        lambda: today,
+    )
     owner = f"close-reopen-{uuid.uuid4().hex}"
     ledger_id = None
     with ledger_owner_scope(owner):
@@ -1526,12 +1522,12 @@ async def test_payment_close_reopen_close_preserves_binding_and_next_cycle(
                         account_id=card.id,
                         statement_day=19,
                         payment_due_day=3,
-                        minimum_payment_rule="issuer_default",
                     )
                 )
                 card_id, funding_id = str(card.id), str(funding.id)
             repo = CreditCardStatementRepository(owner_user_id=owner)
-            september = (await repo.list_statements(card_id, as_of=today))[0]
+            initial_rows = await repo.list_statements(card_id, as_of=today)
+            september = initial_rows[0]
             statement_id = september["id"]
             payment = await CreditCardPaymentService(
                 owner_user_id=owner,
@@ -1566,27 +1562,23 @@ async def test_payment_close_reopen_close_preserves_binding_and_next_cycle(
                 )
                 rows = await repo.list_statements(card_id, as_of=today)
                 original = next(row for row in rows if row["id"] == statement_id)
-                assert original["cash_paid_amount"] == Decimal("893.71")
+                assert original["cash_paid_amount"] == 0
                 assert original["payments_credits"] == Decimal("893.71")
-                assert original["payment_progress_paid_percent"] == 60
+                assert original["payment_progress_paid_percent"] == 0
                 assert original["remaining_due"] == Decimal("591.30")
                 assert original["credit_transaction_ids"] == [tx_id]
-                if closed:
-                    next_cycle = rows[0]
-                    assert next_cycle["id"] != statement_id
-                    assert next_cycle["statement_balance"] == Decimal("591.30")
-                    assert next_cycle["cash_paid_amount"] == 0
-                    assert next_cycle["payment_progress_paid_percent"] == 0
-                    assert next_cycle["credit_transaction_ids"] == []
-                    async with session_scope() as db:
-                        card = await repo._load_credit_card_account(db, card_id)
-                        summary = await LedgerAccountRepository(
-                            owner_user_id=owner,
-                            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
-                        )._statement_summary_for_accounts_batch(db, [card])
-                        assert Decimal(
-                            str(summary[card.id]["next_statement_amount"])
-                        ) == Decimal("591.30")
+                assert [row["id"] for row in rows] == [
+                    row["id"] for row in initial_rows
+                ]
+                async with session_scope() as db:
+                    card = await repo._load_credit_card_account(db, card_id)
+                    summary = await LedgerAccountRepository(
+                        owner_user_id=owner,
+                        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+                    )._statement_summary_for_accounts_batch(db, [card])
+                    assert Decimal(
+                        str(summary[card.id]["next_statement_amount"])
+                    ) == Decimal("591.30")
             async with session_scope() as db:
                 links = (
                     (

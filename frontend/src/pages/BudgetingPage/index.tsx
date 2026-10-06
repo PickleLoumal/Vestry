@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { BudgetPaceKpiRow } from '@/components/budgeting/BudgetPaceKpiRow'
 import { BudgetScopeTable, type BudgetScopeTableRow } from '@/components/budgeting/BudgetScopeTable'
@@ -325,7 +326,9 @@ export function BudgetingPage() {
       })
       await queryClient.invalidateQueries({ queryKey: ['/budgets/plan'] })
       setSaveDialogOpen(false)
-      toast.success(scope === 'this_month' ? 'Monthly budget saved.' : 'Budget template saved.')
+      toast.success(scope === 'this_month' ? 'Monthly budget saved.' : 'Budget template saved.', {
+        icon: toastIcons.save,
+      })
     } catch (error) {
       toast.error(getErrorMessage(error))
     }

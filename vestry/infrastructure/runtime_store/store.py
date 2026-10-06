@@ -68,8 +68,6 @@ class ToolContinuationResolutionConflict(RuntimeError):
         )
 
 
-
-
 def _is_chat_turn_kind(kind: str | None) -> bool:
     return kind in {None, "", "chat_turn"}
 
@@ -143,14 +141,19 @@ class RuntimeStore:
     """Canonical chat history, approvals, replay and ordinary application state."""
 
     def __init__(
-        self, dsn: str | None = None, *, default_user_id: str = "default",
+        self,
+        dsn: str | None = None,
+        *,
+        default_user_id: str = "default",
         notification_dsn: str | None = None,
     ) -> None:
         settings = get_settings()
         self._dsn = dsn or settings.runtime_dsn
         self._notification_dsn = (
-            notification_dsn if notification_dsn is not None
-            else self._dsn if dsn is not None or settings.runtime_db_mode != "cloud"
+            notification_dsn
+            if notification_dsn is not None
+            else self._dsn
+            if dsn is not None or settings.runtime_db_mode != "cloud"
             else settings.runtime_db_notification_dsn
         )
         self._default_user_id = default_user_id
@@ -213,6 +216,7 @@ class RuntimeStore:
                 migrate_responses_loop_state_v11,
                 migrate_responses_loop_state_v12,
                 migrate_responses_loop_state_v13,
+                migrate_responses_loop_state_v14,
             )
 
             if await migrate_responses_loop_state_v10(self):
@@ -223,6 +227,8 @@ class RuntimeStore:
                 logger.info("responses_loop_state_v12_migration_completed")
             if await migrate_responses_loop_state_v13(self):
                 logger.info("responses_loop_state_v13_migration_completed")
+            if await migrate_responses_loop_state_v14(self):
+                logger.info("responses_loop_state_v14_migration_completed")
             from vestry.infrastructure.runtime_store.goal_automation_capability_migration import (
                 migrate_goal_automation_capabilities,
             )
@@ -602,7 +608,7 @@ class RuntimeStore:
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 PRIMARY KEY (user_id, session_id, call_id),
-                CONSTRAINT rag_tool_continuations_loop_state_v13_live
+                CONSTRAINT rag_tool_continuations_loop_state_v14_live
                 {responses_loop_state_live_check(column="snapshot")}
             )
         """)
@@ -643,7 +649,7 @@ class RuntimeStore:
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 PRIMARY KEY (user_id, session_id, run_id),
-                CONSTRAINT rag_intent_checkpoints_loop_state_v13_live
+                CONSTRAINT rag_intent_checkpoints_loop_state_v14_live
                 {responses_loop_state_live_check(column="checkpoint")}
             )
         """)
@@ -701,6 +707,8 @@ class RuntimeStore:
                 ),
                 status TEXT NOT NULL DEFAULT 'executing'
                     CHECK (status IN ('executing', 'completed', 'uncertain')),
+                interrupt_behavior TEXT NOT NULL DEFAULT 'block'
+                    CHECK (interrupt_behavior IN ('cancel', 'block')),
                 lease_id UUID NOT NULL,
                 output JSONB,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -710,6 +718,11 @@ class RuntimeStore:
                     REFERENCES rag_intent_checkpoints (user_id, session_id, run_id)
                     ON DELETE CASCADE
             )
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_intent_tool_executions
+            ADD COLUMN IF NOT EXISTS interrupt_behavior TEXT NOT NULL DEFAULT 'block'
+                CHECK (interrupt_behavior IN ('cancel', 'block'))
         """)
         await conn.execute("""
             ALTER TABLE rag_intent_tool_executions
@@ -1589,13 +1602,13 @@ class RuntimeStore:
             memory_table_schema=memory_table_schema,
         )
         await ensure_financial_mission_schema(conn)
-        from vestry.infrastructure.runtime_store.chat_suggestions import ensure_chat_suggestions_schema
+        from vestry.infrastructure.runtime_store.chat_suggestions import (
+            ensure_chat_suggestions_schema,
+        )
 
         await ensure_chat_suggestions_schema(conn)
 
         logger.debug("rag_conversations_table_ensured")
-
-
 
     async def close(self) -> None:
         """Close the connection pool."""
@@ -1607,10 +1620,7 @@ class RuntimeStore:
     async def _ready_pool(self) -> asyncpg.Pool:
         """Return the initialized pool shared by tenant and infrastructure work."""
         await self._ensure_pool()
-        if (
-            not self._runtime_persistence_hardcut_ensured
-            or not self._table_ensured
-        ):
+        if not self._runtime_persistence_hardcut_ensured or not self._table_ensured:
             async with self._schema_bootstrap_lock:
                 if not self._runtime_persistence_hardcut_ensured:
                     from vestry.infrastructure.runtime_store.runtime_persistence_hardcut import (
@@ -1787,7 +1797,6 @@ class RuntimeStore:
             feedback_vote=row.get("feedback_vote"),
             created_at=row["created_at"],
         )
-
 
     @staticmethod
     def _tool_result_snapshot_from_row(
@@ -2268,7 +2277,6 @@ class RuntimeStore:
                 accumulator.record(self._attribution_evaluation_record_from_row(row))
         return accumulator.snapshot()
 
-
     async def store_interaction_history(self, interaction: Interaction) -> None:
         """Commit the exact session-history row without external model I/O."""
 
@@ -2277,7 +2285,6 @@ class RuntimeStore:
             interaction,
             user_id=user_id,
         )
-
 
     async def persist_tool_continuation(
         self,
@@ -2823,11 +2830,6 @@ class RuntimeStore:
     # Tiered Write Methods
     # ------------------------------------------------------------------
 
-
-
-
-
-
     async def retrieve_session_history(
         self,
         session_id: str,
@@ -3068,20 +3070,9 @@ class RuntimeStore:
             user_id=owner,
         )
 
-
-
-
     # ------------------------------------------------------------------
     # Tiered Retrieval Methods
     # ------------------------------------------------------------------
-
-
-
-
-
-
-
-
 
     async def get_user_model_preferences(self, actor: str) -> dict[str, Any] | None:
         """Return stored model-preference payload for actor, or None if unset."""
@@ -3123,7 +3114,6 @@ class RuntimeStore:
                 actor_key,
                 json.dumps(payload),
             )
-
 
     async def session_exists(
         self,
@@ -3778,20 +3768,12 @@ class RuntimeStore:
         *,
         user_id: str | None = None,
     ) -> bool:
-        """Mark an eligible first-turn session as pending title generation."""
+        """Claim an absent or retryable title, independently of answer success."""
         async with self._connection() as conn:
             owner = user_id or self._default_user_id
             row = await conn.fetchrow(
                 """
-                WITH completed_turns AS (
-                    SELECT COUNT(*) AS cnt
-                    FROM rag_conversations
-                    WHERE session_id = $1
-                      AND user_id = $2
-                      AND COALESCE(interaction_kind, 'chat_turn') = 'chat_turn'
-                      AND success IS TRUE
-                ),
-                updated AS (
+                WITH updated AS (
                     UPDATE rag_session_meta
                     SET
                         title_status = 'pending',
@@ -3801,14 +3783,16 @@ class RuntimeStore:
                         updated_at = NOW()
                     WHERE session_id = $1
                       AND user_id = $2
-                      AND (SELECT cnt FROM completed_turns) = 0
                       AND COALESCE(title_source, '') <> 'manual'
                       AND (
                         (
                             COALESCE(title, '') = ''
-                            AND title_updated_at IS NULL
+                            AND (
+                                title_updated_at IS NULL
+                                OR COALESCE(title_status, '') = ''
+                            )
                         )
-                        OR COALESCE(title_status, '') IN ('', 'failed')
+                        OR COALESCE(title_status, '') = 'failed'
                         OR (
                             COALESCE(title_status, '') = 'pending'
                             AND title_updated_at < NOW() - INTERVAL '5 minutes'
@@ -3822,6 +3806,33 @@ class RuntimeStore:
                 owner,
             )
         return bool(row and row["did_update"])
+
+    async def get_session_title_context(
+        self,
+        session_id: str,
+        *,
+        user_id: str | None = None,
+    ) -> dict[str, str] | None:
+        """Keep a retried title attached to the session's original exchange."""
+        async with self._connection() as conn:
+            row = await conn.fetchrow(
+                """SELECT query,
+                COALESCE(response_summary, answer_plain_text, '') AS response
+                FROM rag_conversations
+                WHERE session_id = $1 AND user_id = $2
+                  AND COALESCE(interaction_kind, 'chat_turn') = 'chat_turn'
+                ORDER BY created_at, id LIMIT 1""",
+                session_id,
+                user_id or self._default_user_id,
+            )
+        return (
+            {
+                "first_user_query": row["query"],
+                "assistant_response_excerpt": row["response"],
+            }
+            if row
+            else None
+        )
 
     async def complete_session_title_generation(
         self,

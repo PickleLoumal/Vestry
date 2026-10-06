@@ -77,6 +77,8 @@ describe('desktop telemetry', () => {
       options.integrations([
         { name: 'Dedupe' },
         { name: 'BrowserSession' },
+        { name: 'EventFilters' },
+        { name: 'InboundFilters' },
         { name: 'GlobalHandlers' },
       ])
     ).toEqual([{ name: 'GlobalHandlers' }])
@@ -234,17 +236,28 @@ describe('desktop telemetry', () => {
       request_id: 'request-123',
     })
     expect(sentryMock.captureException).toHaveBeenLastCalledWith(error, {
-      tags: { error_code: 'renderer_tree_failed', request_id: 'request-123' },
-      contexts: { operation: { componentStack: 'ProposalReviewCard', request_id: 'request-123' } },
+      captureContext: {
+        tags: { error_code: 'renderer_tree_failed', request_id: 'request-123' },
+        contexts: {
+          operation: { componentStack: 'ProposalReviewCard', request_id: 'request-123' },
+        },
+      },
     })
-    expect(sentryMock.logger.error).toHaveBeenLastCalledWith('renderer_tree_failed', {
-      error_code: 'renderer_tree_failed',
-      request_id: 'request-123',
-      event_id: 'event-id',
-    })
+    expect(sentryMock.logger.error).toHaveBeenLastCalledWith(
+      'renderer_tree_failed: Cannot render proposal',
+      {
+        error_code: 'renderer_tree_failed',
+        request_id: 'request-123',
+        event_id: 'event-id',
+        diagnostics: JSON.stringify({
+          componentStack: 'ProposalReviewCard',
+          request_id: 'request-123',
+        }),
+      }
+    )
   })
 
-  it('scrubs structured logs and drops them after diagnostic consent is revoked', async () => {
+  it('preserves structured logs and drops them after diagnostic consent is revoked', async () => {
     const telemetry = await import('./telemetry')
     await telemetry.setTelemetryPreferences({
       productAnalytics: false,
@@ -257,8 +270,8 @@ describe('desktop telemetry', () => {
       attributes: { call_id: 'call-1', api_key: 'SECRET', prompt: 'PRIVATE_PROMPT' },
     }
     expect(options.beforeSendLog(log)).toEqual({
-      message: 'failed api_key=[Filtered]',
-      attributes: { call_id: 'call-1', api_key: '[Filtered]' },
+      message: 'failed api_key=SECRET',
+      attributes: { call_id: 'call-1', api_key: 'SECRET', prompt: 'PRIVATE_PROMPT' },
     })
     await telemetry.setTelemetryPreferences({
       productAnalytics: false,

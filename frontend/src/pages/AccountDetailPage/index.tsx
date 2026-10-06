@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { AccountLiquidityField } from '@/components/accounts/AccountLiquidityField'
 import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import {
@@ -26,8 +27,8 @@ import { BalanceReconciliationDialog } from '@/components/accounts/BalanceReconc
 import {
   CreditCardRepaymentDialog,
   type CreditCardRepaymentDraft,
-  type CreditCardRepaymentResult,
   type CreditCardRepaymentPreview,
+  type CreditCardRepaymentResult,
 } from '@/components/accounts/CreditCardRepaymentDialog'
 import { StatementBreakdownDialog } from '@/components/accounts/StatementBreakdownDialog'
 import { StatementStatusIcon } from '@/components/accounts/StatementStatusIcon'
@@ -57,15 +58,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Label } from '@/components/ui/label'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import {
   Table,
@@ -75,7 +68,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { Textarea } from '@/components/ui/textarea'
 import {
   VestrySelectionMenuContent,
   VestrySelectionMenuOption,
@@ -137,9 +129,6 @@ type CreditCardDetailMetrics = {
   credit_limit?: number | null
   statement_day?: number | null
   payment_due_day?: number | null
-  autopay_mode?: string | null
-  minimum_payment_rule?: string | null
-  minimum_payment_fixed_amount?: number | null
   default_funding_account_id?: string | null
   available_credit?: number | null
   utilization_pct?: number | null
@@ -715,14 +704,9 @@ export function AccountDetailPage() {
   const [payBusy, setPayBusy] = useState(false)
   const [payError, setPayError] = useState<string | null>(null)
   const [breakdownStatement, setBreakdownStatement] = useState<CreditCardStatement | null>(null)
-  const [carryForwardDialogStatement, setCarryForwardDialogStatement] =
-    useState<CreditCardStatement | null>(null)
-  const [carryForwardNote, setCarryForwardNote] = useState('')
-  const [carryForwardBusy, setCarryForwardBusy] = useState(false)
   const [carryForwardBusyStatementId, setCarryForwardBusyStatementId] = useState<string | null>(
     null
   )
-  const [carryForwardError, setCarryForwardError] = useState<string | null>(null)
   const [manualCloseBusyStatementId, setManualCloseBusyStatementId] = useState<string | null>(null)
   const [manualCloseError, setManualCloseError] = useState<{
     statementId: string
@@ -963,7 +947,7 @@ export function AccountDetailPage() {
         data: updatePayload,
       })
       await invalidateLedgerDerivedQueries(queryClient)
-      toast.success('Card settings updated.')
+      toast.success('Card settings updated.', { icon: toastIcons.edit })
       setSettingsEditOpen(false)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to update card settings.')
@@ -979,7 +963,7 @@ export function AccountDetailPage() {
         queryKey: getListAccountsAccountsGetQueryKey(),
       })
       await invalidateLedgerDerivedQueries(queryClient)
-      toast.success('Account deleted.', { description: account.name })
+      toast.success('Account deleted.', { icon: toastIcons.delete, description: account.name })
       setDeleteOpen(false)
       navigate('/accounts', { replace: true })
     } catch (error) {
@@ -1002,7 +986,7 @@ export function AccountDetailPage() {
         queryKey: getListAccountsAccountsGetQueryKey(),
       })
       await invalidateLedgerDerivedQueries(queryClient)
-      toast.success('Account archived.', { description: account.name })
+      toast.success('Account archived.', { icon: toastIcons.archive, description: account.name })
       navigate('/accounts', { replace: true })
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Failed to archive account.')
@@ -1102,6 +1086,7 @@ export function AccountDetailPage() {
             custom_amount: draft.mode === 'custom' ? draft.paymentAmount : null,
             funding_account_id: draft.fundingAccountId,
             funding_amount: draft.fundingAmount,
+            payment_date: draft.paymentDate,
             expected_snapshot_fingerprint: draft.snapshotFingerprint,
             approved_payment_amount: draft.paymentAmount,
             idempotency_key: paymentIdempotencyKey,
@@ -1129,41 +1114,29 @@ export function AccountDetailPage() {
     }
   }
 
-  async function updateStatementCarryForward(
-    statement: CreditCardStatement,
-    disabled: boolean,
-    note?: string | null
-  ) {
+  async function updateStatementCarryForward(statement: CreditCardStatement, disabled: boolean) {
     if (!account || !statement.id) return
-    setCarryForwardBusy(true)
     setCarryForwardBusyStatementId(statement.id)
-    setCarryForwardError(null)
+    setManualCloseError(null)
     try {
       await customFetch<CreditCardStatement>(
         `/accounts/${account.id}/statements/${statement.id}/carry-forward`,
         {
           method: 'PATCH',
-          body: {
-            disabled,
-            note: disabled ? note?.trim() || null : null,
-          },
+          body: { disabled, note: disabled ? statement.carry_forward_note : null },
         }
       )
-      await queryClient.invalidateQueries({
-        queryKey: getListAccountsAccountsGetQueryKey(),
-      })
-      await queryClient.invalidateQueries({ queryKey: statementsQueryKey })
-      await invalidateLedgerDerivedQueries(queryClient)
-      if (disabled) {
-        setCarryForwardDialogStatement(null)
-        setCarryForwardNote('')
-      }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: statementsQueryKey }),
+        invalidateLedgerDerivedQueries(queryClient),
+      ])
     } catch (error) {
-      setCarryForwardError(
-        error instanceof Error ? error.message : 'Failed to update carry forward.'
-      )
+      setManualCloseError({
+        statementId: statement.id,
+        message: error instanceof Error ? error.message : 'Could not update carry forward.',
+      })
     } finally {
-      setCarryForwardBusy(false)
       setCarryForwardBusyStatementId(null)
     }
   }
@@ -1946,9 +1919,11 @@ export function AccountDetailPage() {
             dateRangeLabel={breakdownStatement ? formatStatementDateRange(breakdownStatement) : ''}
             carryForwardBusy={
               Boolean(breakdownStatement?.id) &&
-              carryForwardBusyStatementId === breakdownStatement?.id &&
-              carryForwardBusy
+              carryForwardBusyStatementId === breakdownStatement?.id
             }
+            onToggleCarryForward={(statement, disabled) => {
+              void updateStatementCarryForward(statement, disabled)
+            }}
             manualCloseBusy={
               Boolean(breakdownStatement?.id) &&
               manualCloseBusyStatementId === breakdownStatement?.id
@@ -1961,14 +1936,6 @@ export function AccountDetailPage() {
             onOpenChange={(next) => {
               if (!next) setBreakdownStatement(null)
             }}
-            onDisableCarryForward={(statement) => {
-              setCarryForwardDialogStatement(statement)
-              setCarryForwardNote('')
-              setCarryForwardError(null)
-            }}
-            onRestoreCarryForward={(statement) => {
-              void updateStatementCarryForward(statement, false, null)
-            }}
             onCloseStatement={(statement) => {
               void updateStatementManualClose(statement, true)
             }}
@@ -1977,95 +1944,6 @@ export function AccountDetailPage() {
             }}
             formatManualCloseDate={formatTimelineDateLabel}
           />
-
-          <Dialog
-            open={carryForwardDialogStatement !== null}
-            onOpenChange={(next) => {
-              if (!next && carryForwardBusy) return
-              if (!next) {
-                setCarryForwardDialogStatement(null)
-                setCarryForwardNote('')
-                setCarryForwardError(null)
-              }
-            }}
-          >
-            <DialogContent className="sm:max-w-md">
-              <DialogHeader>
-                <DialogTitle>Disable carry forward?</DialogTitle>
-                <DialogDescription>
-                  This keeps the statement history unchanged and stops its residual from entering
-                  the next cycle.
-                </DialogDescription>
-              </DialogHeader>
-              {carryForwardDialogStatement ? (
-                <div className="flex flex-col gap-4">
-                  {(() => {
-                    const carry = carryForwardDialogStatement
-                    return (
-                      <div className="rounded-xl border border-zinc-200/70 bg-zinc-50/70 p-3 text-sm">
-                        <div className="font-normal text-zinc-900">
-                          {carryForwardDialogStatement.cycle_start_date} –{' '}
-                          {carryForwardDialogStatement.closing_date}
-                        </div>
-                        <div className="mt-1 text-zinc-500 tabular-nums">
-                          Would carry{' '}
-                          <MoneyParts
-                            amount={carry.carry_forward_balance}
-                            currency={account.currency_code}
-                            sign={carry.carry_forward_kind === 'overpaid' ? '+' : ''}
-                            options={currencyMoneyOptions(account.currency_code)}
-                          />
-                        </div>
-                      </div>
-                    )
-                  })()}
-                  <div className="flex flex-col gap-2">
-                    <Label htmlFor="carry-forward-note">Note (optional)</Label>
-                    <Textarea
-                      id="carry-forward-note"
-                      value={carryForwardNote}
-                      onChange={(event) => setCarryForwardNote(event.target.value)}
-                      placeholder="e.g. Bank current balance already includes this outside the statement cycle"
-                      disabled={carryForwardBusy}
-                      className="min-h-24"
-                    />
-                  </div>
-                  {carryForwardError ? (
-                    <div className="text-xs font-normal text-red-600">{carryForwardError}</div>
-                  ) : null}
-                </div>
-              ) : null}
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={carryForwardBusy}
-                  onClick={() => {
-                    setCarryForwardDialogStatement(null)
-                    setCarryForwardNote('')
-                    setCarryForwardError(null)
-                  }}
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="button"
-                  disabled={carryForwardBusy || !carryForwardDialogStatement}
-                  onClick={() => {
-                    if (carryForwardDialogStatement) {
-                      void updateStatementCarryForward(
-                        carryForwardDialogStatement,
-                        true,
-                        carryForwardNote
-                      )
-                    }
-                  }}
-                >
-                  {carryForwardBusy ? 'Saving...' : 'Disable carry'}
-                </Button>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
 
           <Dialog open={settingsEditOpen} onOpenChange={setSettingsEditOpen}>
             <DialogContent
@@ -2109,11 +1987,6 @@ export function AccountDetailPage() {
                           credit_limit: account.credit_card.credit_limit ?? undefined,
                           statement_day: account.credit_card.statement_day ?? undefined,
                           payment_due_day: account.credit_card.payment_due_day ?? undefined,
-                          autopay_mode: account.credit_card.autopay_mode ?? 'off',
-                          minimum_payment_rule:
-                            account.credit_card.minimum_payment_rule ?? 'issuer_default',
-                          minimum_payment_fixed_amount:
-                            account.credit_card.minimum_payment_fixed_amount ?? undefined,
                           default_funding_account_id:
                             creditCard?.default_funding_account_id ?? undefined,
                         }
@@ -2183,7 +2056,7 @@ export function AccountDetailPage() {
                     }}
                   >
                     <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={1.7} aria-hidden />
-                    {deleteAccount.isPending ? 'Deleting…' : 'Delete permanently'}
+                    Delete permanently
                   </Button>
                 </AlertDialogAction>
               </AlertDialogFooter>

@@ -2,8 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  buildCsvCategoryTree,
   CsvImportCategoriesConfirm,
+  buildCsvCategoryTree,
   toCategoryRequestTree,
 } from './CsvImportCategoriesConfirm'
 import { listCsvImportCategoryStrategies } from './api'
@@ -136,7 +136,7 @@ describe('CsvImportCategoriesConfirm', () => {
     })
   })
 
-  it('previews the full onboarding template beside its selector without a dialog', async () => {
+  it('previews onboarding templates on hover while confirming only the clicked selection', async () => {
     const onConfirm = vi.fn()
     render(
       <CsvImportCategoriesConfirm
@@ -173,16 +173,46 @@ describe('CsvImportCategoriesConfirm', () => {
         ]}
       />
     )
-    fireEvent.click(screen.getByRole('button', { name: /First template/ }))
+    const first = screen.getByRole('button', { name: /First template/ })
+    const second = screen.getByRole('button', { name: /Second template/ })
+    fireEvent.mouseEnter(first)
     const panel = await screen.findByRole('complementary', { name: 'Template preview' })
     await waitFor(() => expect(within(panel).getByText('Rent')).toBeVisible())
     expect(screen.getByTestId('csv-categories-confirm')).toContainElement(panel)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /Second template/ }))
+    expect(first).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('button', { name: 'Confirm categories' })).toBeDisabled()
+
+    fireEvent.focus(first)
+    fireEvent.click(first)
+    fireEvent.mouseLeave(first)
+    fireEvent.mouseEnter(second)
     await waitFor(() => expect(within(panel).getByText('Salary')).toBeVisible())
     expect(within(panel).queryByText('Rent')).not.toBeInTheDocument()
+    const hoveredPreview = panel.firstElementChild
+    fireEvent.blur(first)
+    expect(within(panel).getByText('Salary')).toBeInTheDocument()
+    expect(panel.firstElementChild).toBe(hoveredPreview)
+    expect(first).toHaveAttribute('aria-pressed', 'true')
+    expect(second).toHaveAttribute('aria-pressed', 'false')
     fireEvent.click(screen.getByRole('button', { name: 'Confirm categories' }))
-    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ strategyId: 'second' }))
+    expect(onConfirm).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        strategyId: 'first',
+        tree: [expect.objectContaining({ name: 'Housing' })],
+      })
+    )
+
+    fireEvent.mouseLeave(second)
+    await waitFor(() => expect(within(panel).getByText('Rent')).toBeVisible())
+    fireEvent.focus(second)
+    await waitFor(() => expect(within(panel).getByText('Salary')).toBeVisible())
+    const selectedPreview = panel.firstElementChild
+    fireEvent.click(second)
+    fireEvent.blur(second)
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm categories' }))
+    expect(panel.firstElementChild).toBe(selectedPreview)
+    expect(onConfirm).toHaveBeenLastCalledWith(expect.objectContaining({ strategyId: 'second' }))
   })
 
   it('loads strategy presets when the file has no category column', async () => {

@@ -690,6 +690,10 @@ input[type="number"] {
     .quant-overview-monthly-pace .font-light *,
     [data-slot="vestry-account-pill"],
     [data-slot="vestry-account-pill"] *,
+    .vestry-filter-pill,
+    .vestry-filter-pill *,
+    .vestry-workspace-add-button,
+    .vestry-workspace-add-button *,
     .whitespace-nowrap.tabular-nums,
     .whitespace-nowrap.tabular-nums *
   ) {

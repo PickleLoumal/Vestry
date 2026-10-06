@@ -167,3 +167,27 @@ def test_web_source_title_survives_attribution_materialization() -> None:
     run = AttributionRun(run_id="source-title", session_id="source-title")
     run.ingest_tool_result(call_id="search", tool_name="web_search", drafts=observations_to_evidence(observations, source_revision="search-result"))
     assert [source.title for source in run.freeze().sources] == ["Norway fare guide", "Norway rail guide"]
+
+
+@pytest.mark.parametrize("source_count", [10, 11])
+def test_search_truncation_survives_model_projection(source_count: int) -> None:
+    from vestry.orchestrator.tool_result_store import project_tool_model_output
+
+    payload = _provider_payload()
+    first_source = payload["content"][0]["content"][0]
+    payload["content"][0]["content"] = [
+        {**first_source, "url": f"https://example.com/source/{index}"}
+        for index in range(source_count)
+    ]
+    parsed = {
+        "query": "Travel options",
+        **parse_deepseek_web_search_response(payload, max_results=10),
+    }
+    tool = make_web_search_tool_def(SimpleNamespace())
+    validated = tool.results.validate_output(parsed)
+    projected = project_tool_model_output(validated, tool)
+
+    assert len(validated["sources"]) == 10
+    assert projected["truncated"] is (source_count > 10)
+    assert "sources" not in projected
+    assert "content" not in projected

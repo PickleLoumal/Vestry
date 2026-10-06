@@ -2,7 +2,7 @@ import type { AccountResponse } from '@/shared/api'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { AccountsRoster } from '@/components/accounts/AccountsRoster'
 import { AccountsSummaryKpiRow } from '@/components/accounts/AccountsSummaryKpiRow'
@@ -16,6 +16,18 @@ vi.mock('@/hooks/useReportingCurrency', () => ({
 vi.mock('@/hooks/useProfileTimezone', () => ({
   useProfileTimezone: () => 'Asia/Hong_Kong',
 }))
+
+beforeEach(() => {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn(() => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }))
+  )
+})
+afterEach(() => vi.unstubAllGlobals())
 
 function renderCreateForm(onSubmit = vi.fn()) {
   render(<AccountForm account={null} accounts={[]} onSubmit={onSubmit} onCancel={vi.fn()} />)
@@ -99,16 +111,14 @@ describe('AccountForm currency precision', () => {
       credit_card: {
         issuer: 'Issuer',
         credit_limit: 1000.123,
-        minimum_payment_rule: 'fixed_amount',
-        minimum_payment_fixed_amount: 10.123,
-        autopay_mode: 'off',
       },
     } as AccountResponse
 
     render(<AccountForm account={account} accounts={[]} onSubmit={vi.fn()} onCancel={vi.fn()} />)
 
     expect(screen.getByLabelText('Credit limit')).toHaveAttribute('step', '0.001')
-    expect(screen.getByLabelText('Fixed minimum payment amount')).toHaveAttribute('step', '0.001')
+    expect(screen.queryByLabelText('Autopay')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Minimum payment rule')).not.toBeInTheDocument()
   })
 })
 

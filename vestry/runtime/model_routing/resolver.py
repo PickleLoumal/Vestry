@@ -151,6 +151,19 @@ def resolve(
         if definition.has_enable_flag and override.enabled is not None:
             enabled = override.enabled
 
+    # DeepSeek retired these API models; preserve the selected effort at cutover.
+    if provider == "deepseek" and model in {
+        "deepseek-v4-flash",
+        "deepseek-v4-flash-vision-exp",
+    }:
+        from vestry.orchestrator.chat_model_modes import resolve_chat_model_mode_strict
+
+        profile = resolve_chat_model_mode_strict(mode)
+        if profile.provider.value != provider or profile.provider_model != model:
+            raise ValueError("Model mode does not match its provider/model")
+        model = DEFAULT_VISION_MODEL.model
+        mode = f"{model}-effort-{profile.reasoning_effort}"
+
     option = get_option(provider, model)
     if option is None or option.key not in definition.allowed_keys:
         origin = "configured" if source == "settings" else source

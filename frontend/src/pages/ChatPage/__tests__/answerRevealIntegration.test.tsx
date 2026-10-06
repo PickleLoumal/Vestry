@@ -1,6 +1,6 @@
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, render } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import type { AttributedAnswer, MaterializedToolEvidence } from '@vestry/runtime-contracts'
 import { useSyncExternalStore } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -234,7 +234,163 @@ const completedTurn = {
 describe('live answer reveal integration', () => {
   afterEach(() => vi.useRealTimers())
 
-  it('shows the answer while work auto-collapses even when deltas arrive faster than reveal frames', async () => {
+  it.each([false, true])(
+    'preserves live work disclosure through repeated preview retractions (user collapsed: %s)',
+    async (userCollapsed) => {
+      vi.useFakeTimers()
+      const store = new ChatTranscriptStore()
+      store.ingestCanonical(
+        SESSION_ID,
+        {
+          type: 'turn/started',
+          threadId: SESSION_ID,
+          turn: {
+            ...completedTurn.turn,
+            status: 'inProgress',
+            completedAt: null,
+            durationMs: null,
+          },
+        },
+        1
+      )
+      store.ingestCanonical(
+        SESSION_ID,
+        {
+          type: 'item/started',
+          threadId: SESSION_ID,
+          turnId: RUN_ID,
+          startedAtMs: 2,
+          item: { type: 'agentMessage', id: 'work', text: '', phase: 'commentary' },
+        },
+        2
+      )
+      store.ingestCanonical(
+        SESSION_ID,
+        {
+          type: 'item/completed',
+          threadId: SESSION_ID,
+          turnId: RUN_ID,
+          completedAtMs: 3,
+          item: {
+            type: 'agentMessage',
+            id: 'work',
+            text: 'Reviewing your question.',
+            phase: 'commentary',
+          },
+        },
+        3
+      )
+      const getSnapshot = () => store.getSnapshot(SESSION_ID)
+      const AnswerSurface = () => {
+        const snapshot = useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot)
+        const message = snapshot.messages.find((candidate) => candidate.role === 'strategist')
+        return message ? (
+          <StructuredStrategistRow msg={message} onToolPermissionDecision={vi.fn()} />
+        ) : null
+      }
+      const { container } = render(
+        <QueryClientProvider client={new QueryClient()}>
+          <AnswerSurface />
+        </QueryClientProvider>
+      )
+      await act(async () => vi.advanceTimersByTime(100))
+      if (userCollapsed) fireEvent.click(screen.getByRole('button', { name: /^Working/ }))
+
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        const itemId = `draft-${attempt}`
+        const seq = 4 + attempt * 3
+        act(() => {
+          store.ingestCanonical(
+            SESSION_ID,
+            {
+              type: 'item/started',
+              threadId: SESSION_ID,
+              turnId: RUN_ID,
+              startedAtMs: seq,
+              item: { type: 'agentMessage', id: itemId, text: '', phase: 'final_answer' },
+            },
+            seq
+          )
+          store.ingestCanonical(
+            SESSION_ID,
+            {
+              type: 'item/agentMessage/delta',
+              threadId: SESSION_ID,
+              turnId: RUN_ID,
+              itemId,
+              delta: 'A provisional calculation that needs revision.',
+            },
+            seq + 1
+          )
+        })
+        await act(async () => vi.advanceTimersByTime(100))
+        act(() =>
+          store.ingestCanonical(
+            SESSION_ID,
+            {
+              type: 'item/completed',
+              threadId: SESSION_ID,
+              turnId: RUN_ID,
+              completedAtMs: seq + 2,
+              item: {
+                type: 'agentMessage',
+                id: itemId,
+                text: 'A provisional calculation that needs revision.',
+                phase: 'final_answer',
+                status: 'retracted',
+              },
+            },
+            seq + 2
+          )
+        )
+        await act(async () => vi.advanceTimersByTime(100))
+
+        expect(store.getSnapshot(SESSION_ID).messages[0]).toMatchObject({
+          content: '',
+          isLoading: true,
+          streamComplete: false,
+        })
+        expect(container.querySelector('[data-thinking-summary]')).toHaveTextContent(/^Working/)
+        expect(container.querySelector('[aria-controls]')).toHaveAttribute(
+          'aria-expanded',
+          String(!userCollapsed)
+        )
+        expect(
+          container.querySelector('[aria-label="Work timeline"]')?.closest('.vcw-disclosure')
+        ).toHaveAttribute('aria-hidden', String(userCollapsed))
+      }
+      const answer = attributedAnswerFixture('Verified calculation', {
+        runId: RUN_ID,
+        sessionId: SESSION_ID,
+      })
+      act(() =>
+        store.ingestSidecarEnvelope(SESSION_ID, {
+          globalSeq: 10,
+          event: {
+            event: 'answer_document',
+            run_id: RUN_ID,
+            sequence: 1,
+            node: null,
+            document: answer.document,
+            attribution: answer.attribution,
+            final_response_identity: {
+              response_id: 'verified-response',
+              item_id: ANSWER_ITEM_ID,
+              output_index: 0,
+              provider_turn: 2,
+              phase: 'final_answer',
+            },
+          },
+        })
+      )
+      await act(async () => vi.advanceTimersByTime(100))
+      expect(container.querySelector('[aria-controls]')).toHaveAttribute('aria-expanded', 'false')
+      expect(container.querySelector('[data-thinking-summary]')).toHaveTextContent(/^Worked/)
+      expect(container.querySelector('[data-answer-item]')?.textContent?.length).toBeGreaterThan(0)
+    }
+  )
+
+  it('paints fast preview deltas while work stays active until canonical publication', async () => {
     vi.useFakeTimers()
     const client = new QueryClient()
     const message: ChatMessage = {
@@ -280,8 +436,11 @@ describe('live answer reveal integration', () => {
       }
     }
 
-    expect(container.querySelector('[aria-controls]')).toHaveAttribute('aria-expanded', 'false')
+    expect(container.querySelector('[aria-controls]')).toHaveAttribute('aria-expanded', 'true')
     expect(container.querySelector('[data-answer-item]')?.textContent?.length).toBeGreaterThan(0)
+    const answer = attributedAnswerFixture('The answer is ready. '.repeat(125))
+    rerender(surface({ ...message, answerItemId: ANSWER_ITEM_ID, ...answer }))
+    expect(container.querySelector('[aria-controls]')).toHaveAttribute('aria-expanded', 'false')
   })
 
   it('paints a completed live answer in place after remount', async () => {

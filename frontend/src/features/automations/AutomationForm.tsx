@@ -1985,7 +1985,7 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
                   disabled={!canSubmit}
                   data-testid="automation-save"
                 >
-                  {saving ? 'Saving…' : 'Confirm'}
+                  Confirm
                 </Button>
               </div>
             </div>

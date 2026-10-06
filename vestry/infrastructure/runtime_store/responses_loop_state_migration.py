@@ -160,8 +160,6 @@ _V13_MIGRATION_NAME = "20260917-responses-loop-state-v13-retired-latches-v2"
 
 def _upgrade_proposal_completion(payload: dict) -> dict:
     """Remove retired tool-disable latches without replaying committed work."""
-    from vestry.runtime.loop_state import ResponsesLoopState
-
     state = dict(payload["loop_state"])
     version = state.get("schema_version")
     if version not in (12, 13):
@@ -172,6 +170,26 @@ def _upgrade_proposal_completion(payload: dict) -> dict:
         if not isinstance(state.pop(field, None), bool):
             raise ValueError(f"Legacy {field} state must be boolean")
     state["schema_version"] = 13
+    upgraded = {**payload, "loop_state": state}
+    _upgrade_progress_history(upgraded)
+    return upgraded
+
+
+_V14_MIGRATION_NAME = "20261003-responses-loop-state-v14-progress-history"
+
+
+def _upgrade_progress_history(payload: dict) -> dict:
+    """Retain the known frontier and all committed work under the current schema."""
+    from vestry.runtime.loop_state import ResponsesLoopState
+
+    state = dict(payload["loop_state"])
+    if state.get("schema_version") != 13:
+        raise ValueError("Progress history migration requires v13 state")
+    last_fingerprint = state.pop("last_frontier_fingerprint")
+    state["seen_frontier_fingerprints"] = (
+        [last_fingerprint] if last_fingerprint is not None else []
+    )
+    state["schema_version"] = 14
     validated = ResponsesLoopState.model_validate(state)
     return {**payload, "loop_state": validated.to_payload()}
 
@@ -194,7 +212,16 @@ async def migrate_responses_loop_state_v13(memory: RuntimeStore) -> bool:
     )
 
 
-def responses_loop_state_live_check(*, column: str, version: int = 13) -> str:
+async def migrate_responses_loop_state_v14(memory: RuntimeStore) -> bool:
+    return await _migrate_live_loop_state(
+        memory,
+        version=14,
+        migration_name=_V14_MIGRATION_NAME,
+        upgrade=_upgrade_progress_history,
+    )
+
+
+def responses_loop_state_live_check(*, column: str, version: int = 14) -> str:
     """One SQL contract for fresh tables and upgraded recovery rows."""
     closeout_check = (
         f"AND jsonb_typeof({column} #> "
@@ -202,6 +229,12 @@ def responses_loop_state_live_check(*, column: str, version: int = 13) -> str:
         if version == 12
         else f"AND NOT ({column}->'loop_state' ?| ARRAY["
         "'proposal_text_only_closeout', 'force_final_synthesis'])"
+    )
+    progress_check = (
+        f"AND jsonb_typeof({column} #> "
+        "'{loop_state,seen_frontier_fingerprints}') = 'array' "
+        f"AND NOT ({column}->'loop_state' ? 'last_frontier_fingerprint')"
+        if version >= 14 else ""
     )
     state_check = f"""(
         jsonb_typeof({column}->'loop_state') = 'object'
@@ -214,6 +247,7 @@ def responses_loop_state_live_check(*, column: str, version: int = 13) -> str:
             'emitted_source_urls', 'onboarding_text_only_closeout'
         ])
         {closeout_check}
+        {progress_check}
     ) IS TRUE"""
     if column == "checkpoint":
         return f"""CHECK (status NOT IN ('active', 'claimed') OR (
@@ -252,9 +286,11 @@ async def _migrate_live_loop_state(
         )
         await conn.execute(
             "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-            "vestry:responses-loop-state-v12:evidence-working-set"
-            if version == 12
-            else "vestry:responses-loop-state-v13:proposal-completion",
+            {
+                12: "vestry:responses-loop-state-v12:evidence-working-set",
+                13: "vestry:responses-loop-state-v13:proposal-completion",
+                14: "vestry:responses-loop-state-v14:progress-history",
+            }[version],
         )
         if await conn.fetchval(
             "SELECT EXISTS (SELECT 1 FROM chat_schema_migrations WHERE name = $1)",
@@ -268,7 +304,7 @@ async def _migrate_live_loop_state(
             "IN ACCESS EXCLUSIVE MODE"
         )
         for table in ("rag_intent_checkpoints", "rag_tool_continuations"):
-            for constraint_version in (11, 12, 13):
+            for constraint_version in (11, 12, 13, 14):
                 await conn.execute(
                     f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS "
                     f"{table}_loop_state_v{constraint_version}_live"
@@ -282,9 +318,11 @@ async def _migrate_live_loop_state(
                 "'pending', 'resolved', 'claimed'",
             ),
         ):
-            source_versions = (
-                "'12'::jsonb, '13'::jsonb" if version == 13 else "'11'::jsonb"
-            )
+            source_versions = {
+                12: "'11'::jsonb",
+                13: "'12'::jsonb, '13'::jsonb",
+                14: "'13'::jsonb",
+            }[version]
             rows = await conn.fetch(
                 f"SELECT * FROM {table} WHERE status IN ({statuses}) "
                 f"AND {column} #> '{{loop_state,schema_version}}' "
@@ -338,6 +376,7 @@ __all__ = [
     "migrate_responses_loop_state_v11",
     "migrate_responses_loop_state_v12",
     "migrate_responses_loop_state_v13",
+    "migrate_responses_loop_state_v14",
     "responses_loop_state_hardcut_sql",
     "responses_loop_state_live_check",
     "responses_loop_state_v11_hardcut_sql",

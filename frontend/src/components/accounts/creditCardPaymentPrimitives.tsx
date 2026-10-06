@@ -1,5 +1,6 @@
 export { AnimatedAmountInput as PaymentAmountEditor } from '@/components/common/AnimatedAmountInput'
 import { Button, type ButtonProps } from '@/components/ui/Button'
+import { cn } from '@/lib/utils'
 import {
   ACCOUNT_BALANCE_TYPOGRAPHY,
   MoneyDisplayParts,
@@ -376,6 +377,7 @@ export function PaymentActionButton({
   label,
   variant = 'dark',
   size = 'default',
+  className,
   style,
   ref,
   ...props
@@ -391,10 +393,12 @@ export function PaymentActionButton({
       ref={ref}
       type="button"
       tone={variant}
+      className={cn('rounded-full', className)}
       style={{
         flex: size === 'sm' ? 'none' : 1,
         minWidth: 0,
         height: size === 'sm' ? 28 : 40,
+        borderRadius: 9999,
         padding: size === 'sm' ? '0 13px' : undefined,
         fontSize:
           size === 'sm' ? 'var(--vestry-type-small-size)' : 'var(--vestry-type-normal-size)',

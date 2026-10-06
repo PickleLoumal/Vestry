@@ -275,6 +275,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/memory/knowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Memory Knowledge */
+        get: operations["memory_knowledge_memory_knowledge_get"];
+        put?: never;
+        /** Create Memory Page */
+        post: operations["create_memory_page_memory_knowledge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/memory/knowledge/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Memory Preferences */
+        put: operations["update_memory_preferences_memory_knowledge_preferences_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/memory/knowledge/rebuild": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rebuild Memory Knowledge */
+        post: operations["rebuild_memory_knowledge_memory_knowledge_rebuild_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/memory/knowledge/{page_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Memory Page */
+        put: operations["update_memory_page_memory_knowledge__page_id__put"];
+        post?: never;
+        /** Delete Memory Page */
+        delete: operations["delete_memory_page_memory_knowledge__page_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/memory/files": {
         parameters: {
             query?: never;
@@ -3697,7 +3767,7 @@ export interface components {
         AIResponseRequest: {
             /**
              * Model
-             * @default deepseek-v4-flash-vision-exp
+             * @default deepseek-flash
              */
             model: string;
             /**
@@ -3930,7 +4000,7 @@ export interface components {
              * @description Safe display-only last four digits of the payment card
              */
             card_last4?: string | null;
-            /** @description Credit-card specific profile metadata */
+            /** @description Required for credit_card accounts; provide statement_day and payment_due_day (1-31). */
             credit_card?: components["schemas"]["CreditCardProfileInput"] | null;
             /** @description Optional confirmed previous statement to seed a new credit card */
             seed_statement?: components["schemas"]["CreditCardSeedStatementInput"] | null;
@@ -4194,6 +4264,10 @@ export interface components {
              * @description Replacement opening balance in the account currency
              */
             opening_balance?: number | string | null;
+            /** Opening Balance As Of */
+            opening_balance_as_of?: string | null;
+            /** Display Order */
+            display_order?: number | null;
             /**
              * Include Net Worth
              * @description Whether to include this account in net worth calculation
@@ -6273,16 +6347,16 @@ export interface components {
             issuer?: string | null;
             /** Credit Limit */
             credit_limit?: number | string | null;
-            /** Statement Day */
+            /**
+             * Statement Day
+             * @description Statement closing day; required when creating a credit card.
+             */
             statement_day?: number | null;
-            /** Payment Due Day */
+            /**
+             * Payment Due Day
+             * @description Payment due day; required when creating a credit card.
+             */
             payment_due_day?: number | null;
-            /** Autopay Mode */
-            autopay_mode?: ("off" | "minimum_due" | "statement_balance" | "full_balance") | null;
-            /** Minimum Payment Rule */
-            minimum_payment_rule?: ("issuer_default" | "fixed_amount") | null;
-            /** Minimum Payment Fixed Amount */
-            minimum_payment_fixed_amount?: number | string | null;
             /** Default Funding Account Id */
             default_funding_account_id?: string | null;
             /** Repayment Behavior */
@@ -6298,16 +6372,16 @@ export interface components {
             issuer?: string | null;
             /** Credit Limit */
             credit_limit?: number | null;
-            /** Statement Day */
+            /**
+             * Statement Day
+             * @description Statement closing day; required when creating a credit card.
+             */
             statement_day?: number | null;
-            /** Payment Due Day */
+            /**
+             * Payment Due Day
+             * @description Payment due day; required when creating a credit card.
+             */
             payment_due_day?: number | null;
-            /** Autopay Mode */
-            autopay_mode?: ("off" | "minimum_due" | "statement_balance" | "full_balance") | null;
-            /** Minimum Payment Rule */
-            minimum_payment_rule?: ("issuer_default" | "fixed_amount") | null;
-            /** Minimum Payment Fixed Amount */
-            minimum_payment_fixed_amount?: number | null;
             /** Default Funding Account Id */
             default_funding_account_id?: string | null;
             /** Repayment Behavior */
@@ -6436,6 +6510,8 @@ export interface components {
              * @description Amount debited from the funding account in its own currency
              */
             funding_amount?: number | string | null;
+            /** Payment Date */
+            payment_date?: string | null;
             /** Idempotency Key */
             idempotency_key: string;
             /** Expected Snapshot Fingerprint */
@@ -6568,6 +6644,11 @@ export interface components {
             /** Carry Forward Updated At */
             carry_forward_updated_at?: string | null;
             /**
+             * Excluded Carry Amount
+             * @default 0
+             */
+            excluded_carry_amount: number;
+            /**
              * Manually Closed
              * @default false
              */
@@ -6597,7 +6678,7 @@ export interface components {
              * Payment Attribution Basis
              * @constant
              */
-            payment_attribution_basis: "effective_fifo_allocated";
+            payment_attribution_basis: "posting_date";
             /**
              * Reminder Disposition
              * @default active
@@ -8706,7 +8787,7 @@ export interface components {
              * Entity
              * @enum {string}
              */
-            entity: "goal" | "subscription" | "account" | "chat_session" | "transaction" | "memory" | "dream" | "installment";
+            entity: "goal" | "subscription" | "account" | "chat_session" | "transaction" | "memory" | "installment";
             /** Items */
             items: components["schemas"]["GlobalSearchItem"][];
         };
@@ -8729,7 +8810,7 @@ export interface components {
              * Entity
              * @enum {string}
              */
-            entity: "goal" | "subscription" | "account" | "chat_session" | "transaction" | "memory" | "dream" | "installment";
+            entity: "goal" | "subscription" | "account" | "chat_session" | "transaction" | "memory" | "installment";
             /** Id */
             id: string;
             /** Title */
@@ -8753,7 +8834,7 @@ export interface components {
             /** Groups */
             groups: components["schemas"]["GlobalSearchGroup"][];
             /** Unavailable Entities */
-            unavailable_entities?: ("goal" | "subscription" | "account" | "chat_session" | "transaction" | "memory" | "dream" | "installment")[];
+            unavailable_entities?: ("goal" | "subscription" | "account" | "chat_session" | "transaction" | "memory" | "installment")[];
         };
         /**
          * GoalArchiveActionability
@@ -11162,7 +11243,7 @@ export interface components {
              * Payment Attribution Basis
              * @constant
              */
-            payment_attribution_basis: "effective_fifo_allocated";
+            payment_attribution_basis: "posting_date";
             /** Reminder State */
             reminder_state: string;
             /** Reminder Reason */
@@ -12577,7 +12658,7 @@ export interface components {
             savings_rate_ratio?: number | null;
             /**
              * Savings Rate Percent
-             * @description Savings divided by income in percentage points (20 means 20%).
+             * @description Savings divided by income as a percentage (20 means 20%).
              */
             savings_rate_percent?: number | null;
             account_activity?: components["schemas"]["AccountActivitySeries"] | null;
@@ -14673,6 +14754,97 @@ export interface components {
              */
             rounding_mode: string;
         };
+        /** WikiCatalog */
+        WikiCatalog: {
+            /** Pages */
+            pages: components["schemas"]["WikiPage"][];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "empty" | "ready" | "updating" | "failed" | "migration_needed";
+            /** Updated At */
+            updated_at?: string | null;
+            /**
+             * Learn From Conversations
+             * @default true
+             */
+            learn_from_conversations: boolean;
+            /**
+             * Use In Answers
+             * @default true
+             */
+            use_in_answers: boolean;
+            organization?: components["schemas"]["WikiOrganization"] | null;
+        };
+        /** WikiOrganization */
+        WikiOrganization: {
+            /** Id */
+            id: string;
+            /**
+             * Progress
+             * @default 0
+             */
+            progress: number;
+            /**
+             * Stage
+             * @default queued
+             * @enum {string}
+             */
+            stage: "queued" | "preparing" | "organizing" | "reviewing" | "publishing" | "completed" | "failed" | "cancelled";
+        };
+        /** WikiPage */
+        WikiPage: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Summary */
+            summary: string;
+            /** Aliases */
+            aliases?: string[];
+            /** Sources */
+            sources?: components["schemas"]["WikiSource"][];
+            /** Body */
+            body: string;
+            /** Updated At */
+            updated_at: string;
+            /** Links */
+            links?: string[];
+            /** Backlinks */
+            backlinks?: string[];
+        };
+        /** WikiPreferences */
+        WikiPreferences: {
+            /** Learn From Conversations */
+            learn_from_conversations: boolean;
+            /** Use In Answers */
+            use_in_answers: boolean;
+        };
+        /** WikiSource */
+        WikiSource: {
+            /** Path */
+            path: string;
+            /** Line Start */
+            line_start: number;
+            /** Line End */
+            line_end: number;
+            /** Label */
+            label: string;
+        };
+        /** WikiWrite */
+        WikiWrite: {
+            /** Title */
+            title: string;
+            /** Summary */
+            summary: string;
+            /** Group */
+            group: string;
+            /** Body */
+            body: string;
+            /** Aliases */
+            aliases?: string[];
+        };
     };
     responses: never;
     parameters: never;
@@ -15200,6 +15372,225 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AttributionEvaluationAggregate"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    memory_knowledge_memory_knowledge_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WikiCatalog"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_memory_page_memory_knowledge_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Vestry-User"?: string | null;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WikiWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WikiPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_memory_preferences_memory_knowledge_preferences_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Vestry-User"?: string | null;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WikiPreferences"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WikiPreferences"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rebuild_memory_knowledge_memory_knowledge_rebuild_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Vestry-User"?: string | null;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WikiOrganization"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_memory_page_memory_knowledge__page_id__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Vestry-User"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                page_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WikiWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WikiPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_memory_page_memory_knowledge__page_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Vestry-User"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                page_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

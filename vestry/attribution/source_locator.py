@@ -82,8 +82,16 @@ def _locator_tokens(locator: str) -> list[str]:
 def resolve_source_locator_context(
     payload: Mapping[str, Any],
     locator: str,
+    *,
+    record_key: str | None = None,
 ) -> ResolvedSourceLocator:
-    """Resolve field, record identity, and scope from generation-time state."""
+    """Resolve a field and its declared record within the same source path.
+
+    A nested field can contain another entity ID without changing the record
+    the producer cited. Explicit record identities select an ancestor on the
+    resolved path; they never search unrelated records elsewhere in the result.
+    Anonymous list rows remain records for full raw-field comparison.
+    """
 
     tokens = _locator_tokens(locator)
     if tokens[:1] == ["budget-plan"]:
@@ -93,11 +101,13 @@ def resolve_source_locator_context(
     source_record: Mapping[str, Any] | None = (
         payload if source_record_identifier(payload) is not None else None
     )
+    record_candidates: list[Mapping[str, Any]] = [payload]
     scope_record: Mapping[str, Any] | None = (
         payload if isinstance(payload.get("scope_payload"), Mapping) else None
     )
     inside_scope_container = False
     for token in tokens:
+        selected_list_row = isinstance(current, list)
         if isinstance(current, Mapping):
             if token not in current:
                 raise KeyError(token)
@@ -134,13 +144,21 @@ def resolve_source_locator_context(
             raise KeyError(token)
         if isinstance(current, Mapping):
             field_parent = current
-            if (
-                not inside_scope_container
-                and source_record_identifier(current) is not None
-            ):
-                source_record = current
+            if not inside_scope_container:
+                record_candidates.append(current)
+                if selected_list_row or source_record_identifier(current) is not None:
+                    source_record = current
             if isinstance(current.get("scope_payload"), Mapping):
                 scope_record = current
+    if record_key not in (None, ""):
+        source_record = next(
+            (
+                record
+                for record in reversed(record_candidates)
+                if source_record_identifier(record) == str(record_key)
+            ),
+            None,
+        )
     return ResolvedSourceLocator(
         value=current,
         field_parent=field_parent,

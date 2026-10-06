@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -524,11 +525,11 @@ describe('ChatSessionSidebar', () => {
           description: 'Restore unavailable',
         })
         expect(screen.queryByText('Undo this archive')).not.toBeInTheDocument()
-        expect(toastMocks.success).not.toHaveBeenCalledWith('Chat restored')
+        expect(toastMocks.success).not.toHaveBeenCalledWith('Chat restored', { icon: toastIcons.restore })
       } else {
         expect(await screen.findByText('Undo this archive')).toBeInTheDocument()
         expect(screen.getByText('Pinned')).toBeInTheDocument()
-        expect(toastMocks.success).toHaveBeenCalledWith('Chat restored')
+        expect(toastMocks.success).toHaveBeenCalledWith('Chat restored', { icon: toastIcons.restore })
       }
     }
   )

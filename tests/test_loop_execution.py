@@ -766,3 +766,99 @@ async def test_executor_runs_real_model_loop_with_provider_stream(route):
     assert outcome.draft_markdown == "已完成"
     assert len(client.calls) == 1
     assert outcome.final_response_identity is not None
+
+
+@pytest.mark.asyncio
+async def test_internal_context_survives_admission_without_user_quantity_provenance():
+    from vestry.runtime.loop.execution import (
+        AgentTurnExecutor,
+        _frontier_canonical_initial_context,
+    )
+    from vestry.runtime.loop.source_evidence import current_turn_evidence_sources
+
+    internal = (
+        '{"memory":"rollout_summaries/AHH7.md","historical_amount":"47,330.06 HKD"}'
+    )
+    context = _execution_context(
+        route=TurnRoute.DIRECT,
+        query="My budget is 800 HKD.",
+        extra_metadata={"context_data": internal},
+    )
+    snapshot = TurnContextSnapshot.from_turn_request(context.request)
+    restored = TurnContextSnapshot.from_turn_request(snapshot.to_turn_request())
+    assert restored.extra_metadata["context_data"] == internal
+    executor = AgentTurnExecutor(
+        tool_registry=_empty_tool_snapshot(), system_prompt_builder=lambda **_: "system"
+    )
+    admitted = await executor._prepare_admitted_turn(
+        context=context, turn_context=restored
+    )
+    assert len(admitted.developer_context) == 1
+    assert admitted.developer_context[0]["role"] == "developer"
+    assert internal in admitted.developer_context[0]["content"]
+    initial = _frontier_canonical_initial_context(
+        system_prompt=admitted.system_prompt,
+        evidence_catalog="",
+        developer_context=admitted.developer_context,
+        tool_runtime_state=None,
+        registry=admitted.tool_registry.registry,
+    )
+    assert admitted.developer_context[0] in initial
+    sources = current_turn_evidence_sources(
+        query=context.request.query,
+        reporting_currency="HKD",
+        ledger_id="ledger-1",
+        automation_trigger_evidence=(),
+    )
+    drafts = [draft for source in sources for draft in source.drafts]
+    assert len(drafts) == 1
+    assert str(drafts[0].quantity.decimal_value) == "800"
+    assert drafts[0].metadata["input_kind"] == "user_query"
+    assert drafts[0].metadata["source_quote"] == "800 HKD"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("route", [TurnRoute.DIRECT, TurnRoute.AGENTIC])
+@pytest.mark.parametrize("ephemeral", [True, False])
+async def test_personal_wiki_admission_respects_temporary_conversations(
+    route, ephemeral
+):
+    from vestry.runtime.loop.execution import AgentTurnExecutor
+
+    async def handler(_arguments):
+        return {}
+
+    tool = ToolDef(
+        name="memories_search",
+        input_schema={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+        handler=handler,
+        description_builder="Search personal wiki",
+        display=ToolDisplaySpec(capability_kind="read"),
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.READ),
+        catalog=ToolCatalogSpec(namespace="memories", permission_class="read"),
+    )
+    snapshot = compile_tool_execution_snapshot(ToolRegistry(tool_defs=(tool,)))
+    reads = []
+
+    def context_for(user_id):
+        reads.append(user_id)
+        return [{"role": "developer", "content": "Knowledge index"}]
+
+    executor = AgentTurnExecutor(
+        tool_registry=snapshot,
+        system_prompt_builder=lambda **_: "system",
+        memories=SimpleNamespace(context=context_for),
+    )
+    context = _execution_context(route=route, extra_metadata={"ephemeral": ephemeral})
+    admitted = await executor._prepare_admitted_turn(
+        context=context,
+        turn_context=TurnContextSnapshot.from_turn_request(context.request),
+    )
+    assert bool(reads) is not ephemeral
+    assert bool(admitted.developer_context) is not ephemeral
+    names = {tool.get("name") for tool in admitted.tool_registry.provider_tools()}
+    assert ("memories_search" in names) is not ephemeral

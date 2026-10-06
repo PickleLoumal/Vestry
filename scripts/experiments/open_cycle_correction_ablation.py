@@ -103,7 +103,7 @@ def payment_service(variant):
 
 
 async def run_case(
-    variant, amount, *, currency="HKD", grace_window=False, minimum_rule="fixed_amount"
+    variant, amount, *, currency="HKD", grace_window=False
 ):
     owner = f"open-correction-ablation-{uuid4().hex}"
     result = {"variant": variant, "payment": str(amount)}
@@ -148,8 +148,6 @@ async def run_case(
                             statement_day=30,
                             payment_due_day=10,
                             default_funding_account_id=funding.id,
-                            minimum_payment_rule=minimum_rule,
-                            minimum_payment_fixed_amount=Decimal("100"),
                         )
                     )
                     await session.flush()

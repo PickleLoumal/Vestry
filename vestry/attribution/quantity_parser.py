@@ -6,9 +6,12 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
+from vestry.ledger.currencies import supported_currency_codes
+
 _CURRENCY = (
     r"HKD|USD|CNY|RMB|EUR|GBP|JPY|INR|SGD|TWD|AUD|CAD|HK\$|US\$|"
-    r"(?-i:[A-Z]{3})(?![A-Za-z])|[$¥€£₹]|港元|港幣|港币|人民币|人民幣|"
+    rf"(?-i:{'|'.join(sorted(supported_currency_codes()))})(?![A-Za-z])|"
+    r"[$¥€£₹]|港元|港幣|港币|人民币|人民幣|"
     r"美元|美金|日元|日圓"
 )
 _NUMBER = r"(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
@@ -82,7 +85,6 @@ _UUID_TOKEN_RE = re.compile(
 )
 _ORDINAL_TOKEN_RE = re.compile(
     r"第\s*\d+(?:\s*(?:至|到|、|和|及|[-\u2013\u2014])\s*\d+)*"
-    r"\s*(?:步|项|項|条|條|章|节|節)"
 )
 _CLOCK_TOKEN_RE = re.compile(
     rf"(?<![\d:])(?:\d{{4}}-\d{{2}}-\d{{2}}[ T]{_CLOCK}"
@@ -192,6 +194,27 @@ class ParsedVisibleQuantity:
     granularity: Decimal = Decimal("1")
 
 
+_ADJACENT_UNIT_RE = re.compile(
+    rf"^[ \t]*(?P<unit>(?:(?:{_CURRENCY})(?![A-Za-z])"
+    rf"|(?:{_SUFFIX}|月)(?![A-Za-z\u3400-\u9fff])))?"
+    rf"(?:[ \t]*/[ \t]*(?P<per_unit>(?:{_CURRENCY}|{_SUFFIX}|月)(?![A-Za-z])))?",
+    re.IGNORECASE,
+)
+
+
+def parse_adjacent_quantity_unit(text: str) -> tuple[str | None, str | None, int]:
+    """Read only an explicit unit immediately following a value annotation."""
+
+    match = _ADJACENT_UNIT_RE.match(text)
+    if match is None or not (match["unit"] or match["per_unit"]):
+        return None, None, 0
+    return (
+        normalize_visible_unit(match["unit"]),
+        normalize_visible_unit(match["per_unit"]),
+        match.end(),
+    )
+
+
 def parse_visible_quantities(text: str) -> tuple[ParsedVisibleQuantity, ...]:
     quantities: list[ParsedVisibleQuantity] = []
     non_quantity_spans = tuple(
@@ -268,5 +291,6 @@ def normalize_visible_unit(unit: str | None) -> str | None:
 __all__ = [
     "ParsedVisibleQuantity",
     "normalize_visible_unit",
+    "parse_adjacent_quantity_unit",
     "parse_visible_quantities",
 ]

@@ -373,11 +373,6 @@ class CreditCardProfileModel(Base):
     credit_limit: Mapped[Decimal | None] = mapped_column(Numeric(24, 4), nullable=True)
     statement_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
     payment_due_day: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    autopay_mode: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    minimum_payment_rule: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    minimum_payment_fixed_amount: Mapped[Decimal | None] = mapped_column(
-        Numeric(24, 4), nullable=True
-    )
     repayment_behavior: Mapped[str | None] = mapped_column(String(16), nullable=True)
     apr: Mapped[Decimal | None] = mapped_column(Numeric(7, 4), nullable=True)
     planned_monthly_payment: Mapped[Decimal | None] = mapped_column(

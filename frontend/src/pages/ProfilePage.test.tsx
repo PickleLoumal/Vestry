@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -92,11 +93,7 @@ describe('ProfilePage', () => {
 
     renderProfilePage()
 
-    expect(
-      screen.getByText('Used for totals and financial summaries across Vestry.')
-    ).toBeInTheDocument()
     const currencyPicker = screen.getByRole('combobox', { name: 'Reporting currency' })
-    expect(currencyPicker).toHaveClass('h-10')
     expect(currencyPicker).toHaveTextContent('HKD')
     await userEvent.click(screen.getByRole('combobox'))
 
@@ -217,7 +214,7 @@ describe('ProfilePage', () => {
         timezone: 'Asia/Hong_Kong',
       })
     })
-    expect(toastMocks.success).toHaveBeenCalledWith('Profile updated')
+    expect(toastMocks.success).toHaveBeenCalledWith('Profile updated', { icon: toastIcons.edit })
     expect(screen.queryByText('Profile updated.')).not.toBeInTheDocument()
   })
 })

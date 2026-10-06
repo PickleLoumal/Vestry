@@ -18,7 +18,6 @@ GLOBAL_SEARCH_ENTITY_ORDER = (
     "subscription",
     "installment",
     "memory",
-    "dream",
 )
 
 
@@ -32,7 +31,7 @@ class SearchRepository(Protocol):
 
 
 class GlobalSearchService:
-    """Fan out to the two physical stores and return one stable response."""
+    """Combine ledger, chat history and current knowledge in one response."""
 
     def __init__(
         self,
@@ -50,20 +49,16 @@ class GlobalSearchService:
         limit_per_entity: int,
     ) -> dict[str, Any]:
         tasks = [
-            asyncio.create_task(
-                self._ledger_repository.search(
-                    query,
-                    limit_per_entity=limit_per_entity,
-                )
+            self._ledger_repository.search(
+                query,
+                limit_per_entity=limit_per_entity,
             )
         ]
         if self._memory_repository is not None:
             tasks.append(
-                asyncio.create_task(
-                    self._memory_repository.search(
-                        query,
-                        limit_per_entity=limit_per_entity,
-                    )
+                self._memory_repository.search(
+                    query,
+                    limit_per_entity=limit_per_entity,
                 )
             )
 
@@ -75,11 +70,11 @@ class GlobalSearchService:
         items = list(ledger_result)
         unavailable_entities: list[str] = []
         if self._memory_repository is None:
-            unavailable_entities.extend(("chat_session", "memory", "dream"))
+            unavailable_entities.extend(("chat_session", "memory"))
         elif len(results) > 1:
             memory_result = results[1]
             if isinstance(memory_result, BaseException):
-                unavailable_entities.extend(("chat_session", "memory", "dream"))
+                unavailable_entities.extend(("chat_session", "memory"))
                 logger.warning(
                     "global_search_memory_unavailable",
                     error=str(memory_result),

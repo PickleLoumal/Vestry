@@ -16,6 +16,7 @@ import {
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { vestrySelectionMenuShellClassName } from '@/components/ui/vestry-selection-menu'
 import { useCategories } from '@/features/categories/hooks'
+import { useUserAuth } from '@/contexts/UserAuthContext'
 import { cn } from '@/lib/utils'
 import { customFetch } from '@/shared/api'
 import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
@@ -26,7 +27,7 @@ import type {
 } from '@/shared/api/generated/model'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import {
-  BookOpen02Icon,
+  Book03Icon,
   Calendar03Icon,
   CreditCardChangeIcon,
   PencilEdit02Icon,
@@ -69,8 +70,7 @@ const ENTITY_PRESENTATION = new Map<
   ['goal', { label: 'Goals', icon: Target02Icon }],
   ['subscription', { label: 'Subscriptions', icon: Calendar03Icon }],
   ['installment', { label: 'Installments', icon: CreditCardChangeIcon }],
-  ['memory', { label: 'Memory', icon: BookOpen02Icon }],
-  ['dream', { label: 'Dream', icon: BookOpen02Icon }],
+  ['memory', { label: 'Memory', icon: Book03Icon }],
   ['setting', { label: 'Settings', icon: Settings02Icon }],
 ])
 
@@ -124,9 +124,7 @@ function destinationFor(item: AppSearchItem): string | null {
     case 'installment':
       return '/installments'
     case 'memory':
-      return '/settings/memory'
-    case 'dream':
-      return '/settings/memory/dream'
+      return `/memory?topic=${encodeURIComponent(item.id)}`
     case 'setting':
       return item.id
   }
@@ -190,7 +188,7 @@ export interface AppGlobalSearchProps {
   onDialogOpenChange?: (open: boolean) => void
 }
 
-function AppGlobalSearchContent({
+export function AppGlobalSearch({
   marketData,
   marketLoading = false,
   collapsed = false,
@@ -198,6 +196,7 @@ function AppGlobalSearchContent({
   onDialogOpenChange,
 }: AppGlobalSearchProps) {
   const navigate = useNavigate()
+  const { me } = useUserAuth()
   const inputRef = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -211,11 +210,9 @@ function AppGlobalSearchContent({
     [accountsQuery.data?.data]
   )
   const searchQuery = useQuery({
-    queryKey: ['global-search', debouncedQuery],
+    queryKey: ['global-search', me?.id, debouncedQuery],
     queryFn: ({ signal }) => fetchGlobalSearch(debouncedQuery, signal),
-    enabled: open || debouncedQuery.length === 0,
-    placeholderData: (previousData) => previousData,
-    staleTime: 30_000,
+    enabled: open,
   })
   const transactionQuery = useQuery({
     queryKey: ['transactions', 'detail', selectedTransactionId],
@@ -246,6 +243,7 @@ function AppGlobalSearchContent({
   }, [categoriesQuery.isError, selectedTransactionId, transactionQuery.isError])
 
   const groups = useMemo<AppSearchGroup[]>(() => {
+    if (query.trim() !== debouncedQuery) return []
     const remoteGroups: AppSearchGroup[] = searchQuery.data?.groups ?? []
     const settingItems = settingsSearchItems(
       debouncedQuery,
@@ -254,7 +252,7 @@ function AppGlobalSearchContent({
     return settingItems.length
       ? [...remoteGroups, { entity: 'setting', items: settingItems }]
       : remoteGroups
-  }, [debouncedQuery, searchQuery.data?.groups])
+  }, [query, debouncedQuery, searchQuery.data?.groups])
 
   const handleOpenChange = useCallback(
     (nextOpen: boolean) => {
@@ -409,10 +407,15 @@ function AppGlobalSearchContent({
               <CommandEmpty className="flex h-16 items-center justify-center py-0 text-[13px] tracking-[-0.01em] text-zinc-400">
                 {searchQuery.isError
                   ? 'Search is unavailable.'
-                  : searchQuery.isFetching
+                  : query.trim() !== debouncedQuery || searchQuery.isFetching
                     ? 'Searching…'
                     : 'No results found.'}
               </CommandEmpty>
+              {searchQuery.data?.unavailable_entities.includes('memory') && (
+                <p role="status" className="px-0 py-2 text-[12px] text-zinc-400">
+                  Memory search is unavailable.
+                </p>
+              )}
               {groups.map((group) => {
                 const presentation = ENTITY_PRESENTATION.get(group.entity)
                 if (!presentation) return null
@@ -433,11 +436,13 @@ function AppGlobalSearchContent({
                         >
                           {item.entity === 'account' ? (
                             <AccountCardThumbnail
-                              account={accountsById.get(item.id) ?? {
-                                id: item.id,
-                                name: item.title,
-                                card_network: null,
-                              }}
+                              account={
+                                accountsById.get(item.id) ?? {
+                                  id: item.id,
+                                  name: item.title,
+                                  card_network: null,
+                                }
+                              }
                               width={20}
                             />
                           ) : installmentProgress ? (
@@ -523,8 +528,4 @@ function AppGlobalSearchContent({
       />
     </>
   )
-}
-
-export function AppGlobalSearch(props: AppGlobalSearchProps) {
-  return <AppGlobalSearchContent {...props} />
 }

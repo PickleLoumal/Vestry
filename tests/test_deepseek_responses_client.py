@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
@@ -101,15 +102,25 @@ def _client(handler: Any, **kwargs: Any) -> DeepSeekResponsesClient:
 
 
 @pytest.mark.asyncio
-async def test_malformed_arguments_recover_through_loop_and_finish_usage_accounting(
+@pytest.mark.parametrize(
+    "first_name,first_arguments,recovery_code",
+    [
+        ("calculate", '{"amount": 100 "currency": "HKD"}', "invalid_arguments_json"),
+        ("quant_deep_scan", "{}", "unknown_tool"),
+        ("quant_deep_scan", "{}", "search_required"),
+    ],
+)
+async def test_correctable_calls_recover_through_loop_and_finish_usage_accounting(
     provider_usage_spy: dict[str, list[dict[str, Any]]],
+    first_name: str,
+    first_arguments: str,
+    recovery_code: str,
 ) -> None:
     from tests.test_model_tool_loop import _runtime_tool_handler, _tool_snapshot
     from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeCompleted
 
     requests: list[dict[str, Any]] = []
     executions: list[dict[str, Any]] = []
-    invalid = '{"amount": 100 "currency": "HKD"}'
 
     async def transport(request: httpx.Request) -> httpx.Response:
         body = json.loads((await request.aread()).decode())
@@ -120,8 +131,8 @@ async def test_malformed_arguments_recover_through_loop_and_finish_usage_account
                 "id": f"fc-{index}",
                 "type": "function_call",
                 "call_id": f"call-{index}",
-                "name": "calculate",
-                "arguments": invalid if index == 1 else '{"amount":80}',
+                "name": first_name if index == 1 else "calculate",
+                "arguments": first_arguments if index == 1 else '{"amount":80}',
             }
             events = [
                 {
@@ -171,13 +182,27 @@ async def test_malformed_arguments_recover_through_loop_and_finish_usage_account
         executions.append(arguments)
         return {"result": arguments["amount"]}
 
+    handlers = {"calculate": calculate}
+    if recovery_code == "search_required":
+        handlers["quant_deep_scan"] = calculate
+    snapshot = _tool_snapshot(handlers)
+    if recovery_code == "search_required":
+        snapshot = _tool_snapshot(
+            handlers,
+            tool_defs=tuple(
+                replace(tool, catalog=replace(tool.catalog, exposure="searchable"))
+                if tool.name == "quant_deep_scan"
+                else tool
+                for tool in snapshot.tool_defs
+            ),
+        )
     client = _client(transport)
     try:
         events = [
             event
             async for event in ModelToolLoop(
                 client=client,
-                tool_registry=_tool_snapshot({"calculate": calculate}),
+                tool_registry=snapshot,
             ).run(
                 model="deepseek-v4-pro",
                 input=[{"role": "user", "content": "Calculate."}],
@@ -190,14 +215,15 @@ async def test_malformed_arguments_recover_through_loop_and_finish_usage_account
     assert executions == [{"amount": 80}]
     repair_input = requests[1]["input"]
     original = next(x for x in repair_input if x.get("type") == "function_call")
-    assert original["arguments"] == invalid
+    assert original["name"] == first_name
+    assert original["arguments"] == first_arguments
     error = json.loads(
         next(
             x["output"] for x in repair_input if x.get("type") == "function_call_output"
         )
     )
     assert error["retryable"] is True
-    assert error["recovery"]["code"] == "invalid_arguments_json"
+    assert error["recovery"]["code"] == recovery_code
     assert len(provider_usage_spy["recorded"]) == 3
     assert provider_usage_spy["uncertain"] == []
     assert sum(isinstance(event, RuntimeCompleted) for event in events) == 1
@@ -570,17 +596,26 @@ async def test_specific_tool_choice_uses_native_responses_shape() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("returned_name", "arguments", "expected_error"),
+    ("returned_name", "arguments", "tool_choice", "expected_error"),
     (
-        ("analysis_exec", "[]", None),
-        ("analysis_exec", "{bad", None),
-        ("analysis_write", "{}", "undeclared function call"),
+        ("analysis_exec", "[]", "required", None),
+        ("analysis_exec", "{bad", "required", None),
+        ("analysis_write", "{}", "required", None),
+        ("", "{}", "auto", "omitted its name"),
+        ("analysis_write", "{}", "none", "undeclared function call"),
+        (
+            "analysis_write",
+            "{}",
+            {"type": "function", "name": "analysis_exec"},
+            "undeclared function call",
+        ),
     ),
 )
-async def test_stream_rejects_invalid_function_calls_before_execution(
+async def test_stream_preserves_correctable_calls_for_dispatcher(
     returned_name: str,
     arguments: str,
-    expected_error: str,
+    tool_choice: Any,
+    expected_error: str | None,
 ) -> None:
     async def handler(_request: httpx.Request) -> httpx.Response:
         response = {
@@ -632,7 +667,7 @@ async def test_stream_rejects_invalid_function_calls_before_execution(
             }
         ],
         stream=True,
-        tool_choice="required",
+        tool_choice=tool_choice,
     )
     emitted: list[object] = []
     if expected_error is not None:
@@ -1517,7 +1552,7 @@ async def test_missing_usage_fails_closed_without_retry(
 
 
 @pytest.mark.asyncio
-async def test_http_retry_is_bounded_and_redacts_provider_error(
+async def test_http_retry_is_bounded_and_preserves_provider_error(
     provider_usage_spy: dict[str, list[dict[str, Any]]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1548,7 +1583,12 @@ async def test_http_retry_is_bounded_and_redacts_provider_error(
 
     assert captured.value.provider_request_id == "req_rate_limited"
     assert captured.value.retry_after_seconds == 1.5
-    assert "sk-secret123456789" not in str(captured.value)
+    assert "sk-secret123456789" in str(captured.value)
+    assert (
+        captured.value.response_body["error"]["message"]
+        == "retry with sk-secret123456789"
+    )
+    assert isinstance(captured.value.__cause__, httpx.HTTPStatusError)
     assert request_count == 3
     assert sleep_delays == [1.5, 1.5]
     assert len(provider_usage_spy["uncertain"]) == 3

@@ -53,17 +53,17 @@ describe('DesktopApiKeysCard', () => {
     const user = userEvent.setup()
     const onContinue = vi.fn()
     api.put
-      .mockResolvedValueOnce({ configured: { glm: true } })
+      .mockResolvedValueOnce({ configured: { typesafe: true } })
       .mockRejectedValueOnce(new Error('private upstream details'))
     render(<DesktopApiKeysCard appearance="onboarding" onContinue={onContinue} />)
     expect(screen.queryByLabelText('xAI API key')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Google Gemini API key')).not.toBeInTheDocument()
-    await user.type(screen.getByLabelText('GLM API key'), 'fake-glm-key')
+    await user.type(screen.getByLabelText('TypeSafe API key (Jev)'), 'fake-typesafe-key')
     await user.type(screen.getByLabelText('DeepSeek API key'), 'fake-deepseek-key')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
-        expect.stringContaining('API key verification failed'),
+        expect.stringContaining('verification failed'),
         expect.objectContaining({
           description: expect.stringContaining('This key could not be saved'),
           position: 'top-center',
@@ -74,14 +74,14 @@ describe('DesktopApiKeysCard', () => {
     expect(screen.getByLabelText('DeepSeek API key')).toHaveAccessibleDescription(
       'This key could not be saved. Try again.'
     )
-    expect(screen.getByLabelText('GLM API key')).toHaveValue('')
+    expect(screen.getByLabelText('TypeSafe API key (Jev)')).toHaveValue('')
     expect(screen.getByLabelText('DeepSeek API key')).toHaveValue('fake-deepseek-key')
     expect(onContinue).not.toHaveBeenCalled()
-    api.put.mockResolvedValueOnce({ configured: { glm: true, deepseek: true } })
+    api.put.mockResolvedValueOnce({ configured: { typesafe: true, deepseek: true } })
     await user.click(screen.getByRole('button', { name: 'Continue' }))
     await waitFor(() => expect(onContinue).toHaveBeenCalledOnce())
     expect(api.put.mock.calls.map(([path]) => path)).toEqual([
-      '/provider-credentials/glm',
+      '/provider-credentials/typesafe',
       '/provider-credentials/deepseek',
       '/provider-credentials/deepseek',
     ])
@@ -106,7 +106,7 @@ describe('DesktopApiKeysCard', () => {
 
   it('shows verification progress, blocks duplicate submissions, and retains a rejected replacement', async () => {
     const user = userEvent.setup()
-    api.get.mockResolvedValue({ configured: { glm: true } })
+    api.get.mockResolvedValue({ configured: { typesafe: true } })
     let rejectVerification!: (reason: unknown) => void
     api.put.mockImplementationOnce(
       () =>
@@ -116,13 +116,13 @@ describe('DesktopApiKeysCard', () => {
     )
     const onContinue = vi.fn()
     render(<DesktopApiKeysCard appearance="onboarding" onContinue={onContinue} />)
-    const input = screen.getByLabelText('GLM API key')
+    const input = screen.getByLabelText('TypeSafe API key (Jev)')
     await waitFor(() => expect(input).toHaveAttribute('placeholder', '••••••••'))
     await user.type(input, 'fake-replacement-key')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
     expect(screen.getByRole('status', { name: 'Verifying key' })).toBeInTheDocument()
     expect(input).toBeDisabled()
-    const submit = screen.getByRole('button', { name: 'Verifying…' })
+    const submit = screen.getByRole('button', { name: 'Continue' })
     expect(submit).toBeDisabled()
     await user.click(submit)
     expect(api.put).toHaveBeenCalledOnce()
@@ -133,7 +133,7 @@ describe('DesktopApiKeysCard', () => {
     )
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
-        expect.stringContaining('API key verification failed'),
+        expect.stringContaining('verification failed'),
         expect.objectContaining({
           description: expect.stringContaining('This API key was not accepted'),
           position: 'top-center',
@@ -157,11 +157,11 @@ describe('DesktopApiKeysCard', () => {
       })
     )
     render(<DesktopApiKeysCard appearance="onboarding" onContinue={vi.fn()} />)
-    await user.type(screen.getByLabelText('GLM API key'), 'fake-glm-key')
+    await user.type(screen.getByLabelText('TypeSafe API key (Jev)'), 'fake-typesafe-key')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
-        expect.stringContaining('API key verification failed'),
+        expect.stringContaining('verification failed'),
         expect.objectContaining({
           description: expect.stringContaining('Verification timed out'),
           position: 'top-center',
@@ -169,7 +169,7 @@ describe('DesktopApiKeysCard', () => {
       )
     )
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('GLM API key')).toHaveValue('fake-glm-key')
+    expect(screen.getByLabelText('TypeSafe API key (Jev)')).toHaveValue('fake-typesafe-key')
   })
 
   it('verifies on blur and Continue awaits the same request without sending the key twice', async () => {
@@ -183,7 +183,7 @@ describe('DesktopApiKeysCard', () => {
     )
     const onContinue = vi.fn()
     render(<DesktopApiKeysCard appearance="onboarding" onContinue={onContinue} />)
-    await user.type(screen.getByLabelText('GLM API key'), 'fake-key')
+    await user.type(screen.getByLabelText('TypeSafe API key (Jev)'), 'fake-key')
     expect(api.put).not.toHaveBeenCalled()
     await user.tab()
     expect(api.put).toHaveBeenCalledOnce()
@@ -192,7 +192,7 @@ describe('DesktopApiKeysCard', () => {
     expect(onContinue).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Continue' }))
     expect(onContinue).not.toHaveBeenCalled()
-    resolveVerification({ configured: { glm: true } })
+    resolveVerification({ configured: { typesafe: true } })
     await waitFor(() => expect(onContinue).toHaveBeenCalledOnce())
     expect(api.put).toHaveBeenCalledOnce()
     expect(screen.getByLabelText('Verified and saved')).toBeInTheDocument()
@@ -202,39 +202,26 @@ describe('DesktopApiKeysCard', () => {
     const user = userEvent.setup()
     const onContinue = vi.fn()
     render(<DesktopApiKeysCard appearance="onboarding" onContinue={onContinue} />)
-    await user.type(screen.getByLabelText('GLM API key'), 'fake-key')
+    await user.type(screen.getByLabelText('TypeSafe API key (Jev)'), 'fake-key')
     await user.click(screen.getByRole('button', { name: 'Set up later' }))
     await waitFor(() => expect(onContinue).toHaveBeenCalledOnce())
     expect(api.put).not.toHaveBeenCalled()
   })
 
-  it('exposes every locally executed provider key', async () => {
-    api.get.mockResolvedValue({
-      configured: {
-        xai: true,
-        gemini: false,
-        glm: false,
-        deepseek: false,
-        qwen: false,
-      },
-    })
-
-    render(<DesktopApiKeysCard />)
-
-    const field = screen.getByLabelText('xAI API key')
-    expect(field).toBeInTheDocument()
-    expect(screen.getByLabelText('Google Gemini API key')).toBeInTheDocument()
-    expect(screen.getByLabelText('GLM API key')).toBeInTheDocument()
-    expect(screen.getByLabelText('DeepSeek API key')).toBeInTheDocument()
-    expect(screen.getByLabelText('GLM API key')).toBeInTheDocument()
-    expect(screen.getByLabelText('Qwen API key')).toBeInTheDocument()
-    expect(screen.getByLabelText('TypeSafe API key (Jev)')).toBeInTheDocument()
-    expect(screen.queryByLabelText('Z.ai API key')).not.toBeInTheDocument()
-    await waitFor(() => {
-      expect(field).toHaveAttribute('placeholder', '••••••••')
-    })
-    expect(screen.getByLabelText('Saved')).toBeInTheDocument()
-    expect(screen.queryByText('Configured')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Remove saved key' })).toBeInTheDocument()
-  })
+  it.each(['settings', 'onboarding'] as const)(
+    'only exposes DeepSeek and Jev in %s',
+    async (appearance) => {
+      api.get.mockResolvedValue({ configured: { deepseek: true, glm: true, xai: true } })
+      render(<DesktopApiKeysCard appearance={appearance} />)
+      const field = screen.getByLabelText('DeepSeek API key')
+      expect(screen.getByLabelText('TypeSafe API key (Jev)')).toBeInTheDocument()
+      for (const label of ['xAI API key', 'Google Gemini API key', 'GLM API key', 'Qwen API key']) {
+        expect(screen.queryByLabelText(label)).not.toBeInTheDocument()
+      }
+      await waitFor(() => expect(field).toHaveAttribute('placeholder', '••••••••'))
+      if (appearance === 'settings') {
+        expect(screen.getByRole('button', { name: 'Remove saved key' })).toBeInTheDocument()
+      }
+    }
+  )
 })

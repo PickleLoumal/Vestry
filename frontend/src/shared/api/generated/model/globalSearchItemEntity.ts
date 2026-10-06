@@ -16,6 +16,5 @@ export const GlobalSearchItemEntity = {
   chat_session: 'chat_session',
   transaction: 'transaction',
   memory: 'memory',
-  dream: 'dream',
   installment: 'installment',
 } as const

@@ -152,7 +152,9 @@ def test_quant_balance_contract_accepts_installment_commitments() -> None:
     assert materialized["summary"] == "Checking balance"
     evidence = materialized["evidence"]
     commitment = next(
-        item for item in evidence if item["label"] == "Outstanding installments (all due dates)"
+        item
+        for item in evidence
+        if item["label"] == "Outstanding installments (all due dates)"
     )
     assert commitment["locator"] == (
         "balance.financial_structure.installment_commitments"
@@ -276,6 +278,10 @@ class _StubSqlRepo:
 
     async def get_reporting_currency(self) -> str:
         return "USD"
+
+    async def get_monthly_estimate(self, *, as_of: date):
+        del as_of
+        return None
 
     async def get_monthly_cashflow(self, months: int = 6, *, window=None):
         if window is not None:
@@ -710,6 +716,44 @@ async def test_cashflow_tool_publishes_monthly_and_window_net_evidence() -> None
 
 
 @pytest.mark.asyncio
+async def test_onboarding_estimates_are_citable_without_becoming_recorded_cashflow():
+    from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
+
+    class Repo(_StubSqlRepo):
+        async def get_monthly_estimate(self, *, as_of: date):
+            assert as_of == date(2026, 10, 4)
+            return {
+                "source": "user_estimate",
+                "currency": "HKD",
+                "confirmed_at": "2026-10-04T09:00:00+00:00",
+                "income_stability": "somewhat_variable",
+                "income": Decimal("42000.50"),
+                "expense": Decimal("28000.25"),
+                "net": Decimal("14000.25"),
+            }
+
+        async def get_monthly_cashflow(self, **kwargs):
+            del kwargs
+            return []
+
+    output = await build_quant_handlers(SimpleNamespace(sql_repo=Repo()))[
+        "quant_get_cashflow"
+    ]({"as_of": "2026-10-04"})
+    result = _materialize("quant_get_cashflow", output)
+    assert Decimal(str(result["cash_flow_summary"]["income_total"])) == 0
+    assert result["cash_flow_summary"]["monthly_average"] is None
+    assert result["monthly_estimate"]["currency"] == "HKD"
+    estimates = [item for item in result["evidence"] if "(onboarding)" in item["label"]]
+    assert len(estimates) == 3
+    assert [item["display_value"] for item in estimates] == [
+        "42,000.50 HKD/month",
+        "28,000.25 HKD/month",
+        "14,000.25 HKD/month",
+    ]
+    assert all(item["metadata"]["basis"] == "user_estimate" for item in estimates)
+
+
+@pytest.mark.asyncio
 async def test_cashflow_as_of_is_executed_and_scoped_at_the_same_date() -> None:
     from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
 
@@ -738,6 +782,63 @@ async def test_cashflow_as_of_is_executed_and_scoped_at_the_same_date() -> None:
         if tool["name"] == "quant_get_cashflow"
     )
     assert "as_of" in cashflow_schema["required"]
+
+
+@pytest.mark.asyncio
+async def test_cashflow_explicit_dates_preserve_clipped_months_and_source_scope() -> (
+    None
+):
+    from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
+
+    class Repo(_StubSqlRepo):
+        async def get_monthly_cashflow(self, months=6, *, window=None):
+            del months
+            self.window = window
+            return [
+                {
+                    "period": period,
+                    "income": "100",
+                    "expense": "40",
+                    "net": "60",
+                    "is_partial": window.is_partial(period),
+                    "transaction_count": 2,
+                }
+                for period in window.periods
+            ]
+
+    repo = Repo()
+    output = await build_quant_handlers(SimpleNamespace(sql_repo=repo))[
+        "quant_get_cashflow"
+    ]({"as_of": "2026-09-30", "start_date": "2026-07-15", "end_date": "2026-09-12"})
+    output = _materialize("quant_get_cashflow", output)
+    assert repo.window.start_date == date(2026, 7, 15)
+    assert repo.window.end_date == date(2026, 9, 12)
+    assert output["cash_flow_window"]["partial_periods"] == ["2026-09", "2026-07"]
+    assert output["query_scope"]["start_date"] == "2026-07-15"
+    assert output["query_scope"]["end_date"] == "2026-09-12"
+    assert output["cash_flow_summary"]["net_total"] == "180"
+
+
+@pytest.mark.parametrize(
+    "start,end",
+    [
+        (None, date(2026, 9, 30)),
+        (date(2026, 9, 1), None),
+        (date(2026, 9, 30), date(2026, 9, 1)),
+        (date(2026, 9, 1), date(2026, 10, 1)),
+    ],
+)
+def test_cashflow_rejects_incomplete_or_out_of_cutoff_dates(start, end) -> None:
+    from vestry.ledger.cashflow_windows import CashFlowWindow
+
+    with pytest.raises(ValueError):
+        CashFlowWindow.resolve(
+            mode="trailing_months",
+            months=3,
+            as_of=date(2026, 9, 30),
+            start_date=start,
+            end_date=end,
+        )
 
 
 @pytest.mark.asyncio
@@ -869,7 +970,7 @@ async def test_empty_flow_breakdown_preserves_available_recorded_zero(
                     "sort_by": "amount",
                     "category_match": "exact",
                     "category_view": "full_path",
-                    "exclude_from_ei": True,
+                    "respect_ei_exclusion": True,
                 },
             }
 

@@ -425,6 +425,7 @@ class ChatTurnControl(Protocol):
         thread_id: str,
         turn_ids: Sequence[str] | None = None,
         after_sequence: int | None = None,
+        include_context: bool = True,
     ) -> tuple[ChatProtocolRecord, ...]: ...
 
     async def fork_thread(
@@ -1088,6 +1089,7 @@ class PostgresChatTurnControl:
         thread_id: str,
         turn_ids: Sequence[str] | None = None,
         after_sequence: int | None = None,
+        include_context: bool = True,
     ) -> tuple[ChatProtocolRecord, ...]:
         async with self._memory._connection() as conn:
             rows = await conn.fetch(
@@ -1101,12 +1103,15 @@ class PostgresChatTurnControl:
                 WHERE record.user_id = $1 AND record.thread_id = $2
                   AND ($3::text[] IS NULL OR record.turn_id = ANY($3::text[]))
                   AND ($4::bigint IS NULL OR record.sequence > $4)
+                  AND ($5::boolean OR (NOT record.context_only
+                       AND record.record_kind != 'context_marker'))
                 ORDER BY record.sequence
                 """,
                 user_id,
                 thread_id,
                 list(turn_ids) if turn_ids is not None else None,
                 after_sequence,
+                include_context,
             )
         return tuple(_protocol_record_from_row(row) for row in rows)
 
@@ -2143,6 +2148,7 @@ class InMemoryChatTurnControl:
         thread_id: str,
         turn_ids: Sequence[str] | None = None,
         after_sequence: int | None = None,
+        include_context: bool = True,
     ) -> tuple[ChatProtocolRecord, ...]:
         async with self._lock:
             selected = set(turn_ids) if turn_ids is not None else None
@@ -2151,6 +2157,10 @@ class InMemoryChatTurnControl:
                 self._protocol_records.get((user_id, thread_id), {}).items()
             ):
                 if selected is not None and record.turn_id not in selected:
+                    continue
+                if not include_context and (
+                    record.context_only or record.record_kind == "context_marker"
+                ):
                     continue
                 if after_sequence is None or sequence > after_sequence:
                     records.append(

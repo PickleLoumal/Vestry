@@ -79,6 +79,9 @@ _MODEL_INFO: dict[tuple[str, str], ProviderModelInfo] = {
     ("glm", "glm-4.7-flash"): _info(200_000, _GLM_47),
     ("glm", "glm-4.7-flashx"): _info(200_000, _GLM_47),
     ("deepseek", "deepseek-v4-flash-vision-exp"): _info(1_000_000, _DEEPSEEK_V4),
+    ("deepseek", "deepseek-flash"): _info(
+        1_048_576, "https://api-docs.deepseek.com/api/list-models/"
+    ),
     ("deepseek", "deepseek-v4-pro"): _info(1_000_000, _DEEPSEEK_V4),
     ("qwen", "qwen3.6-27b"): _info(262_144, _QWEN_36_27B),
 }

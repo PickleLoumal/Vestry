@@ -71,7 +71,7 @@ describe('DesktopBackendRecovery', () => {
     restartBackend.mockReturnValue(recovery.promise)
     fireEvent.click(screen.getByRole('button', { name: 'Reconnect' }))
     act(() => publish(status('starting')))
-    expect(screen.getByRole('button', { name: 'Reconnecting…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Reconnect' })).toBeDisabled()
     await act(async () => {
       publish(status('ready'))
       recovery.resolve(status('ready'))

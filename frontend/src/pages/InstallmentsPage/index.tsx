@@ -16,7 +16,7 @@ import {
 } from '@/components/installments'
 import { InstallmentDeleteDialog } from '@/components/installments/InstallmentDeleteDialog'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
-import { Button } from '@/components/ui/Button'
+import { Button, workspaceAddButtonClassName } from '@/components/ui/Button'
 import { OVERVIEW_KPI_GRID_CLASS_NAME, OverviewKpiCard } from '@/components/ui/OverviewKpiCard'
 import { OverviewSectionTitle } from '@/components/ui/OverviewSectionTitle'
 import { VestryCard } from '@/components/ui/VestryCard'
@@ -236,8 +236,20 @@ export function InstallmentsPage() {
     : undefined
 
   const headerActions = (
-    <Button type="button" size="sm" tone="green" onClick={openCreate}>
-      <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} aria-hidden />
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      className={workspaceAddButtonClassName}
+      onClick={openCreate}
+    >
+      <HugeiconsIcon
+        icon={PlusSignIcon}
+        size={14}
+        strokeWidth={1.8}
+        className="shrink-0 text-zinc-500"
+        aria-hidden
+      />
       Create installment
     </Button>
   )
@@ -291,7 +303,7 @@ export function InstallmentsPage() {
                 variant="outline"
                 size="sm"
                 onClick={openCreate}
-                className="h-7 gap-1.5 rounded-[8px] border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 shadow-none hover:bg-zinc-50 hover:text-zinc-700"
+                className={workspaceAddButtonClassName}
               >
                 <HugeiconsIcon
                   icon={PlusSignIcon}

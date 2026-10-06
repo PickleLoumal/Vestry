@@ -10,11 +10,13 @@ import asyncio
 import contextlib
 import hashlib
 import json
+from dataclasses import asdict
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+import sentry_sdk
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from vestry.application.services.suggestion_facts import (
@@ -22,7 +24,9 @@ from vestry.application.services.suggestion_facts import (
     research_facts,
     select_fact_combinations,
 )
+from vestry.desktop.sentry import exception_summary, exception_tree
 from vestry.infrastructure.runtime_store.chat_suggestions import ChatSuggestionStore
+from vestry.infrastructure.sentry_telemetry import runtime_trace_id
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
 
@@ -250,7 +254,10 @@ class ChatSuggestionService:
             "ledger_id": str(ledger.ledger_id) if ledger else None,
             "reporting_currency": ledger.reporting_currency if ledger else None,
             "ledger_revision": revision,
-            "versions": {**versions, "memory": fingerprint(self.memories.context(actor))},
+            "versions": {
+                **versions,
+                "memory": fingerprint(self.memories.context(actor)),
+            },
             "used_prompts": (await self.store.get(actor) or {}).get("used_prompts", []),
             "model": (binding.provider, binding.model, binding.mode, binding.enabled),
             "fact_model": resolve(ModelSlot.SUGGESTION_FACTS, prefs=prefs).model,
@@ -326,138 +333,231 @@ class ChatSuggestionService:
     async def _generate_path(
         self, actor: str, inputs: dict, prefs: Any, tz: str, personal: dict, path: str
     ) -> tuple[list[dict], dict]:
-        from vestry.infrastructure.ai_usage import ai_usage_scope
-        from vestry.infrastructure.clients.response_turn_adapter import (
-            extract_response_delta_text,
-        )
-        from vestry.infrastructure.clients.responses_types import ResponseCompleted
-        from vestry.presentation.dependencies.providers import (
-            get_analysis_workspace_service,
-            get_provider_registry,
-            get_vestry_loop,
-        )
-        from vestry.runtime.loop.context import TurnContextSnapshot
-        from vestry.runtime.loop.models import TurnRequest, TurnStatus
-        from vestry.runtime.model_routing import (
-            ModelSlot,
-            resolve,
-            resolve_provider_client,
-        )
-        from vestry.runtime.model_routing.clients import provider_options_for_binding
-        from vestry.runtime.provider_credentials import load_actor_provider_credentials
-
-        # Each path starts with clean scratch files, never the other path's.
+        run_id = str(uuid4())
         session_id = f"chat-suggestions:{actor}:{path}"
-        await get_analysis_workspace_service().delete_session_data(
-            owner_id=actor, session_id=session_id
-        )
-        context = json.dumps(
-            {"current": inputs, **personal}, ensure_ascii=False, default=str
-        )
-        credentials = await load_actor_provider_credentials(actor)
-        # Resolve the same dedicated model for research and authoring. Scope is
-        # installed on the task, not inherited from whichever browser woke it.
-        client, binding = resolve_provider_client(
-            ModelSlot.CHAT_SUGGESTIONS,
-            provider_registry=get_provider_registry(),
-            prefs=prefs,
-        )
-        request = TurnRequest(
-            run_id=str(uuid4()),
-            session_id=session_id,
-            query=(
-                _RESEARCH_INSTRUCTION
-                + "\nPath: "
-                + path
-                + "\n"
-                + _PATH_INSTRUCTIONS[path]
-                + "\nContext data:\n"
-                + context
-            ),
-            provider=binding.provider,
-            provider_model=binding.model,
-            metadata={
-                "actor": actor,
+        stage = "setup"
+        diagnostics: dict[str, Any] = {
+            "run_id": run_id,
+            "session_id": session_id,
+            "path": path,
+        }
+        chunks: list[str] = []
+        completion = None
+        with sentry_sdk.isolation_scope() as scope:
+            for key, value in {
+                "run_id": run_id,
+                "session_id": session_id,
                 "user_id": actor,
-                "timezone": tz,
-                "surface": "chat_suggestions",
-                "turn_execution_kind": "chat",
-                "web_search_enabled": True,
-                "active_ledger_id": inputs["ledger_id"],
-                "provider_options": provider_options_for_binding(binding),
-                "model_profile_id": binding.mode,
-            },
-        )
-        snapshot = TurnContextSnapshot.from_turn_request(request)
-        with (
-            snapshot.install_runtime_scopes(
-                model_preferences=prefs, provider_credentials=credentials
-            ),
-            ai_usage_scope(
-                user_id=actor, scenario="chat_suggestions", run_id=request.run_id
-            ),
-        ):
-            result = await get_vestry_loop().invoke(request)
-            if result.status is not TurnStatus.COMPLETED or result.output is None:
-                code = result.error.code if result.error else "incomplete"
-                raise RuntimeError(f"Prompt research did not complete: {code}")
-            research = result.output.model_dump(mode="json")
-            combinations = await select_fact_combinations(
-                research_facts(result.output),
-                path=path,
-                as_of=inputs["date"],
-                model=resolve(ModelSlot.SUGGESTION_FACTS, prefs=prefs).model,
-            )
-            if not combinations:
-                raise RuntimeError("No worthwhile fact combinations found")
-            research["fact_combinations"] = combinations
-            response = await client.create(
-                model=binding.model,
-                stream=True,
-                max_output_tokens=8192,
-                input=[
-                    {"role": "system", "content": _AUTHOR_INSTRUCTION},
-                    {
-                        "role": "user",
-                        "content": json.dumps(
-                            {
-                                **authoring_context(combinations, personal, inputs),
-                                "path": path,
-                            },
-                            ensure_ascii=False,
-                            default=str,
+                "path": path,
+            }.items():
+                scope.set_tag(key, value)
+            with sentry_sdk.start_transaction(
+                name=f"Chat suggestions {path}",
+                op="background.chat_suggestions",
+                trace_id=runtime_trace_id(run_id),
+            ):
+                try:
+                    from vestry.infrastructure.ai_usage import ai_usage_scope
+                    from vestry.infrastructure.clients.response_turn_adapter import (
+                        extract_response_delta_text,
+                    )
+                    from vestry.infrastructure.clients.responses_types import (
+                        ResponseCompleted,
+                    )
+                    from vestry.presentation.dependencies.providers import (
+                        get_analysis_workspace_service,
+                        get_provider_registry,
+                        get_vestry_loop,
+                    )
+                    from vestry.runtime.loop.context import TurnContextSnapshot
+                    from vestry.runtime.loop.models import TurnRequest, TurnStatus
+                    from vestry.runtime.model_routing import (
+                        ModelSlot,
+                        resolve,
+                        resolve_provider_client,
+                    )
+                    from vestry.runtime.model_routing.clients import (
+                        provider_options_for_binding,
+                    )
+                    from vestry.runtime.provider_credentials import (
+                        load_actor_provider_credentials,
+                    )
+
+                    # Each path starts with clean scratch files, never the other path's.
+                    session_id = f"chat-suggestions:{actor}:{path}"
+                    await get_analysis_workspace_service().delete_session_data(
+                        owner_id=actor, session_id=session_id
+                    )
+                    context = json.dumps(
+                        {"current": inputs, **personal}, ensure_ascii=False, default=str
+                    )
+                    credentials = await load_actor_provider_credentials(actor)
+                    # Resolve one model for both phases. Install the task's
+                    # actor scope before opening its provider client.
+                    binding = resolve(ModelSlot.CHAT_SUGGESTIONS, prefs=prefs)
+                    diagnostics.update(provider=binding.provider, model=binding.model)
+                    scope.set_tag("provider", binding.provider)
+                    scope.set_tag("model", binding.model)
+                    request = TurnRequest(
+                        run_id=run_id,
+                        session_id=session_id,
+                        query=(
+                            _RESEARCH_INSTRUCTION
+                            + "\nPath: "
+                            + path
+                            + "\n"
+                            + _PATH_INSTRUCTIONS[path]
                         ),
-                    },
-                ],
-                text={
-                    "format": {
-                        "type": "json_schema",
-                        "name": "composer_prompts",
-                        "strict": True,
-                        "schema": PromptBatch.model_json_schema(),
-                    }
-                },
-                metadata={"usage_scenario": "chat_suggestions", "user_id": actor},
-            )
-            chunks: list[str] = []
-            completion = None
-            async for event in response:
-                if isinstance(event, ResponseCompleted):
-                    completion = event
-                delta = extract_response_delta_text(event)
-                if delta is not None:
-                    chunks.append(delta)
-            if completion is None or completion.terminal_status != "completed":
-                raise RuntimeError("Prompt authoring did not complete")
-            batch = PromptBatch.model_validate_json("".join(chunks))
-        used = {item["id"] for item in personal["recently_sent_prompts"]}
-        items = []
-        for draft in batch.items:
-            data = draft.model_dump()
-            item_id = fingerprint(data)
-            if item_id not in used:
-                items.append({"id": item_id, **data})
-        return items, research
+                        provider=binding.provider,
+                        provider_model=binding.model,
+                        metadata={
+                            "actor": actor,
+                            "user_id": actor,
+                            "timezone": tz,
+                            "surface": "chat_suggestions",
+                            "context_data": context,
+                            "turn_execution_kind": "chat",
+                            "web_search_enabled": True,
+                            "active_ledger_id": inputs["ledger_id"],
+                            "provider_options": provider_options_for_binding(binding),
+                            "model_profile_id": binding.mode,
+                        },
+                    )
+                    snapshot = TurnContextSnapshot.from_turn_request(request)
+                    with (
+                        snapshot.install_runtime_scopes(
+                            model_preferences=prefs, provider_credentials=credentials
+                        ),
+                        ai_usage_scope(
+                            user_id=actor,
+                            scenario="chat_suggestions",
+                            run_id=request.run_id,
+                        ),
+                    ):
+                        client, binding = resolve_provider_client(
+                            ModelSlot.CHAT_SUGGESTIONS,
+                            provider_registry=get_provider_registry(),
+                            prefs=prefs,
+                        )
+                        stage = "research"
+                        result = await get_vestry_loop().invoke(request)
+                        if (
+                            result.status is not TurnStatus.COMPLETED
+                            or result.output is None
+                        ):
+                            code = result.error.code if result.error else "incomplete"
+                            reason = (
+                                result.error.message
+                                if result.error
+                                else result.status.value
+                            )
+                            error = RuntimeError(
+                                f"Prompt research did not complete: {code}: {reason}"
+                            )
+                            error.diagnostics = {
+                                "run_id": run_id,
+                                "session_id": session_id,
+                                "path": path,
+                                "stage": stage,
+                                "run_error": result.error.model_dump(mode="json")
+                                if result.error
+                                else None,
+                            }
+                            raise error
+                        research = result.output.model_dump(mode="json")
+                        stage = "fact_selection"
+                        combinations = await select_fact_combinations(
+                            research_facts(result.output),
+                            path=path,
+                            as_of=inputs["date"],
+                            model=resolve(
+                                ModelSlot.SUGGESTION_FACTS, prefs=prefs
+                            ).model,
+                        )
+                        if not combinations:
+                            raise RuntimeError("No worthwhile fact combinations found")
+                        research["fact_combinations"] = combinations
+                        stage = "authoring"
+                        response = await client.create(
+                            model=binding.model,
+                            stream=True,
+                            max_output_tokens=8192,
+                            input=[
+                                {"role": "system", "content": _AUTHOR_INSTRUCTION},
+                                {
+                                    "role": "user",
+                                    "content": json.dumps(
+                                        {
+                                            **authoring_context(
+                                                combinations, personal, inputs
+                                            ),
+                                            "path": path,
+                                        },
+                                        ensure_ascii=False,
+                                        default=str,
+                                    ),
+                                },
+                            ],
+                            text={
+                                "format": {
+                                    "type": "json_schema",
+                                    "name": "composer_prompts",
+                                    "strict": True,
+                                    "schema": PromptBatch.model_json_schema(),
+                                }
+                            },
+                            metadata={
+                                "usage_scenario": "chat_suggestions",
+                                "user_id": actor,
+                            },
+                        )
+                        async for event in response:
+                            if isinstance(event, ResponseCompleted):
+                                completion = event
+                            delta = extract_response_delta_text(event)
+                            if delta is not None:
+                                chunks.append(delta)
+                        if (
+                            completion is None
+                            or completion.terminal_status != "completed"
+                        ):
+                            raise RuntimeError("Prompt authoring did not complete")
+                        stage = "authoring_validation"
+                        batch = PromptBatch.model_validate_json("".join(chunks))
+                    used = {item["id"] for item in personal["recently_sent_prompts"]}
+                    items = []
+                    for draft in batch.items:
+                        data = draft.model_dump()
+                        item_id = fingerprint(data)
+                        if item_id not in used:
+                            items.append({"id": item_id, **data})
+                    return items, research
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    diagnostics.update(
+                        stage=stage,
+                        assembled_response="".join(chunks),
+                        delta_count=len(chunks),
+                        completion=asdict(completion) if completion else None,
+                    )
+                    diagnostics["cause_diagnostics"] = getattr(exc, "diagnostics", None)
+                    exc.diagnostics = diagnostics
+                    exc.add_note(
+                        f"chat_suggestions run_id={run_id} session_id={session_id} "
+                        f"path={path} stage={stage}"
+                    )
+                    logger.exception(
+                        "chat_suggestions_path_failed",
+                        user_id=actor,
+                        run_id=run_id,
+                        session_id=session_id,
+                        path=path,
+                        stage=stage,
+                        error=exception_summary(exc),
+                        diagnostics=diagnostics,
+                    )
+                    raise
 
     async def run_once(self) -> bool:
         from vestry.application.services.profiles import ProfileService
@@ -469,20 +569,27 @@ class ChatSuggestionService:
         start = self._cursor % len(owners)
         owners = owners[start:] + owners[:start]
         for actor in owners:
-            with ledger_owner_scope(actor):
+            with ledger_owner_scope(actor), sentry_sdk.isolation_scope() as scope:
                 token = None
+                stage = "observe"
+                scope.set_tag("user_id", actor)
                 try:
                     digest, inputs, prefs, tz = await self.observe(actor)
+                    stage = "claim"
                     token = await self.store.claim(actor, now=utc_now())
                     if token is None:
                         continue
+                    scope.set_tag("job_id", str(token))
+                    stage = "generate"
                     with_timeout = asyncio.timeout(480)
                     async with with_timeout:
                         items, research = await self.generate(actor, inputs, prefs, tz)
                     # Re-read both stores: a mutation, deletion, preference
                     # change or local midnight during research invalidates it.
+                    stage = "revalidate"
                     current, _, _, _ = await self.observe(actor)
                     if current == digest:
+                        stage = "publish"
                         await self.store.publish(
                             actor,
                             token,
@@ -492,6 +599,7 @@ class ChatSuggestionService:
                             now=utc_now(),
                             expires_at=next_local_day(utc_now(), tz),
                         )
+                    stage = "release"
                     await self.store.release(actor, token, now=utc_now())
                     self._cursor += 1
                     return True
@@ -504,7 +612,19 @@ class ChatSuggestionService:
                         "chat_suggestions_failed",
                         user_id=actor,
                         error_type=type(exc).__name__,
-                        error=str(exc),
+                        error=exception_summary(exc),
+                        stage=stage,
+                        job_id=str(token) if token is not None else None,
+                        failures=[
+                            {
+                                "path": path,
+                                "type": type(error).__name__,
+                                "message": str(error),
+                                "notes": getattr(error, "__notes__", []),
+                                "diagnostics": getattr(error, "diagnostics", {}),
+                            }
+                            for path, error in exception_tree(exc)
+                        ],
                     )
                     if token is not None:
                         row = await self.store.get(actor)
@@ -513,7 +633,7 @@ class ChatSuggestionService:
                             actor,
                             token,
                             now=utc_now(),
-                            error=type(exc).__name__,
+                            error=exception_summary(exc),
                             retry_after=timedelta(
                                 minutes=min(360, 5 * 2 ** min(attempts - 1, 7))
                             ),
@@ -529,7 +649,9 @@ class ChatSuggestionService:
                 raise
             except Exception as exc:
                 logger.warning(
-                    "chat_suggestions_tick_failed", error_type=type(exc).__name__
+                    "chat_suggestions_tick_failed",
+                    error_type=type(exc).__name__,
+                    error=exception_summary(exc),
                 )
                 worked = False
             with contextlib.suppress(TimeoutError):

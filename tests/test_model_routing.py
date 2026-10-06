@@ -46,7 +46,7 @@ def test_catalog_covers_every_product_slot() -> None:
     assert ModelSlot.TRANSACTION_DEFAULTS in slots
     assert ModelSlot.ATTRIBUTION_EVALUATOR in slots
     assert ModelSlot.CSV_IMPORT in slots
-    assert len(MODEL_OPTIONS) >= 5
+    assert {option.provider for option in MODEL_OPTIONS} == {"deepseek", "typesafe"}
 
 
 @pytest.fixture(autouse=True)
@@ -76,10 +76,10 @@ def test_model_preferences_response_omits_attribution_evaluator() -> None:
 
 def test_resolve_falls_back_to_settings_defaults() -> None:
     binding = resolve(ModelSlot.SKILL_DISCOVERY, prefs=UserModelPreferences())
-    assert binding.provider == "qwen"
-    assert binding.model == "Qwen3.6-27B"
+    assert binding.provider == "deepseek"
+    assert binding.model == "deepseek-flash"
     assert binding.enabled is True
-    assert binding.mode == "qwen3.6-27b-thinking"
+    assert binding.mode == "deepseek-flash-effort-low"
     assert binding.source in {"settings", "catalog"}
 
 
@@ -89,18 +89,28 @@ def test_product_defaults_match_settings_ui_baseline() -> None:
     prefs = UserModelPreferences()
     expected = {
         ModelSlot.SKILL_DISCOVERY: (
-            "qwen",
-            "Qwen3.6-27B",
+            "deepseek",
+            "deepseek-flash",
             True,
-            "qwen3.6-27b-thinking",
+            "deepseek-flash-effort-low",
         ),
-        ModelSlot.SESSION_TITLE: ("qwen", "Qwen3.6-27B", True, "qwen3.6-27b"),
-        ModelSlot.MEMORY_EXTRACTION: ("deepseek", "deepseek-v4-flash-vision-exp", True, "deepseek-v4-flash-vision-exp-effort-low"),
+        ModelSlot.SESSION_TITLE: (
+            "deepseek",
+            "deepseek-flash",
+            True,
+            "deepseek-flash-effort-low",
+        ),
+        ModelSlot.MEMORY_EXTRACTION: (
+            "deepseek",
+            "deepseek-flash",
+            True,
+            "deepseek-flash-effort-low",
+        ),
         ModelSlot.TRANSACTION_PARSE: (
             "deepseek",
-            "deepseek-v4-flash-vision-exp",
+            "deepseek-flash",
             True,
-            "deepseek-v4-flash-vision-exp-effort-low",
+            "deepseek-flash-effort-low",
         ),
         ModelSlot.TRANSACTION_DEFAULTS: (
             "typesafe",
@@ -108,7 +118,12 @@ def test_product_defaults_match_settings_ui_baseline() -> None:
             True,
             None,
         ),
-        ModelSlot.CSV_IMPORT: ("glm", "glm-4.7-flash", True, "glm-4.7-flash"),
+        ModelSlot.CSV_IMPORT: (
+            "deepseek",
+            "deepseek-flash",
+            True,
+            "deepseek-flash-effort-low",
+        ),
     }
     for slot, (provider, model, enabled, mode) in expected.items():
         binding = resolve(slot, prefs=prefs)
@@ -119,7 +134,7 @@ def test_product_defaults_match_settings_ui_baseline() -> None:
 
     response = _model_preferences_response(prefs)
     by_slot = {item.slot: item for item in response.slots}
-    assert by_slot["session_title"].mode == "qwen3.6-27b"
+    assert by_slot["session_title"].mode == "deepseek-flash-effort-low"
     assert by_slot["skill_discovery"].enabled is True
 
 
@@ -127,15 +142,15 @@ def test_resolve_honors_actor_override() -> None:
     prefs = UserModelPreferences(
         overrides={
             ModelSlot.SKILL_DISCOVERY: SlotOverride(
-                provider="glm",
-                model="glm-5.1",
+                provider="deepseek",
+                model="deepseek-flash",
                 enabled=True,
             )
         }
     )
     binding = resolve(ModelSlot.SKILL_DISCOVERY, prefs=prefs)
-    assert binding.provider == "glm"
-    assert binding.model == "glm-5.1"
+    assert binding.provider == "deepseek"
+    assert binding.model == "deepseek-flash"
     assert binding.enabled is True
     assert binding.source == "override"
 
@@ -145,17 +160,17 @@ def test_resolve_accepts_deepseek_v4_actor_override() -> None:
         overrides={
             ModelSlot.SKILL_DISCOVERY: SlotOverride(
                 provider="deepseek",
-                model="deepseek-v4-flash-vision-exp",
+                model="deepseek-flash",
                 enabled=True,
-                mode="deepseek-v4-flash-vision-exp-effort-high",
+                mode="deepseek-flash-effort-high",
             )
         }
     )
 
     binding = resolve(ModelSlot.SKILL_DISCOVERY, prefs=prefs)
     assert binding.provider == "deepseek"
-    assert binding.model == "deepseek-v4-flash-vision-exp"
-    assert binding.mode == "deepseek-v4-flash-vision-exp-effort-high"
+    assert binding.model == "deepseek-flash"
+    assert binding.mode == "deepseek-flash-effort-high"
 
 
 def test_open_llm_carries_deepseek_effort_into_the_client(
@@ -174,9 +189,9 @@ def test_open_llm_carries_deepseek_effort_into_the_client(
         overrides={
             ModelSlot.SKILL_DISCOVERY: SlotOverride(
                 provider="deepseek",
-                model="deepseek-v4-pro",
+                model="deepseek-flash",
                 enabled=True,
-                mode="deepseek-v4-pro-effort-max",
+                mode="deepseek-flash-effort-max",
             )
         }
     )
@@ -186,7 +201,7 @@ def test_open_llm_carries_deepseek_effort_into_the_client(
         prefs=prefs,
     )
 
-    assert binding.mode == "deepseek-v4-pro-effort-max"
+    assert binding.mode == "deepseek-flash-effort-max"
     assert observed["provider_options"] == {
         "thinking": True,
         "reasoning_effort": "max",
@@ -225,7 +240,7 @@ async def test_mode_bound_provider_allows_call_specific_option_override() -> Non
     [
         (
             ModelSlot.CSV_IMPORT,
-            {"thinking": False},
+            {"thinking": True, "reasoning_effort": "low"},
         ),
     ],
 )
@@ -253,12 +268,12 @@ def test_open_llm_carries_catalog_mode_into_the_client(
 def test_transaction_parse_model_only_override_infers_provider(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _install_settings(monkeypatch, transaction_parse_model="glm-5.1")
+    _install_settings(monkeypatch, transaction_parse_model="deepseek-flash")
 
     binding = resolve(ModelSlot.TRANSACTION_PARSE, prefs=UserModelPreferences())
 
-    assert (binding.provider, binding.model) == ("glm", "glm-5.1")
-    assert binding.mode == "glm-5.1"
+    assert (binding.provider, binding.model) == ("deepseek", "deepseek-flash")
+    assert binding.mode == "deepseek-flash-effort-low"
     assert binding.source == "settings"
 
 
@@ -269,7 +284,7 @@ def test_transaction_parse_environment_model_infers_provider(
 
     monkeypatch.delenv("TRANSACTION_PARSE_PROVIDER", raising=False)
     monkeypatch.delenv("transaction_parse_provider", raising=False)
-    monkeypatch.setenv("TRANSACTION_PARSE_MODEL", "deepseek-v4-flash-vision-exp")
+    monkeypatch.setenv("TRANSACTION_PARSE_MODEL", "deepseek-flash")
     configured = Settings(_env_file=None)
     monkeypatch.setattr(config_module, "get_settings", lambda: configured)
 
@@ -278,7 +293,7 @@ def test_transaction_parse_environment_model_infers_provider(
     assert "transaction_parse_model" in configured.model_fields_set
     assert (binding.provider, binding.model) == (
         "deepseek",
-        "deepseek-v4-flash-vision-exp",
+        "deepseek-flash",
     )
     assert binding.source == "settings"
 
@@ -305,18 +320,20 @@ def test_invalid_deployment_binding_is_scoped_and_valid_actor_override_wins(
     )
     prefs = UserModelPreferences(
         overrides={
-            ModelSlot.TRANSACTION_PARSE: SlotOverride(provider="glm", model="glm-5.1"),
+            ModelSlot.TRANSACTION_PARSE: SlotOverride(
+                provider="deepseek", model="deepseek-flash"
+            ),
         }
     )
     binding = resolve(ModelSlot.TRANSACTION_PARSE, prefs=prefs)
     assert (binding.provider, binding.model, binding.source) == (
-        "glm",
-        "glm-5.1",
+        "deepseek",
+        "deepseek-flash",
         "override",
     )
 
 
-def test_csv_import_preserves_its_supported_legacy_environment_override(
+def test_csv_import_retires_legacy_glm_environment_override(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _install_settings(monkeypatch, glm_model="glm-5.1")
@@ -324,9 +341,9 @@ def test_csv_import_preserves_its_supported_legacy_environment_override(
     csv_binding = resolve(ModelSlot.CSV_IMPORT, prefs=UserModelPreferences())
 
     assert (csv_binding.provider, csv_binding.model, csv_binding.source) == (
-        "glm",
-        "glm-5.1",
-        "settings",
+        "deepseek",
+        "deepseek-flash",
+        "catalog",
     )
 
 
@@ -359,7 +376,10 @@ def test_glm_provider_default_does_not_override_attribution_evaluator(
         prefs=UserModelPreferences(),
     )
 
-    assert (binding.provider, binding.model) == ("glm", "glm-5.2")
+    assert (binding.provider, binding.model) == (
+        "deepseek",
+        "deepseek-flash",
+    )
     assert binding.enabled is True
     assert binding.source == "settings"
 
@@ -394,14 +414,14 @@ def test_dedicated_csv_settings_are_independent_of_glm_provider_default(
     _install_settings(
         monkeypatch,
         glm_model="glm-5.1",
-        csv_import_model="Qwen3.6-27B",
+        csv_import_model="deepseek-flash",
     )
 
     csv_binding = resolve(ModelSlot.CSV_IMPORT, prefs=UserModelPreferences())
 
     assert (csv_binding.provider, csv_binding.model, csv_binding.source) == (
-        "qwen",
-        "Qwen3.6-27B",
+        "deepseek",
+        "deepseek-flash",
         "settings",
     )
 
@@ -472,14 +492,14 @@ def test_preferences_scope_binds_contextvar() -> None:
     prefs = UserModelPreferences(
         overrides={
             ModelSlot.CSV_IMPORT: SlotOverride(
-                provider="glm",
-                model="glm-5.1",
+                provider="deepseek",
+                model="deepseek-flash",
             )
         }
     )
     with preferences_scope(prefs):
         binding = resolve(ModelSlot.CSV_IMPORT)
-    assert binding.model == "glm-5.1"
+    assert binding.model == "deepseek-flash"
     assert binding.source == "override"
 
 
@@ -491,7 +511,7 @@ async def test_preferences_scope_isolated_between_concurrent_tasks() -> None:
         prefs = UserModelPreferences(
             overrides={
                 ModelSlot.CSV_IMPORT: SlotOverride(
-                    provider="glm",
+                    provider="deepseek",
                     model=model,
                 )
             }
@@ -501,12 +521,15 @@ async def test_preferences_scope_isolated_between_concurrent_tasks() -> None:
             await asyncio.sleep(0)
             return resolve(ModelSlot.CSV_IMPORT).model
 
-    first = asyncio.create_task(resolve_in_scope("glm-5.1"))
-    second = asyncio.create_task(resolve_in_scope("glm-4.7-flash"))
+    first = asyncio.create_task(resolve_in_scope("deepseek-flash"))
+    second = asyncio.create_task(resolve_in_scope("deepseek-v4-pro"))
     await asyncio.sleep(0)
     release.set()
 
-    assert await asyncio.gather(first, second) == ["glm-5.1", "glm-4.7-flash"]
+    assert await asyncio.gather(first, second) == [
+        "deepseek-flash",
+        "deepseek-v4-pro",
+    ]
 
 
 def test_resolve_all_returns_every_slot() -> None:
@@ -520,16 +543,16 @@ def test_user_preferences_round_trip_payload() -> None:
     prefs = UserModelPreferences(
         overrides={
             ModelSlot.SESSION_TITLE: SlotOverride(
-                provider="glm",
-                model="glm-5.1",
+                provider="deepseek",
+                model="deepseek-flash",
             )
         }
     )
     restored = UserModelPreferences.from_payload(prefs.to_payload())
     override = restored.override_for(ModelSlot.SESSION_TITLE)
     assert override is not None
-    assert override.provider == "glm"
-    assert override.model == "glm-5.1"
+    assert override.provider == "deepseek"
+    assert override.model == "deepseek-flash"
 
 
 def test_unknown_persisted_slots_are_ignored() -> None:
@@ -636,13 +659,13 @@ async def test_empty_put_persists_reset_payload(
 
 
 def test_screenshot_parse_uses_deepseek_while_preserving_text_override(monkeypatch):
-    _install_settings(monkeypatch, transaction_parse_model="glm-5.1")
+    _install_settings(monkeypatch, transaction_parse_model="deepseek-flash")
     prefs = UserModelPreferences(
         overrides={
             ModelSlot.TRANSACTION_PARSE: SlotOverride(
-                provider="qwen",
-                model="Qwen3.6-27B",
-                mode="qwen3.6-27b-thinking",
+                provider="deepseek",
+                model="deepseek-flash",
+                mode="deepseek-flash-effort-high",
             )
         }
     )
@@ -650,10 +673,10 @@ def test_screenshot_parse_uses_deepseek_while_preserving_text_override(monkeypat
     image_binding = resolve(
         ModelSlot.TRANSACTION_PARSE, prefs=prefs, input_modality="image"
     )
-    assert text_binding.provider == "qwen"
+    assert text_binding.provider == "deepseek"
     assert image_binding.provider == "deepseek"
-    assert image_binding.model == "deepseek-v4-flash-vision-exp"
-    assert image_binding.mode == "deepseek-v4-flash-vision-exp-effort-low"
+    assert image_binding.model == "deepseek-flash"
+    assert image_binding.mode == "deepseek-flash-effort-low"
 
 
 def test_visual_binding_is_shared_across_consumers(monkeypatch):
@@ -661,7 +684,7 @@ def test_visual_binding_is_shared_across_consumers(monkeypatch):
     for slot in (ModelSlot.TRANSACTION_PARSE, ModelSlot.CSV_IMPORT):
         binding = resolve(slot, prefs=UserModelPreferences(), input_modality="image")
         assert binding.provider == "deepseek"
-        assert binding.model == "deepseek-v4-flash-vision-exp"
+        assert binding.model == "deepseek-flash"
 
 
 def test_quick_suggestions_migrates_old_chat_overrides_to_native_jev():
@@ -706,3 +729,92 @@ def test_jev_preference_round_trip_and_slot_isolation():
     assert ModelSlot.CSV_IMPORT not in prefs.overrides
     assert resolve(ModelSlot.TRANSACTION_DEFAULTS, prefs=prefs).source == "override"
     assert UserModelPreferences.from_payload(prefs.to_payload()) == prefs
+
+
+def test_retired_saved_provider_preserves_disabled_feature():
+    prefs = UserModelPreferences.from_payload(
+        {
+            "slots": {
+                "skill_discovery": {
+                    "provider": "qwen",
+                    "model": "Qwen3.6-27B",
+                    "mode": "qwen3.6-27b-thinking",
+                    "enabled": False,
+                }
+            }
+        }
+    )
+    binding = resolve(ModelSlot.SKILL_DISCOVERY, prefs=prefs)
+    assert binding.provider == "deepseek"
+    assert binding.enabled is False
+    assert binding.mode == "deepseek-flash-effort-low"
+
+
+def test_only_retained_providers_are_exposed_and_used_by_default():
+    response = _model_preferences_response(UserModelPreferences())
+    assert {option.provider for option in response.options} == {"deepseek", "typesafe"}
+    for binding in resolve_all(prefs=UserModelPreferences()):
+        assert binding.provider in {"deepseek", "typesafe"}
+    for slot in response.slots:
+        assert all(
+            key.startswith(("deepseek:", "typesafe:")) for key in slot.allowed_keys
+        )
+
+
+@pytest.mark.parametrize(
+    "slot,values",
+    [
+        (ModelSlot.SKILL_DISCOVERY, {"skill_discovery_enabled": False}),
+        (
+            ModelSlot.SESSION_TITLE,
+            {"session_title_provider": "qwen", "session_title_model": "Qwen3.6-27B"},
+        ),
+        (ModelSlot.TRANSACTION_PARSE, {"transaction_parse_model": "glm-5.1"}),
+        (ModelSlot.ATTRIBUTION_EVALUATOR, {"attribution_evaluator_model": "glm-5.2"}),
+    ],
+)
+def test_retired_deployment_choices_use_retained_default(monkeypatch, slot, values):
+    _install_settings(monkeypatch, **values)
+    binding = resolve(slot, prefs=UserModelPreferences())
+    assert binding.provider == "deepseek"
+    assert binding.model == "deepseek-flash"
+
+
+@pytest.mark.parametrize("model", ["deepseek-v4-flash-vision-exp"])
+@pytest.mark.parametrize("effort", ["low", "high", "max"])
+def test_retired_deepseek_preferences_keep_effort_and_feature_flag(model, effort):
+    prefs = UserModelPreferences.from_payload(
+        {
+            "slots": {
+                "skill_discovery": {
+                    "provider": "deepseek",
+                    "model": model,
+                    "mode": f"{model}-effort-{effort}",
+                    "enabled": False,
+                }
+            }
+        }
+    )
+    binding = resolve(ModelSlot.SKILL_DISCOVERY, prefs=prefs)
+    assert binding.model == "deepseek-flash"
+    assert binding.mode == f"deepseek-flash-effort-{effort}"
+    assert binding.enabled is False
+
+
+def test_supported_pro_preference_is_not_migrated():
+    prefs = UserModelPreferences.from_payload(
+        {
+            "slots": {
+                "skill_discovery": {
+                    "provider": "deepseek",
+                    "model": "deepseek-v4-pro",
+                    "mode": "deepseek-v4-pro-effort-max",
+                    "enabled": False,
+                }
+            }
+        }
+    )
+    binding = resolve(ModelSlot.SKILL_DISCOVERY, prefs=prefs)
+    assert binding.model == "deepseek-v4-pro"
+    assert binding.mode == "deepseek-v4-pro-effort-max"
+    assert binding.enabled is False

@@ -34,7 +34,7 @@ export interface QuantMetrics {
   resilience_floor?: ResilienceFloor | null
   /** Savings divided by income as a ratio (0.2 means 20%). */
   savings_rate_ratio?: number | null
-  /** Savings divided by income in percentage points (20 means 20%). */
+  /** Savings divided by income as a percentage (20 means 20%). */
   savings_rate_percent?: number | null
   account_activity?: AccountActivitySeries | null
   expense_overview_1m?: ExpenseOverviewOneMonth | null

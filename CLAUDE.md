@@ -92,10 +92,10 @@ reference hierarchy live in `docs/architecture/vestry-loop.md`.
    reasoning; `TurnCoordinator` owns admission, tenant scopes, permission
    continuation, and post-turn work.
 2. **Execution**: `VestryLoop` owns one cancellable turn task. Skill matching
-   and context assembly precede the dynamic `ModelToolLoop`. Memory V2 injects
-   its summary separately and exposes native file tools, including on direct turns.
+   and context assembly precede the dynamic `ModelToolLoop`. The knowledge wiki injects
+   its compact topic index separately and exposes linked memory tools, including on direct turns.
 3. **Context**: provider input is assembled from committed events on the active
-   branch. `vestry/memories` owns Codex V2 summary generation and history reads;
+   branch. `vestry/memories` owns incremental topic maintenance, source-linked knowledge and history reads;
    vector retrieval is removed. Historical calls retain their matching outputs.
 4. **Tools** publish run-scoped `EvidenceObservation` records with revisioned
    sources and exact `Decimal` quantity identities. The durable intent frontier

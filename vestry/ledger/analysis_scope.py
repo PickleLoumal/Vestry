@@ -28,7 +28,7 @@ class FinancialAnalysisScope:
     reporting_currency: str
     timezone: str
     category_view: CategoryView = CategoryView.ROOT
-    exclude_from_ei: bool = True
+    respect_ei_exclusion: bool = True
 
     @classmethod
     def create(
@@ -39,7 +39,7 @@ class FinancialAnalysisScope:
         reporting_currency: str,
         category_view: CategoryView | str = CategoryView.ROOT,
         timezone: str | None = None,
-        exclude_from_ei: bool = True,
+        respect_ei_exclusion: bool = True,
     ) -> FinancialAnalysisScope:
         return cls(
             ledger_id=_required_ledger_id(ledger_id),
@@ -47,7 +47,7 @@ class FinancialAnalysisScope:
             reporting_currency=normalize_currency_code(reporting_currency),
             timezone=normalize_timezone_name(timezone or get_actor_timezone()),
             category_view=CategoryView(category_view),
-            exclude_from_ei=bool(exclude_from_ei),
+            respect_ei_exclusion=bool(respect_ei_exclusion),
         )
 
     @property
@@ -65,7 +65,7 @@ class FinancialAnalysisScope:
             "reporting_currency": self.reporting_currency,
             "timezone": self.timezone,
             "category_view": self.category_view.value,
-            "exclude_from_ei": self.exclude_from_ei,
+            "respect_ei_exclusion": self.respect_ei_exclusion,
         }
         if include_fingerprint:
             metadata["scope_fingerprint"] = self.fingerprint

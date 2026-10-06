@@ -568,7 +568,7 @@ async def test_payment_options_lists_finalized_debt_and_open_cycle_as_payable() 
                 "statement_balance": 1000.0,
                 "minimum_payment_due": 200.0,
                 "effective_paid_amount": 100.0,
-                "payment_attribution_basis": "effective_fifo_allocated",
+                "payment_attribution_basis": "posting_date",
                 "reminder_reason": "user_suppressed",
                 "recommendation_allowed": False,
             }
@@ -647,7 +647,7 @@ async def test_payment_options_read_materializes_statement_and_funding_evidence(
                                 "effective_paid_amount": Decimal("100"),
                                 "cycle_state": "naturally_closed",
                                 "obligation_state": "partially_paid",
-                                "payment_attribution_basis": "effective_fifo_allocated",
+                                "payment_attribution_basis": "posting_date",
                                 "reminder_state": "suppressed",
                                 "reminder_reason": "user_suppressed",
                                 "recommendation_allowed": False,
@@ -1147,6 +1147,8 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
                 "items": [
                     {
                         "transaction_id": "tx-1",
+                        "exclude_from_ei": False,
+                        "exclude_from_budget": False,
                         "journal_entry_id": "journal-tx-1",
                         "entry_kind": "expense",
                         "transaction_type": "expense",
@@ -1188,6 +1190,7 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
                         "period": "2026-06",
                         "currency": "HKD",
                         "amount": "42.5",
+                        "reporting_amount": {"amount": "42.5", "currency": "HKD"},
                         "count": 1,
                     }
                 ],
@@ -1196,6 +1199,7 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
                         "transaction_date": "2026-06-10",
                         "currency": "HKD",
                         "amount": "42.5",
+                        "reporting_amount": {"amount": "42.5", "currency": "HKD"},
                         "count": 1,
                     }
                 ],

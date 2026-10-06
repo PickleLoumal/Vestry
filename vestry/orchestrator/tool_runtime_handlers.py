@@ -47,8 +47,12 @@ from vestry.orchestrator.tool_contract import (
 from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
 from vestry.orchestrator.tool_outcome import (
     ToolDependencyUnavailableError,
+    ToolHandlerExecutionState,
     ToolOutcome,
+    ToolOutcomeKind,
+    ToolResponseAction,
     ToolRuntimeFatalError,
+    ToolSideEffectState,
 )
 from vestry.orchestrator.tool_runtime_context import (
     ToolInvocationContext,
@@ -563,6 +567,7 @@ def build_runtime_tool_handlers(
                     tool_name=_name,
                     arguments=arguments,
                     execution_mode=execution_mode,
+                    interrupt_behavior=tool_def.semantics.interrupt_behavior,
                     logical_identity=tool_def.resolve_logical_identity(arguments),
                 )
             except Exception as exc:
@@ -666,18 +671,6 @@ def build_runtime_tool_handlers(
                 outcome = ToolOutcome.from_durable_payload(decision.output)
             else:
                 executed_now = True
-                if journal_enabled:
-                    assert intent_store is not None
-                    assert attempt is not None
-                    await intent_store.record_tool_execution_stage(
-                        user_id=intent_user_id or "",
-                        session_id=intent_session_id or "",
-                        run_id=intent_run_id or "",
-                        lease_id=intent_lease_id or "",
-                        attempt=attempt,
-                        stage="physical_started",
-                        journal_call_id=journal_call_id,
-                    )
                 try:
                     resolver = EvidenceAuthoringResolver.from_snapshot(
                         attribution_run.freeze()
@@ -709,6 +702,17 @@ def build_runtime_tool_handlers(
                         if prepared.input_proof_refs:
                             source_snapshot_arguments["_input_proof_refs"] = list(
                                 prepared.input_proof_refs
+                            )
+                        if journal_enabled:
+                            assert intent_store is not None
+                            await intent_store.record_tool_execution_stage(
+                                user_id=intent_user_id or "",
+                                session_id=intent_session_id or "",
+                                run_id=intent_run_id or "",
+                                lease_id=intent_lease_id or "",
+                                attempt=attempt,
+                                stage="physical_started",
+                                journal_call_id=journal_call_id,
                             )
                         handler_started = True
                         handler_output = await _handler(
@@ -807,21 +811,6 @@ def build_runtime_tool_handlers(
                             outcome="cancelled",
                         )
                     raise
-                except ToolRuntimeFatalError as exc:
-                    if journal_enabled:
-                        assert intent_store is not None
-                        assert attempt is not None
-                        await intent_store.record_tool_execution_stage(
-                            user_id=intent_user_id or "",
-                            session_id=intent_session_id or "",
-                            run_id=intent_run_id or "",
-                            lease_id=intent_lease_id or "",
-                            attempt=attempt,
-                            stage="physical_failed",
-                            journal_call_id=journal_call_id,
-                            outcome=type(exc).__name__,
-                        )
-                    raise
                 except (
                     ToolDependencyUnavailableError,
                     ToolInputContractError,
@@ -835,10 +824,48 @@ def build_runtime_tool_handlers(
                     )
                 except Exception as exc:
                     if not handler_started:
-                        raise ToolRuntimeFatalError(
+                        failure = ToolRuntimeFatalError(
                             f"{_name} runtime argument preparation violated its "
                             "owned contract"
-                        ) from exc
+                        )
+                        if journal_enabled:
+                            assert intent_store is not None
+                            rejected = ToolOutcome(
+                                tool_name=_name,
+                                kind=ToolOutcomeKind.BLOCKED,
+                                execution_state=ToolHandlerExecutionState.NOT_STARTED,
+                                side_effect_state=ToolSideEffectState.NONE,
+                                response_action=ToolResponseAction.CONTINUE_WITHOUT_RESULT,
+                                summary=str(failure),
+                                error_code="tool_preparation_failed",
+                                internal_error_type=type(exc).__name__,
+                            )
+                            await intent_store.complete_tool_execution(
+                                user_id=intent_user_id or "",
+                                session_id=intent_session_id or "",
+                                run_id=intent_run_id or "",
+                                lease_id=intent_lease_id or "",
+                                attempt=attempt,
+                                journal_call_id=journal_call_id,
+                                output=rejected.to_durable_payload(),
+                                source_revision=None,
+                                outcome="error",
+                            )
+                        raise failure from exc
+                    if isinstance(exc, ToolRuntimeFatalError):
+                        if journal_enabled:
+                            assert intent_store is not None
+                            await intent_store.record_tool_execution_stage(
+                                user_id=intent_user_id or "",
+                                session_id=intent_session_id or "",
+                                run_id=intent_run_id or "",
+                                lease_id=intent_lease_id or "",
+                                attempt=attempt,
+                                stage="physical_failed",
+                                journal_call_id=journal_call_id,
+                                outcome=type(exc).__name__,
+                            )
+                        raise
                     outcome = _tool_failure_outcome(
                         _name,
                         exc,

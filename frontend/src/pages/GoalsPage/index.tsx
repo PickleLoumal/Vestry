@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import {
   AccountIdentityPicker,
   uniqueRealAssetAccounts,
@@ -58,7 +59,7 @@ import { type Period, PeriodSelector } from '@/components/transactions/PeriodSel
 import { TransactionDateRangeDialog } from '@/components/transactions/TransactionDateRangeDialog'
 import { useAccountsForType } from '@/components/transactions/api'
 import { getPeriodDates } from '@/components/transactions/periodRange'
-import { Button } from '@/components/ui/Button'
+import { Button, workspaceAddButtonClassName } from '@/components/ui/Button'
 import { VestryDatePicker } from '@/components/ui/VestryDatePicker'
 import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
 import { VestryMultiSelection } from '@/components/ui/VestryMultiSelection'
@@ -70,7 +71,6 @@ import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { cn } from '@/lib/utils'
 import {
-  Add01Icon,
   Alert02Icon,
   Cancel01Icon,
   PauseIcon,
@@ -79,6 +79,7 @@ import {
   Target02Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { motion, useAnimationControls, useReducedMotion } from 'framer-motion'
 import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -90,6 +91,8 @@ const GOALS_WORKSPACE_LIFECYCLE_STATES = [
 ] as const satisfies readonly GoalLifecycleState[]
 
 const GOAL_MONEY_FORMAT = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
+const INVALID_CONTROL_CLASS =
+  'border-destructive outline-2 outline-destructive/20 outline-offset-0 focus:border-destructive'
 const CODEX_CHART_BLUE = '#2e9bf4'
 const METRIC_CHART_COLORS = [
   CODEX_CHART_BLUE,
@@ -197,10 +200,16 @@ export default function GoalsPage() {
             type="button"
             variant="outline"
             size="sm"
-            className="!text-[12px]"
+            className={workspaceAddButtonClassName}
             onClick={() => navigate('/goals/new')}
           >
-            <HugeiconsIcon icon={Add01Icon} size={14} strokeWidth={1.7} aria-hidden />
+            <HugeiconsIcon
+              icon={PlusSignIcon}
+              size={14}
+              strokeWidth={1.8}
+              className="shrink-0 text-zinc-500"
+              aria-hidden
+            />
             New goal
           </Button>
         }
@@ -262,10 +271,12 @@ export default function GoalsPage() {
                           Create a goal to start tracking progress toward your financial priorities.
                         </p>
                       </div>
-                      <button
+                      <Button
                         type="button"
+                        variant="outline"
+                        size="sm"
                         onClick={() => navigate('/goals/new')}
-                        className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                        className={workspaceAddButtonClassName}
                       >
                         <HugeiconsIcon
                           icon={PlusSignIcon}
@@ -275,7 +286,7 @@ export default function GoalsPage() {
                           aria-hidden
                         />
                         New goal
-                      </button>
+                      </Button>
                     </>
                   ) : (
                     <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
@@ -367,6 +378,7 @@ function GoalBoundaryInput({
   onChange,
   onCommit,
   compact = false,
+  invalid = false,
 }: {
   label: string
   ariaLabel: string
@@ -376,6 +388,7 @@ function GoalBoundaryInput({
   onChange: (value: string) => void
   onCommit: () => void
   compact?: boolean
+  invalid?: boolean
 }) {
   const money = isMoneyUnit(unit)
   return (
@@ -390,7 +403,11 @@ function GoalBoundaryInput({
       <span className="relative block min-w-0">
         <input
           aria-label={ariaLabel}
-          className={`h-8 w-full min-w-0 rounded-[9px] border border-zinc-200 bg-white py-0 ps-2.5 text-[13px] text-zinc-900 outline-none focus:border-zinc-400 ${unit.length > 3 ? 'pe-20' : 'pe-14'}`}
+          aria-invalid={invalid || undefined}
+          className={cn(
+            `h-8 w-full min-w-0 rounded-[9px] border border-zinc-200 bg-white py-0 ps-2.5 text-[13px] text-zinc-900 outline-none focus:border-zinc-400 ${unit.length > 3 ? 'pe-20' : 'pe-14'}`,
+            invalid && INVALID_CONTROL_CLASS
+          )}
           disabled={disabled}
           inputMode="decimal"
           value={money ? formatGoalDecimalInput(value) : value}
@@ -475,37 +492,48 @@ function factorDraftsMatchGoal(drafts: GoalFactorDraft[], factors: GoalFactorRul
 function normalizeFactorDrafts(
   drafts: GoalFactorDraft[],
   catalog: GoalFactorCatalogItem[]
-): { factors?: GoalFactorRuleInput[]; error?: string } {
+): { factors: GoalFactorRuleInput[]; fieldErrors: Record<string, string> } {
   const factors: GoalFactorRuleInput[] = []
+  const fieldErrors: Record<string, string> = {}
   for (const draft of reconcilePrimaryFactor(drafts)) {
     const item = catalog.find((candidate) => candidate.key === draft.metricKey)
+    if (!item) {
+      fieldErrors.metrics = 'Choose an available metric.'
+      continue
+    }
     const healthy = normalizeGoalDecimalPrecision(draft.healthyBoundary, 6, 24)
     const critical = normalizeGoalDecimalPrecision(draft.criticalBoundary, 6, 24)
-    if (!item || healthy === null || critical === null) {
-      return { error: `Complete the boundaries for ${item?.label ?? 'each metric'}.` }
+    if (healthy === null) {
+      fieldErrors[`${draft.key}.healthy`] = `Enter a valid healthy boundary for ${item.label}.`
     }
-    const boundaryOrder = compareGoalDecimals(critical, healthy)
+    if (critical === null) {
+      fieldErrors[`${draft.key}.critical`] = `Enter a valid critical boundary for ${item.label}.`
+    }
+    const boundaryOrder =
+      healthy !== null && critical !== null ? compareGoalDecimals(critical, healthy) : null
     if (
       (item.direction === 'at_least' && boundaryOrder !== null && boundaryOrder >= 0) ||
       (item.direction === 'at_most' && boundaryOrder !== null && boundaryOrder <= 0)
     ) {
-      return {
-        error:
-          item.direction === 'at_least'
-            ? `${item.label}: critical must be below healthy.`
-            : `${item.label}: critical must be above healthy.`,
-      }
+      const message =
+        item.direction === 'at_least'
+          ? `${item.label}: critical must be below healthy.`
+          : `${item.label}: critical must be above healthy.`
+      fieldErrors[`${draft.key}.healthy`] = message
+      fieldErrors[`${draft.key}.critical`] = message
     }
     if (!item.supported_windows.includes(draft.windowKind)) {
-      return { error: `${item.label}: choose a supported observation window.` }
+      fieldErrors.metrics = `${item.label}: choose a supported observation window.`
     }
     const trailingMonths = Number(draft.windowMonths)
     if (
       draft.windowKind === 'trailing_months' &&
       (!Number.isInteger(trailingMonths) || trailingMonths < 1 || trailingMonths > 24)
     ) {
-      return { error: `${item.label}: trailing months must be a whole number from 1 to 24.` }
+      fieldErrors[`${draft.key}.months`] =
+        `${item.label}: trailing months must be a whole number from 1 to 24.`
     }
+    if (healthy === null || critical === null) continue
     factors.push({
       metric_key: item.key,
       enabled: draft.enabled,
@@ -521,7 +549,11 @@ function normalizeFactorDrafts(
       critical_boundary: critical,
     })
   }
-  return { factors, error: goalFactorSetValidationError(factors) ?? undefined }
+  if (Object.keys(fieldErrors).length === 0) {
+    const factorSetError = goalFactorSetValidationError(factors)
+    if (factorSetError) fieldErrors.metrics = factorSetError
+  }
+  return { factors, fieldErrors }
 }
 
 function GoalIdentityFields({
@@ -556,7 +588,8 @@ function GoalIdentityFields({
           'w-full border-0 bg-transparent outline-none placeholder:text-zinc-400 disabled:opacity-50',
           appearance === 'creation'
             ? 'min-w-0 p-0 text-[24px] font-semibold tracking-[-0.035em] text-zinc-950 placeholder:tracking-[-0.025em]'
-            : 'vestry-type-display -mx-1 px-1 font-normal text-zinc-900'
+            : 'vestry-type-display -mx-1 px-1 font-normal text-zinc-900',
+          error && 'rounded-sm outline-2 outline-offset-4 outline-destructive'
         )}
         disabled={disabled}
         maxLength={255}
@@ -635,6 +668,10 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
   const [includeAccountBalance, setIncludeAccountBalance] = useState(true)
   const [factorSearch, setFactorSearch] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [validationAttempted, setValidationAttempted] = useState(false)
+  const formRef = useRef<HTMLFormElement>(null)
+  const submitShake = useAnimationControls()
+  const reduceMotion = useReducedMotion()
   const createLocked = creating && props.locked
   const busy = creating ? props.saving : revise.isPending || transition.isPending
   const definitionDisabled = busy || createLocked
@@ -667,6 +704,48 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
       (priority !== goal.definition.priority ||
         effectiveFrom !== goal.definition.effective_from ||
         !factorDraftsMatchGoal(factorDrafts, goal.definition.factors)))
+
+  const normalized = normalizeFactorDrafts(factorDrafts, catalog)
+  const normalizedFundingTarget = fundingTarget.trim()
+    ? normalizeGoalDecimalPrecision(
+        fundingTarget,
+        goalCurrencyFractionDigits(reportingCurrency),
+        24
+      )
+    : null
+  const validationErrors: Record<string, string> = {}
+  if (creating && !title.trim()) validationErrors.title = 'Enter a goal name'
+  if (
+    enabledFactorDrafts.length === 0 &&
+    (creating ? !includeFunding : !goal?.definition.funding_plan)
+  ) {
+    validationErrors.metrics = 'Select at least one metric or add funding'
+  }
+  Object.assign(validationErrors, normalized.fieldErrors)
+  if (creating && includeFunding) {
+    if (
+      fundingTarget.trim() &&
+      (normalizedFundingTarget === null || compareGoalDecimals(normalizedFundingTarget, '0') !== 1)
+    ) {
+      validationErrors.fundingTarget = 'Funding target must be greater than zero'
+    }
+    if (
+      fundingMode === 'existing' &&
+      !fundingAccounts.some((account) => account.id === fundingAccountId)
+    ) {
+      validationErrors.fundingAccount = `Choose an existing ${reportingCurrency} funding account`
+    }
+  }
+  const fieldErrors = creating && validationAttempted ? validationErrors : {}
+  const validationMessage = Object.values(fieldErrors)[0]
+  const dependenciesUnavailable =
+    (!createLocked &&
+      enabledFactorDrafts.length > 0 &&
+      (catalogQuery.isLoading || catalogQuery.isError)) ||
+    (creating &&
+      includeFunding &&
+      fundingMode === 'existing' &&
+      (accountsQuery.isLoading || accountsQuery.isError))
 
   const updateFactorDraft = (key: string, patch: Partial<GoalFactorDraft>) => {
     setFactorDrafts((current) =>
@@ -719,48 +798,28 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (creating && !title.trim()) {
-      setError('Enter a goal name')
-      return
-    }
-    if (
-      enabledFactorDrafts.length === 0 &&
-      (creating ? !includeFunding : !goal?.definition.funding_plan)
-    ) {
-      setError('Select at least one metric or add funding')
-      return
-    }
-    const normalized = normalizeFactorDrafts(factorDrafts, catalog)
-    if (!normalized.factors || normalized.error) {
-      setError(normalized.error ?? 'Unable to prepare Goal metrics')
-      return
-    }
-    const normalizedFundingTarget = fundingTarget.trim()
-      ? normalizeGoalDecimalPrecision(
-          fundingTarget,
-          goalCurrencyFractionDigits(reportingCurrency),
-          24
-        )
-      : null
-    if (
-      creating &&
-      includeFunding &&
-      fundingTarget.trim() &&
-      (normalizedFundingTarget === null || compareGoalDecimals(normalizedFundingTarget, '0') !== 1)
-    ) {
-      setError('Funding target must be greater than zero')
-      return
-    }
-    if (
-      creating &&
-      includeFunding &&
-      fundingMode === 'existing' &&
-      !fundingAccounts.some((account) => account.id === fundingAccountId)
-    ) {
-      setError(`Choose an existing ${reportingCurrency} funding account`)
-      return
-    }
+    if (busy || dependenciesUnavailable) return
     setError(null)
+    const firstError = Object.values(validationErrors)[0]
+    if (firstError) {
+      if (!creating) {
+        setError(firstError)
+        return
+      }
+      setValidationAttempted(true)
+      if (!reduceMotion) {
+        submitShake.stop()
+        submitShake.set({ x: 0 })
+        void submitShake.start({
+          x: [0, -4, 4, -4, 4, 0],
+          transition: { duration: 0.32, ease: 'easeInOut' },
+        })
+      }
+      requestAnimationFrame(() => {
+        formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+      })
+      return
+    }
     try {
       if (creating) {
         await props.onSubmit({
@@ -833,6 +892,8 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
 
   return (
     <form
+      ref={formRef}
+      noValidate
       role={creating ? undefined : 'tabpanel'}
       aria-label={creating ? 'Create goal' : 'Settings'}
       className={creating ? 'flex flex-col gap-8' : 'flex flex-col gap-10'}
@@ -848,7 +909,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
               title={title}
               purpose={purpose}
               disabled={definitionDisabled}
-              error={null}
+              error={fieldErrors.title ?? null}
               appearance="creation"
               titlePlaceholder="New goal"
               onTitleChange={setTitle}
@@ -916,6 +977,12 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
             searchPlaceholder="Search metrics"
             emptyText="No metrics found"
             ariaLabel="Goal metrics"
+            ariaInvalid={Boolean(fieldErrors.metrics)}
+            triggerClassName={
+              fieldErrors.metrics
+                ? 'border border-destructive outline-2 outline-destructive/20'
+                : undefined
+            }
             loading={catalogQuery.isLoading}
             error={catalogQuery.isError}
             onRetry={() => catalogQuery.refetch()}
@@ -923,7 +990,13 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
             disabled={definitionDisabled}
           />
         </div>
-        <div className={`${GROUPED_FORM_SURFACE_CLASS} p-4`}>
+        <div
+          className={cn(
+            GROUPED_FORM_SURFACE_CLASS,
+            'p-4',
+            fieldErrors.metrics && INVALID_CONTROL_CLASS
+          )}
+        >
           {enabledFactorDrafts.map((draft) => {
             const item = catalog.find((candidate) => candidate.key === draft.metricKey)
             if (!item) return null
@@ -1026,7 +1099,11 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
                         <span>over</span>
                         <input
                           aria-label={`${item.label} trailing months`}
-                          className="h-8 w-16 rounded-[9px] border border-zinc-200 bg-white px-2.5 text-[13px] text-zinc-900 outline-none focus:border-zinc-400"
+                          aria-invalid={Boolean(fieldErrors[`${draft.key}.months`]) || undefined}
+                          className={cn(
+                            'h-8 w-16 rounded-[9px] border border-zinc-200 bg-white px-2.5 text-[13px] text-zinc-900 outline-none focus:border-zinc-400',
+                            fieldErrors[`${draft.key}.months`] && INVALID_CONTROL_CLASS
+                          )}
                           disabled={definitionDisabled}
                           type="number"
                           min="1"
@@ -1043,6 +1120,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
                     <GoalBoundaryInput
                       label="Healthy boundary"
                       ariaLabel={`${item.label} healthy boundary`}
+                      invalid={Boolean(fieldErrors[`${draft.key}.healthy`])}
                       value={draft.healthyBoundary}
                       unit={boundaryUnit}
                       disabled={definitionDisabled}
@@ -1061,6 +1139,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
                     <GoalBoundaryInput
                       label="Critical boundary"
                       ariaLabel={`${item.label} critical boundary`}
+                      invalid={Boolean(fieldErrors[`${draft.key}.critical`])}
                       value={draft.criticalBoundary}
                       unit={boundaryUnit}
                       disabled={definitionDisabled}
@@ -1115,6 +1194,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
                 <GoalBoundaryInput
                   label="Funding target"
                   ariaLabel="Funding target amount"
+                  invalid={Boolean(fieldErrors.fundingTarget)}
                   value={fundingTarget}
                   unit={reportingCurrency}
                   disabled={definitionDisabled}
@@ -1152,6 +1232,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
                     <AccountIdentityPicker
                       id="goal-create-funding-account"
                       label="Funding account"
+                      ariaInvalid={Boolean(fieldErrors.fundingAccount)}
                       value={fundingAccountId}
                       accounts={fundingAccounts}
                       onValueChange={(value) => {
@@ -1162,7 +1243,10 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
                       emptyMessage={`No ${reportingCurrency} asset accounts found.`}
                       loading={accountsQuery.isLoading}
                       disabled={busy}
-                      className="h-8 w-64 rounded-[9px]"
+                      className={cn(
+                        'h-8 w-64 rounded-[9px]',
+                        fieldErrors.fundingAccount && INVALID_CONTROL_CLASS
+                      )}
                       contentClassName="w-64"
                     />
                   </div>
@@ -1229,42 +1313,27 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
 
       {creating ? (
         <>
-          {error ? (
+          {error || (validationMessage && !fieldErrors.title) ? (
             <p className="px-1 text-[13px] text-red-600" role="alert">
-              {error}
+              {error ?? validationMessage}
             </p>
           ) : null}
-          <div className="flex items-center justify-end gap-2 px-1 pt-1">
+          <motion.div
+            className="flex items-center justify-end gap-2 px-1 pt-1"
+            animate={submitShake}
+          >
             <Button type="button" variant="outline" size="sm" onClick={props.onCancel}>
               Cancel
             </Button>
             <Button
               type="submit"
               size="sm"
-              disabled={
-                busy ||
-                (!createLocked &&
-                  (!dirty ||
-                    !title.trim() ||
-                    (enabledFactorDrafts.length === 0 && !includeFunding) ||
-                    (enabledFactorDrafts.length > 0 &&
-                      (catalogQuery.isLoading || catalogQuery.isError)))) ||
-                (includeFunding &&
-                  fundingMode === 'existing' &&
-                  (accountsQuery.isLoading ||
-                    accountsQuery.isError ||
-                    fundingAccounts.length === 0))
-              }
+              disabled={busy || dependenciesUnavailable}
+              aria-busy={busy}
             >
-              {busy
-                ? createLocked
-                  ? 'Binding funding…'
-                  : 'Creating goal…'
-                : createLocked
-                  ? 'Retry funding'
-                  : 'Confirm'}
+              {createLocked ? 'Retry funding' : 'Confirm'}
             </Button>
-          </div>
+          </motion.div>
         </>
       ) : (
         <div className="flex items-center justify-between gap-4 px-4 py-3">
@@ -1277,7 +1346,7 @@ function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
             size="sm"
             disabled={!dirty || busy || catalogQuery.isLoading || catalogQuery.isError}
           >
-            {busy ? 'Saving…' : 'Save'}
+            Save
           </Button>
         </div>
       )}
@@ -1824,7 +1893,7 @@ export function GoalCreatePage() {
                 },
         })
       }
-      toast.success('Goal created')
+      toast.success('Goal created', { icon: toastIcons.add })
       navigate(`/goals/${encodeURIComponent(goal.id)}`)
     } catch (error) {
       toast.error(goal ? 'Could not bind funding' : 'Could not create goal', {
@@ -1909,7 +1978,9 @@ export function GoalDetailPage() {
         to_state: toState,
         reason: toState === 'active' ? 'Resumed from Goal details' : 'Paused from Goal details',
       })
-      toast.success(toState === 'paused' ? 'Goal paused' : 'Goal resumed')
+      toast.success(toState === 'paused' ? 'Goal paused' : 'Goal resumed', {
+        icon: toState === 'paused' ? toastIcons.pause : toastIcons.resume,
+      })
     } catch (cause) {
       setLifecycleError(cause instanceof Error ? cause.message : 'Unable to update Goal lifecycle')
     }
@@ -1964,7 +2035,7 @@ export function GoalDetailPage() {
                       type="button"
                       variant="ghost"
                       size="icon-xs"
-                      className="ms-auto size-8 rounded-lg text-zinc-500"
+                      className="ms-auto size-8 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] text-zinc-500"
                       aria-label={goal.lifecycle_state === 'active' ? 'Pause goal' : 'Resume goal'}
                       title={goal.lifecycle_state === 'active' ? 'Pause goal' : 'Resume goal'}
                       disabled={lifecycleTransition.isPending}

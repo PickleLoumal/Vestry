@@ -1,6 +1,7 @@
 import { UniverSheetsCorePreset } from '@univerjs/preset-sheets-core'
 import { INotificationService, UniverUIPlugin } from '@univerjs/ui'
 import { toast } from 'sonner'
+import { toastStatusIcons } from '@/components/ui/toast-icons'
 
 // Univer's default service mounts an unscoped Sonner host, duplicating app toasts.
 // Route its notifications through Vestry's existing host and native queue instead.
@@ -9,7 +10,7 @@ const workbookNotifications: INotificationService = {
     const id = toast[type](title, {
       description: content,
       duration,
-      icon,
+      icon: icon ?? toastStatusIcons[type === 'message' ? 'info' : type],
       closeButton: closable,
       position,
     })

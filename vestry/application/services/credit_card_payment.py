@@ -217,6 +217,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                 minimum_due=statement.minimum_payment_due,
                 statement_balance=statement.statement_balance,
                 paid_amount=statement.paid_amount,
+                minimum_paid_amount=statement.cash_paid_amount,
                 currency=account.currency,
             )
             if amount <= 0:
@@ -310,32 +311,6 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                 expected_funding_balance=expected_funding_balance,
                 expected_options_scope=expected_options_scope,
             )
-            normalized_idempotency_key = (idempotency_key or "").strip() or None
-            if normalized_idempotency_key is not None:
-                existing_payment = await self._load_idempotent_payment_transaction(
-                    session,
-                    statement_id=statement.id,
-                    ledger_id=account.ledger_id,
-                    idempotency_key=normalized_idempotency_key,
-                )
-                if existing_payment is not None:
-                    existing_transaction, existing_payment_row = existing_payment
-                    if existing_payment_row.request_fingerprint != request_fingerprint:
-                        raise ValueError(
-                            "idempotency_key was already used with a different payload"
-                        )
-                    with ledger_unit_of_work_scope(session):
-                        refreshed = await CreditCardStatementRepository(
-                            owner_user_id=self._owner_user_id,
-                        ).list_statements(account_id)
-                    return {
-                        "statement": next(
-                            row for row in refreshed if row["id"] == statement_id
-                        ),
-                        "transaction": self._existing_transaction_payload(
-                            existing_transaction
-                        ),
-                    }
             funding_stmt = (
                 select(AccountModel)
                 .join(LedgerModel, LedgerModel.id == AccountModel.ledger_id)
@@ -420,6 +395,32 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                         "Funding account balance changed after approval"
                     )
 
+            normalized_idempotency_key = (idempotency_key or "").strip() or None
+            if normalized_idempotency_key is not None:
+                existing_payment = await self._load_idempotent_payment_transaction(
+                    session,
+                    statement_id=statement.id,
+                    ledger_id=account.ledger_id,
+                    idempotency_key=normalized_idempotency_key,
+                )
+                if existing_payment is not None:
+                    existing_transaction, existing_payment_row = existing_payment
+                    if existing_payment_row.request_fingerprint != request_fingerprint:
+                        raise ValueError(
+                            "idempotency_key was already used with a different payload"
+                        )
+                    with ledger_unit_of_work_scope(session):
+                        refreshed = await CreditCardStatementRepository(
+                            owner_user_id=self._owner_user_id,
+                        ).list_statements(account_id)
+                    return {
+                        "statement": next(
+                            row for row in refreshed if row["id"] == statement_id
+                        ),
+                        "transaction": self._existing_transaction_payload(
+                            existing_transaction
+                        ),
+                    }
             # Use the canonical settlement projection, rebuilt under the same
             # account lock as the transfer. No second payment accumulator.
             with ledger_unit_of_work_scope(session):
@@ -450,6 +451,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                 minimum_due=statement.minimum_payment_due,
                 statement_balance=statement.statement_balance,
                 paid_amount=existing_paid_amount,
+                minimum_paid_amount=statement.cash_paid_amount,
                 currency=account.currency,
             )
             if amount <= Decimal("0.00"):
@@ -594,7 +596,6 @@ class CreditCardPaymentService(LedgerRepositoryBase):
         )
         if self._owner_user_id:
             stmt = stmt.where(LedgerModel.owner_user_id == self._owner_user_id)
-        stmt = stmt.with_for_update()
         return (await session.execute(stmt)).scalars().first()
 
     @staticmethod
@@ -689,7 +690,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                 if transaction.counter_account_id is not None
                 else None
             ),
-            "amount": float(transaction.amount),
+            "amount": format(transaction.amount, "f"),
             "currency": transaction.currency,
             "date": transaction.date.isoformat(),
             "description": transaction.description,

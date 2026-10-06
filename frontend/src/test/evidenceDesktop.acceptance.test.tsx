@@ -6,7 +6,7 @@ import { safeParseRuntimeStreamEvent } from '@/shared/api/streaming'
 
 const runPath = process.env.VESTRY_EVIDENCE_RUN
 const replayPath = process.env.VESTRY_EVIDENCE_REPLAY
-const sourceLabel = process.env.VESTRY_EVIDENCE_LABEL ?? 'Liquid Assets'
+const sourceLabel = process.env.VESTRY_EVIDENCE_LABEL
 const calculationLabel = process.env.VESTRY_SOURCE_CALCULATION_LABEL
 afterEach(cleanup)
 
@@ -36,12 +36,14 @@ it.skipIf(!runPath || !replayPath)('preserves actual source confidence from live
     .filter((frame: any) => frame.method === 'vestry/tool/result')
     .flatMap((frame: any) => frame.params.output?.evidence ?? [])
   const live = toolEvidence.find((entry: any) =>
-    entry.item.label === sourceLabel && referencedEvidence.has(entry.item.evidence_id)
+    (!sourceLabel || entry.item.label === sourceLabel) &&
+    entry.item.metadata.confidence_basis === 'source_value_match' &&
+    referencedEvidence.has(entry.item.evidence_id)
   )
   expect(live).toBeDefined()
   expect(live.item.confidence).toBe(1)
   expect(live.item.metadata.confidence_basis).toBe('source_value_match')
-  render(<AttributedAnswerRenderer source={{ kind: 'preview', itemId: 'actual-source-preview', revealOrigin: 'immediate', markdown: `Liquid assets: [value:${live.model_ref}].`, liveEvidence: toolEvidence }} />)
+  render(<AttributedAnswerRenderer source={{ kind: 'preview', itemId: 'actual-source-preview', revealOrigin: 'immediate', markdown: `${live.item.label}: [value:${live.model_ref}].`, liveEvidence: toolEvidence }} />)
   expect(screen.getByText(live.item.display_value)).toBeInTheDocument()
   inspectEvidence(live.item.evidence_id)
   expect(await screen.findByLabelText('Confidence: 100%')).toHaveAttribute('title', 'Source value match: 100%')

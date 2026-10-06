@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
@@ -224,7 +225,7 @@ export function ProfilePage() {
         avatarUrl: avatarUrl || null,
         timezone: timezone.trim(),
       })
-      toast.success('Profile updated')
+      toast.success('Profile updated', { icon: toastIcons.edit })
     } catch (err) {
       const detail =
         err instanceof UserApiError
@@ -247,7 +248,7 @@ export function ProfilePage() {
     try {
       const data = await uploadAvatar(file)
       setAvatarUrl(data.avatarUrl ?? '')
-      toast.success('Photo uploaded')
+      toast.success('Photo uploaded', { icon: toastIcons.upload })
     } catch (err) {
       const detail =
         err instanceof UserApiError
@@ -277,7 +278,7 @@ export function ProfilePage() {
         invalidateLedgerDerivedQueries(queryClient),
         queryClient.invalidateQueries({ queryKey: ['goals'] }),
       ])
-      toast.success('Financial preferences updated')
+      toast.success('Financial preferences updated', { icon: toastIcons.save })
     } catch (err) {
       const detail =
         err instanceof Error && err.message.trim()
@@ -436,7 +437,7 @@ export function ProfilePage() {
                       value={reportingCurrency}
                       userCurrencyCodes={userCurrencyCodes}
                       variant="settings"
-                      triggerClassName="h-8 rounded-[9px] px-2.5"
+                      triggerClassName="h-8 rounded-[9px] supports-[corner-shape:squircle]:rounded-[16.2px] px-2.5"
                       onValueChange={(value) => setReportingCurrency(normalizeCurrencyCode(value))}
                       disabled={!canonicalLedger}
                     />
@@ -465,7 +466,7 @@ export function ProfilePage() {
               size="sm"
               disabled={!canSaveChanges || isSavingChanges || uploadingAvatar}
             >
-              {isSavingChanges ? 'Saving...' : 'Save changes'}
+              Save changes
             </Button>
           </div>
         </footer>

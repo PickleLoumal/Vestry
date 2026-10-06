@@ -10,7 +10,7 @@ function load(source) {
   source = source.replace(/import routes from [^\n]+/, `const routes = ${execFileSync('git', ['show', `${ref}:vestry/desktop/sentry_routes.json`], { cwd: root, encoding: 'utf8' })}`)
   const module = { exports: {} }
   new Function('module', 'exports', transformSync(source, { loader: 'ts', format: 'cjs' }).code)(module, module.exports)
-  return module.exports.scrubSentryEvent
+  return module.exports.enrichSentryEvent ?? module.exports.scrubSentryEvent
 }
 const baseline = load(execFileSync('git', ['show', `${ref}:${sourcePath}`], { cwd: root, encoding: 'utf8' }))
 const current = load(readFileSync(path.join(root, sourcePath), 'utf8'))

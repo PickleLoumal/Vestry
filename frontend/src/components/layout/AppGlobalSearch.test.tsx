@@ -9,7 +9,7 @@ const customFetch = vi.hoisted(() => vi.fn())
 
 vi.mock('@/shared/api', () => ({ customFetch }))
 vi.mock('@/contexts/UserAuthContext', () => ({
-  useUserAuth: () => ({ me: { isAdmin: false } }),
+  useUserAuth: () => ({ me: { id: 'actor', isAdmin: false } }),
 }))
 vi.mock('@/components/transactions/TransactionEditorDialog', () => ({
   TransactionEditorDialog: ({
@@ -215,5 +215,115 @@ describe('AppGlobalSearch', () => {
     await userEvent.click(await screen.findByText('Profile'))
 
     expect(screen.getByTestId('location')).toHaveTextContent('/settings/profile')
+  })
+  it('opens the exact memory topic returned by search', async () => {
+    customFetch.mockResolvedValue({
+      query: 'Kiona',
+      groups: [
+        {
+          entity: 'memory',
+          items: [
+            {
+              entity: 'memory',
+              id: 'people/kiona',
+              title: 'Kiona',
+              subtitle: '礼物偏好',
+              score: 4,
+            },
+          ],
+        },
+      ],
+      unavailable_entities: [],
+    })
+    renderSearch()
+    await userEvent.click(screen.getByRole('button', { name: 'Search Vestry' }))
+    await userEvent.type(screen.getByPlaceholderText('Search Vestry'), 'Kiona')
+    await userEvent.click(await screen.findByText('Kiona'))
+    expect(screen.getByTestId('location')).toHaveTextContent('/memory?topic=people%2Fkiona')
+  })
+  it('hides the previous query result while the next query is debouncing', async () => {
+    customFetch.mockImplementation(async (path: string) => {
+      const query = new URL(path, 'https://vestry.local').searchParams.get('q') ?? ''
+      return {
+        query,
+        groups: query
+          ? [
+              {
+                entity: 'memory',
+                items: [
+                  {
+                    entity: 'memory',
+                    id: `projects/${query}`,
+                    title: `${query} result`,
+                    score: 1,
+                  },
+                ],
+              },
+            ]
+          : [],
+        unavailable_entities: [],
+      }
+    })
+    renderSearch()
+    await userEvent.click(screen.getByRole('button', { name: 'Search Vestry' }))
+    const input = screen.getByPlaceholderText('Search Vestry')
+    fireEvent.change(input, { target: { value: 'first' } })
+    expect(await screen.findByText('first result')).toBeInTheDocument()
+    fireEvent.change(input, { target: { value: 'second' } })
+    expect(screen.queryByText('first result')).not.toBeInTheDocument()
+    expect(await screen.findByText('second result')).toBeInTheDocument()
+  })
+  it('does not fetch while closed and refreshes recent memories on reopening', async () => {
+    customFetch.mockResolvedValue({ query: '', groups: [], unavailable_entities: [] })
+    renderSearch()
+    const searchCalls = () =>
+      customFetch.mock.calls.filter(([path]) => path.startsWith('/search/global'))
+    expect(searchCalls()).toHaveLength(0)
+    await userEvent.click(screen.getByRole('button', { name: 'Search Vestry' }))
+    await waitFor(() => expect(searchCalls()).toHaveLength(1))
+    fireEvent.keyDown(window, { key: 'k', metaKey: true })
+    customFetch.mockResolvedValue({
+      query: '',
+      groups: [
+        {
+          entity: 'memory',
+          items: [
+            {
+              entity: 'memory',
+              id: 'projects/updated',
+              title: 'Updated memory',
+              score: 0,
+            },
+          ],
+        },
+      ],
+      unavailable_entities: [],
+    })
+    await userEvent.click(screen.getByRole('button', { name: 'Search Vestry' }))
+    expect(await screen.findByText('Updated memory')).toBeInTheDocument()
+    expect(searchCalls()).toHaveLength(2)
+  })
+  it('reports when memory search is unavailable without hiding other domains', async () => {
+    customFetch.mockResolvedValue({
+      query: '',
+      groups: [
+        {
+          entity: 'goal',
+          items: [
+            {
+              entity: 'goal',
+              id: 'goal-1',
+              title: 'Travel goal',
+              score: 0,
+            },
+          ],
+        },
+      ],
+      unavailable_entities: ['memory'],
+    })
+    renderSearch()
+    await userEvent.click(screen.getByRole('button', { name: 'Search Vestry' }))
+    expect(await screen.findByText('Travel goal')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent('Memory search is unavailable.')
   })
 })

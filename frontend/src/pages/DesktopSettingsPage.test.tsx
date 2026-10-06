@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -41,7 +42,7 @@ describe('DesktopSettingsPage', () => {
       expect(setMenuBarPreferences).toHaveBeenCalledWith({ enabled: false })
     })
     expect(menuBarSwitch).not.toBeChecked()
-    expect(toast.success).toHaveBeenCalledWith('Vestry removed from the menu bar')
+    expect(toast.success).toHaveBeenCalledWith('Vestry removed from the menu bar', { icon: toastIcons.delete })
   })
 
   it('keeps the current value when Electron cannot save the preference', async () => {

@@ -1,0 +1,459 @@
+"""Memory publication over real temporary files, git baselines and SQLite leases.
+
+The worker is paused/failed at its boundary; no external model or product memory
+is used. The complete storage/read path runs rather than mocking file commits.
+"""
+
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+
+from vestry.memories.config import MemoryConfig
+from vestry.memories.contracts import ReadArguments
+from vestry.memories.service import Memories
+from vestry.memories.workspace import prepare_workspace, reset_baseline, workspace_diff
+
+USER = "lifecycle-test-owner"
+
+
+def summary(value):
+    return (
+        "# Knowledge index\n\n"
+        "Open only the pages relevant to the current question. "
+        "Follow links and citations when needed.\n\n"
+        "## Topics\n\n- [[topics/current|Current memory]] — " + value + "\n"
+    )
+
+
+def write_summary(root, value):
+    from vestry.memories.wiki import (
+        WikiMetadata,
+        WikiSource,
+        encode_page,
+        rebuild_index,
+    )
+
+    target = root / "knowledge/topics/current.md"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    source = root / "sessions/test.jsonl"
+    if not source.exists():
+        source.write_text("Original fixture evidence\n")
+    meta = WikiMetadata(
+        id="topics/current",
+        title="Current memory",
+        summary=value,
+        sources=[
+            WikiSource(
+                path="sessions/test.jsonl",
+                line_start=1,
+                line_end=1,
+                label="Test conversation",
+            )
+        ],
+    )
+    target.write_text(encode_page(meta, value + " [cite:1]"))
+    rebuild_index(root)
+
+
+@pytest.fixture
+def memory(tmp_path, monkeypatch):
+    import vestry.memories.service as module
+
+    async def enabled_threads(**_kwargs):
+        return {"test": {}}
+
+    service = Memories(
+        root=tmp_path,
+        runtime=None,
+        control=None,
+        providers=SimpleNamespace(resolve=lambda **_: SimpleNamespace(model_info=None)),
+        config=MemoryConfig(),
+        parent_policy="disabled",
+    )
+
+    async def review(**_kwargs):
+        return None
+
+    monkeypatch.setattr(module, "verify_knowledge", review)
+    monkeypatch.setattr(
+        service, "history", lambda _: SimpleNamespace(enabled_threads=enabled_threads)
+    )
+    monkeypatch.setattr(
+        module,
+        "resolve_provider_client",
+        lambda *_, **__: (
+            object(),
+            SimpleNamespace(provider="deepseek", model="lifecycle-test"),
+        ),
+    )
+    root = service.files(USER).root
+    prepare_workspace(root)
+    write_summary(root, "Original memory")
+    (root / "old-source.md").write_text("Original source")
+    reset_baseline(root)
+    (root / "incoming.md").write_text("New fixture observation")
+    return service
+
+
+@pytest.mark.asyncio
+async def test_consolidation_is_invisible_until_validated_publication(
+    memory, monkeypatch
+):
+    import vestry.memories.service as module
+
+    written, finish = asyncio.Event(), asyncio.Event()
+    from vestry.memories.wiki import WikiOrganization
+
+    organization = WikiOrganization(id="publication-test")
+    publish = module.publish_workspace
+
+    def publish_at_final_step(*args):
+        assert organization.stage == "publishing"
+        assert organization.progress == 75
+        return publish(*args)
+
+    monkeypatch.setattr(module, "publish_workspace", publish_at_final_step)
+
+    async def worker(*, root, **_kwargs):
+        write_summary(root, "Corrected memory")
+        (root / "new-source.md").write_text("Corrected source")
+        (root / "old-source.md").unlink()
+        written.set()
+        await finish.wait()
+
+    monkeypatch.setattr(module, "consolidate", worker)
+    operation = asyncio.create_task(
+        memory.consolidate(USER, user_requested=True, organization=organization)
+    )
+    try:
+        await asyncio.wait_for(written.wait(), 5)
+        assert organization.stage == "organizing"
+        assert organization.progress == 25
+        assert memory.files(USER).read(ReadArguments(path="memory_summary.md"))[
+            "content"
+        ] == summary("Original memory")
+        assert (memory.files(USER).root / "old-source.md").exists()
+        assert not (memory.files(USER).root / "new-source.md").exists()
+        assert "Original memory" in str(memory.context(USER))
+        finish.set()
+        assert await operation == "succeeded"
+        assert organization.stage == "completed"
+        assert organization.progress == 100
+    finally:
+        operation.cancel()
+        await asyncio.gather(operation, return_exceptions=True)
+    assert memory.files(USER).read(ReadArguments(path="memory_summary.md"))[
+        "content"
+    ] == summary("Corrected memory")
+    assert not (memory.files(USER).root / "old-source.md").exists()
+    assert workspace_diff(memory.files(USER).root)[0] == []
+    assert memory.store(USER).status()["jobs"][0]["status"] == "done"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["invalid", "exception", "cancel"])
+async def test_failed_consolidation_has_no_visible_side_effect_and_can_retry(
+    memory, monkeypatch, failure
+):
+    import vestry.memories.service as module
+
+    written = asyncio.Event()
+    from vestry.memories.wiki import WikiOrganization
+
+    organization = WikiOrganization(id="failure-test")
+
+    async def failing_worker(*, root, **_kwargs):
+        (root / "knowledge/topics/current.md").write_text("Invalid intermediate output")
+        (root / "old-source.md").unlink()
+        written.set()
+        if failure == "exception":
+            raise RuntimeError("provider stream failed")
+        if failure == "cancel":
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(module, "consolidate", failing_worker)
+    operation = asyncio.create_task(
+        memory.consolidate(USER, user_requested=True, organization=organization)
+    )
+    await asyncio.wait_for(written.wait(), 5)
+    if failure == "cancel":
+        operation.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await operation
+    else:
+        assert await operation == "failed"
+    assert organization.stage == ("cancelled" if failure == "cancel" else "failed")
+    assert organization.progress < 100
+    root = memory.files(USER).root
+    assert (root / "memory_summary.md").read_text() == summary("Original memory")
+    assert (root / "old-source.md").read_text() == "Original source"
+
+    async def retry_worker(*, root, **_kwargs):
+        write_summary(root, "Corrected memory")
+
+    monkeypatch.setattr(module, "consolidate", retry_worker)
+    assert (
+        await asyncio.wait_for(memory.consolidate(USER, user_requested=True), 5)
+        == "succeeded"
+    )
+    assert (root / "memory_summary.md").read_text() == summary("Corrected memory")
+    assert memory.store(USER).status()["jobs"][0]["status"] == "done"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("repair_supported", [True, False])
+async def test_source_review_repairs_candidate_before_publication(
+    memory, monkeypatch, repair_supported
+):
+    import vestry.memories.service as module
+
+    calls, reviews = [], []
+    original = (memory.files(USER).root / "memory_summary.md").read_text()
+
+    async def worker(*, root, prompt, **_kwargs):
+        calls.append((root, prompt))
+        write_summary(root, "Corrected fact" if len(calls) > 1 else "Wrong date")
+
+    async def review(**_kwargs):
+        reviews.append(True)
+        assert (memory.files(USER).root / "memory_summary.md").read_text() == original
+        if len(reviews) == 1 or not repair_supported:
+            raise ValueError("knowledge source review: snapshot date is unsupported")
+
+    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr(module, "verify_knowledge", review)
+    result = await memory.consolidate(USER, user_requested=True)
+    assert result == ("succeeded" if repair_supported else "failed")
+    assert len(calls) == len(reviews) == 2
+    assert calls[0][0] == calls[1][0]
+    assert "snapshot date is unsupported" in calls[1][1]
+    current = (memory.files(USER).root / "memory_summary.md").read_text()
+    assert current == (summary("Corrected fact") if repair_supported else original)
+
+
+@pytest.mark.asyncio
+async def test_lost_lease_cannot_publish_prepared_files(memory, monkeypatch):
+    import vestry.memories.service as module
+
+    async def worker(*, root, **_kwargs):
+        write_summary(root, "Stale worker")
+        memory.store(USER).clear()
+
+    monkeypatch.setattr(module, "consolidate", worker)
+    assert await memory.consolidate(USER, user_requested=True) == "failed"
+    root = memory.files(USER).root
+    assert (root / "memory_summary.md").read_text() == summary("Original memory")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fault", ["source", "summary", "cleanup", "db_commit"])
+async def test_publication_failure_restores_sources_and_allows_exact_retry(
+    memory, monkeypatch, fault
+):
+    from contextlib import contextmanager
+    from pathlib import Path
+
+    import vestry.memories.service as module
+    import vestry.memories.workspace as workspace
+
+    root = memory.files(USER).root
+    store = memory.store(USER)
+    monkeypatch.setattr(memory, "store", lambda _: store)
+    original_transaction = store.transaction
+    original_replace = workspace.os.replace
+    original_unlink = Path.unlink
+    original_changes = workspace_diff(root)[0]
+    injected = False
+
+    async def worker(*, root, **_kwargs):
+        write_summary(root, "Corrected memory: new-source.md")
+        (root / "new-source.md").write_text("Corrected source")
+        (root / "old-source.md").unlink()
+
+    def replace(source, target):
+        nonlocal injected
+        target = Path(target)
+        expected = "new-source.md" if fault == "source" else "memory_summary.md"
+        if (
+            fault in ("source", "summary")
+            and target == root / expected
+            and not injected
+        ):
+            injected = True
+            raise OSError("injected publication write failure")
+        return original_replace(source, target)
+
+    def unlink(path, *args, **kwargs):
+        nonlocal injected
+        if fault == "cleanup" and path == root / "old-source.md" and not injected:
+            injected = True
+            raise OSError("injected source cleanup failure")
+        return original_unlink(path, *args, **kwargs)
+
+    @contextmanager
+    def transaction():
+        nonlocal injected
+        with original_transaction() as db:
+            yield db
+            row = db.execute(
+                "SELECT status FROM jobs WHERE kind=?", ("memory_consolidate_global",)
+            ).fetchone()
+            if fault == "db_commit" and row and row[0] == "done" and not injected:
+                injected = True
+                raise OSError("injected SQLite commit failure")
+
+    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr(workspace.os, "replace", replace)
+    monkeypatch.setattr(Path, "unlink", unlink)
+    monkeypatch.setattr(store, "transaction", transaction)
+    assert await memory.consolidate(USER, user_requested=True) == "failed"
+    assert injected
+    assert (root / "memory_summary.md").read_text() == summary("Original memory")
+    assert (root / "old-source.md").read_text() == "Original source"
+    assert not (root / "new-source.md").exists()
+    assert store.status()["jobs"][0]["status"] == "error"
+    assert workspace_diff(root)[0] == original_changes
+    assert await memory.consolidate(USER, user_requested=True) == "succeeded"
+    assert (root / "new-source.md").read_text() == "Corrected source"
+    assert not (root / "old-source.md").exists()
+    assert not list(root.parent.glob(".memory-*"))
+
+
+@pytest.mark.asyncio
+async def test_no_new_input_does_not_run_the_generator_again(memory, monkeypatch):
+    import vestry.memories.service as module
+
+    calls = 0
+
+    async def worker(*, root, **_kwargs):
+        nonlocal calls
+        calls += 1
+        write_summary(root, "Corrected memory")
+
+    monkeypatch.setattr(module, "consolidate", worker)
+    assert await memory.consolidate(USER, user_requested=True) == "succeeded"
+    assert await memory.consolidate(USER, user_requested=True) == "succeeded"
+    assert calls == 1
+    assert (
+        memory.files(USER).root / "incoming.md"
+    ).read_text() == "New fixture observation"
+
+
+def test_explicit_retry_bypasses_failure_backoff_without_stealing_running_lease(
+    tmp_path,
+):
+    from vestry.memories.store import MemoryStore
+
+    store = MemoryStore(tmp_path / "memory.sqlite", clock=lambda: 100000)
+    first = store.claim_phase2("background")
+    assert store.fail_phase2(first.ownership_token, "failure")
+    assert store.claim_phase2("background").status == "skipped_retry_unavailable"
+    explicit = store.claim_phase2("edit", user_requested=True)
+    assert explicit.status == "claimed"
+    assert (
+        store.claim_phase2("another edit", user_requested=True).status
+        == "skipped_running"
+    )
+
+
+@pytest.mark.asyncio
+async def test_concurrent_topic_edits_preserve_both_pages(memory, monkeypatch):
+    import threading
+
+    from vestry.memories import wiki
+
+    first_started, finish_first = threading.Event(), threading.Event()
+    original = wiki.save_page
+    calls = 0
+
+    def save(root, request, page_id=None):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            first_started.set()
+            assert finish_first.wait(5)
+        return original(root, request, page_id)
+
+    monkeypatch.setattr(wiki, "save_page", save)
+    first = asyncio.create_task(
+        memory.edit_page(
+            USER,
+            wiki.WikiWrite(
+                title="First topic",
+                summary="First fact",
+                group="topics",
+                body="First fact",
+            ),
+        )
+    )
+    assert await asyncio.to_thread(first_started.wait, 5)
+    second = asyncio.create_task(
+        memory.edit_page(
+            USER,
+            wiki.WikiWrite(
+                title="Second topic",
+                summary="Second fact",
+                group="topics",
+                body="Second fact",
+            ),
+        )
+    )
+    await asyncio.sleep(0.05)
+    assert calls == 1
+    finish_first.set()
+    try:
+        results = await asyncio.wait_for(asyncio.gather(first, second), 5)
+        assert {p.title for p in results} == {"First topic", "Second topic"}
+    finally:
+        finish_first.set()
+        first.cancel()
+        second.cancel()
+        await asyncio.gather(first, second, return_exceptions=True)
+    root = memory.files(USER).root
+    assert {p.title for p in wiki.pages(root)} == {
+        "Current memory",
+        "First topic",
+        "Second topic",
+    }
+    assert not (root / "extensions/ad_hoc").exists()
+
+
+@pytest.mark.asyncio
+async def test_cancel_waits_for_workspace_writer_before_releasing_lease(
+    memory, monkeypatch
+):
+    import threading
+
+    import vestry.memories.service as module
+
+    entered, finish = threading.Event(), threading.Event()
+    original = module.prepare_workspace
+
+    def preparing(root):
+        entered.set()
+        finish.wait(5)
+        original(root)
+
+    monkeypatch.setattr(module, "prepare_workspace", preparing)
+    operation = asyncio.create_task(memory.consolidate(USER, user_requested=True))
+    try:
+        assert await asyncio.to_thread(entered.wait, 5)
+        operation.cancel()
+        await asyncio.sleep(0.05)
+        assert not operation.done()
+        assert (
+            memory.store(USER).claim_phase2("other", user_requested=True).status
+            == "skipped_running"
+        )
+        finish.set()
+        with pytest.raises(asyncio.CancelledError):
+            await operation
+    finally:
+        finish.set()
+        await asyncio.gather(operation, return_exceptions=True)
+    assert not list(memory.files(USER).root.parent.glob(".memory-*"))
+    assert (
+        memory.store(USER).claim_phase2("other", user_requested=True).status
+        == "claimed"
+    )

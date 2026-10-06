@@ -188,7 +188,7 @@ def _payment_options_result(
                             if Decimal(effective_paid_amount) == 0
                             else "partially_paid"
                         ),
-                        "payment_attribution_basis": "effective_fifo_allocated",
+                        "payment_attribution_basis": "posting_date",
                         "reminder_state": "actionable",
                         "reminder_reason": "finalized_unpaid",
                         "recommendation_allowed": True,
@@ -551,7 +551,7 @@ async def test_credit_card_payment_proposal_freezes_idempotent_approval_payload(
     assert revision["payload"]["approved_payment_amount"] == "900.00"
     assert revision["payload"]["expected_snapshot_fingerprint"] == "a" * 64
     assert revision["details"]["payment_attribution_basis"] == (
-        "effective_fifo_allocated"
+        "posting_date"
     )
 
 

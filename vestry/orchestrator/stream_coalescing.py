@@ -58,18 +58,18 @@ async def coalesce_response_stream(
     """Yield first delta immediately, then merge adjacent deltas per window."""
 
     iterator = stream.__aiter__()
-    try:
-        first = await anext(iterator)
-    except StopAsyncIteration:
-        return
-    yield first
-
-    loop = asyncio.get_running_loop()
-    seen_channels = {channel} if (channel := _channel(first)) is not None else set()
     pending: ResponseStreamEvent | None = None
     deadline = 0.0
     next_task: asyncio.Task[ResponseStreamEvent] | None = None
     try:
+        try:
+            first = await anext(iterator)
+        except StopAsyncIteration:
+            return
+        yield first
+
+        loop = asyncio.get_running_loop()
+        seen_channels = {channel} if (channel := _channel(first)) is not None else set()
         while True:
             if next_task is None:
                 next_task = asyncio.create_task(anext(iterator))
@@ -122,10 +122,16 @@ async def coalesce_response_stream(
             pending = None
             yield event
     finally:
-        if next_task is not None and not next_task.done():
-            next_task.cancel()
-            with suppress(asyncio.CancelledError, StopAsyncIteration):
-                await next_task
+        try:
+            if next_task is not None:
+                if not next_task.done():
+                    next_task.cancel()
+                with suppress(asyncio.CancelledError, StopAsyncIteration):
+                    await next_task
+        finally:
+            close = getattr(iterator, "aclose", None)
+            if close is not None:
+                await close()
 
 
 __all__ = [

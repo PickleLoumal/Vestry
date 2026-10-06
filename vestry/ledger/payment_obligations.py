@@ -360,11 +360,15 @@ def project_card_statement_obligation(
     due_date: date,
     account_name: str,
     currency: str,
+    covered_statement_amount: Decimal = Decimal("0"),
 ) -> PaymentObligation:
     source_id = _required_identity(row.get("id"), source="card statement")
-    amount, normalized_currency = _money(
+    remaining, normalized_currency = _money(
         row.get("remaining_due"), currency, "card_statement"
     )
+    # Closing snapshots include carried debt. Earlier due amounts already
+    # cover that cash requirement, while each source snapshot stays intact.
+    amount = max(remaining - covered_statement_amount, Decimal("0"))
     return PaymentObligation(
         source_type=ObligationSourceType.CARD_STATEMENT,
         source_id=source_id,
@@ -383,8 +387,8 @@ def project_card_statement_obligation(
         detail_snapshot={
             "source_status": str(row.get("status") or "pending"),
             "statement_id": source_id,
-            "settlement_remaining_due": amount,
-            "remaining_due": amount,
+            "settlement_remaining_due": remaining,
+            "remaining_due": remaining,
             "statement_balance": _optional_decimal(row.get("statement_balance")),
             "minimum_payment_due": _optional_decimal(row.get("minimum_payment_due")),
             "paid_amount": _optional_decimal(row.get("paid_amount")),
@@ -393,7 +397,9 @@ def project_card_statement_obligation(
             "cycle_state": _optional_str(row.get("cycle_state")),
             "obligation_state": _optional_str(row.get("obligation_state")),
             "reminder_reason": _optional_str(row.get("reminder_reason")),
-            "amount_kind": "settlement_remaining_due",
+            "amount_kind": "incremental_statement_remaining_due"
+            if covered_statement_amount > 0
+            else "settlement_remaining_due",
         },
     )
 

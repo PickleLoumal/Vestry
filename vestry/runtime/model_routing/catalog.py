@@ -17,7 +17,7 @@ from typing import Literal
 
 ProviderId = Literal["xai", "gemini", "glm", "deepseek", "qwen", "typesafe"]
 
-_DEEPSEEK_FLASH_MODEL = "deepseek-v4-flash-vision-exp"
+_DEEPSEEK_FLASH_MODEL = "deepseek-flash"
 
 
 class ModelSlot(StrEnum):
@@ -89,7 +89,7 @@ class SlotSettingsDefault:
 
 
 DEFAULT_VISION_MODEL = ModelOption(
-    "deepseek", _DEEPSEEK_FLASH_MODEL, "DeepSeek V4 Flash Vision"
+    "deepseek", _DEEPSEEK_FLASH_MODEL, "DeepSeek V4.1 Flash"
 )
 DEFAULT_VISION_MODE = f"{_DEEPSEEK_FLASH_MODEL}-effort-low"
 
@@ -97,17 +97,8 @@ DEFAULT_VISION_MODE = f"{_DEEPSEEK_FLASH_MODEL}-effort-low"
 # model id belongs in the settings UI.
 MODEL_OPTIONS: tuple[ModelOption, ...] = (
     ModelOption("typesafe", "jev-1.13.0", "TypeSafe Jev 1.13"),
-    ModelOption("xai", "grok-4.3-latest", "Grok 4.3"),
-    ModelOption("xai", "grok-4-1-fast-reasoning", "Grok 4.1 Fast Reasoning"),
-    ModelOption("xai", "grok-4.5", "Grok 4.5"),
-    ModelOption("gemini", "gemini-3.5-flash", "Gemini 3.5 Flash"),
-    ModelOption("glm", "glm-5.2", "GLM 5.2"),
-    ModelOption("glm", "glm-5.1", "GLM 5.1"),
-    ModelOption("glm", "glm-4.7-flash", "GLM 4.7 Flash"),
-    ModelOption("glm", "glm-4.7-flashx", "GLM 4.7 FlashX"),
     DEFAULT_VISION_MODEL,
     ModelOption("deepseek", "deepseek-v4-pro", "DeepSeek V4 Pro"),
-    ModelOption("qwen", "Qwen3.6-27B", "Qwen 3.6 27B"),
 )
 
 _OPTION_BY_KEY: dict[str, ModelOption] = {
@@ -127,15 +118,10 @@ def _keys_for(*options: ModelOption) -> frozenset[str]:
     return frozenset(option.key for option in options)
 
 
-# Settings UI: Chat/Automation models plus fast GLM 4.7 variants.
+# Settings UI: DeepSeek models shared with Chat and Automations.
 _SETTINGS_MODEL_KEYS = _keys_for(
-    ModelOption("glm", "glm-5.2", "GLM 5.2"),
-    ModelOption("glm", "glm-5.1", "GLM 5.1"),
-    ModelOption("glm", "glm-4.7-flash", "GLM 4.7 Flash"),
-    ModelOption("glm", "glm-4.7-flashx", "GLM 4.7 FlashX"),
     DEFAULT_VISION_MODEL,
     ModelOption("deepseek", "deepseek-v4-pro", "DeepSeek V4 Pro"),
-    ModelOption("qwen", "Qwen3.6-27B", "Qwen 3.6 27B"),
 )
 
 
@@ -176,8 +162,8 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
                 "Classifies direct versus agentic opening text routing without "
                 "changing the selected chat model profile."
             ),
-            default_provider="glm",
-            default_model="glm-4.7-flash",
+            default_provider="deepseek",
+            default_model=_DEEPSEEK_FLASH_MODEL,
             allowed_keys=_SETTINGS_MODEL_KEYS,
             user_configurable=False,
         ),
@@ -188,22 +174,22 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             description=(
                 "Finds the best skills for the current request before the main reply."
             ),
-            default_provider="qwen",
-            default_model="Qwen3.6-27B",
+            default_provider="deepseek",
+            default_model=_DEEPSEEK_FLASH_MODEL,
             allowed_keys=_SETTINGS_MODEL_KEYS,
             has_enable_flag=True,
             default_enabled=True,
-            default_mode="qwen3.6-27b-thinking",
+            default_mode=DEFAULT_VISION_MODE,
         ),
         SlotDefinition(
             slot=ModelSlot.SESSION_TITLE,
             group="Chat",
             title="Session titles",
             description="Names new chat sessions from the first exchange.",
-            default_provider="qwen",
-            default_model="Qwen3.6-27B",
+            default_provider="deepseek",
+            default_model=_DEEPSEEK_FLASH_MODEL,
             allowed_keys=_SETTINGS_MODEL_KEYS,
-            default_mode="qwen3.6-27b",
+            default_mode=DEFAULT_VISION_MODE,
         ),
         SlotDefinition(
             slot=ModelSlot.ATTRIBUTION_EVALUATOR,
@@ -212,26 +198,34 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             description=(
                 "Evaluates finalized claim-to-evidence support asynchronously."
             ),
-            default_provider="glm",
-            default_model="glm-5.2",
+            default_provider="deepseek",
+            default_model=_DEEPSEEK_FLASH_MODEL,
             allowed_keys=_SETTINGS_MODEL_KEYS,
             has_enable_flag=True,
             default_enabled=False,
-            default_mode="glm-5.2-effort-high",
+            default_mode=f"{_DEEPSEEK_FLASH_MODEL}-effort-high",
             user_configurable=False,
         ),
         SlotDefinition(
-            slot=ModelSlot.MEMORY_EXTRACTION, group="Chat", title="Memory extraction",
+            slot=ModelSlot.MEMORY_EXTRACTION,
+            group="Chat",
+            title="Memory extraction",
             description="Codex Memory V2 extraction.",
-            default_provider="deepseek", default_model=_DEEPSEEK_FLASH_MODEL,
-            allowed_keys=_SETTINGS_MODEL_KEYS, user_configurable=False,
+            default_provider="deepseek",
+            default_model=_DEEPSEEK_FLASH_MODEL,
+            allowed_keys=_SETTINGS_MODEL_KEYS,
+            user_configurable=False,
         ),
         SlotDefinition(
-            slot=ModelSlot.MEMORY_CONSOLIDATION, group="Chat", title="Memory consolidation",
+            slot=ModelSlot.MEMORY_CONSOLIDATION,
+            group="Chat",
+            title="Memory consolidation",
             description="Codex Memory V2 consolidation.",
-            default_provider="glm", default_model="glm-5.2",
-            default_mode="glm-5.2-effort-high",
-            allowed_keys=_SETTINGS_MODEL_KEYS, user_configurable=False,
+            default_provider="deepseek",
+            default_model=_DEEPSEEK_FLASH_MODEL,
+            default_mode=f"{_DEEPSEEK_FLASH_MODEL}-effort-high",
+            allowed_keys=_SETTINGS_MODEL_KEYS,
+            user_configurable=False,
         ),
         SlotDefinition(
             slot=ModelSlot.TRANSACTION_PARSE,
@@ -286,12 +280,12 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
                 "Maps columns and classifies uncertain rows when AI is enabled "
                 "for an upload."
             ),
-            default_provider="glm",
-            default_model="glm-4.7-flash",
+            default_provider="deepseek",
+            default_model=_DEEPSEEK_FLASH_MODEL,
             allowed_keys=_SETTINGS_MODEL_KEYS,
             has_enable_flag=True,
             default_enabled=True,
-            default_mode="glm-4.7-flash",
+            default_mode=DEFAULT_VISION_MODE,
         ),
     )
 
@@ -365,7 +359,7 @@ def defaults_from_settings(
         provider_explicit: bool = False,
         model_explicit: bool = False,
     ) -> tuple[ProviderId, str, Literal["settings", "catalog"]]:
-        if not configured:
+        if not configured or not (provider_explicit or model_explicit):
             return (
                 definition.default_provider,
                 definition.default_model,
@@ -374,6 +368,18 @@ def defaults_from_settings(
 
         candidate_model = (model or "").strip()
         candidate_provider = provider
+        if candidate_model in {
+            "deepseek-v4-flash",
+            "deepseek-v4-flash-vision-exp",
+        } and (not provider_explicit or provider == "deepseek"):
+            return "deepseek", _DEEPSEEK_FLASH_MODEL, "settings"
+        # Retired provider settings no longer require keys hidden by the product.
+        if (provider_explicit and provider in {"xai", "gemini", "glm", "qwen"}) or (
+            model_explicit
+            and not provider_explicit
+            and candidate_model.lower().startswith(("glm-", "qwen", "grok-", "gemini-"))
+        ):
+            return definition.default_provider, definition.default_model, "catalog"
         if model_explicit and not provider_explicit:
             candidate_provider = _inferred_provider(
                 candidate_model,
@@ -424,14 +430,19 @@ def defaults_from_settings(
                 model_explicit=model_explicit,
             )
             enabled = bool(getattr(settings, "skill_discovery_enabled", False))
-        elif definition.slot in {ModelSlot.MEMORY_EXTRACTION, ModelSlot.MEMORY_CONSOLIDATION}:
+        elif definition.slot in {
+            ModelSlot.MEMORY_EXTRACTION,
+            ModelSlot.MEMORY_CONSOLIDATION,
+        }:
             selected_model = (
                 settings.memories.extract_model
                 if definition.slot is ModelSlot.MEMORY_EXTRACTION
                 else settings.memories.consolidation_model
             )
             provider, model, source = _pick(
-                None, selected_model, definition=definition,
+                None,
+                selected_model,
+                definition=definition,
                 configured=selected_model is not None,
                 model_explicit=selected_model is not None,
             )
@@ -463,11 +474,10 @@ def defaults_from_settings(
         elif definition.slot is ModelSlot.ATTRIBUTION_EVALUATOR:
             model_explicit = _is_explicit("attribution_evaluator_model")
             provider, model, source = _pick(
-                "glm",
+                None,
                 settings.attribution_evaluator_model,
                 definition=definition,
                 configured=model_explicit,
-                provider_explicit=True,
                 model_explicit=model_explicit,
             )
             enabled = bool(settings.attribution_evaluator_enabled)

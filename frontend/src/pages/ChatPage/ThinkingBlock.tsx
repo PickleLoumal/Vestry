@@ -1,5 +1,7 @@
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { MoneyParts } from '@/components/common/MoneyParts'
+import { MemoryContent } from '@/components/memory/MemoryContent'
+import { ConversationSourceLink } from '@/components/memory/ConversationSourceLink'
 import { ChevronRightIcon } from '@/components/ui/Icons'
 import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
@@ -1000,17 +1002,9 @@ const standardToolTablesFromMetadata = (
   }
 
   if (name === 'memories_search' && Array.isArray(metadata.matches)) {
-    const mode = asRecord(metadata.match_mode)
-    const modeLabel =
-      mode?.type === 'all_on_same_line'
-        ? 'All terms on the same line'
-        : mode?.type === 'all_within_lines'
-          ? `All terms within ${mode.line_count} lines`
-          : 'Any term'
     return [
       {
         ariaLabel: 'Memory search matches',
-        caption: `${toStringArray(metadata.queries).join(' · ')} · ${modeLabel} · ${toStringValue(metadata.path) ?? 'All memory files'}${metadata.truncated ? ' · More matches available' : ''}`,
         columns: [
           { key: 'path', label: 'File' },
           { key: 'line', label: 'Match line' },
@@ -1025,24 +1019,6 @@ const standardToolTablesFromMetadata = (
             content: { value: toStringValue(match.content), format: 'text' },
           },
         })),
-      },
-    ]
-  }
-
-  if (name === 'memories_read' && typeof metadata.content === 'string') {
-    return [
-      {
-        ariaLabel: 'Memory content',
-        caption: `${metadata.path} · From line ${metadata.start_line_number}${metadata.truncated ? ' · Content truncated' : ''}`,
-        columns: [{ key: 'content', label: 'Content' }],
-        rows: [
-          {
-            key: String(metadata.path),
-            cells: {
-              content: { value: metadata.content || 'No content in this range.', format: 'text' },
-            },
-          },
-        ],
       },
     ]
   }
@@ -1892,7 +1868,7 @@ type AnalysisCommandDisplay = {
   output: string
   status: 'running' | 'succeeded' | 'failed' | 'cancelled'
   exitCode: number | null
-  resultInvalid: boolean
+  validationMessage: string | null
 }
 
 const appendAnalysisLog = (current: string, addition: string): string => {
@@ -1916,6 +1892,9 @@ const analysisCommandDisplayFromMetadata = (
 
   const stdout = toStringValue(asRecord(metadata.stdout)?.text) ?? ''
   const stderr = toStringValue(asRecord(metadata.stderr)?.text) ?? ''
+  const valueErrors = Array.isArray(metadata.value_errors)
+    ? metadata.value_errors.filter((value): value is string => typeof value === 'string')
+    : []
   const rawStatus = toStringValue(metadata.status)
   const status: AnalysisCommandDisplay['status'] =
     rawStatus === 'running'
@@ -1934,11 +1913,15 @@ const analysisCommandDisplayFromMetadata = (
     command,
     output: appendAnalysisLog(
       appendAnalysisLog(stdout, stderr),
-      toStringValue(metadata.error_message) ?? ''
+      [toStringValue(metadata.error_message), ...valueErrors].filter(Boolean).join('\n')
     ),
     status,
     exitCode: toNumberValue(metadata.exit_code),
-    resultInvalid: metadata.error_code === 'analysis_result_invalid',
+    validationMessage: valueErrors.length
+      ? 'Valid results published; some values rejected'
+      : metadata.error_code === 'analysis_result_invalid'
+        ? 'Command completed; result validation failed'
+        : null,
   }
 }
 
@@ -3153,6 +3136,10 @@ export const ToolActivityRow = ({
     ...webSearchTables,
     ...standardToolTablesFromMetadata(effectiveToolName, metadata),
   ]
+  const memoryRead =
+    effectiveToolName === 'memories_read' && typeof metadata.content === 'string'
+      ? { path: String(metadata.path), content: metadata.content }
+      : null
   const reasoning = toStringValue(metadata.reasoning) ?? toolDisplay.reasoning
   const artifactRef = display?.artifact_ref ?? null
   const sourceItems =
@@ -3183,6 +3170,7 @@ export const ToolActivityRow = ({
   const showIndicators = indicators.length > 0 && indicatorValues.length === 0
   const hasMetadata = Boolean(
     resultText ||
+      memoryRead ||
       webSearchDetails ||
       sourceItems.length ||
       matchedSkills.length ||
@@ -3257,7 +3245,8 @@ export const ToolActivityRow = ({
     : displayAction.replace(/^Completed\s+/, `${TOOL_FINISHED_VERB} `)
 
   const hasStructuredPrimaryResult = Boolean(
-    tickerValues.length ||
+    memoryRead ||
+      tickerValues.length ||
       showTickers ||
       indicatorValues.length ||
       showIndicators ||
@@ -3277,6 +3266,17 @@ export const ToolActivityRow = ({
         <div
           className={`vcw-tool-result-surface${expenseTableData || tickerValues.length || indicatorValues.length || ledgerTransactionRows.length || ledgerAccountRows.length || toolSearchRows.length || goalPortfolioRows.length || standardToolTables.length ? ' vcw-tool-result-table-surface' : ''}`}
         >
+          {memoryRead ? (
+            <div className="vcw-tool-result-content space-y-3">
+              {memoryRead.path.startsWith('sessions/') && memoryRead.path.endsWith('.jsonl') && (
+                <ConversationSourceLink sessionId={memoryRead.path.slice(9, -6)} />
+              )}
+              <MemoryContent {...memoryRead} />
+              {metadata.truncated ? (
+                <p className="text-xs text-zinc-400">Showing an excerpt</p>
+              ) : null}
+            </div>
+          ) : null}
           {resultText && !hasStructuredPrimaryResult ? (
             <div className="vcw-tool-result-summary whitespace-pre-wrap break-words">
               {resultText}

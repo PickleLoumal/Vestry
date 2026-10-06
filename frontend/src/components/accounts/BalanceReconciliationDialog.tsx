@@ -326,7 +326,7 @@ export function BalanceReconciliationDialog({
               disabled={busy || previewBusy || !adjustment || !!previewError}
               onClick={() => void onSubmit()}
             >
-              {busy ? 'Reconciling…' : 'Reconcile'}
+              Reconcile
             </Button>
           }
           onTargetBalanceChange={onTargetBalanceChange}

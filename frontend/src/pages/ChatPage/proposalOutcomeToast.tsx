@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import type {
   ProposalGroupView,
   ProposalItemView,
@@ -10,17 +11,34 @@ import {
 import { Button } from '@/components/ui/Button'
 import { deleteCategory } from '@/features/categories/api'
 import type { QueryClient } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
 import { toast } from 'sonner'
 
 type Navigate = (path: string) => void
 
-const SIMPLE_RESULTS: Record<string, { title: string; viewPath: string }> = {
-  budget_plan: { title: 'Budget plan saved', viewPath: '/budgeting' },
-  credit_card_payment: { title: 'Payment recorded', viewPath: '/accounts' },
-  account_reconciliation: { title: 'Account balance reconciled', viewPath: '/accounts' },
-  create_installment: { title: 'Installment plan added', viewPath: '/installments' },
-  create_subscription: { title: 'Subscription added', viewPath: '/subscriptions' },
-  subscription_change: { title: 'Subscription updated', viewPath: '/subscriptions' },
+const SIMPLE_RESULTS: Record<string, { title: string; viewPath: string; icon: ReactNode }> = {
+  budget_plan: { title: 'Budget plan saved', viewPath: '/budgeting', icon: toastIcons.save },
+  credit_card_payment: { title: 'Payment recorded', viewPath: '/accounts', icon: toastIcons.save },
+  account_reconciliation: {
+    title: 'Account balance reconciled',
+    viewPath: '/accounts',
+    icon: toastIcons.sync,
+  },
+  create_installment: {
+    title: 'Installment plan added',
+    viewPath: '/installments',
+    icon: toastIcons.add,
+  },
+  create_subscription: {
+    title: 'Subscription added',
+    viewPath: '/subscriptions',
+    icon: toastIcons.add,
+  },
+  subscription_change: {
+    title: 'Subscription updated',
+    viewPath: '/subscriptions',
+    icon: toastIcons.edit,
+  },
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -45,10 +63,32 @@ function categoryPath(item: ProposalItemView): string | null {
 
 function proposalToastContent(group: ProposalGroupView): {
   title: string
+  icon: ReactNode
   description?: string
   viewPath?: string
+  accountId?: string
 } {
   const item = group.items[0]
+  if (group.kind === 'account_change' && item) {
+    const action = item.current_revision.payload.action
+    return {
+      title:
+        action === 'create' ? 'Card added' : action === 'delete' ? 'Card removed' : 'Card updated',
+      icon:
+        action === 'create'
+          ? toastIcons.add
+          : action === 'delete'
+            ? toastIcons.delete
+            : toastIcons.edit,
+      description: text(item.current_revision.details.account_name) ?? undefined,
+      accountId:
+        action === 'delete'
+          ? undefined
+          : (text(record(record(item.execution_result).account).id) ??
+            text(item.current_revision.payload.account_id) ??
+            undefined),
+    }
+  }
   if (group.kind === 'category_change') {
     const action = item ? categoryAction(item) : ''
     return {
@@ -58,6 +98,12 @@ function proposalToastContent(group: ProposalGroupView): {
           : action === 'delete'
             ? 'Category removed'
             : 'Category updated',
+      icon:
+        action === 'create'
+          ? toastIcons.add
+          : action === 'delete'
+            ? toastIcons.delete
+            : toastIcons.edit,
       description: item ? (categoryPath(item) ?? undefined) : undefined,
       viewPath: '/categories',
     }
@@ -66,6 +112,7 @@ function proposalToastContent(group: ProposalGroupView): {
     const single = group.items.length === 1 ? item : null
     return {
       title: single ? 'Transaction added' : 'Transactions posted',
+      icon: toastIcons.addTransaction,
       description: single
         ? (text(single.current_revision.payload.description) ?? undefined)
         : undefined,
@@ -75,6 +122,7 @@ function proposalToastContent(group: ProposalGroupView): {
   if (group.kind === 'transaction_change') {
     return {
       title: 'Transaction updated',
+      icon: toastIcons.edit,
       description: item
         ? (text(record(item.current_revision.details.after).description) ?? undefined)
         : undefined,
@@ -89,12 +137,19 @@ function proposalToastContent(group: ProposalGroupView): {
           : item?.action_type === 'archive_goal'
             ? 'Goal archived'
             : 'Goal updated',
+      icon:
+        item?.action_type === 'create_goal'
+          ? toastIcons.add
+          : item?.action_type === 'archive_goal'
+            ? toastIcons.archive
+            : toastIcons.edit,
       viewPath: '/goals',
     }
   }
   return (
     SIMPLE_RESULTS[group.kind] ?? {
       title: 'Proposal approved',
+      icon: toastIcons.verify,
       description: text(group.title) ?? undefined,
     }
   )
@@ -159,22 +214,34 @@ function undoAction(group: ProposalGroupView): {
 export function showApprovedProposalToast(
   group: ProposalGroupView,
   navigate: Navigate,
-  queryClient: QueryClient
+  queryClient: QueryClient,
+  openAccount?: (accountId: string) => Promise<void>
 ): void {
   const content = proposalToastContent(group)
   const undo = undoAction(group)
   const viewPath = content.viewPath
+  const accountId = content.accountId
+  const hasView = Boolean(viewPath || (accountId && openAccount))
   let undoing = false
   const toastId = toast.success(content.title, {
+    icon: content.icon,
     description: content.description,
-    duration: viewPath || undo ? 5_000 : undefined,
-    action: viewPath ? (
+    duration: hasView || undo ? 5_000 : undefined,
+    action: hasView ? (
       <Button
         size="xs"
         className={undo ? undefined : 'ml-auto'}
         onClick={() => {
-          toast.dismiss(toastId)
-          navigate(viewPath)
+          if (accountId && openAccount) {
+            void openAccount(accountId)
+              .then(() => toast.dismiss(toastId))
+              .catch(() => {
+                toast.error('Unable to open account. Please try again.')
+              })
+          } else if (viewPath) {
+            toast.dismiss(toastId)
+            navigate(viewPath)
+          }
         }}
       >
         View
@@ -184,7 +251,7 @@ export function showApprovedProposalToast(
       <Button
         size="xs"
         variant="outline"
-        className="ml-auto rounded-full"
+        className="ml-auto"
         onClick={() => {
           if (undoing) return
           undoing = true
@@ -195,7 +262,7 @@ export function showApprovedProposalToast(
               void invalidateLedgerDerivedQueries(queryClient).catch(() => {
                 toast.warning('Undo succeeded; reload to refresh the ledger.')
               })
-              toast.success(undo.label)
+              toast.success(undo.label, { icon: toastIcons.undo })
             })
             .catch((error) => {
               toast.dismiss(toastId)

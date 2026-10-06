@@ -535,6 +535,7 @@ class LedgerReadService:
         category_ids_any: list[str] | None = None,
         tags_any: list[str] | None = None,
         currencies_any: list[str] | None = None,
+        currencies_exclude: list[str] | None = None,
         amount_min: Decimal | None = None,
         amount_max: Decimal | None = None,
         sort_by: Literal[
@@ -543,6 +544,8 @@ class LedgerReadService:
         sort_direction: Literal["asc", "desc"] = "desc",
         cursor: str | None = None,
         limit: int = 50,
+        exclude_from_ei: bool | None = None,
+        exclude_from_budget: bool | None = None,
     ) -> dict[str, Any]:
         """Execute the sole Chat-facing transaction detail query contract."""
 
@@ -588,11 +591,18 @@ class LedgerReadService:
         normalized_currencies = [
             value.upper() for value in self._normalized_values(currencies_any)
         ]
-        if any(
-            len(currency) != 3 or not currency.isascii() or not currency.isalpha()
-            for currency in normalized_currencies
+        excluded_currencies = [
+            value.upper() for value in self._normalized_values(currencies_exclude)
+        ]
+        for name, values in (
+            ("currencies_any", normalized_currencies),
+            ("currencies_exclude", excluded_currencies),
         ):
-            raise ValueError("currencies_any must contain three-letter ISO codes")
+            if any(
+                len(currency) != 3 or not currency.isascii() or not currency.isalpha()
+                for currency in values
+            ):
+                raise ValueError(f"{name} must contain three-letter ISO codes")
         if (
             amount_min is not None or amount_max is not None or sort_by == "amount"
         ) and len(normalized_currencies) != 1:
@@ -632,12 +642,15 @@ class LedgerReadService:
             category_ids_any=normalized_categories,
             tags_any=normalized_tags,
             currencies_any=normalized_currencies,
+            currencies_exclude=excluded_currencies,
             amount_min=amount_min,
             amount_max=amount_max,
             sort_by=sort_by,
             sort_direction=sort_direction,
             cursor_offset=0,
             limit=safe_limit,
+            exclude_from_ei=exclude_from_ei,
+            exclude_from_budget=exclude_from_budget,
         )
         if (
             cursor_query_fingerprint is not None
@@ -656,6 +669,7 @@ class LedgerReadService:
                 category_ids_any=tuple(normalized_categories),
                 tags_any=tuple(normalized_tags),
                 currencies_any=tuple(normalized_currencies),
+                currencies_exclude=tuple(excluded_currencies),
                 amount_min=amount_min,
                 amount_max=amount_max,
                 sort_by=sort_by,
@@ -663,6 +677,8 @@ class LedgerReadService:
                 after_transaction_id=cursor_after_transaction_id,
                 expected_source_revision=cursor_source_revision,
                 limit=safe_limit,
+                exclude_from_ei=exclude_from_ei,
+                exclude_from_budget=exclude_from_budget,
             )
         )
         if page.ledger_id != ledger_id:
@@ -688,12 +704,15 @@ class LedgerReadService:
             category_ids_any=normalized_categories,
             tags_any=normalized_tags,
             currencies_any=normalized_currencies,
+            currencies_exclude=excluded_currencies,
             amount_min=amount_min,
             amount_max=amount_max,
             sort_by=sort_by,
             sort_direction=sort_direction,
             cursor_offset=page.start_index,
             limit=safe_limit,
+            exclude_from_ei=exclude_from_ei,
+            exclude_from_budget=exclude_from_budget,
         )
         next_cursor = (
             encode_ledger_transaction_cursor(
@@ -704,12 +723,6 @@ class LedgerReadService:
             if page.next_record_id is not None
             else None
         )
-        period_totals: dict[tuple[str, str], Decimal] = defaultdict(
-            lambda: Decimal("0")
-        )
-        period_counts: dict[tuple[str, str], int] = defaultdict(int)
-        date_totals: dict[tuple[str, str], Decimal] = defaultdict(lambda: Decimal("0"))
-        date_counts: dict[tuple[str, str], int] = defaultdict(int)
         items = [
             {
                 **self._transaction_query_payload(tx, account_by_id=accounts),
@@ -722,19 +735,32 @@ class LedgerReadService:
                 page.rows, page.reporting_amounts, strict=True
             )
         ]
-        for item in items:
-            key = (
-                str(item["transaction_date"])[:7],
-                str(item["currency"]).upper(),
-            )
-            period_totals[key] += Decimal(str(item["amount"]))
-            period_counts[key] += 1
-            date_key = (
-                str(item["transaction_date"]),
-                str(item["currency"]).upper(),
-            )
-            date_totals[date_key] += Decimal(str(item["amount"]))
-            date_counts[date_key] += 1
+
+        def totals_for(field: str, date_width: int) -> list[dict[str, Any]]:
+            totals: dict[tuple[str, str], tuple[Decimal, Decimal, int]] = {}
+            for item in items:
+                key = (item["transaction_date"][:date_width], item["currency"])
+                amount, reporting, count = totals.get(key, (Decimal(0), Decimal(0), 0))
+                totals[key] = (
+                    amount + Decimal(item["amount"]),
+                    reporting + Decimal(item["reporting_amount"]["amount"]),
+                    count + 1,
+                )
+            return [
+                {
+                    field: period,
+                    "currency": currency,
+                    "amount": format(amount, "f"),
+                    "reporting_amount": {
+                        "amount": format(reporting, "f"),
+                        "currency": page.reporting_currency,
+                    },
+                    "count": count,
+                }
+                for (period, currency), (amount, reporting, count) in sorted(
+                    totals.items()
+                )
+            ]
 
         payload = {
             "availability": "available",
@@ -756,24 +782,8 @@ class LedgerReadService:
                 "record_dates": list(page.record_dates),
             },
             "items": items,
-            "returned_period_totals": [
-                {
-                    "period": period,
-                    "currency": currency,
-                    "amount": format(amount, "f"),
-                    "count": period_counts[(period, currency)],
-                }
-                for (period, currency), amount in sorted(period_totals.items())
-            ],
-            "returned_date_totals": [
-                {
-                    "transaction_date": transaction_date,
-                    "currency": currency,
-                    "amount": format(amount, "f"),
-                    "count": date_counts[(transaction_date, currency)],
-                }
-                for (transaction_date, currency), amount in sorted(date_totals.items())
-            ],
+            "returned_period_totals": totals_for("period", 7),
+            "returned_date_totals": totals_for("transaction_date", 10),
             "matched_count": len(page.record_keys),
             "distinct_transaction_dates": sorted(set(page.record_dates)),
             "distinct_transaction_date_count": len(set(page.record_dates)),
@@ -896,6 +906,8 @@ class LedgerReadService:
             "tags": normalize_tags_for_api(tx.tags),
             "subscription_id": tx.subscription_id,
             "subscription_name": tx.subscription_name,
+            "exclude_from_ei": tx.exclude_from_ei,
+            "exclude_from_budget": tx.exclude_from_budget,
         }
 
     async def accounts_summary(self) -> dict[str, Any]:
@@ -982,10 +994,15 @@ class LedgerReadService:
         totals: dict[tuple[bool, str, str], Decimal] = defaultdict(lambda: Decimal("0"))
         counts: dict[tuple[bool, str, str], int] = defaultdict(int)
         for row in rows:
-            frequency = str(
-                row.get("frequency") or (row.get("schedule") or {}).get("frequency")
-                or ""
-            ).strip().lower()
+            frequency = (
+                str(
+                    row.get("frequency")
+                    or (row.get("schedule") or {}).get("frequency")
+                    or ""
+                )
+                .strip()
+                .lower()
+            )
             currency = str(row.get("currency") or "").strip().upper()
             amount = row.get("amount")
             if not frequency or not currency or amount is None:
@@ -1082,6 +1099,7 @@ class LedgerReadService:
         ]
 
         card_options: list[dict[str, Any]] = []
+        schedule_issues: list[dict[str, Any]] = []
         for account in cards:
             card_id = str(account.get("id") or "")
             currency = self._required_currency(
@@ -1154,6 +1172,20 @@ class LedgerReadService:
                 if isinstance(account.get("credit_card"), dict)
                 else {}
             )
+            if not statements and (
+                profile.get("statement_day") is None
+                or profile.get("payment_due_day") is None
+            ):
+                schedule_issues.append(
+                    ObligationProjectionIssue(
+                        source_type=ObligationSourceType.CARD_STATEMENT,
+                        source_id=card_id,
+                        code="missing_card_schedule",
+                        reason=(
+                            "Credit card statement and payment due days are missing."
+                        ),
+                    ).to_dict()
+                )
             card_options.append(
                 {
                     **self._account_identity(account),
@@ -1165,11 +1197,18 @@ class LedgerReadService:
                 }
             )
 
+        has_payable = any(card["payable_statements"] for card in card_options)
         return {
             "availability": {
-                "state": "available",
-                "reason": None,
-                "issues": [],
+                "state": ("partial" if has_payable else "unavailable")
+                if schedule_issues
+                else "available",
+                "reason": (
+                    "Credit card payment dates are unavailable."
+                    if schedule_issues
+                    else None
+                ),
+                "issues": schedule_issues,
             },
             "query_scope": query_scope,
             "scope_fingerprint": query_scope["scope_fingerprint"],
@@ -1279,6 +1318,23 @@ class LedgerReadService:
             )
             for account in accounts:
                 account_id = str(account.get("id") or "")
+                covered_statement_amount = Decimal("0")
+                profile = account.get("credit_card") or {}
+                if not actionable_by_account.get(account_id) and (
+                    profile.get("statement_day") is None
+                    or profile.get("payment_due_day") is None
+                ):
+                    issues.append(
+                        ObligationProjectionIssue(
+                            source_type=ObligationSourceType.CARD_STATEMENT,
+                            source_id=account_id,
+                            code="missing_card_schedule",
+                            reason=(
+                                "Credit card statement and payment due days "
+                                "are missing."
+                            ),
+                        )
+                    )
                 for statement in actionable_by_account.get(account_id, []):
                     due = self._parse_date(statement.get("due_date"))
                     if due is None:
@@ -1291,23 +1347,26 @@ class LedgerReadService:
                             )
                         )
                         continue
-                    if not scope.contains(due):
-                        continue
                     try:
-                        obligations.append(
-                            project_card_statement_obligation(
-                                statement,
-                                scope=scope,
-                                due_date=due,
-                                account_name=str(
-                                    account_by_id.get(account_id, {}).get("name")
-                                    or "Credit card"
-                                ),
-                                currency=self._required_currency(
-                                    account.get("currency_code"), source="account"
-                                ),
-                            )
+                        obligation = project_card_statement_obligation(
+                            statement,
+                            scope=scope,
+                            due_date=due,
+                            account_name=str(
+                                account_by_id.get(account_id, {}).get("name")
+                                or "Credit card"
+                            ),
+                            currency=self._required_currency(
+                                account.get("currency_code"), source="account"
+                            ),
+                            covered_statement_amount=covered_statement_amount,
                         )
+                        covered_statement_amount = max(
+                            covered_statement_amount,
+                            obligation.detail_snapshot["settlement_remaining_due"],
+                        )
+                        if scope.contains(due) and obligation.amount > 0:
+                            obligations.append(obligation)
                     except (RuntimeError, ValueError) as exc:
                         issues.append(
                             ObligationProjectionIssue(
@@ -1339,11 +1398,8 @@ class LedgerReadService:
             serialized_obligations.append(payload)
         query_scope = scope.metadata()
         availability = availability_payload(obligations=obligations, issues=issues)
-        summaries = (
-            self._obligation_summary(serialized_obligations)
-            if availability["state"] == "available"
-            else []
-        )
+        # Totals cover the returned obligations; availability retains missing sources.
+        summaries = self._obligation_summary(serialized_obligations)
         return {
             "availability": availability,
             "obligations": serialized_obligations,

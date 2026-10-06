@@ -22,7 +22,7 @@ export interface LedgerCreditCardPaymentStatement {
   effective_paid_amount: string
   cycle_state: LedgerCreditCardPaymentStatementCycleState
   obligation_state: LedgerCreditCardPaymentStatementObligationState
-  payment_attribution_basis: 'effective_fifo_allocated'
+  payment_attribution_basis: 'posting_date'
   reminder_state: string
   reminder_reason: string
   recommendation_allowed: boolean

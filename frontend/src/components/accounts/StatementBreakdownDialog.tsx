@@ -1,16 +1,11 @@
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { Button } from '@/components/ui/Button'
-import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { VestryLightDialogContent } from '@/components/ui/VestryLightDialog'
+import { Dialog, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 import type { CreditCardStatementResponse } from '@/shared/api/generated/model/creditCardStatementResponse'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
-import {
-  ArrowReloadHorizontalIcon,
-  RepeatOffIcon,
-  SquareUnlock01Icon,
-  TaskDone01Icon,
-} from '@hugeicons/core-free-icons'
+import { RepeatOffIcon, SquareUnlock01Icon, TaskDone01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { ReactNode } from 'react'
 
@@ -21,11 +16,10 @@ type StatementBreakdownDialogProps = {
   title: string
   dateRangeLabel: string
   carryForwardBusy?: boolean
+  onToggleCarryForward: (statement: CreditCardStatementResponse, disabled: boolean) => void
   manualCloseBusy?: boolean
   manualCloseError?: string | null
   onOpenChange: (open: boolean) => void
-  onDisableCarryForward: (statement: CreditCardStatementResponse) => void
-  onRestoreCarryForward: (statement: CreditCardStatementResponse) => void
   onCloseStatement: (statement: CreditCardStatementResponse) => void
   onReopenStatement: (statement: CreditCardStatementResponse) => void
   formatManualCloseDate: (value: string) => string
@@ -96,29 +90,24 @@ export function StatementBreakdownDialog({
   title,
   dateRangeLabel,
   carryForwardBusy = false,
+  onToggleCarryForward,
   manualCloseBusy = false,
   manualCloseError = null,
   onOpenChange,
-  onDisableCarryForward,
-  onRestoreCarryForward,
   onCloseStatement,
   onReopenStatement,
   formatManualCloseDate,
 }: StatementBreakdownDialogProps) {
   const moneyOptions = currencyMoneyOptions(currencyCode)
   const correction = statement?.balance_correction_amount ?? 0
-  const showDisableCarry = Boolean(
-    statement && !statement.carry_forward_disabled && statement.carry_forward_kind !== 'settled'
-  )
-  const showRestoreCarry = Boolean(statement?.carry_forward_disabled)
   const showCloseStatement = Boolean(
     statement && !statement.manually_closed && statement.manual_close_actionable
   )
   const showReopenStatement = Boolean(
     statement?.manually_closed && statement.manual_close_actionable
   )
-  const hasActions =
-    showDisableCarry || showRestoreCarry || showCloseStatement || showReopenStatement
+  const showCarryControl = Boolean(statement && !statement.is_open)
+  const hasActions = showCarryControl || showCloseStatement || showReopenStatement
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -205,9 +194,21 @@ export function StatementBreakdownDialog({
                     }
                   />
                 ) : null}
+                {statement.excluded_carry_amount !== 0 ? (
+                  <LedgerLine
+                    label="Carry excluded from forecast"
+                    amount={
+                      <MoneyParts
+                        amount={statement.excluded_carry_amount}
+                        currency={currencyCode}
+                        options={moneyOptions}
+                      />
+                    }
+                  />
+                ) : null}
                 <LedgerRule />
                 <LedgerLine
-                  label={statement.is_open ? 'Forecast before payments' : 'Statement amount'}
+                  label={statement.is_open ? 'Current forecast' : 'Statement amount'}
                   tone="subtotal"
                   amount={
                     <MoneyParts
@@ -218,7 +219,7 @@ export function StatementBreakdownDialog({
                   }
                 />
                 <LedgerLine
-                  label="Paid"
+                  label="Payments after closing"
                   amount={
                     <MoneyParts
                       amount={statement.cash_paid_amount}
@@ -227,12 +228,12 @@ export function StatementBreakdownDialog({
                     />
                   }
                 />
-                {statement.later_applied_amount > 0 ? (
+                {statement.effective_paid_amount > statement.cash_paid_amount ? (
                   <LedgerLine
-                    label="Applied from later payments"
+                    label="Credits after closing"
                     amount={
                       <MoneyParts
-                        amount={statement.later_applied_amount}
+                        amount={statement.effective_paid_amount - statement.cash_paid_amount}
                         currency={currencyCode}
                         options={moneyOptions}
                       />
@@ -254,9 +255,7 @@ export function StatementBreakdownDialog({
                   <>
                     <LedgerRule variant="double" />
                     <LedgerLine
-                      label={
-                        statement.carry_forward_disabled ? 'Would carry forward' : 'Carry forward'
-                      }
+                      label={'Balance after settlement'}
                       tone="total"
                       amount={
                         <span
@@ -278,22 +277,17 @@ export function StatementBreakdownDialog({
                 ) : null}
               </dl>
 
-              {showRestoreCarry || statement.manually_closed || manualCloseError ? (
+              {statement.carry_forward_disabled || statement.manually_closed || manualCloseError ? (
                 <div className="mt-4 flex flex-col gap-2 border-t border-zinc-100 pt-3 text-[12px] leading-4">
-                  {showRestoreCarry ? (
-                    <div className="flex flex-col gap-1">
-                      <div className="flex items-baseline justify-between gap-4">
-                        <span className="text-zinc-500">Carry forward</span>
-                        <span className="font-medium text-zinc-800">Disabled</span>
-                      </div>
-                      {statement.carry_forward_note ? (
-                        <p className="text-zinc-400">{statement.carry_forward_note}</p>
-                      ) : null}
-                    </div>
+                  {statement.carry_forward_disabled ? (
+                    <p className="text-zinc-500">
+                      Carry excluded from the next forecast. This statement remains in your payment
+                      history.
+                    </p>
                   ) : null}
                   {statement.manually_closed ? (
                     <div className="flex items-baseline justify-between gap-4">
-                      <span className="text-zinc-500">Statement closed</span>
+                      <span className="text-zinc-500">Reminders ended</span>
                       <span className="font-medium tabular-nums text-zinc-800">
                         {statement.manual_close_date
                           ? formatManualCloseDate(statement.manual_close_date)
@@ -309,14 +303,16 @@ export function StatementBreakdownDialog({
             {hasActions ? (
               <div className="shrink-0 px-5 py-3 text-[12px] text-zinc-600">
                 <div className="flex flex-col gap-2">
-                  {showDisableCarry ? (
+                  {showCarryControl ? (
                     <Button
                       type="button"
                       variant="outline"
                       size="sm"
                       className="w-full"
                       disabled={carryForwardBusy || !statement.id}
-                      onClick={() => onDisableCarryForward(statement)}
+                      onClick={() =>
+                        onToggleCarryForward(statement, !statement.carry_forward_disabled)
+                      }
                     >
                       <HugeiconsIcon
                         icon={RepeatOffIcon}
@@ -325,26 +321,9 @@ export function StatementBreakdownDialog({
                         data-icon="inline-start"
                         aria-hidden
                       />
-                      Disable carry forward
-                    </Button>
-                  ) : null}
-                  {showRestoreCarry ? (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="w-full"
-                      disabled={carryForwardBusy || !statement.id}
-                      onClick={() => onRestoreCarryForward(statement)}
-                    >
-                      <HugeiconsIcon
-                        icon={ArrowReloadHorizontalIcon}
-                        size={14}
-                        strokeWidth={1.8}
-                        data-icon="inline-start"
-                        aria-hidden
-                      />
-                      {carryForwardBusy ? 'Restoring...' : 'Restore carry forward'}
+                      {statement.carry_forward_disabled
+                        ? 'Restore carry forward'
+                        : 'Disable carry forward'}
                     </Button>
                   ) : null}
                   {showCloseStatement ? (
@@ -363,7 +342,7 @@ export function StatementBreakdownDialog({
                         data-icon="inline-start"
                         aria-hidden
                       />
-                      {manualCloseBusy ? 'Closing...' : 'Close statement'}
+                      {manualCloseBusy ? 'Closing...' : 'End reminders'}
                     </Button>
                   ) : null}
                   {showReopenStatement ? (
@@ -382,7 +361,7 @@ export function StatementBreakdownDialog({
                         data-icon="inline-start"
                         aria-hidden
                       />
-                      {manualCloseBusy ? 'Reopening...' : 'Reopen statement'}
+                      {manualCloseBusy ? 'Reopening...' : 'Restore reminders'}
                     </Button>
                   ) : null}
                 </div>

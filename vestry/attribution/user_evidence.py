@@ -19,10 +19,8 @@ from vestry.attribution.scope import (
     canonical_scope_payload,
     scope_payload_with_fingerprint,
 )
+from vestry.ledger.currencies import is_supported_currency
 
-_CURRENCY_UNITS = frozenset(
-    {"HKD", "USD", "CNY", "EUR", "GBP", "JPY", "INR", "SGD", "TWD", "AUD", "CAD"}
-)
 _DURATION_UNITS = frozenset({"day", "week", "month", "year"})
 
 def text_quantity_evidence(
@@ -170,9 +168,7 @@ def _normalize_reporting_ledger_id(ledger_id: str | None) -> str | None:
 
 
 def _is_currency_unit(unit: str | None) -> bool:
-    return unit in _CURRENCY_UNITS or (
-        unit is not None and re.fullmatch(r"[A-Z]{3}", unit) is not None
-    )
+    return is_supported_currency(unit)
 
 
 def _user_financial_scope_metadata(

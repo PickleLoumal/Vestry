@@ -1,12 +1,18 @@
+import asyncio
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 
+from vestry.application.services import suggestion_facts
 from vestry.application.services.suggestion_facts import (
     research_facts,
     select_fact_combinations,
 )
+from vestry.infrastructure.clients import typesafe
+from vestry.runtime.provider_credentials import provider_credentials_scope
 
 
 def fact(index, text="A recorded event"):
@@ -88,6 +94,205 @@ async def test_all_fact_pages_participate_in_selection():
         )
     )
     assert seen == {"f0", "f1", "f2"}
+
+
+@pytest.mark.asyncio
+async def test_native_budget_and_batching_preserve_fact_coverage_and_provenance(
+    monkeypatch,
+):
+    facts = [fact(i, '"' * 1800) for i in range(100)]
+    requests = []
+    active = peak = 0
+
+    async def handle(request):
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        try:
+            await asyncio.sleep(0)
+            payload = json.loads(request.content)
+            requests.append(payload)
+            state_bytes = len(json.dumps(payload["state"], ensure_ascii=False).encode())
+            sizes = [
+                len(json.dumps(q, ensure_ascii=False).encode())
+                for q in payload["questions"].values()
+            ]
+            assert state_bytes + max(sizes) <= 30_000
+            assert state_bytes + sum(sizes) <= 60_000
+            answers = {}
+            for name, question in payload["questions"].items():
+                options = question["criteria"]
+                assert all(
+                    isinstance(value, dict)
+                    for key, value in options.items()
+                    if key != "none"
+                )
+                choice = (
+                    "none"
+                    if len(payload["state"]["combination"]) >= 2
+                    else next(key for key in options if key != "none")
+                )
+                answers[name] = {
+                    "type": "choice",
+                    "choice": choice,
+                    "probabilities": {key: float(key == choice) for key in options},
+                    "confidence": 1.0,
+                }
+            return httpx.Response(
+                200,
+                json={
+                    "model": "jev-test",
+                    "answers": answers,
+                    "usage": {"input_tokens": 30, "output_tokens": 10},
+                },
+            )
+        finally:
+            active -= 1
+
+    monkeypatch.setattr(typesafe, "record_ai_usage", AsyncMock())
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+        with provider_credentials_scope({"typesafe": "test-key"}):
+            result = await select_fact_combinations(
+                facts,
+                path="life",
+                as_of="2026-10-03",
+                model="jev-test",
+                client=typesafe.TypeSafeClient(http=http),
+            )
+        assert not http.is_closed
+    assert result == [facts[start : start + 2] for start in range(0, 10, 2)]
+    seen = {
+        key
+        for payload in requests
+        for question in payload["questions"].values()
+        for key in question["criteria"]
+        if key != "none"
+    }
+    assert seen == {item["id"] for item in facts}
+    assert any(len(payload["questions"]) > 1 for payload in requests)
+    assert peak <= 4
+    assert typesafe.record_ai_usage.await_count == len(requests)
+
+
+@pytest.mark.asyncio
+async def test_unfit_fact_is_rejected_before_any_page_is_sent():
+    client = SimpleNamespace(evaluate=AsyncMock())
+    with pytest.raises(typesafe.TypeSafeError, match="Source fact exceeds"):
+        await select_fact_combinations(
+            [fact(0), fact(1, '"' * 20000)],
+            path="life",
+            as_of="2026-10-03",
+            model="jev-test",
+            client=client,
+        )
+    client.evaluate.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_selection_reuses_one_pool_and_closes_it_after_all_choices(monkeypatch):
+    pools = []
+    requests = []
+
+    async def handle(request):
+        requests.append(request)
+        payload = json.loads(request.content)
+        choices = payload["questions"]["next"]["criteria"]
+        selected = payload["state"]["combination"]
+        choice = "none" if len(selected) >= 2 else next(iter(choices))
+        return httpx.Response(
+            200,
+            json={
+                "model": "jev-test",
+                "answers": {
+                    "next": {
+                        "type": "choice",
+                        "choice": choice,
+                        "probabilities": {key: float(key == choice) for key in choices},
+                        "confidence": 1.0,
+                    }
+                },
+                "usage": {"input_tokens": 30, "output_tokens": 10},
+            },
+        )
+
+    create_pool = httpx.AsyncClient
+
+    def pool(**kwargs):
+        result = create_pool(**kwargs, transport=httpx.MockTransport(handle))
+        pools.append(result)
+        return result
+
+    monkeypatch.setattr(suggestion_facts.httpx, "AsyncClient", pool)
+    usage = AsyncMock()
+    monkeypatch.setattr(typesafe, "record_ai_usage", usage)
+    facts = [fact(i) for i in range(4)]
+    with provider_credentials_scope({"typesafe": "test-key"}):
+        result = await select_fact_combinations(
+            facts, path="life", as_of="2026-10-03", model="jev-test"
+        )
+    assert result == [facts[:2], facts[2:]]
+    assert len(requests) == usage.await_count == 5
+    assert all(
+        request.headers["authorization"] == "Bearer test-key" for request in requests
+    )
+    assert len(pools) == 1 and pools[0].is_closed
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["timeout", "cancelled"])
+async def test_failed_selection_settles_all_pages_before_closing_pool(
+    monkeypatch, failure
+):
+    pools = []
+    started = 0
+    settled = 0
+    both_started = asyncio.Event()
+
+    async def handle(request):
+        nonlocal started, settled
+        started += 1
+        if started == 2:
+            both_started.set()
+        try:
+            await both_started.wait()
+            if failure == "timeout" and any(
+                "f0" in question["criteria"]
+                for question in json.loads(request.content)["questions"].values()
+            ):
+                raise httpx.ReadTimeout("Synthetic timeout")
+            await asyncio.Future()
+        finally:
+            assert not pools[0].is_closed
+            settled += 1
+
+    create_pool = httpx.AsyncClient
+
+    def pool(**kwargs):
+        result = create_pool(**kwargs, transport=httpx.MockTransport(handle))
+        pools.append(result)
+        return result
+
+    monkeypatch.setattr(suggestion_facts.httpx, "AsyncClient", pool)
+    with provider_credentials_scope({"typesafe": "test-key"}):
+        task = asyncio.create_task(
+            select_fact_combinations(
+                [fact(i, "x" * 7000) for i in range(9)],
+                path="life",
+                as_of="2026-10-03",
+                model="jev-test",
+            )
+        )
+        await asyncio.wait_for(both_started.wait(), 1)
+        if failure == "cancelled":
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(task, 1)
+        else:
+            with pytest.raises(ExceptionGroup) as exc:
+                await asyncio.wait_for(task, 1)
+            assert isinstance(exc.value.exceptions[0], typesafe.TypeSafeError)
+    assert started == settled == 2
+    assert len(pools) == 1 and pools[0].is_closed
 
 
 def test_facts_copy_source_records_with_provenance_not_researcher_interpretations():

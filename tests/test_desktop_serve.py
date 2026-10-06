@@ -53,15 +53,16 @@ def test_serve_import_does_not_materialize_settings() -> None:
     )
 
 
-def test_sentry_init_enables_scrubbed_diagnostics_without_profiles_or_sessions() -> None:
+def test_sentry_init_enables_complete_diagnostics_without_profiles_or_sessions(
+) -> None:
     source = inspect.getsource(serve._init_sentry)
 
     assert "auto_session_tracking=False" in source
     assert "profiles_sample_rate=0" in source
     assert "enable_logs=True" in source
-    assert "before_send_log=scrub_sentry_log" in source
-    assert "before_send_transaction=scrub_sentry_event" in source
-    assert "send_client_reports=False" in source
+    assert "before_send_log=authorize_sentry_log" in source
+    assert "before_send_transaction=enrich_sentry_event" in source
+    assert "send_client_reports=True" in source
 
 
 def test_sentry_init_captures_warnings_without_sampling(monkeypatch) -> None:

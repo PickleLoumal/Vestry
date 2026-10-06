@@ -46,7 +46,7 @@ from vestry.desktop.embedded_pg import (
     EmbeddedPostgres,
     EmbeddedPostgresError,
 )
-from vestry.desktop.sentry import scrub_sentry_breadcrumb, scrub_sentry_event
+from vestry.desktop.sentry import enrich_sentry_event, structure_sentry_breadcrumb
 
 _STARTUP_MONOTONIC_ENV = "VESTRY_DESKTOP_STARTED_AT_MONOTONIC"
 DEFAULT_API_PORT = 8642
@@ -67,10 +67,11 @@ def _init_sentry() -> None:
 
     import sentry_sdk
     from sentry_sdk.integrations.logging import LoggingIntegration
+    from sentry_sdk.scrubber import EventScrubber
 
     from vestry.infrastructure.sentry_telemetry import (
+        authorize_sentry_log,
         sample_runtime_trace,
-        scrub_sentry_log,
     )
 
     sentry_sdk.init(
@@ -83,19 +84,20 @@ def _init_sentry() -> None:
         auto_session_tracking=False,
         enable_logs=True,
         profiles_sample_rate=0,
-        send_client_reports=False,
+        send_client_reports=True,
         send_default_pii=False,
+        event_scrubber=EventScrubber(denylist=[], pii_denylist=[]),
         traces_sampler=sample_runtime_trace,
         trace_propagation_targets=[],
         include_local_variables=False,
         attach_stacktrace=True,
-        max_request_body_size="never",
+        max_request_body_size="always",
         max_breadcrumbs=100,
         max_value_length=16384,
-        before_send=scrub_sentry_event,
-        before_breadcrumb=scrub_sentry_breadcrumb,
-        before_send_transaction=scrub_sentry_event,
-        before_send_log=scrub_sentry_log,
+        before_send=enrich_sentry_event,
+        before_breadcrumb=structure_sentry_breadcrumb,
+        before_send_transaction=enrich_sentry_event,
+        before_send_log=authorize_sentry_log,
     )
 
 
@@ -104,7 +106,13 @@ def _capture_exception(exc: BaseException, *, stage: str) -> None:
 
     with sentry_sdk.push_scope() as scope:
         scope.set_tag("stage", stage)
-        sentry_sdk.capture_exception(exc)
+        event_id = sentry_sdk.capture_exception(exc)
+        # A fatal startup exits before the normal background transport drains.
+        sentry_sdk.flush(timeout=5)
+        print(
+            f"VESTRY_DESKTOP_SENTRY stage={stage} event_id={event_id or 'none'}",
+            flush=True,
+        )
 
 
 def default_home() -> Path:

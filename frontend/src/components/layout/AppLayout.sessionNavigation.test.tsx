@@ -201,13 +201,14 @@ describe('AppLayout chat session navigation', () => {
     expect(screen.getByTestId('active-session')).toBeVisible()
   })
 
-  it('exposes budgeting and categories as primary Core Ledger destinations', () => {
+  it('places Memory below Plugins and opens it in the main workspace', () => {
     window.localStorage.setItem('vestry_first_entry_welcome_v1:user-1', '1')
     render(
       <MemoryRouter initialEntries={['/subscriptions']}>
         <Routes>
           <Route element={<AppLayout />}>
             <Route path="/subscriptions" element={<div>Subscriptions</div>} />
+            <Route path="/memory" element={<div>Memory workspace</div>} />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -215,6 +216,15 @@ describe('AppLayout chat session navigation', () => {
 
     expect(screen.getByRole('link', { name: 'Budgeting' })).toHaveAttribute('href', '/budgeting')
     expect(screen.getByRole('link', { name: 'Categories' })).toHaveAttribute('href', '/categories')
+    const memory = screen.getByRole('link', { name: 'Memory' })
+    expect(memory).toHaveAttribute('href', '/memory')
+    expect(memory.closest('li')?.previousElementSibling).toContainElement(
+      screen.getByRole('link', { name: 'Plugins' })
+    )
+    fireEvent.click(memory)
+    expect(memory).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('tab', { name: 'Memory' })).toBeInTheDocument()
+    expect(screen.getByText('Memory workspace')).toBeInTheDocument()
   })
 
   it('shows the Storybook welcome on first entry and remembers its dismissal', () => {
@@ -237,7 +247,9 @@ describe('AppLayout chat session navigation', () => {
     expect(screen.getByRole('dialog', { name: 'Leviathanvestry' })).toBeVisible()
     expect(window.localStorage.getItem('vestry_first_entry_welcome_v1:user-1')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    expect(screen.getByText('Your money is personal. Your data stays in your control.')).toBeVisible()
+    expect(
+      screen.getByText('Your money is personal. Your data stays in your control.')
+    ).toBeVisible()
     expect(window.localStorage.getItem('vestry_first_entry_welcome_v1:user-1')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Get Started' }))
 

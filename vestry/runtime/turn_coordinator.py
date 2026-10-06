@@ -2274,6 +2274,12 @@ class TurnCoordinator:
         try:
             from vestry.infrastructure.ai_usage import ai_usage_scope
 
+            context_reader = getattr(memory, "get_session_title_context", None)
+            if callable(context_reader):
+                original = await context_reader(session_id, user_id=user_id)
+                if original is not None:
+                    first_user_query = original["first_user_query"]
+                    assistant_response_excerpt = original["assistant_response_excerpt"]
             with ai_usage_scope(
                 user_id=user_id,
                 scenario="session_title",
@@ -2296,18 +2302,23 @@ class TurnCoordinator:
                 title_error=result.error,
                 user_id=user_id,
             )
-        except Exception as exc:
+        except (Exception, asyncio.CancelledError) as exc:
+            error = (
+                "title generation cancelled"
+                if isinstance(exc, asyncio.CancelledError)
+                else str(exc)
+            )
             logger.warning(
                 "session_title_generation_failed",
                 session_id=session_id,
-                error=str(exc),
+                error=error,
             )
             fail = getattr(memory, "fail_session_title_generation", None)
             if callable(fail):
                 with suppress(Exception):
                     await fail(
                         session_id,
-                        title_error=str(exc),
+                        title_error=error,
                         user_id=user_id,
                     )
             raise

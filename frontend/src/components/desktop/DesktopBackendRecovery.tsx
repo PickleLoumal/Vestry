@@ -109,7 +109,7 @@ export function DesktopBackendRecovery() {
         </AlertDialogHeader>
         <AlertDialogFooter>
           <Button disabled={busy} onClick={() => void restart()}>
-            {busy ? 'Reconnecting…' : 'Reconnect'}
+            Reconnect
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

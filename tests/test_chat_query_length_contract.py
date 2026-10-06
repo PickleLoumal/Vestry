@@ -1,3 +1,5 @@
+from typing import ClassVar
+
 import pytest
 from pydantic import ValidationError
 
@@ -204,6 +206,32 @@ async def test_thread_identity_comparison_uses_canonical_uuid() -> None:
     )
 
     assert actor.submitted is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ephemeral", ["true", "false"])
+async def test_turn_start_preserves_ephemeral_memory_admission(ephemeral: str) -> None:
+    request = _turn_start("hello")
+    request.params.responsesapi_client_metadata = {"ephemeral": ephemeral}
+
+    class _Completed:
+        error = None
+        result: ClassVar[dict[str, object]] = {}
+
+    class _Actor:
+        submitted = None
+
+        def submit(self, op):
+            self.submitted = op
+
+            async def complete():
+                return _Completed()
+
+            return complete()
+
+    actor = _Actor()
+    await _execute_ws_request(actor, request, actor="user-1", thread_id=THREAD_ID)
+    assert actor.submitted.runtime_metadata["ephemeral"] is (ephemeral == "true")
 
 
 @pytest.mark.asyncio

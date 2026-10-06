@@ -264,7 +264,8 @@ def test_card_payment_tools_forbid_advice_from_suppressed_statements():
         "card_statement",
     ]
     assert "as_of" in upcoming_parameters["required"]
-    assert "manual close or disabled carry-forward" in preview_description
+    assert "manual close" in preview_description
+    assert "disabled carry-forward" not in preview_description
     assert "never an amount currently due or overdue" in accounts_description
     assert "the accruing open cycle are both payable" in payment_read_description
     assert "mid-cycle prepayment" in payment_read_description

@@ -1,4 +1,5 @@
 import { useTransactionsList } from '@/components/transactions/api'
+import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,6 +12,10 @@ vi.mock('@/components/transactions/api', () => ({
 
 vi.mock('@/features/categories/hooks', () => ({
   useCategories: () => ({ data: { items: [] } }),
+}))
+
+vi.mock('@/shared/api/generated/endpoints/accounts/accounts', () => ({
+  useListAccountsAccountsGet: vi.fn(),
 }))
 
 vi.mock('@/components/transactions/TransactionEditorDialog', () => ({
@@ -28,9 +33,11 @@ vi.mock('@/components/transactions/TransactionEditorDialog', () => ({
 }))
 
 const useTransactionsListMock = vi.mocked(useTransactionsList)
+const useAccountsMock = vi.mocked(useListAccountsAccountsGet)
 
 describe('OverviewRecentActivity', () => {
   beforeEach(() => {
+    useAccountsMock.mockReturnValue({ data: { data: [] } } as ReturnType<typeof useListAccountsAccountsGet>)
     useTransactionsListMock.mockReturnValue({
       data: { transactions: [], total: 0, page: 1, limit: 10 },
       isLoading: false,
@@ -117,6 +124,24 @@ describe('OverviewRecentActivity', () => {
   })
 
   it('groups recent transactions into the shared statement timeline', () => {
+    useAccountsMock.mockReturnValue({
+      data: {
+        data: [
+          {
+            id: 'visa-testing',
+            name: 'Visa',
+            // biome-ignore lint/style/useNamingConvention: mirrors account API wire shape.
+            card_last4: '5588',
+          },
+          {
+            id: 'hsbc-card',
+            name: 'Visa',
+            // biome-ignore lint/style/useNamingConvention: mirrors account API wire shape.
+            card_last4: '7894',
+          },
+        ],
+      },
+    } as ReturnType<typeof useListAccountsAccountsGet>)
     useTransactionsListMock.mockReturnValue({
       data: {
         transactions: [
@@ -131,6 +156,8 @@ describe('OverviewRecentActivity', () => {
             reporting_currency: 'HKD',
             description: 'Uber 机场回家',
             date: '2026-08-13',
+            // biome-ignore lint/style/useNamingConvention: mirrors transaction API wire shape.
+            source_account_id: 'visa-testing',
             // biome-ignore lint/style/useNamingConvention: mirrors transaction API wire shape.
             source_account: 'Visa',
             // biome-ignore lint/style/useNamingConvention: mirrors transaction API wire shape.
@@ -147,6 +174,8 @@ describe('OverviewRecentActivity', () => {
             reporting_currency: 'HKD',
             description: 'iCloud+',
             date: '2026-08-12',
+            // biome-ignore lint/style/useNamingConvention: mirrors transaction API wire shape.
+            source_account_id: 'hsbc-card',
             // biome-ignore lint/style/useNamingConvention: mirrors transaction API wire shape.
             source_account: 'Visa',
             // biome-ignore lint/style/useNamingConvention: mirrors transaction API wire shape.
@@ -181,10 +210,14 @@ describe('OverviewRecentActivity', () => {
     const firstDay = screen.getByRole('heading', { name: 'August 13' }).closest('section')
     expect(firstDay).not.toBeNull()
     expect(screen.getByRole('heading', { name: 'August 13' }).parentElement).toHaveTextContent(
-      /^August 13$/
+      /^August 13\s*Thursday$/
     )
     expect(firstDay?.querySelector('.divide-y')).toBeNull()
     expect(screen.getAllByLabelText('−362.58 HKD')).toHaveLength(1)
+    expect(firstDay).toHaveTextContent('•••• 5588')
+    expect(firstDay).not.toHaveTextContent('•••• 7894')
+    expect(screen.getByRole('heading', { name: 'August 12' }).closest('section'))
+      .toHaveTextContent('•••• 7894')
 
     fireEvent.click(screen.getByRole('button', { name: /Uber 机场回家/ }))
     expect(screen.getByRole('dialog', { name: 'Edit Uber 机场回家' })).toBeInTheDocument()

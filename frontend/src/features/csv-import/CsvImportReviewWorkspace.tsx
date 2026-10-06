@@ -3277,7 +3277,7 @@ function FileSetup({
       <CsvImportConfirmPill
         countIcon={CheckmarkCircle01Icon}
         countLabel={csvImportCountLabel(mappedCount, 'map', 'maps')}
-        actionLabel={pending ? 'Saving…' : 'Save mapping'}
+        actionLabel="Save mapping"
         disabled={!canSubmit || pending}
         onAction={onSubmit}
         secondaryAction={
@@ -5553,7 +5553,7 @@ export function CsvImportReviewWorkspace({
               disabled={retryPending}
               onClick={handleRetry}
             >
-              {retryPending ? 'Recovering…' : commitFailure ? 'Return to review' : 'Retry analysis'}
+              {commitFailure ? 'Return to review' : 'Retry analysis'}
             </Button>
           </div>
         </div>

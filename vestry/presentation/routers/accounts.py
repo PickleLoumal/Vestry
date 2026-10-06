@@ -371,6 +371,7 @@ async def pay_credit_card_statement(
                 None if request.funding_amount is None else str(request.funding_amount)
             ),
             approved_payment_amount=request.approved_payment_amount,
+            payment_date=request.payment_date,
             expected_snapshot_fingerprint=request.expected_snapshot_fingerprint,
             idempotency_key=request.idempotency_key,
         )
@@ -503,7 +504,9 @@ async def update_account(
             ),
             opening_balance=request.opening_balance,
             include_net_worth=request.include_net_worth,
-            notes=request.notes,
+            notes=request.notes if "notes" in request.model_fields_set else _UNSET,
+            opening_balance_as_of=request.opening_balance_as_of,
+            display_order=request.display_order,
             card_network=request.card_network,
             card_last4=(
                 request.card_last4
@@ -511,7 +514,7 @@ async def update_account(
                 else _UNSET
             ),
             credit_card=(
-                request.credit_card.model_dump()
+                request.credit_card.model_dump(exclude_unset=True)
                 if request.credit_card is not None
                 and "credit_card" in request.model_fields_set
                 else (None if "credit_card" in request.model_fields_set else _UNSET)
@@ -661,7 +664,7 @@ async def create_account(
             display_order=request.display_order,
             card_network=request.card_network,
             card_last4=request.card_last4,
-            credit_card=request.credit_card.model_dump()
+            credit_card=request.credit_card.model_dump(exclude_unset=True)
             if request.credit_card is not None
             else None,
             seed_statement=request.seed_statement.model_dump()

@@ -577,6 +577,8 @@ async def quant_get_cashflow_impl(
     months: int = 6,
     as_of: str | date | None = None,
     mode: str = CashFlowWindowMode.TRAILING_MONTHS,
+    start_date: str | date | None = None,
+    end_date: str | date | None = None,
 ) -> dict[str, Any]:
     analysis_date = (
         date.fromisoformat(as_of) if isinstance(as_of, str) else as_of
@@ -585,8 +587,15 @@ async def quant_get_cashflow_impl(
         mode=mode,
         months=months,
         as_of=analysis_date,
+        start_date=date.fromisoformat(start_date)
+        if isinstance(start_date, str)
+        else start_date,
+        end_date=date.fromisoformat(end_date)
+        if isinstance(end_date, str)
+        else end_date,
     )
     cash_flow = await agent.sql_repo.get_monthly_cashflow(window=window)
+    monthly_estimate = await agent.sql_repo.get_monthly_estimate(as_of=analysis_date)
     reporting_currency = _required_currency(
         await agent.sql_repo.get_reporting_currency(),
         context="ledger reporting",
@@ -606,6 +615,7 @@ async def quant_get_cashflow_impl(
             DataHealthReport.healthy() if cash_flow else DataHealthReport.empty()
         ),
         "cash_flow": cash_flow,
+        "monthly_estimate": monthly_estimate,
         "cash_flow_summary": {
             "income_total": income_total,
             "expense_total": expense_total,

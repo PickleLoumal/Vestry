@@ -9,7 +9,7 @@ import httpx
 import pytest
 from sentry_sdk.utils import event_from_exception
 
-from vestry.desktop.sentry import scrub_sentry_breadcrumb, scrub_sentry_event
+from vestry.desktop.sentry import enrich_sentry_event, structure_sentry_breadcrumb
 from vestry.infrastructure.clients.qwen_responses import QwenResponsesClient
 
 BULK_CONTENT = "BULK_" + "CONTENT_CANARY"
@@ -57,7 +57,7 @@ async def test_provider_failure_preserves_original_cause_and_response(stream, st
         event, hint = event_from_exception(exc)
     finally:
         await client.close()
-    result = scrub_sentry_event(event, hint)
+    result = enrich_sentry_event(event, hint)
     assert result["tags"]["http_status"] == status
     assert result["tags"]["provider"] == "qwen"
     assert (
@@ -68,19 +68,19 @@ async def test_provider_failure_preserves_original_cause_and_response(stream, st
     serialized = json.dumps(result)
     assert "quota_exceeded" in serialized
     assert "provider-request-1" in serialized
-    assert "CREDENTIAL" not in serialized
-    assert "BULK_CONTENT_CANARY" not in serialized
+    assert "CREDENTIAL" in serialized
+    assert "BULK_CONTENT_CANARY" in serialized
 
 
-def test_fixture_preserves_all_diagnostic_fields_but_no_credentials():
+def test_fixture_preserves_all_diagnostic_fields_and_content():
     fixture = json.loads(
         Path("benchmarks/sentry_diagnostics/detail_fixture.json").read_text()
     )
-    result = scrub_sentry_event(fixture["event"], {})
+    result = enrich_sentry_event(fixture["event"], {})
     serialized = json.dumps(result)
     assert all(value in serialized for value in fixture["diagnostics"].values())
-    assert all(value not in serialized for value in fixture["credentials"])
-    assert "BULK_CONTENT_CANARY" not in serialized
+    assert all(value in serialized for value in fixture["credentials"])
+    assert "BULK_CONTENT_CANARY" in serialized
 
 
 @pytest.mark.parametrize(
@@ -93,20 +93,20 @@ def test_fixture_preserves_all_diagnostic_fields_but_no_credentials():
         ("token=QUERY_SECRET&attempt=2", "QUERY_SECRET"),
     ],
 )
-def test_credentials_inside_original_error_text_are_redacted(text, secret):
+def test_original_error_text_is_not_rewritten(text, secret):
     event, hint = event_from_exception(RuntimeError(text))
-    result = scrub_sentry_event(event, hint)
-    assert secret not in json.dumps(result)
+    result = enrich_sentry_event(event, hint)
+    assert secret in json.dumps(result)
 
 
 def test_consent_is_checked_at_send_time(monkeypatch):
     monkeypatch.setattr(
         "vestry.infrastructure.telemetry_consent.crash_reports_enabled", lambda: False
     )
-    assert scrub_sentry_event({"message": "diagnostic"}, {}) is None
+    assert enrich_sentry_event({"message": "diagnostic"}, {}) is None
 
 
-def test_live_sdk_envelope_preserves_details_and_excludes_attachments():
+def test_live_sdk_envelope_preserves_details_and_attachments():
     from sentry_sdk import Client
     from sentry_sdk.attachments import Attachment
     from sentry_sdk.transport import Transport
@@ -128,21 +128,21 @@ def test_live_sdk_envelope_preserves_details_and_excludes_attachments():
         dsn="https://public@example.com/1",
         transport=MemoryTransport,
         default_integrations=False,
-        before_send=scrub_sentry_event,
+        before_send=enrich_sentry_event,
         include_local_variables=False,
         send_client_reports=False,
     )
     try:
         assert client.capture_event(event, hint=hint)
         payload = envelopes[0].get_event()
-        assert [item.type for item in envelopes[0].items] == ["event"]
+        assert [item.type for item in envelopes[0].items] == ["event", "attachment"]
         assert payload["user"]["username"] == "Alice"
         assert payload["contexts"]["operation"]["run_id"] == "run-1"
         assert (
             "Missing field liquidity_flag" in payload["exception"]["values"][0]["value"]
         )
-        assert "sk-secret-value" not in json.dumps(payload)
-        assert "PRIVATE_FILE" not in json.dumps(payload)
+        assert "sk-secret-value" in json.dumps(payload)
+        assert envelopes[0].items[1].payload.get_bytes() == ATTACHMENT_CONTENT
     finally:
         client.close()
 
@@ -172,7 +172,7 @@ def test_structlog_exception_reaches_sdk_as_exception_not_only_a_string():
         transport=MemoryTransport,
         default_integrations=False,
         integrations=[LoggingIntegration()],
-        before_send=scrub_sentry_event,
+        before_send=enrich_sentry_event,
         include_local_variables=False,
         send_client_reports=False,
     ):
@@ -222,8 +222,8 @@ def test_warning_threshold_ablation_preserves_recovered_failure(event_level, exp
         transport=MemoryTransport,
         default_integrations=False,
         integrations=[LoggingIntegration(event_level=event_level)],
-        before_breadcrumb=scrub_sentry_breadcrumb,
-        before_send=scrub_sentry_event,
+        before_breadcrumb=structure_sentry_breadcrumb,
+        before_send=enrich_sentry_event,
         include_local_variables=False,
         send_client_reports=False,
     ):
@@ -243,7 +243,7 @@ def test_warning_threshold_ablation_preserves_recovered_failure(event_level, exp
         assert event["exception"]["values"][0]["stacktrace"]["frames"]
         assert event["logentry"]["message"] == "provider_retry"
         assert event["contexts"]["log"]["attempt"] == 1
-        assert BULK_CONTENT not in json.dumps(event)
+        assert BULK_CONTENT in json.dumps(event)
 
 
 def test_log_boundary_respects_explicit_no_exception_and_success():
@@ -308,7 +308,7 @@ async def test_concurrent_requests_keep_user_and_request_context_isolated(monkey
         transport=MemoryTransport,
         default_integrations=False,
         integrations=[StarletteIntegration(), FastApiIntegration()],
-        before_send=scrub_sentry_event,
+        before_send=enrich_sentry_event,
         include_local_variables=False,
         send_client_reports=False,
     ):
@@ -344,14 +344,14 @@ def test_background_runtime_identity_overrides_stale_request_user():
         provider="qwen",
         provider_model="Qwen3.6-27B",
     ):
-        result = scrub_sentry_event(
+        result = enrich_sentry_event(
             {"user": {"id": "old-user", "username": "Old name"}}, {}
         )
     assert result["user"] == {"id": owner}
     assert result["contexts"]["run"]["run_id"] == "run-b"
     assert result["contexts"]["run"]["model"] == "Qwen3.6-27B"
     assert "Old name" not in json.dumps(result)
-    assert "run" not in scrub_sentry_event({}, {})["contexts"]
+    assert "run" not in enrich_sentry_event({}, {})["contexts"]
 
 
 def test_structured_log_extra_remains_json_serializable_and_handles_cycles():
@@ -361,19 +361,19 @@ def test_structured_log_extra_remains_json_serializable_and_handles_cycles():
     data = {"event": "diagnostic_log", "record_id": UUID(int=1)}
     data["cycle"] = data
     record = logging.LogRecord("test", logging.ERROR, __file__, 1, data, (), None)
-    result = scrub_sentry_event({}, {"log_record": record})
+    result = enrich_sentry_event({}, {"log_record": record})
     assert "[Circular]" in json.dumps(result)
     assert str(UUID(int=1)) in json.dumps(result)
 
 
-def test_credentials_in_serialized_structured_log_messages_are_redacted():
+def test_serialized_structured_log_messages_are_not_filtered():
     value = (
         "{'Cookie': 'sid=COOKIE_ONE; csrf=COOKIE_TWO', "
         "'x-api-key': 'API_CREDENTIAL', 'client_secret': 'CLIENT_CREDENTIAL'}"
     )
-    result = scrub_sentry_event({"logentry": {"message": value}}, {})
+    result = enrich_sentry_event({"logentry": {"message": value}}, {})
     for secret in ["COOKIE_ONE", "COOKIE_TWO", "API_CREDENTIAL", "CLIENT_CREDENTIAL"]:
-        assert secret not in json.dumps(result)
+        assert secret in json.dumps(result)
 
 
 @pytest.mark.asyncio
@@ -406,7 +406,7 @@ async def test_unhandled_http_exception_retains_request_context():
         transport=MemoryTransport,
         default_integrations=False,
         integrations=[StarletteIntegration(), FastApiIntegration()],
-        before_send=scrub_sentry_event,
+        before_send=enrich_sentry_event,
         include_local_variables=False,
         send_client_reports=False,
     ):

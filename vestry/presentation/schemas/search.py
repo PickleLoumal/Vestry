@@ -14,7 +14,6 @@ GlobalSearchEntity = Literal[
     "chat_session",
     "transaction",
     "memory",
-    "dream",
     "installment",
 ]
 

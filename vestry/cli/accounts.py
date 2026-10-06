@@ -167,7 +167,7 @@ def update_account(
                 currency_code=currency_code,
                 account_type=account_type,
                 include_net_worth=include_net_worth,
-                notes=notes,
+                **({"notes": notes} if notes is not None else {}),
             )
         )
         if updated is None:

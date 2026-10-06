@@ -723,7 +723,7 @@ class AnalysisWorkspaceService:
             return result
 
         try:
-            structured = await asyncio.to_thread(
+            structured, value_errors = await asyncio.to_thread(
                 self.store.read_structured_output,
                 execution.layout,
                 data_files=execution.data_files,
@@ -812,6 +812,7 @@ class AnalysisWorkspaceService:
             values=structured.values,
             artifacts=artifacts,
             receipt=receipt,
+            value_errors=value_errors,
         )
         return result
 
@@ -825,6 +826,7 @@ class AnalysisWorkspaceService:
         error_code: AnalysisExecutionErrorCode | None = None,
         error_message: str | None = None,
         values: tuple[AnalysisValue, ...] = (),
+        value_errors: tuple[str, ...] = (),
         artifacts: tuple[AnalysisArtifact, ...] = (),
         receipt: AnalysisExecutionReceipt | None = None,
     ) -> AnalysisExecutionResult:
@@ -845,6 +847,7 @@ class AnalysisWorkspaceService:
             data_files=execution.data_files,
             data_manifest_sha256=analysis_data_manifest_sha256(execution.data_files),
             values=values,
+            value_errors=value_errors,
             artifacts=artifacts,
             receipt=receipt,
             stdout=execution.stdout.transcript(),

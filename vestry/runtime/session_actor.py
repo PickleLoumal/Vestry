@@ -2800,8 +2800,17 @@ class SessionActor:
             terminal_run_ids: set[str] = set()
             terminal_repair_pending = False
             for state in intent_states:
-                if await self._has_terminal_event(state.run_id):
+                terminal_name = await self._terminal_event_name(state.run_id)
+                if terminal_name is not None:
                     terminal_run_ids.add(state.run_id)
+                    if terminal_name != "run_completed":
+                        await self._intent_store.abandon(
+                            user_id=self.owner_user_id,
+                            session_id=self.session_id,
+                            run_id=state.run_id,
+                            lease_id=None,
+                        )
+                        continue
                     # The canonical terminal and transcript commit won the
                     # race. Retire the private checkpoint only after canonical
                     # interaction history is present (or repaired from events).

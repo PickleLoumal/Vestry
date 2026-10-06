@@ -13,6 +13,7 @@ export interface CreditCardStatementPaymentRequest {
   funding_account_id: string
   /** Amount debited from the funding account in its own currency */
   funding_amount?: number | string | null
+  payment_date?: string | null
   /**
    * @minLength 8
    * @maxLength 255

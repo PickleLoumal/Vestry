@@ -5,7 +5,6 @@ from decimal import Decimal
 
 from vestry.ledger.services.credit_card_statement_projection import (
     project_credit_card_statement,
-    reminder_disposition_from_user_controls,
 )
 
 
@@ -16,7 +15,6 @@ def test_projection_separates_finalized_obligation_from_open_cycle_forecast() ->
         closing_date=date(2026, 7, 3),
         due_date=date(2026, 7, 18),
         manual_close_date=None,
-        reminder_disposition="active",
         as_of=date(2026, 7, 20),
         currency="CNY",
     )
@@ -26,7 +24,6 @@ def test_projection_separates_finalized_obligation_from_open_cycle_forecast() ->
         closing_date=date(2026, 8, 3),
         due_date=date(2026, 8, 18),
         manual_close_date=None,
-        reminder_disposition="active",
         as_of=date(2026, 7, 20),
         currency="CNY",
     )
@@ -51,7 +48,6 @@ def test_user_suppressed_manual_close_keeps_debt_but_blocks_reminder_advice() ->
         closing_date=date(2026, 8, 3),
         due_date=date(2026, 8, 18),
         manual_close_date=date(2026, 7, 7),
-        reminder_disposition="user_suppressed",
         as_of=date(2026, 7, 20),
         currency="CNY",
     )
@@ -64,23 +60,19 @@ def test_user_suppressed_manual_close_keeps_debt_but_blocks_reminder_advice() ->
     assert projection.recommendation_allowed is False
 
 
-def test_disposition_restores_only_after_all_user_controls_are_restored() -> None:
-    both = reminder_disposition_from_user_controls(
-        carry_forward_disabled=True,
-        manual_close_date=date(2026, 7, 7),
-    )
-    carry_only = reminder_disposition_from_user_controls(
-        carry_forward_disabled=True,
+def test_reopening_restores_overdue_reminder_without_changing_debt() -> None:
+    projection = project_credit_card_statement(
+        statement_balance=Decimal("1000"),
+        effective_paid_amount=Decimal("200"),
+        closing_date=date(2026, 7, 3),
+        due_date=date(2026, 7, 18),
         manual_close_date=None,
+        as_of=date(2026, 7, 20),
+        currency="HKD",
     )
-    restored = reminder_disposition_from_user_controls(
-        carry_forward_disabled=False,
-        manual_close_date=None,
-    )
-
-    assert both == ("user_suppressed", "carry_forward_disabled+manual_close")
-    assert carry_only == ("user_suppressed", "carry_forward_disabled")
-    assert restored == ("active", None)
+    assert projection.remaining_due == Decimal("800")
+    assert projection.reminder_state == "overdue"
+    assert projection.recommendation_allowed
 
 
 def test_effective_payment_within_currency_precision_resolves_reminder() -> None:
@@ -90,7 +82,6 @@ def test_effective_payment_within_currency_precision_resolves_reminder() -> None
         closing_date=date(2026, 7, 3),
         due_date=date(2026, 7, 18),
         manual_close_date=None,
-        reminder_disposition="active",
         as_of=date(2026, 7, 20),
         currency="CNY",
     )

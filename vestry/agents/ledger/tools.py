@@ -92,6 +92,7 @@ from vestry.ledger.currencies import (
 )
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import AccountModel, CategoryModel
+from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
 from vestry.ledger.repositories.fx import LedgerFxService, MissingFxRatesError
 from vestry.ledger.repositories.goal import LedgerGoalRepository
@@ -112,6 +113,12 @@ from vestry.ledger.tag_query import (
 )
 from vestry.market.tools import MarketDataProvider
 from vestry.orchestrator.tool_contract import ToolInputContractError
+from vestry.presentation.schemas.accounts import (
+    AccountCreateRequest,
+    AccountUpdateRequest,
+    CreditCardProfileInput,
+    CreditCardSeedStatementInput,
+)
 from vestry.presentation.schemas.goals import (
     GoalArchiveRequest,
     GoalCommandReceiptResponse,
@@ -227,6 +234,86 @@ def _current_runtime_context() -> ProposalRuntimeContext:
     if context is None:
         raise ValueError("Proposal tool context is unavailable")
     return context
+
+
+def _account_change_parameters() -> dict[str, Any]:
+    # Publish the same fields as the account API; Decimal serializes as a string.
+    create = AccountCreateRequest.model_json_schema(mode="serialization")
+    update = AccountUpdateRequest.model_json_schema(mode="serialization")
+    definitions = {**create.pop("$defs", {}), **update.pop("$defs", {})}
+
+    def inline(value: Any) -> Any:
+        if isinstance(value, list):
+            return [inline(item) for item in value]
+        if not isinstance(value, dict):
+            return value
+        if "$ref" in value:
+            return inline(definitions[value["$ref"].rsplit("/", 1)[-1]])
+        result = {key: inline(item) for key, item in value.items() if key != "title"}
+        if result.get("type") == "object":
+            result["additionalProperties"] = False
+        return result
+
+    return {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": ["create", "update", "delete"]},
+            "account_id": {
+                "type": "string",
+                "description": "Exact ID from ledger_accounts_read; required for update/delete.",
+            },
+            "fields": {
+                "anyOf": [inline(create), inline(update)],
+                "description": "Create fields or only changed update fields. Omit for delete. Supply monetary values as exact decimal strings.",
+            },
+        },
+        "required": ["action"],
+        "additionalProperties": False,
+    }
+
+
+def _account_change_request(action: str, fields: dict[str, Any]) -> BaseModel:
+    model = AccountCreateRequest if action == "create" else AccountUpdateRequest
+    unknown = fields.keys() - model.model_fields.keys()
+    if unknown:
+        raise ValueError("Unsupported account fields: " + ", ".join(sorted(unknown)))
+    if action == "update":
+        clearable = {"notes", "card_last4", "liquidity_class", "debt_class"}
+        for key, value in fields.items():
+            if value is None and key not in clearable:
+                raise ValueError(f"{key} needs an explicit replacement value")
+    for key, nested_model in (
+        ("credit_card", CreditCardProfileInput),
+        ("seed_statement", CreditCardSeedStatementInput),
+    ):
+        nested = fields.get(key)
+        if (
+            isinstance(nested, dict)
+            and nested.keys() - nested_model.model_fields.keys()
+        ):
+            raise ValueError(f"Unsupported {key} fields")
+    monetary_fields = {
+        "opening_balance",
+        "credit_limit",
+        "planned_monthly_payment",
+        "statement_balance",
+        "minimum_due",
+    }
+    for key, value in fields.items():
+        if key in monetary_fields and value is not None and not isinstance(value, str):
+            raise ValueError(f"{key} must be an exact decimal string")
+        if isinstance(value, dict):
+            for child, amount in value.items():
+                if (
+                    child in monetary_fields
+                    and amount is not None
+                    and not isinstance(amount, str)
+                ):
+                    raise ValueError(f"{key}.{child} must be an exact decimal string")
+    # JSON validation accepts canonical enum/date strings even for strict models.
+    import json
+
+    return model.model_validate_json(json.dumps(fields))
 
 
 def _function_tool(
@@ -2893,6 +2980,36 @@ def create_default_proposal_service(
             ],
         )
 
+    async def _account_change(payload: dict[str, Any]) -> dict[str, Any]:
+        execution = require_proposal_execution_context()
+        if execution.session is None or not execution.actor:
+            raise RuntimeError(
+                "Account approval requires an actor and PostgreSQL unit of work"
+            )
+        repo = LedgerAccountRepository(
+            market_data_provider=market_data_provider, owner_user_id=execution.actor
+        )
+        action = str(payload["action"])
+        account_id = str(payload.get("account_id") or "")
+        if action == "delete":
+            if not await repo.delete_account(account_id):
+                raise ValueError("Account not found")
+            return {"account_id": account_id, "deleted": True}
+        request = _account_change_request(action, dict(payload["fields"]))
+        fields = request.model_dump(mode="python", exclude_unset=action == "update")
+        if action == "create":
+            account = await repo.create_account(**fields)
+        elif action == "update":
+            account = await repo.update_account(account_id=account_id, **fields)
+            if account is None:
+                raise ValueError("Account not found")
+        else:
+            raise ValueError("Unknown account action")
+        return {
+            "account": to_jsonable_python(account),
+            "fields": request.model_dump(mode="json", exclude_unset=action == "update"),
+        }
+
     async def _reconcile_account_balance(
         payload: dict[str, Any],
     ) -> dict[str, Any]:
@@ -3244,6 +3361,7 @@ def create_default_proposal_service(
             "create_transaction": _create_transaction,
             "revise_transaction": _revise_transaction,
             "reconcile_account_balance": _reconcile_account_balance,
+            "account_change": _account_change,
             "save_budget_plan": _save_budget_plan,
             "create_subscription": _create_subscription,
             "update_subscription": _update_subscription,
@@ -3545,6 +3663,21 @@ def create_ledger_proposal_tools(
                 ],
                 "additionalProperties": False,
             },
+        ),
+        _function_tool(
+            name="propose_account_change",
+            description=(
+                "Create, update any writable account field, or delete an ordinary account "
+                "through the existing user-approved ledger proposal. Read ledger_accounts_read "
+                "before update/delete and use its exact account ID. For update send only fields "
+                "the user wants changed, including nested credit-card fields. Never infer monetary "
+                "amounts: send exact decimal strings. The account API's history and system-account "
+                "rules apply; deletion cannot erase financial history. Do not treat opening_balance "
+                "as current balance: use propose_account_reconciliation for a current balance adjustment. "
+                "No write occurs before approval. Put the returned answer_token exactly once "
+                "on its own line where the approval card belongs."
+            ),
+            parameters=_account_change_parameters(),
         ),
         _function_tool(
             name="propose_account_reconciliation",
@@ -4525,6 +4658,75 @@ def create_ledger_proposal_tools(
             summary=summary,
         )
 
+    async def propose_account_change(
+        arguments: dict[str, Any],
+        *,
+        session_id: str | None = None,
+        actor: str | None = None,
+    ) -> dict[str, Any]:
+        context = ProposalRuntimeContext(
+            session_id=session_id or _current_runtime_context().session_id,
+            actor=actor or _current_runtime_context().actor,
+        )
+        if not context.actor:
+            raise ValueError("Account changes require an authenticated actor")
+        if arguments.keys() - {"action", "account_id", "fields"}:
+            raise ValueError("Unsupported account change arguments")
+        action = arguments.get("action")
+        if action not in {"create", "update", "delete"}:
+            raise ValueError("action must be create, update or delete")
+        account_id = str(arguments.get("account_id") or "").strip()
+        fields = arguments.get("fields", {})
+        if not isinstance(fields, dict):
+            raise ValueError("fields must be an object")
+        current = None
+        if action == "create":
+            if account_id:
+                raise ValueError("Creating an account does not accept account_id")
+        else:
+            if not account_id:
+                raise ValueError("account_id is required")
+            current = await LedgerAccountRepository(
+                market_data_provider=market_data_provider, owner_user_id=context.actor
+            ).get_account_by_id(account_id)
+            if current is None:
+                raise ValueError("Account not found")
+            if current.get("is_system"):
+                raise ValueError("System accounts are managed by their owning feature")
+        if action == "delete":
+            if fields:
+                raise ValueError("Deleting an account does not accept fields")
+        else:
+            if action == "update" and not fields:
+                raise ValueError("Choose at least one account field to update")
+            fields = _account_change_request(action, fields).model_dump(
+                mode="json", exclude_unset=True
+            )
+        name = str(fields.get("name") or (current or {}).get("name") or account_id)
+        summary = f"{action.capitalize()} account {name}"
+        return await _grouped_single_item_result(
+            context=context,
+            action_type="account_change",
+            kind="account_change",
+            title=summary,
+            group_summary=summary,
+            item_summary=summary,
+            tool_summary="Prepared account change for approval",
+            payload={"action": action, "account_id": account_id, "fields": fields},
+            details={
+                "action": action,
+                "account_name": name,
+                "fields": fields,
+                "card_network": fields.get(
+                    "card_network", (current or {}).get("card_network", "generic")
+                ),
+                "card_last4": fields.get(
+                    "card_last4", (current or {}).get("card_last4")
+                ),
+            },
+            impact_snapshot={},
+        )
+
     async def propose_account_reconciliation(
         arguments: dict[str, Any],
         *,
@@ -4791,9 +4993,7 @@ def create_ledger_proposal_tools(
         query = str(arguments.get("query") or "").strip()
         active_only = bool(arguments.get("active_only", False))
         as_of = date.fromisoformat(str(arguments.get("as_of") or ""))
-        repo = LedgerSubscriptionRepository(
-            market_data_provider=market_data_provider
-        )
+        repo = LedgerSubscriptionRepository(market_data_provider=market_data_provider)
         ledger_id = await repo.resolved_ledger_id()
         rows = await repo.list(as_of=as_of, active_only=active_only)
         if query:
@@ -4803,20 +5003,26 @@ def create_ledger_proposal_tools(
                 if _subscription_text_matches_query(row.get("name"), query)
                 or _subscription_text_matches_query(row.get("source_url"), query)
             ]
-        query_scope = scope_payload_with_fingerprint({
-            "ledger_id": ledger_id,
-            "entity_scope": f"ledger:{ledger_id}",
-            "as_of": as_of.isoformat(),
-            "timezone": get_actor_timezone() or DEFAULT_LEDGER_TIMEZONE,
-            "active_only": active_only,
-            "query": query,
-        })
+        query_scope = scope_payload_with_fingerprint(
+            {
+                "ledger_id": ledger_id,
+                "entity_scope": f"ledger:{ledger_id}",
+                "as_of": as_of.isoformat(),
+                "timezone": get_actor_timezone() or DEFAULT_LEDGER_TIMEZONE,
+                "active_only": active_only,
+                "query": query,
+            }
+        )
         return {
-            "subscriptions": rows, "count": len(rows),
-            "active_only": active_only, "as_of": as_of.isoformat(),
+            "subscriptions": rows,
+            "count": len(rows),
+            "active_only": active_only,
+            "as_of": as_of.isoformat(),
             "query_scope": query_scope,
             "scope_fingerprint": query_scope["scope_fingerprint"],
-            "frequency_currency_totals": LedgerReadService.subscription_frequency_totals(rows),
+            "frequency_currency_totals": LedgerReadService.subscription_frequency_totals(
+                rows
+            ),
         }
 
     async def _validate_and_build_subscription_change_entry(
@@ -5549,6 +5755,7 @@ def create_ledger_proposal_tools(
         "bookkeeping_suggest_defaults": bookkeeping_suggest_defaults,
         "propose_credit_card_payment": propose_credit_card_payment,
         "propose_account_reconciliation": propose_account_reconciliation,
+        "propose_account_change": propose_account_change,
         "propose_transactions": propose_transactions,
         "propose_transaction_change": propose_transaction_change,
         "propose_transaction": propose_transaction,

@@ -273,7 +273,7 @@ export function LoginPage() {
                     disabled={submitting || password.length < 8}
                     className="bg-zinc-950 text-white shadow-[0_0_0_1px_rgba(0,0,0,0.12),0_1px_2px_-1px_rgba(0,0,0,0.12),0_2px_4px_0_rgba(0,0,0,0.08)] hover:bg-zinc-800 hover:shadow-[0_0_0_1px_rgba(0,0,0,0.16),0_1px_2px_-1px_rgba(0,0,0,0.14),0_2px_4px_0_rgba(0,0,0,0.1)]"
                   >
-                    {submitting ? 'Signing in…' : 'Continue'}
+                    Continue
                   </PillButton>
                   <button
                     type="button"

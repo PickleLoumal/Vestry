@@ -6,7 +6,6 @@ import asyncio
 import copy
 import hashlib
 import json
-import re
 import time
 from collections.abc import AsyncGenerator, Iterable, Mapping, Sequence
 from contextlib import aclosing
@@ -57,7 +56,6 @@ from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registr
 logger = get_logger(__name__)
 
 _DEEPSEEK_RETRYABLE_HTTP_STATUSES = frozenset({429, 500, 503})
-_DEEPSEEK_ERROR_BODY_MAX_BYTES = 64 * 1024
 _DEEPSEEK_REASONING_EFFORT_ALIASES = {
     "none": "none",
     "minimal": "low",
@@ -69,7 +67,6 @@ _DEEPSEEK_REASONING_EFFORT_ALIASES = {
 }
 _CONTINUATION_SCHEMA_VERSION = 3
 _CONTINUATION_PROVIDER = "deepseek"
-_SECRET_PATTERN = re.compile(r"\bsk-[A-Za-z0-9_-]{8,}\b")
 _uncertain_attempt_tasks: set[asyncio.Task[None]] = set()
 
 
@@ -81,7 +78,9 @@ class _DeepSeekUsageMissingError(RuntimeError):
 
 
 class DeepSeekHTTPError(RuntimeError):
-    """Structured, redacted DeepSeek HTTP failure for retry policy consumers."""
+    """Structured DeepSeek HTTP failure for retry policy consumers."""
+
+    provider = "deepseek"
 
     def __init__(
         self,
@@ -184,11 +183,6 @@ class _WebSearchItem:
         return activity
 
 
-def _redact_provider_error_text(value: str) -> str:
-    compact = " ".join(value.split())
-    return _SECRET_PATTERN.sub("sk-<redacted>", compact)[:500] or "request failed"
-
-
 def _retry_after_seconds(headers: Mapping[str, str]) -> float | None:
     raw = headers.get("retry-after")
     if not raw:
@@ -212,7 +206,7 @@ def _deepseek_http_error(
     headers: Mapping[str, str],
     body: bytes,
 ) -> DeepSeekHTTPError:
-    text = body[:_DEEPSEEK_ERROR_BODY_MAX_BYTES].decode(errors="replace")
+    text = body.decode(errors="replace")
     error_code: str | None = None
     provider_request_id = (
         headers.get("x-request-id")
@@ -232,37 +226,22 @@ def _deepseek_http_error(
         if isinstance(error, Mapping):
             raw_code = error.get("code") or error.get("type")
             if isinstance(raw_code, str) and raw_code.strip():
-                error_code = _redact_provider_error_text(raw_code)[:128]
+                error_code = raw_code
             raw_message = error.get("message")
             if isinstance(raw_message, str):
                 message = raw_message
         elif isinstance(payload.get("message"), str):
             message = str(payload["message"])
-    return DeepSeekHTTPError(
+    error = DeepSeekHTTPError(
         status_code=status_code,
-        message=_redact_provider_error_text(message),
+        message=message,
         error_code=error_code,
         provider_request_id=provider_request_id,
         retry_after_seconds=_retry_after_seconds(headers),
     )
-
-
-async def _read_bounded_response_body(
-    response: httpx.Response,
-    *,
-    limit: int = _DEEPSEEK_ERROR_BODY_MAX_BYTES,
-) -> bytes:
-    """Retain only a bounded prefix of a provider error response."""
-
-    retained = bytearray()
-    async for chunk in response.aiter_bytes():
-        remaining = limit - len(retained)
-        if remaining <= 0:
-            break
-        retained.extend(chunk[:remaining])
-        if len(retained) >= limit:
-            break
-    return bytes(retained)
+    error.response_body = payload if payload is not None else text
+    error.response_headers = dict(headers)
+    return error
 
 
 def _has_billable_usage(payload: object) -> bool:
@@ -351,11 +330,22 @@ def _allows_web_search(tool_policy: ProviderToolPolicy) -> bool:
 def _validate_function_call_identity(
     item: Mapping[str, Any],
     *,
-    allowed_tool_names: frozenset[str],
+    tool_policy: ProviderToolPolicy,
     usage_recorded: bool = False,
 ) -> tuple[str, str]:
     name = item.get("name")
-    if not isinstance(name, str) or name not in allowed_tool_names:
+    if not isinstance(name, str) or not name.strip():
+        raise _DeepSeekStreamProtocolError(
+            "DeepSeek function call omitted its name",
+            usage_recorded=usage_recorded,
+        )
+    # Ordinary function names are resolved by the shared tool dispatcher, which
+    # returns correctable discovery/admission errors without running a handler.
+    # Explicit none/specific selection still constrains the provider response.
+    if (
+        tool_policy.selection in {"none", "specific"}
+        and name not in tool_policy.allowed_names
+    ):
         raise _DeepSeekStreamProtocolError(
             f"DeepSeek emitted undeclared function call {name!r}",
             usage_recorded=usage_recorded,
@@ -372,12 +362,12 @@ def _validate_function_call_identity(
 def _validate_function_call_item(
     item: Mapping[str, Any],
     *,
-    allowed_tool_names: frozenset[str],
+    tool_policy: ProviderToolPolicy,
     usage_recorded: bool = False,
 ) -> tuple[str, str, str]:
     call_id, name = _validate_function_call_identity(
         item,
-        allowed_tool_names=allowed_tool_names,
+        tool_policy=tool_policy,
         usage_recorded=usage_recorded,
     )
     arguments = item.get("arguments")
@@ -396,7 +386,7 @@ def _validate_function_call_item(
 def _validate_response_function_call(
     item: Mapping[str, Any],
     *,
-    allowed_tool_names: frozenset[str],
+    tool_policy: ProviderToolPolicy,
     usage_recorded: bool,
 ) -> str:
     item_id = item.get("id")
@@ -407,7 +397,7 @@ def _validate_response_function_call(
         )
     call_id, _, _ = _validate_function_call_item(
         item,
-        allowed_tool_names=allowed_tool_names,
+        tool_policy=tool_policy,
         usage_recorded=usage_recorded,
     )
     return call_id
@@ -500,7 +490,7 @@ def _validate_response_function_output(
 ) -> None:
     call_id = _validate_response_function_call(
         item,
-        allowed_tool_names=tool_policy.allowed_names,
+        tool_policy=tool_policy,
         usage_recorded=usage_recorded,
     )
     if call_id in function_call_ids:
@@ -688,7 +678,7 @@ class _DeepSeekStreamAssembler:
         if item_type == "function_call":
             call_id, name = _validate_function_call_identity(
                 item,
-                allowed_tool_names=self.tool_policy.allowed_names,
+                tool_policy=self.tool_policy,
             )
             self._claim_function_identity(item_id, call_id)
             arguments = item.get("arguments")
@@ -806,7 +796,7 @@ class _DeepSeekStreamAssembler:
                 "name": tracked.name,
                 "arguments": tracked.arguments,
             },
-            allowed_tool_names=self.tool_policy.allowed_names,
+            tool_policy=self.tool_policy,
         )
         tracked.emitted = True
         return [
@@ -908,7 +898,7 @@ class _DeepSeekStreamAssembler:
     ) -> list[ResponseStreamEvent]:
         call_id, name, arguments = _validate_function_call_item(
             item,
-            allowed_tool_names=self.tool_policy.allowed_names,
+            tool_policy=self.tool_policy,
         )
         self._claim_function_identity(item_id, call_id)
         tracked = self.tool_items.setdefault(
@@ -983,7 +973,10 @@ class _DeepSeekStreamAssembler:
             if isinstance(error, Mapping)
             else "DeepSeek Responses stream failed"
         )
-        raise _DeepSeekResponseError(_redact_provider_error_text(str(message)))
+        failure = _DeepSeekResponseError(str(message))
+        failure.provider = "deepseek"
+        failure.response_body = dict(data)
+        raise failure
 
     def terminal_events(self, response_output: object) -> list[ResponseStreamEvent]:
         used_tool = _validate_response_output(
@@ -1062,7 +1055,7 @@ class _DeepSeekStreamAssembler:
     ) -> list[ResponseStreamEvent]:
         call_id, name, arguments = _validate_function_call_item(
             item,
-            allowed_tool_names=self.tool_policy.allowed_names,
+            tool_policy=self.tool_policy,
             usage_recorded=True,
         )
         self._claim_function_identity(item_id, call_id, usage_recorded=True)
@@ -1274,10 +1267,13 @@ def _response_failure(response: Mapping[str, Any]) -> _DeepSeekResponseError:
             message = raw_message
     elif isinstance(error, str) and error.strip():
         message = error
-    return _DeepSeekResponseError(
-        _redact_provider_error_text(message),
+    failure = _DeepSeekResponseError(
+        message,
         error_code=code,
     )
+    failure.provider = "deepseek"
+    failure.response_body = dict(response)
+    return failure
 
 
 def _incomplete_finish_reason(response: Mapping[str, Any]) -> str:
@@ -1834,10 +1830,16 @@ class DeepSeekResponsesClient:
                 error = _deepseek_http_error(
                     status_code=response.status_code,
                     headers=response.headers,
-                    body=await _read_bounded_response_body(response),
+                    body=await response.aread(),
                 )
+                error.model = model
+                error.request_body = body
                 if error.provider_request_id is not None:
                     observation.provider_request_id = error.provider_request_id
+                try:
+                    response.raise_for_status()
+                except httpx.HTTPStatusError as cause:
+                    raise error from cause
                 raise error
             response_body = await response.aread()
         response_payload = _decode_deepseek_response_json(response_body)
@@ -2026,10 +2028,16 @@ class DeepSeekResponsesClient:
                 error = _deepseek_http_error(
                     status_code=response.status_code,
                     headers=response.headers,
-                    body=await _read_bounded_response_body(response),
+                    body=await response.aread(),
                 )
+                error.model = model
+                error.request_body = body
                 if error.provider_request_id is not None:
                     observation.provider_request_id = error.provider_request_id
+                try:
+                    response.raise_for_status()
+                except httpx.HTTPStatusError as cause:
+                    raise error from cause
                 raise error
 
             async for data in _iter_deepseek_stream_events(

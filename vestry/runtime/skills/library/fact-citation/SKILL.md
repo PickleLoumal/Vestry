@@ -1,7 +1,7 @@
 ---
 name: fact-citation
 display_name: Claim attribution
-version: "40"
+version: "41"
 priority: 100
 description: "Attribute financial facts and calculations to their actual sources."
 when_to_use: Every turn stating evidence-backed facts, including follow-ups, web research, documents, and financial tools.
@@ -48,6 +48,13 @@ constant after reading a file is not a data dependency. Any numerical assumption
 that will appear in the answer is a named simulation input; its consequences are
 derived results. This includes suggested cut percentages and combined plans.
 Display precision belongs to the producer; do not recalculate just to round.
+
+A signed change already encodes direction. Describe it as a change; for "decrease
+by" or "shortfall of", derive and cite the positive magnitude. Never combine a
+directional decrease with a negative magnitude. Distinguish exact conditional
+arithmetic from uncertain forecasting: linear transformations of compatible
+aggregates remain exact under the stated scenario. Assess the assumptions
+separately; aggregation alone does not make the arithmetic approximate.
 
 Preserve the source's currency, population and window. Label partial-period
 comparisons as amount differences, not growth rates. Cash flow is not net-worth

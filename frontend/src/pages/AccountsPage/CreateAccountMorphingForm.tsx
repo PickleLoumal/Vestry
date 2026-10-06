@@ -1,15 +1,20 @@
-import { AccountCardArtPicker, AccountCardDesignControl } from '@/components/accounts/AccountCardArtPicker'
+import {
+  AccountCardArtPicker,
+  AccountCardDesignControl,
+} from '@/components/accounts/AccountCardArtPicker'
 import { AccountCardColorPicker } from '@/components/accounts/AccountCardColorPicker'
 import { AccountCardInteractive } from '@/components/accounts/AccountCardInteractive'
-import { AccountLabelWithLast4 } from '@/components/accounts/AccountLabelWithLast4'
+import { AccountConfirmationSummary } from '@/components/accounts/AccountConfirmationSummary'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestrySelectionOption'
 import { type AccountCardColor, useAccountCardColor } from '@/components/accounts/accountCardColor'
 import {
   ACCOUNT_DEBT_CLASS_OPTIONS,
+  ACCOUNT_KIND_OPTIONS,
   ACCOUNT_LIQUIDITY_CLASS_OPTIONS,
   type AccountDebtClass,
   type AccountLiquidityClass,
+  CARD_NETWORK_OPTIONS,
 } from '@/components/accounts/accountClassification'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { ArrowDown01Icon, ArrowLeft01Icon } from '@/components/common/sharpArrowIcons'
@@ -68,34 +73,6 @@ export type CreateAccountCardNetwork =
   | 'unionpay'
   | 'jcb'
 
-const ACCOUNT_KIND_OPTIONS = [
-  { value: 'asset', label: 'Assets' },
-  { value: 'liability', label: 'Liability' },
-  { value: 'credit_card', label: 'Credit card' },
-] as const
-
-const CARD_NETWORK_OPTIONS = [
-  { value: 'generic', label: 'Default' },
-  { value: 'visa', label: 'Visa' },
-  { value: 'mastercard', label: 'Mastercard' },
-  { value: 'amex', label: 'Amex' },
-  { value: 'unionpay', label: 'UnionPay' },
-  { value: 'jcb', label: 'JCB' },
-] as const
-
-const AUTOPAY_MODE_OPTIONS = [
-  { value: 'off', label: 'Off' },
-  { value: 'minimum_due', label: 'Minimum due' },
-  { value: 'statement_balance', label: 'Statement balance' },
-  { value: 'full_balance', label: 'Full balance' },
-] as const
-
-const MINIMUM_PAYMENT_RULE_OPTIONS = [
-  { value: 'issuer_default', label: 'Full statement balance fallback' },
-  { value: 'fixed_amount', label: 'Fixed amount' },
-] as const
-
-type MinimumPaymentRule = 'issuer_default' | 'fixed_amount'
 type CreditCardProfilePayload = NonNullable<AccountCreateRequest['credit_card']> & {
   default_funding_account_id?: string
 }
@@ -211,28 +188,6 @@ function StepField({
   )
 }
 
-function SummaryRow({
-  label,
-  children,
-  emphasized = false,
-}: {
-  label: string
-  children: ReactNode
-  emphasized?: boolean
-}) {
-  return (
-    <div
-      className={cn(
-        'flex justify-between gap-4 py-[0.4375rem] text-[0.8125rem] [&+&]:border-t',
-        emphasized && 'font-semibold'
-      )}
-    >
-      <dt className={emphasized ? 'text-foreground' : 'text-muted-foreground'}>{label}</dt>
-      <dd className="min-w-0 text-right font-medium text-foreground">{children}</dd>
-    </div>
-  )
-}
-
 function StepChild({
   i,
   cascade,
@@ -342,27 +297,12 @@ export function CreateAccountMorphingFormSurface({
       ? ''
       : String(initialData.creditCard.payment_due_day)
   )
-  const [autopayMode, setAutopayMode] = useState<
-    'off' | 'minimum_due' | 'statement_balance' | 'full_balance'
-  >(initialData?.creditCard?.autopay_mode ?? 'off')
-  const [minimumPaymentRule, setMinimumPaymentRule] = useState<MinimumPaymentRule>(
-    initialData?.creditCard?.minimum_payment_rule ?? 'issuer_default'
-  )
-  const [minimumPaymentFixedAmount, setMinimumPaymentFixedAmount] = useState(
-    initialData?.creditCard?.minimum_payment_fixed_amount == null
-      ? ''
-      : formatInitialCurrencyAmount(
-          initialData.creditCard.minimum_payment_fixed_amount,
-          currencyCode
-        )
-  )
   const [defaultFundingAccountId, setDefaultFundingAccountId] = useState(
     initialData?.creditCard?.default_funding_account_id ?? 'none'
   )
 
   const [typeMenuOpen, setTypeMenuOpen] = useState(false)
   const [brandMenuOpen, setBrandMenuOpen] = useState(false)
-  const [minimumRuleOpen, setMinimumRuleOpen] = useState(false)
   const [fundingMenuOpen, setFundingMenuOpen] = useState(false)
 
   const formRef = useRef<HTMLFormElement>(null)
@@ -490,25 +430,19 @@ export function CreateAccountMorphingFormSurface({
         )
       }
       if (isCreditCard) {
+        for (const [field, label, value] of [
+          ['statementDay', 'Statement day', statementDay],
+          ['paymentDueDay', 'Payment due day', paymentDueDay],
+        ]) {
+          const day = Number(value)
+          if (!value.trim() || !Number.isInteger(day) || day < 1 || day > 31) {
+            nextErrors[field] = `${label} is required and must be a whole day from 1 to 31.`
+          }
+        }
         if (creditLimit.trim() && currencyAmountInputToWire(creditLimit, currencyCode) === null) {
           nextErrors.creditLimit = moneyPrecisionMessage('Credit limit', currencyCode)
         }
-        if (
-          minimumPaymentRule === 'fixed_amount' &&
-          minimumPaymentFixedAmount.trim() &&
-          currencyAmountInputToWire(minimumPaymentFixedAmount, currencyCode) === null
-        ) {
-          nextErrors.fixedMinimum = moneyPrecisionMessage(
-            'Fixed minimum payment amount',
-            currencyCode
-          )
-        }
-        if (
-          minimumPaymentRule === 'fixed_amount' &&
-          (parseMoney(minimumPaymentFixedAmount, currencyCode) ?? 0) <= 0
-        ) {
-          nextErrors.fixedMinimum = 'Fixed minimum payment amount must be greater than zero.'
-        }
+
       }
     }
     return nextErrors
@@ -549,7 +483,6 @@ export function CreateAccountMorphingFormSurface({
     }
     const parsedOpeningBalance = parseMoney(openingBalance, currencyCode) ?? 0
     const parsedCreditLimit = parseMoney(creditLimit, currencyCode)
-    const parsedFixedMinimum = parseMoney(minimumPaymentFixedAmount, currencyCode)
 
     setStatus('processing')
     try {
@@ -572,9 +505,6 @@ export function CreateAccountMorphingFormSurface({
               credit_limit: parsedCreditLimit,
               statement_day: parseOptionalNumber(statementDay),
               payment_due_day: parseOptionalNumber(paymentDueDay),
-              autopay_mode: autopayMode,
-              minimum_payment_rule: minimumPaymentRule,
-              minimum_payment_fixed_amount: parsedFixedMinimum,
               default_funding_account_id:
                 defaultFundingAccountId === 'none' ? undefined : defaultFundingAccountId,
             }
@@ -880,52 +810,42 @@ export function CreateAccountMorphingFormSurface({
                     aria-invalid={errors.creditLimit ? 'true' : undefined}
                   />
                 </StepField>
-                <StepField label="Statement day">
+                <StepField label="Statement day" error={errors.statementDay}>
                   <input
                     aria-label="Statement day"
                     className={cn(MORPH_INPUT, 'tabular-nums')}
                     type="number"
                     min={1}
                     max={31}
+                    required
                     value={statementDay}
-                    onChange={(event) => setStatementDay(event.target.value)}
+                    onChange={(event) => {
+                      setStatementDay(event.target.value)
+                      clearError('statementDay')
+                    }}
+                    aria-invalid={errors.statementDay ? 'true' : undefined}
                     placeholder="1–31"
                   />
                 </StepField>
-                <StepField label="Payment due day">
+                <StepField label="Payment due day" error={errors.paymentDueDay}>
                   <input
                     aria-label="Payment due day"
                     className={cn(MORPH_INPUT, 'tabular-nums')}
                     type="number"
                     min={1}
                     max={31}
+                    required
                     value={paymentDueDay}
-                    onChange={(event) => setPaymentDueDay(event.target.value)}
+                    onChange={(event) => {
+                      setPaymentDueDay(event.target.value)
+                      clearError('paymentDueDay')
+                    }}
+                    aria-invalid={errors.paymentDueDay ? 'true' : undefined}
                     placeholder="1–31"
                   />
                 </StepField>
-                <StepField
-                  label="Autopay"
-                  className={navigationVariant === 'onboarding' ? 'col-span-2' : undefined}
-                >
-                  <VestrySearchableSelection
-                    id={id('credit-card-autopay-mode')}
-                    ariaLabel="Autopay"
-                    value={autopayMode}
-                    onValueChange={(value) =>
-                      setAutopayMode(
-                        value as 'off' | 'minimum_due' | 'statement_balance' | 'full_balance'
-                      )
-                    }
-                    options={[...AUTOPAY_MODE_OPTIONS]}
-                    placeholder="Autopay mode"
-                    searchPlaceholder="Search autopay"
-                    emptyText="No autopay mode found"
-                    triggerClassName={MORPH_SELECT_TRIGGER}
-                  />
-                </StepField>
                 {navigationVariant !== 'onboarding' ? (
-                  <StepField label="Funding account">
+                  <StepField label="Funding account" className="col-span-2">
                     <Popover open={fundingMenuOpen} onOpenChange={setFundingMenuOpen}>
                       <PopoverTrigger asChild>
                         <Button
@@ -965,7 +885,6 @@ export function CreateAccountMorphingFormSurface({
                             key={candidate.id}
                             account={candidate}
                             selected={candidate.id === defaultFundingAccountId}
-                            value={candidate.currency_code}
                             onSelect={() => {
                               setDefaultFundingAccountId(candidate.id)
                               setFundingMenuOpen(false)
@@ -976,62 +895,7 @@ export function CreateAccountMorphingFormSurface({
                     </Popover>
                   </StepField>
                 ) : null}
-                <StepField label="Minimum payment rule" className="col-span-2">
-                  <Popover open={minimumRuleOpen} onOpenChange={setMinimumRuleOpen}>
-                    <PopoverTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        aria-label="Minimum payment rule"
-                        className={MORPH_SELECT_TRIGGER}
-                      >
-                        <span className="min-w-0 flex-1 truncate text-left">
-                          {MINIMUM_PAYMENT_RULE_OPTIONS.find(
-                            (option) => option.value === minimumPaymentRule
-                          )?.label ?? 'Select rule'}
-                        </span>
-                        <HugeiconsIcon icon={ArrowDown01Icon} size={13} aria-hidden />
-                      </Button>
-                    </PopoverTrigger>
-                    <VestrySelectionMenuContent
-                      align="start"
-                      sideOffset={6}
-                      className="w-[var(--radix-popover-trigger-width)] py-1"
-                    >
-                      {MINIMUM_PAYMENT_RULE_OPTIONS.map((option) => (
-                        <VestrySelectionMenuOption
-                          key={option.value}
-                          label={option.label}
-                          selected={option.value === minimumPaymentRule}
-                          onSelect={() => {
-                            setMinimumPaymentRule(option.value)
-                            setMinimumRuleOpen(false)
-                          }}
-                        />
-                      ))}
-                    </VestrySelectionMenuContent>
-                  </Popover>
-                </StepField>
               </div>
-
-              {minimumPaymentRule === 'fixed_amount' ? (
-                <StepField label="Fixed minimum payment amount" error={errors.fixedMinimum}>
-                  <input
-                    aria-label="Fixed minimum payment amount"
-                    className={cn(MORPH_INPUT, 'tabular-nums')}
-                    type="number"
-                    min={moneyStep}
-                    step={moneyStep}
-                    value={minimumPaymentFixedAmount}
-                    onChange={(event) => {
-                      setMinimumPaymentFixedAmount(event.target.value)
-                      clearError('fixedMinimum')
-                    }}
-                    aria-invalid={errors.fixedMinimum ? 'true' : undefined}
-                  />
-                </StepField>
-              ) : null}
             </StepChild>
           ) : null}
 
@@ -1054,38 +918,24 @@ export function CreateAccountMorphingFormSurface({
     return (
       <>
         <StepChild i={0} cascade={cascade}>
-          <dl className="flex flex-col">
-            <SummaryRow label="Account">{name.trim()}</SummaryRow>
-            <SummaryRow label="Type">
-              {ACCOUNT_KIND_OPTIONS.find((option) => option.value === accountKind)?.label}
-            </SummaryRow>
-            {accountKind === 'asset' ? (
-              <SummaryRow label="Liquidity">
-                {
-                  ACCOUNT_LIQUIDITY_CLASS_OPTIONS.find((option) => option.value === liquidityClass)
-                    ?.label
-                }
-              </SummaryRow>
-            ) : null}
-            {accountKind === 'liability' ? (
-              <SummaryRow label="Debt type">
-                {ACCOUNT_DEBT_CLASS_OPTIONS.find((option) => option.value === debtClass)?.label}
-              </SummaryRow>
-            ) : null}
-            <SummaryRow label="Card">
-              <AccountLabelWithLast4 last4={cardLast4}>
-                <span>
-                  {CARD_NETWORK_OPTIONS.find((option) => option.value === cardNetwork)?.label}
-                </span>
-              </AccountLabelWithLast4>
-            </SummaryRow>
-            <SummaryRow label="Currency">{currencyCode}</SummaryRow>
-            <SummaryRow label={isCreditCard ? 'Current owed' : 'Balance'} emphasized>
-              <span className="tabular-nums">
-                {openingBalance || '0'} {currencyCode}
-              </span>
-            </SummaryRow>
-          </dl>
+          <AccountConfirmationSummary
+            account={{
+              name: name.trim(),
+              account_type: accountKind,
+              liquidity_class: liquidityClass,
+              debt_class: debtClass,
+              card_network: cardNetwork,
+              card_last4: cardLast4,
+              currency_code: currencyCode,
+              opening_balance: openingBalance || '0',
+              credit_card: isCreditCard
+                ? {
+                    statement_day: parseOptionalNumber(statementDay),
+                    payment_due_day: parseOptionalNumber(paymentDueDay),
+                  }
+                : undefined,
+            }}
+          />
         </StepChild>
         {!onSubmitAndAddAnother ? (
           <StepChild i={1} cascade={cascade}>
@@ -1284,7 +1134,6 @@ export function CreateAccountMorphingFormSurface({
                 ) : null}
                 <Button
                   type="button"
-                  size={navigationVariant === 'onboarding' ? 'default' : 'sm'}
                   disabled={status !== 'idle'}
                   aria-busy={status === 'processing'}
                   onClick={handlePrimary}
@@ -1294,11 +1143,7 @@ export function CreateAccountMorphingFormSurface({
                       {!onSubmitAndAddAnother ? (
                         <HugeiconsIcon icon={LockIcon} data-icon="inline-start" aria-hidden />
                       ) : null}
-                      {status === 'processing'
-                        ? 'Saving…'
-                        : onSubmitAndAddAnother
-                          ? 'Continue'
-                          : 'Save account'}
+                      {onSubmitAndAddAnother ? 'Continue' : 'Save account'}
                     </>
                   ) : (
                     'Continue'

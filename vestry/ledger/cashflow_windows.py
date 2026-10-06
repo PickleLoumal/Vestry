@@ -13,6 +13,7 @@ class CashFlowWindowMode(StrEnum):
 
     TRAILING_MONTHS = "trailing_months"
     COMPLETE_MONTHS = "complete_months"
+    CUSTOM = "custom"
 
 
 class CalendarMonthPeriodState(StrEnum):
@@ -52,6 +53,8 @@ class CashFlowWindow:
         mode: CashFlowWindowMode | str,
         months: int,
         as_of: date,
+        start_date: date | None = None,
+        end_date: date | None = None,
     ) -> CashFlowWindow:
         try:
             normalized_mode = CashFlowWindowMode(mode)
@@ -61,32 +64,51 @@ class CashFlowWindow:
                 f"cash-flow window mode must be one of: {allowed}"
             ) from exc
 
-        months_safe = int(months)
-        if months_safe < 1:
-            raise ValueError("cash-flow window months must be at least 1")
-
-        current_month = date(as_of.year, as_of.month, 1)
-        anchor_month = (
-            _shift_month(current_month, -1)
-            if normalized_mode is CashFlowWindowMode.COMPLETE_MONTHS
-            else current_month
-        )
+        if start_date is not None or end_date is not None:
+            if start_date is None or end_date is None:
+                raise ValueError(
+                    "cash-flow start_date and end_date are required together"
+                )
+            if not start_date <= end_date <= as_of:
+                raise ValueError(
+                    "cash-flow dates must satisfy start_date <= end_date <= as_of"
+                )
+            normalized_mode = CashFlowWindowMode.CUSTOM
+            months_safe = (
+                (end_date.year - start_date.year) * 12
+                + end_date.month
+                - start_date.month
+                + 1
+            )
+            anchor_month = end_date.replace(day=1)
+        else:
+            if normalized_mode is CashFlowWindowMode.CUSTOM:
+                raise ValueError(
+                    "custom cash-flow window requires start_date and end_date"
+                )
+            months_safe = int(months)
+            if months_safe < 1:
+                raise ValueError("cash-flow window months must be at least 1")
+            current_month = date(as_of.year, as_of.month, 1)
+            anchor_month = (
+                _shift_month(current_month, -1)
+                if normalized_mode is CashFlowWindowMode.COMPLETE_MONTHS
+                else current_month
+            )
+            start_date = _shift_month(anchor_month, -(months_safe - 1))
+            end_date = (
+                _month_end(anchor_month)
+                if normalized_mode is CashFlowWindowMode.COMPLETE_MONTHS
+                else as_of
+            )
         month_starts = tuple(
             _shift_month(anchor_month, -offset) for offset in range(months_safe)
         )
         periods = tuple(f"{item.year}-{item.month:02d}" for item in month_starts)
-        start_date = month_starts[-1]
-        end_date = (
-            _month_end(anchor_month)
-            if normalized_mode is CashFlowWindowMode.COMPLETE_MONTHS
-            else as_of
-        )
-        current_period = f"{as_of.year}-{as_of.month:02d}"
-        partial_periods = (
-            (current_period,)
-            if normalized_mode is CashFlowWindowMode.TRAILING_MONTHS
-            and as_of < _month_end(current_month)
-            else ()
+        partial_periods = tuple(
+            period
+            for period, month_start in zip(periods, month_starts, strict=True)
+            if start_date > month_start or end_date < _month_end(month_start)
         )
         return cls(
             mode=normalized_mode,

@@ -52,7 +52,7 @@ def test_accounts_list_projects_decimal_balances_through_typed_response() -> Non
                     "account_role": "asset",
                     "include_net_worth": True,
                     "liquidity_class": "cash",
-                "debt_class": None,
+                    "debt_class": None,
                     "is_system": False,
                     "managed_by_goal_id": None,
                     "notes": None,
@@ -60,7 +60,6 @@ def test_accounts_list_projects_decimal_balances_through_typed_response() -> Non
                     "card_last4": None,
                     "credit_card": {
                         "credit_limit": Decimal("50000.00"),
-                        "minimum_payment_fixed_amount": Decimal("500.00"),
                         "planned_monthly_payment": Decimal("1000.00"),
                     },
                     "last_activity_date": None,
@@ -99,9 +98,6 @@ def test_accounts_list_projects_decimal_balances_through_typed_response() -> Non
                     "credit_limit": 50000.0,
                     "statement_day": None,
                     "payment_due_day": None,
-                    "autopay_mode": None,
-                    "minimum_payment_rule": None,
-                    "minimum_payment_fixed_amount": 500.0,
                     "default_funding_account_id": None,
                     "repayment_behavior": None,
                     "apr": None,
@@ -133,7 +129,9 @@ def test_accounts_list_openapi_exposes_account_list_response() -> None:
     assert response_schema == {"$ref": "#/components/schemas/AccountListResponse"}
 
 
-def test_account_liquidity_update_distinguishes_omission_false_and_rejects_null() -> None:
+def test_account_liquidity_update_distinguishes_omission_false_and_rejects_null() -> (
+    None
+):
     from vestry.ledger.repositories.account import _UNSET
 
     class Repo:
@@ -168,5 +166,8 @@ def test_account_liquidity_update_distinguishes_omission_false_and_rejects_null(
         assert response.json()["account"]["liquidity_class"] == expected
         assert client.get("/accounts/asset-1").json()["liquidity_class"] == expected
 
-    assert client.put("/accounts/asset-1", json={"liquidity_class": "invalid"}).status_code == 422
+    assert (
+        client.put("/accounts/asset-1", json={"liquidity_class": "invalid"}).status_code
+        == 422
+    )
     assert client.get("/accounts/asset-1").json()["liquidity_class"] == "cash"

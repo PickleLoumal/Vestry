@@ -1443,13 +1443,27 @@ def test_goal_funding_evidence_uses_progress_producer_identity(include_balance) 
     )["goal"]["funding"]
     assert projected["include_account_balance"]["value"] == str(include_balance).lower()
     amounts = projected["evidence"]
-    assert Decimal(amounts["current"]["formula_value"]) == (
-        Decimal(31000) if include_balance else Decimal(1000)
-    )
-    assert Decimal(amounts["attributed_contributions"]["formula_value"]) == Decimal(
-        1000
-    )
-    assert Decimal(amounts["account_total_balance"]["formula_value"]) == Decimal(31000)
+    for name, locator, expected in (
+        (
+            "current",
+            "goal.funding.current_amount",
+            "31000" if include_balance else "1000",
+        ),
+        ("attributed_contributions", "goal.funding.attributed_amount", "1000"),
+        (
+            "account_total_balance",
+            "goal.funding.funding_account.current_balance",
+            "31000",
+        ),
+    ):
+        draft = next(draft for draft in drafts if draft.locator == locator)
+        assert draft.quantity is not None
+        assert draft.quantity.decimal_value == Decimal(expected)
+        assert amounts[name]["value_marker"] == value_anchor(
+            amounts[name]["ref"], draft.display_value
+        )
+        assert "formula_value" not in amounts[name]
+        assert "decimal_value" not in amounts[name]
     assert amounts["current"]["ref"] != amounts["account_total_balance"]["ref"]
 
 

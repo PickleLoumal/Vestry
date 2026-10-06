@@ -41,6 +41,7 @@ SEARCHABLE_TOOL_NAMES: frozenset[str] = frozenset(
         # only for the task that needs them.
         "propose_credit_card_payment",
         "propose_account_reconciliation",
+        "propose_account_change",
         "bookkeeping_suggest_defaults",
         "subscription_search",
         "ledger_merchant_spending_summary",

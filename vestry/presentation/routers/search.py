@@ -7,7 +7,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from vestry.application.services.global_search import GlobalSearchService
-from vestry.infrastructure.runtime_store.global_search import RagGlobalSearchRepository
+from vestry.infrastructure.runtime_store.global_search import (
+    RuntimeGlobalSearchRepository,
+)
 from vestry.infrastructure.runtime_store.store import RuntimeStore
 from vestry.ledger.repositories.global_search import LedgerGlobalSearchRepository
 from vestry.logging import get_logger
@@ -16,7 +18,10 @@ from vestry.presentation.dependencies import (
     get_current_user,
     get_runtime_store,
 )
-from vestry.presentation.dependencies.providers import get_market_data_engine
+from vestry.presentation.dependencies.providers import (
+    get_market_data_engine,
+    get_memories,
+)
 from vestry.presentation.schemas.search import GlobalSearchResponse
 
 logger = get_logger(__name__)
@@ -42,7 +47,11 @@ async def global_search(
 
     normalized_query = query.strip()
     memory_repository = (
-        RagGlobalSearchRepository(memory_service, user_id=current_user.actor)
+        RuntimeGlobalSearchRepository(
+            memory_service,
+            user_id=current_user.actor,
+            knowledge_root=get_memories().files(current_user.actor).root,
+        )
         if memory_service is not None
         else None
     )

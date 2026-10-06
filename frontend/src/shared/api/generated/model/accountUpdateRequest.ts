@@ -25,6 +25,8 @@ export interface AccountUpdateRequest {
   debt_class?: AccountUpdateRequestDebtClass
   /** Replacement opening balance in the account currency */
   opening_balance?: number | string | null
+  opening_balance_as_of?: string | null
+  display_order?: number | null
   /** Whether to include this account in net worth calculation */
   include_net_worth?: boolean | null
   /** Account notes */

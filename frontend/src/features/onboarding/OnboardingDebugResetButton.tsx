@@ -48,7 +48,7 @@ export function OnboardingDebugResetButton() {
       title="清空此测试账号的全部本地数据并重新开始 onboarding，保留登录账号"
       onClick={() => void reset()}
     >
-      {resetting ? 'Resetting…' : 'Reset onboarding · 清空测试数据'}
+      Reset onboarding · 清空测试数据
     </Button>
   )
 }

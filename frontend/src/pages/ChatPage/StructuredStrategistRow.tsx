@@ -1,9 +1,6 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import type { ProposalCardProps } from '@/components/tool-permission/ToolPermissionCard/types'
 import { VestryLogo } from '@/components/brand/VestryLogo'
-import {
-  ThumbDownFilledWithSlit,
-  ThumbUpFilledWithSlit,
-} from '@/components/icons/feedback-thumbs-filled'
 import { IconSwapPair } from '@/components/ui/icon-swap'
 import { VestryCard } from '@/components/ui/VestryCard'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
@@ -45,7 +42,7 @@ import {
   useState,
 } from 'react'
 import { toast } from 'sonner'
-import { Link } from 'react-router'
+import { collectChatSources, type ChatSourceBrowseEntry } from './chatSources'
 import { ASK_USER_QUESTION_TOOL_NAME } from './AskQuestionCard'
 import { RunActivityTimeline } from './RunActivityTimeline'
 import type { RunTimelineRenderContext } from './RunActivityTimeline'
@@ -329,10 +326,9 @@ const ThinkingSection = memo(function ThinkingSection({
   const hasWorkUpdate = allRunTimeline.some((item) => item.kind === 'work_update')
   const hasCanonicalAnswer = Boolean(msg.document && msg.attribution)
   const turnComplete = isTurnComplete(msg)
-  const hasAnswerStarted = Boolean(
-    msg.answerItemId && (hasCanonicalAnswer || msg.content.trim().length > 0)
-  )
-  const workComplete = turnComplete || hasAnswerStarted
+  // Draft previews may be retracted while the authoring loop continues.
+  // Only a verified document or the turn terminal can finish the work block.
+  const workComplete = turnComplete || hasCanonicalAnswer
 
   if (runTimeline.length > 0) {
     const hasPendingInteraction = runTimeline.some((item) =>
@@ -512,27 +508,15 @@ const ToolPermissionSection = ({
   )
 }
 
-const SourcesGroup = ({
-  sourceUrls,
-  memoryCitation,
-}: { sourceUrls: string[]; memoryCitation?: ChatMessage['memoryCitation'] }) => {
-  const threads = memoryCitation?.rollout_ids ?? []
-  if (sourceUrls.length === 0 && threads.length === 0) {
+const SourcesGroup = ({ entries }: { entries: ChatSourceBrowseEntry[] }) => {
+  const sourceUrls = entries.filter((entry) => !entry.kind).map((entry) => entry.url)
+  if (sourceUrls.length === 0) {
     return null
   }
 
   return (
-    <div className="ml-1 flex items-center gap-2 border-l border-zinc-200 pl-2">
+    <div className="ml-1 flex flex-wrap items-center gap-2 border-l border-zinc-200 pl-2">
       <span className="shrink-0 text-[11px] text-zinc-500">Sources</span>
-      {threads.map((thread, index) => (
-        <Link
-          key={thread}
-          to={`/chat?session=${encodeURIComponent(thread)}`}
-          className="text-[11px] text-zinc-500 underline underline-offset-2"
-        >
-          Past conversation{threads.length > 1 ? ` ${index + 1}` : ''}
-        </Link>
-      ))}
       <div className="flex items-center -space-x-1.5">
         {sourceUrls.slice(0, 5).map((url, index) => {
           const domain = getDomain(url)
@@ -566,7 +550,7 @@ const SourcesGroup = ({
         })}
       </div>
       <span className="sr-only">
-        {sourceUrls.length} source{sourceUrls.length > 1 ? 's' : ''}
+        {entries.length} source{entries.length > 1 ? 's' : ''}
       </span>
     </div>
   )
@@ -762,7 +746,7 @@ const PostHocVerificationButton = ({
 }
 
 const MessageFooterToolbar = ({
-  sourceUrls,
+  sourceEntries,
   msg,
   onFeedback,
   onRegenerate,
@@ -770,7 +754,7 @@ const MessageFooterToolbar = ({
   verificationPending,
   onVerifyCitations,
 }: {
-  sourceUrls: string[]
+  sourceEntries: ChatSourceBrowseEntry[]
   msg: ChatMessage
   onFeedback?: StructuredStrategistRowProps['onFeedback']
   onRegenerate?: StructuredStrategistRowProps['onRegenerate']
@@ -812,7 +796,7 @@ const MessageFooterToolbar = ({
         setCopyIconState('a')
         copyRevertTimeoutRef.current = null
       }, 2000)
-      toast.success('Copied', { description: 'Response text is on the clipboard.' })
+      toast.success('Copied', { icon: toastIcons.copy })
     } catch {
       toast.error('Could not copy', { description: 'Clipboard permission may be blocked.' })
     }
@@ -877,11 +861,13 @@ const MessageFooterToolbar = ({
                   void onFeedback?.(msg.id, nextFeedback)
                 }}
               >
-                {feedback === 'up' ? (
-                  <ThumbUpFilledWithSlit className="h-3.5 w-3.5 shrink-0" />
-                ) : (
-                  <HugeiconsIcon icon={ThumbsUpIcon} size={15} strokeWidth={1.6} aria-hidden />
-                )}
+                <HugeiconsIcon
+                  icon={ThumbsUpIcon}
+                  size={15}
+                  strokeWidth={1.6}
+                  fill={feedback === 'up' ? 'currentColor' : 'none'}
+                  aria-hidden
+                />
               </button>
             </MessageFooterIconTooltip>
             <MessageFooterIconTooltip label="Bad response">
@@ -895,11 +881,13 @@ const MessageFooterToolbar = ({
                   void onFeedback?.(msg.id, nextFeedback)
                 }}
               >
-                {feedback === 'down' ? (
-                  <ThumbDownFilledWithSlit className="h-3.5 w-3.5 shrink-0" />
-                ) : (
-                  <HugeiconsIcon icon={ThumbsDownIcon} size={15} strokeWidth={1.6} aria-hidden />
-                )}
+                <HugeiconsIcon
+                  icon={ThumbsDownIcon}
+                  size={15}
+                  strokeWidth={1.6}
+                  fill={feedback === 'down' ? 'currentColor' : 'none'}
+                  aria-hidden
+                />
               </button>
             </MessageFooterIconTooltip>
           </>
@@ -928,7 +916,7 @@ const MessageFooterToolbar = ({
           onVerify={onVerifyCitations}
         />
 
-        <SourcesGroup sourceUrls={sourceUrls} memoryCitation={msg.memoryCitation} />
+        <SourcesGroup entries={sourceEntries} />
       </div>
     </TooltipProvider>
   )
@@ -971,14 +959,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
     [dockedToolPermissionCallId, toolPermissions]
   )
   const messageScopeId = `message-${msg.id}`
-  const sourceUrls = useMemo(
-    () => [
-      ...new Set(
-        msg.attribution?.sources.flatMap((source) => (source.uri ? [source.uri] : [])) ?? []
-      ),
-    ],
-    [msg.attribution?.sources]
-  )
+  const sourceEntries = useMemo(() => collectChatSources([msg]), [msg])
   const verificationWaveCharacterCount = useMemo(
     () =>
       Math.max(
@@ -1059,6 +1040,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
       setPostHocRecord(record)
       if (record.result.status === 'passed') {
         toast.success('Citations verified', {
+          icon: toastIcons.verify,
           description: `${record.result.checkedNumericEvidenceCount} cited numbers passed snapshot verification.`,
         })
       } else if (record.result.status === 'failed') {
@@ -1395,12 +1377,15 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
     [runTimeline]
   )
 
-  const csvSource = proposalSource(msg.id, displayedProposalGroups.map((proposalGroup) => ({
-    proposalGroup,
-    messageId: msg.id,
-    canAct: canActOnProposalGroups,
-    onEditProposalGroupItem,
-  })))
+  const csvSource = proposalSource(
+    msg.id,
+    displayedProposalGroups.map((proposalGroup) => ({
+      proposalGroup,
+      messageId: msg.id,
+      canAct: canActOnProposalGroups,
+      onEditProposalGroupItem,
+    }))
+  )
 
   return (
     <div className="relative py-1">
@@ -1442,7 +1427,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
       )}
 
       <MessageFooterToolbar
-        sourceUrls={sourceUrls}
+        sourceEntries={sourceEntries}
         msg={msg}
         onFeedback={onFeedback}
         onRegenerate={onRegenerate}

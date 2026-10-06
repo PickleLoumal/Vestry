@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { Button } from '@/components/ui/Button'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
@@ -380,7 +381,7 @@ export function DreamProfileDiffView({
     ].join('\n')
     try {
       await navigator.clipboard.writeText(text)
-      toast.success('Dream comparison copied')
+      toast.success('Dream comparison copied', { icon: toastIcons.copy })
     } catch {
       toast.error('Unable to copy Dream comparison')
     }

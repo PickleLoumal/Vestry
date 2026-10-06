@@ -1,4 +1,4 @@
-import { Button } from '@/components/ui/Button'
+import { Button, workspaceAddButtonClassName } from '@/components/ui/Button'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import { VestrySelectionPill } from '@/components/ui/VestrySelectionPill'
 import {
@@ -6,8 +6,7 @@ import {
   VestrySelectionMenuLabel,
   VestrySelectionMenuOption,
 } from '@/components/ui/vestry-selection-menu'
-import { cn } from '@/lib/utils'
-import { Search01Icon } from '@hugeicons/core-free-icons'
+import { PlusSignIcon, Search01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useState } from 'react'
 import type { CategoryType } from './types'
@@ -94,20 +93,25 @@ export function CategoriesToolbar({
           size="sm"
           disabled={disabled}
           onClick={onNewGroup}
-          className="h-7 rounded-lg px-2.5 text-[12px]"
+          className="h-7 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] px-2.5 text-[12px]"
         >
           New category
         </Button>
         <Button
           type="button"
+          variant="outline"
           size="sm"
           disabled={disabled || disableNewLabel}
           onClick={onNewLabel}
-          className={cn(
-            'h-7 rounded-lg bg-zinc-900 px-2.5 text-[12px] text-white hover:bg-zinc-800',
-            (disabled || disableNewLabel) && 'opacity-50'
-          )}
+          className={workspaceAddButtonClassName}
         >
+          <HugeiconsIcon
+            icon={PlusSignIcon}
+            size={14}
+            strokeWidth={1.8}
+            className="shrink-0 text-zinc-500"
+            aria-hidden
+          />
           New subcategory
         </Button>
       </div>

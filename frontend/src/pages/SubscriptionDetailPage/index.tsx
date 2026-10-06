@@ -495,13 +495,9 @@ export function SubscriptionDetailPage() {
                 aria-busy={deleteSubscription.isPending}
               >
                 {deleteSubscription.isPending ? (
-                  <>
-                    <Loader2 data-icon="inline-start" className="animate-spin" />
-                    Deleting…
-                  </>
-                ) : (
-                  'Delete'
-                )}
+                  <Loader2 data-icon="inline-start" className="animate-spin" aria-hidden />
+                ) : null}
+                Delete
               </Button>
             </AlertDialogAction>
           </div>

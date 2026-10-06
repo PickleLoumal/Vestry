@@ -145,7 +145,7 @@ function CsvImportHistory({
                     disabled={rowBusy}
                     onClick={() => onDeleteSession(session)}
                   >
-                    {deletingSessionId === session.id ? 'Deleting…' : 'Delete'}
+                    Delete
                   </Button>
                   <Button
                     type="button"
@@ -339,7 +339,7 @@ export function CsvImportPage() {
 
               <div className="flex items-center justify-end px-4 py-3 sm:px-5">
                 <Button type="button" size="sm" disabled={!file || pending} onClick={handleUpload}>
-                  {pending ? 'Uploading…' : 'Upload and analyze'}
+                  Upload and analyze
                 </Button>
               </div>
             </section>
@@ -413,7 +413,7 @@ export function CsvImportPage() {
                   void handleConfirmDelete()
                 }}
               >
-                {deletingSessionId ? 'Deleting…' : 'Delete'}
+                Delete
               </Button>
             </AlertDialogAction>
           </div>

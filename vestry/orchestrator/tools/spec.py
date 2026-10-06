@@ -437,7 +437,7 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
             "For cross-currency queries, keep sort_by='transaction_date'; amount "
             "sorting or filtering requires exactly one currencies_any value. "
             "This tool returns source transactions and match counts only; use "
-            "its evidence-backed period_totals for monthly sums/counts when the "
+            "its evidence-backed period_totals/date_totals for monthly/daily sums and counts when the "
             "match set is complete, quant_get_expenses for category aggregation, "
             "and analysis_exec for any remaining arithmetic. It also returns an evidence-backed "
             "count of distinct calendar dates containing matches. Those are transaction "
@@ -447,7 +447,11 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
             "A null link means unlinked, not a one-off purchase or proof of cancellation. "
             "Foreign-currency records include reporting_amount using the same "
             "transaction-date FX valuation as Quant; use it to reconcile historical "
-            "totals. amount remains the original currency amount."
+            "totals with the same inclusion policy: set exclude_from_ei=false for "
+            "Quant income/expense totals, or exclude_from_budget=false for budget "
+            "totals. Omit each filter to read all records, including excluded ones. "
+            "Each item retains its original exclusion flags. amount remains the "
+            "original currency amount."
         ),
         parameters={
             "type": "object",
@@ -515,6 +519,22 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
                     "uniqueItems": True,
                     "description": "Match any listed canonical business tag.",
                 },
+                "exclude_from_ei": {
+                    "type": "boolean",
+                    "description": (
+                        "Exact transaction exclusion flag filter: false selects records "
+                        "included in income/expense totals; true selects excluded "
+                        "records only. Omit to include both. Use false to reconcile Quant."
+                    ),
+                },
+                "exclude_from_budget": {
+                    "type": "boolean",
+                    "description": (
+                        "Exact transaction exclusion flag filter: false selects records "
+                        "included in budget totals; true selects excluded records only. "
+                        "Omit to include both."
+                    ),
+                },
                 "currencies_any": {
                     "type": "array",
                     "items": {
@@ -522,7 +542,23 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
                         "pattern": "^[A-Za-z]{3}$",
                     },
                     "uniqueItems": True,
-                    "description": "Match any listed transaction currency.",
+                    "description": (
+                        "Match any listed transaction currency. Omit for all currencies; "
+                        "currencies_exclude then removes listed currencies."
+                    ),
+                },
+                "currencies_exclude": {
+                    "type": "array",
+                    "items": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z]{3}$",
+                    },
+                    "uniqueItems": True,
+                    "description": (
+                        "Exclude these original transaction currencies. To read all "
+                        "non-HKD records, set [\"HKD\"] and omit currencies_any; "
+                        "do not enumerate other currencies."
+                    ),
                 },
                 "amount_min": {
                     "type": "number",
@@ -685,8 +721,7 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
             "Read-only: preview next credit-card statement amounts. The main result "
             "is the open-cycle forecast (next_statement_amount/new charges/cycle dates); "
             "actionable finalized statements may be included separately. Statements "
-            "that are settled or explicitly reminder-suppressed by manual close or "
-            "disabled carry-forward are omitted from that actionable field. Use this "
+            "that are settled or explicitly reminder-suppressed by manual close are omitted from that actionable field. Use this "
             "for 'how much is my next card bill'."
         ),
         parameters={
@@ -737,7 +772,7 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
             "statements. It filters and sorts source-owned records, preserves each "
             "source and occurrence identity, and returns attributable totals by source "
             "type and currency. Open-cycle forecasts, settled statements, and statements "
-            "explicitly reminder-suppressed by manual close or disabled carry-forward "
+            "explicitly reminder-suppressed by manual close "
             "are excluded. Never infer an overdue recommendation for an excluded "
             "statement. Defaults to overdue plus the next 7 days. Use this for 'what "
             "payments are due in the next 7 days'."
@@ -1149,8 +1184,12 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
             "Read monthly income, expense and net cash flow together in one call, "
             "including each month's evidence and the window totals. Use this for "
             "month-by-month comparisons instead of separate income/expense reads. "
+            "Also returns the user's confirmed onboarding monthly income, spending "
+            "and surplus estimates, separately from recorded transactions. "
             "Select mode=complete_months to match the DeepScan window; trailing_months "
             "includes the current month through as_of. "
+            "For an exact interval, supply start_date and end_date together; "
+            "these replace mode/months and preserve partial first and last months. "
             "Use income/expense breakdown tools only when source/category detail is needed."
         ),
         parameters={
@@ -1168,6 +1207,16 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "maximum": 36,
                     "default": 6,
                     "description": "Number of recent calendar months to include (most recent first in series).",
+                },
+                "start_date": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Inclusive interval start, YYYY-MM-DD. Supply with end_date.",
+                },
+                "end_date": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Inclusive interval end, YYYY-MM-DD, no later than as_of.",
                 },
                 "as_of": {
                     "type": "string",
@@ -1486,7 +1535,7 @@ def _custom_tool_def(
                 "goal_definition_read": "4",
                 "goal_health_series_read": "4",
                 "quant_get_balance": "4",
-                "quant_get_cashflow": "6",
+                "quant_get_cashflow": "7",
                 "quant_get_expenses": "8",
                 "quant_get_income": "7",
                 "quant_deep_scan": "8",
@@ -1613,7 +1662,7 @@ def _ledger_read_tool_def(
             matched_count = output.get("matched_count")
             returned_count = output.get("returned_count")
             if isinstance(matched_count, int) and isinstance(returned_count, int):
-                if output.get("has_more") is True:
+                if returned_count < matched_count:
                     return (
                         f"{_tool_display_name(name)} returned {returned_count} "
                         f"of {matched_count} matching rows"
@@ -1693,7 +1742,7 @@ def _ledger_read_tool_def(
         catalog=ToolCatalogSpec(
             namespace="ledger",
             contract_version=(
-                "5"
+                "7"
                 if name == "ledger_transactions_query"
                 else "3"
                 if name

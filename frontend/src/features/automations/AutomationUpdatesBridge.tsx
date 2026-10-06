@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { CHAT_SESSION_LIST_INVALIDATED_EVENT } from '@/features/chat/sessionListLifecycle'
 import { getSupabaseAccessToken } from '@/lib/supabaseClient'
@@ -141,6 +142,23 @@ export function AutomationUpdatesBridge() {
       }
     }
 
+    function updateActivity() {
+      if (socket?.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: 'background_work_activity', online: navigator.onLine }))
+      }
+      if (navigator.onLine) {
+        toast.dismiss('background-work-offline')
+        if (!socket && !reconnectTimer) void connect()
+      } else {
+        toast.info('Background tasks are waiting for a connection', {
+          icon: toastIcons.queue,
+          id: 'background-work-offline',
+          description: 'Automations and memory will continue when Vestry is open and online.',
+        })
+      }
+    }
+    window.addEventListener('online', updateActivity)
+    window.addEventListener('offline', updateActivity)
     void connect()
     return () => {
       disposed = true

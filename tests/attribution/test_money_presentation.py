@@ -42,7 +42,11 @@ def test_user_money_formats_display_without_rewriting_source(text):
 
 
 def historical_answer(
-    value="31701.46", display="HKD 31,701.46/月", per_unit="month", metadata=None
+    value="31701.46",
+    display="HKD 31,701.46/月",
+    per_unit="month",
+    metadata=None,
+    measure=None,
 ):
     run = AttributionRun.open(run_id="money-history", session_id="money-session")
     (handle,) = run.ingest_tool_result(
@@ -60,6 +64,7 @@ def historical_answer(
                     canonical_unit="HKD",
                     currency="HKD",
                     per_unit=per_unit,
+                    measure=measure,
                 ),
                 source_revision="bank-snapshot-1",
                 locator="monthly_expense",
@@ -104,6 +109,31 @@ def test_server_recomputes_presentation_instead_of_trusting_unhashed_text():
     assert restored.quantity.decimal_value == Decimal("31701.46")
     assert restored.fingerprint == item["fingerprint"]
     assert restored.display_value == item["display_value"]
+
+
+@pytest.mark.parametrize(
+    "value,base,expected",
+    [
+        ("1.1684000492095947", "CNY", "1.168400 HKD/CNY"),
+        ("7.846199989318848", "USD", "7.846200 HKD/USD"),
+        ("0.0000000317", "JPY", "0.000000032 HKD/JPY"),
+    ],
+)
+def test_fx_presentation_uses_rate_precision_without_mutating_source_proof(
+    value, base, expected
+):
+    answer = historical_answer(
+        value=value, display=f"HKD {value}/{base}", per_unit=base, measure="fx_rate"
+    )
+    payload = answer.model_dump(mode="json")
+    evidence = payload["attribution"]["evidence"][0]
+    original_fingerprint = evidence["fingerprint"]
+    evidence["presentation"] = {"value": "1.17 HKD/CNY", "amounts": {}}
+    restored = EvidenceItem.model_validate(evidence, strict=False)
+    assert restored.presentation.value == expected
+    assert restored.quantity.decimal_value == Decimal(value)
+    assert restored.fingerprint == original_fingerprint
+    assert restored.display_value == f"HKD {value}/{base}"
 
 
 def test_session_history_projects_money_without_rewriting_persisted_evidence():

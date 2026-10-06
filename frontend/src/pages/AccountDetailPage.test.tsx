@@ -509,9 +509,9 @@ describe('AccountDetailPage', () => {
     await openStatementBreakdown()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Disable carry forward' }))
-    expect(screen.getByRole('heading', { name: 'Disable carry forward?' })).toBeInTheDocument()
-    await userEvent.type(screen.getByLabelText('Note (optional)'), 'Bank excludes this residual')
-    await userEvent.click(screen.getByRole('button', { name: 'Disable carry' }))
+    expect(
+      screen.queryByRole('heading', { name: 'Disable carry forward?' })
+    ).not.toBeInTheDocument()
 
     expect(customFetch).toHaveBeenCalledWith(
       '/accounts/acct_cash/statements/stmt-1/carry-forward',
@@ -519,7 +519,7 @@ describe('AccountDetailPage', () => {
         method: 'PATCH',
         body: {
           disabled: true,
-          note: 'Bank excludes this residual',
+          note: null,
         },
       }
     )
@@ -567,7 +567,11 @@ describe('AccountDetailPage', () => {
     renderAccountDetailPage()
     await openStatementBreakdown()
 
-    expect(await screen.findByText('Carry forward')).toBeInTheDocument()
+    expect(
+      await screen.findByText(
+        'Carry excluded from the next forecast. This statement remains in your payment history.'
+      )
+    ).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Restore carry forward' }))
 
     expect(customFetch).toHaveBeenCalledWith(
@@ -699,7 +703,7 @@ describe('AccountDetailPage', () => {
     expect(screen.queryByText('Overdue')).not.toBeInTheDocument()
     expect(screen.getAllByLabelText('282.00 CNY').length).toBeGreaterThan(0)
     await openStatementBreakdown()
-    expect(within(screen.getByRole('dialog')).getByText('Statement closed')).toBeInTheDocument()
+    expect(within(screen.getByRole('dialog')).getByText('Reminders ended')).toBeInTheDocument()
   })
 
   it('does not offer manual close for an expired historical statement', async () => {
@@ -799,7 +803,7 @@ describe('AccountDetailPage', () => {
     renderAccountDetailPage()
     await openStatementBreakdown()
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Close statement' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'End reminders' }))
 
     expect(customFetch).toHaveBeenCalledWith('/accounts/acct_cash/statements/stmt-1/manual-close', {
       method: 'PATCH',
@@ -1008,9 +1012,6 @@ describe('AccountDetailPage', () => {
         credit_limit: 10000,
         statement_day: 14,
         payment_due_day: 8,
-        autopay_mode: 'off',
-        minimum_payment_rule: 'issuer_default',
-        minimum_payment_fixed_amount: null,
         default_funding_account_id: null,
         next_statement_amount: 500,
         next_statement_new_charges: 500,
@@ -1054,9 +1055,6 @@ describe('AccountDetailPage', () => {
         credit_limit: 10000,
         statement_day: 14,
         payment_due_day: 8,
-        autopay_mode: 'off',
-        minimum_payment_rule: 'issuer_default',
-        minimum_payment_fixed_amount: null,
         default_funding_account_id: null,
         next_statement_amount: 500,
         next_statement_new_charges: 500,
@@ -1115,7 +1113,7 @@ describe('AccountDetailPage', () => {
     expect(update?.data).not.toHaveProperty('currency_code')
   })
 
-  it('rejects a zero fixed minimum before saving card setup', async () => {
+  it('saves card setup without account-level payment rules', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
       type: 'credit_card',
@@ -1127,9 +1125,6 @@ describe('AccountDetailPage', () => {
       credit_card: {
         statement_day: 14,
         payment_due_day: 8,
-        autopay_mode: 'off',
-        minimum_payment_rule: 'issuer_default',
-        minimum_payment_fixed_amount: null,
       },
     })
 
@@ -1137,15 +1132,17 @@ describe('AccountDetailPage', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Card setup' }))
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    await userEvent.click(screen.getByLabelText('Minimum payment rule'))
-    await userEvent.click(screen.getByRole('button', { name: 'Fixed amount' }))
-    await userEvent.type(screen.getByLabelText('Fixed minimum payment amount'), '0')
+    expect(screen.queryByLabelText('Autopay')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Minimum payment rule')).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
-
-    expect(
-      screen.getByText('Fixed minimum payment amount must be greater than zero.')
-    ).toBeInTheDocument()
-    expect(accountHooks.updateAccount.mutateAsync).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: /Save account/i }))
+    const update = accountHooks.updateAccount.mutateAsync.mock.calls[0]?.[0]
+    expect(update.data.credit_card).toEqual({
+      credit_limit: undefined,
+      statement_day: 14,
+      payment_due_day: 8,
+      default_funding_account_id: undefined,
+    })
   })
 
   it('keeps manual recording available for a zero forecast and exposes settings directly', async () => {
@@ -1156,7 +1153,6 @@ describe('AccountDetailPage', () => {
       credit_card: {
         statement_day: 14,
         payment_due_day: 8,
-        minimum_payment_rule: 'issuer_default',
       },
     })
     vi.mocked(customFetch).mockImplementation((url: string) =>
@@ -1181,8 +1177,8 @@ describe('AccountDetailPage', () => {
     expect(screen.getByLabelText('Payment amount in HKD')).toHaveValue('')
     await userEvent.click(screen.getByRole('button', { name: 'Close statement payment' }))
     await openStatementBreakdown()
-    expect(screen.getByRole('button', { name: 'Disable carry forward' })).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Close statement' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Disable carry forward' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'End reminders' })).toBeVisible()
     expect(screen.getByRole('dialog').querySelector('details')).toBeNull()
   })
 
@@ -1196,7 +1192,6 @@ describe('AccountDetailPage', () => {
       credit_card: {
         statement_day: 14,
         payment_due_day: 8,
-        minimum_payment_rule: 'issuer_default',
         default_funding_account_id: null,
       },
     })
@@ -1250,7 +1245,6 @@ describe('AccountDetailPage', () => {
       credit_card: {
         statement_day: 14,
         payment_due_day: 8,
-        minimum_payment_rule: 'issuer_default',
         default_funding_account_id: null,
       },
     })
@@ -1291,7 +1285,6 @@ describe('AccountDetailPage', () => {
     await userEvent.clear(screen.getByLabelText('Payment amount in CNY'))
     await userEvent.type(screen.getByLabelText('Payment amount in CNY'), '1000')
     expect(screen.queryByRole('button', { name: /Underpayment handling/ })).not.toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Review payment', exact: true }))
     await userEvent.click(
       await screen.findByRole('button', { name: 'Record payment', exact: true })
     )
@@ -1320,8 +1313,6 @@ describe('AccountDetailPage', () => {
       credit_card: {
         statement_day: 14,
         payment_due_day: 8,
-        minimum_payment_rule: 'fixed_amount',
-        minimum_payment_fixed_amount: 500,
         default_funding_account_id: 'acct-hkd',
       },
     })
@@ -1365,33 +1356,6 @@ describe('AccountDetailPage', () => {
     expect(screen.getByLabelText('Payment amount in HKD')).toHaveValue('300.00')
   })
 
-  it('prefills the full-balance minimum fallback in the shared details step', async () => {
-    Object.assign(accountHooks.account, {
-      name: 'HSBC Visa',
-      type: 'credit_card',
-      currency_code: 'HKD',
-      current_balance: -1500,
-      account_role: 'liability',
-      card_network: 'visa',
-      card_last4: '8888',
-      credit_card: {
-        statement_day: 14,
-        payment_due_day: 8,
-        autopay_mode: 'off',
-        minimum_payment_rule: 'issuer_default',
-      },
-    })
-
-    renderAccountDetailPage()
-
-    await userEvent.click(screen.getByRole('button', { name: 'Card setup' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    await userEvent.click(screen.getByLabelText('Minimum payment rule'))
-
-    expect(screen.getAllByText('Full statement balance fallback').length).toBeGreaterThan(0)
-    expect(screen.queryByText('Issuer default')).not.toBeInTheDocument()
-  })
-
   it('reuses one idempotency key when a statement payment is retried', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
@@ -1402,7 +1366,6 @@ describe('AccountDetailPage', () => {
       credit_card: {
         statement_day: 14,
         payment_due_day: 8,
-        minimum_payment_rule: 'issuer_default',
         default_funding_account_id: 'acct-hkd',
       },
     })
@@ -1438,7 +1401,6 @@ describe('AccountDetailPage', () => {
     renderAccountDetailPage()
 
     await userEvent.click(await screen.findByRole('button', { name: 'Record statement payment' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Review payment', exact: true }))
     await userEvent.click(
       await screen.findByRole('button', { name: 'Record payment', exact: true })
     )
@@ -1510,7 +1472,8 @@ function statementFixture(
     manual_close_actionable: true,
     cycle_state: 'naturally_closed',
     obligation_state: 'unpaid',
-    payment_attribution_basis: 'effective_fifo_allocated',
+    payment_attribution_basis: 'posting_date',
+    excluded_carry_amount: 0,
     reminder_disposition: 'active',
     reminder_suppression_reason: null,
     reminder_disposition_updated_at: null,

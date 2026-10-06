@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { ApiError } from '@/shared/api/fetcher'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -221,7 +222,7 @@ describe('SubscriptionForm', () => {
         })
       )
       expect(subscriptionMocks.success).toHaveBeenCalledWith(
-        active ? 'Subscription paused' : 'Subscription resumed'
+        active ? 'Subscription paused' : 'Subscription resumed', { icon: active ? toastIcons.pause : toastIcons.resume }
       )
     }
   )
@@ -291,7 +292,7 @@ describe('SubscriptionForm', () => {
     })
     renderForm({ open: true, editing: buildSubscriptionFixture(), onClose: vi.fn() })
     await user.click(screen.getByRole('button', { name: 'Pause subscription' }))
-    expect(screen.getByRole('button', { name: 'Pausing…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Pause subscription' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
   })

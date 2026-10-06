@@ -155,6 +155,15 @@ CHAT_MODEL_MODES: tuple[ChatModelMode, ...] = (
     ),
     *(
         _deepseek_mode(
+            mode_id=f"deepseek-flash-effort-{effort}",
+            provider_model="deepseek-flash",
+            label="DeepSeek V4.1 Flash",
+            reasoning_effort=effort,
+        )
+        for effort in _DEEPSEEK_REASONING_EFFORTS
+    ),
+    *(
+        _deepseek_mode(
             mode_id=f"{_DEEPSEEK_FLASH_MODEL}-effort-{effort}",
             provider_model=_DEEPSEEK_FLASH_MODEL,
             label="DeepSeek V4 Flash Vision",
@@ -176,7 +185,7 @@ CHAT_MODEL_MODES: tuple[ChatModelMode, ...] = (
 )
 
 
-DEFAULT_CHAT_MODEL_MODE_ID = "glm-5.2-effort-high"
+DEFAULT_CHAT_MODEL_MODE_ID = "deepseek-flash-effort-high"
 
 _LEGACY_CHAT_MODEL_MODE_IDS = {
     "glm": "glm-5.2-effort-none",

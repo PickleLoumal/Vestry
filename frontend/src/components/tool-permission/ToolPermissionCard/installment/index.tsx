@@ -243,7 +243,7 @@ export const renderInstallmentCard = (
                 type="button"
                 variant="ghost"
                 size="icon-xs"
-                className="size-6 shrink-0 rounded-md text-muted-foreground hover:text-foreground [&_svg]:size-3"
+                className="size-6 shrink-0 rounded-md supports-[corner-shape:squircle]:rounded-[calc(var(--radius-md)*1.8)] text-muted-foreground hover:text-foreground [&_svg]:size-3"
                 aria-label="Edit installment"
                 onClick={() => startEdit(item)}
               >
@@ -567,12 +567,12 @@ export const renderInstallmentCard = (
                 type="button"
                 variant="default"
                 size="sm"
-                className="h-7 gap-1 rounded-md px-2.5 text-[12px] font-medium"
+                className="h-7 gap-1 rounded-md supports-[corner-shape:squircle]:rounded-[calc(var(--radius-md)*1.8)] px-2.5 text-[12px] font-medium"
                 disabled={savingEdit || missingRequiredTag}
                 aria-busy={savingEdit}
                 onClick={() => void saveEdit(item)}
               >
-                {savingEdit ? 'Saving…' : 'Save changes'}
+                Save changes
               </Button>
             </div>
           </div>

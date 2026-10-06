@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { CreditCardRepaymentDialog } from './CreditCardRepaymentDialog'
 
@@ -51,40 +51,35 @@ function setup(currency = 'HKD') {
   )
   return { preview, submit }
 }
-async function review() {
-  fireEvent.click(screen.getByRole('button', { name: 'Review payment', exact: true }))
-  await screen.findByRole('button', { name: 'Record payment', exact: true })
-}
 describe('server-owned statement payment', () => {
-  it('displays the server preview verbatim and submits its exact amount and snapshot', async () => {
+  it('records the exact preview and selected payment date with one submission', async () => {
     const { preview, submit } = setup()
     fireEvent.change(screen.getByLabelText('Payment amount in HKD'), { target: { value: '800' } })
-    await review()
+    fireEvent.change(screen.getByLabelText('Payment date'), { target: { value: '2026-09-26' } })
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Record payment' })))
     expect(preview).toHaveBeenCalledWith({
       mode: 'custom',
       paymentAmount: '800',
       fundingAccountId: 'cash',
       fundingAmount: null,
+      paymentDate: '2026-09-26',
     })
-    expect(
-      screen.getByText('Remaining balance', { selector: 'dt' }).nextElementSibling
-    ).toHaveTextContent('777.77')
-    expect(screen.queryByText('Statement amount is wrong?')).not.toBeInTheDocument()
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Record payment' })))
     expect(submit).toHaveBeenCalledWith({
       mode: 'custom',
       paymentAmount: '800.00',
       fundingAmount: '800.00',
       fundingAccountId: 'cash',
+      paymentDate: '2026-09-26',
       snapshotFingerprint: 'server-snapshot',
     })
     expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled()
     expect(
       screen.getByText('Remaining balance', { selector: 'dt' }).nextElementSibling
     ).toHaveTextContent('678')
+    expect(screen.queryByRole('button', { name: 'Review payment' })).not.toBeInTheDocument()
   })
-  it('does not guess FX debit and preserves the actual input when going back', async () => {
-    const { preview } = setup('USD')
+  it('preserves actual sent and received money across currencies', async () => {
+    const { preview, submit } = setup('USD')
     expect(screen.getByLabelText('Account debit in USD')).toHaveValue('')
     fireEvent.change(screen.getByLabelText('Account debit in USD'), { target: { value: '17.25' } })
     preview.mockResolvedValue({
@@ -94,21 +89,22 @@ describe('server-owned statement payment', () => {
       card_credit: '0.00',
       snapshot_fingerprint: 'fx-snapshot',
     })
-    await review()
-    expect(preview).toHaveBeenCalledWith(expect.objectContaining({ fundingAmount: '17.25' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
-    expect(screen.getByLabelText('Account debit in USD')).toHaveValue('17.25')
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Record payment' })))
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({ fundingAmount: '17.25', paymentAmount: '1000.00' })
+    )
   })
-  it('shows server precision rejection without allowing submission', async () => {
+  it('keeps the input available after server precision rejection', async () => {
     const { preview, submit } = setup()
     preview.mockRejectedValue(new Error('HKD supports 2 minor units'))
     fireEvent.change(screen.getByLabelText('Payment amount in HKD'), { target: { value: '1.001' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Review payment' }))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Record payment' })))
     expect(await screen.findByRole('alert')).toHaveTextContent('HKD supports 2 minor units')
     expect(submit).not.toHaveBeenCalled()
-    expect(screen.queryByRole('button', { name: 'Record payment' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Record payment' })).toBeEnabled()
+    expect(screen.getByLabelText('Payment amount in HKD')).toHaveValue('1.001')
   })
-  it('blocks duplicate writes and only reports success after persistence', async () => {
+  it('records once on repeated clicks and reports success after persistence', async () => {
     const { submit } = setup()
     let finish!: (value: { remainingAmount: number }) => void
     submit.mockImplementation(
@@ -117,9 +113,10 @@ describe('server-owned statement payment', () => {
           finish = resolve
         })
     )
-    await review()
     fireEvent.click(screen.getByRole('button', { name: 'Record payment' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Recording…' }))
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
+    expect(screen.getByRole('button', { name: 'Record payment' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Record payment' }))
     expect(submit).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument()
     await act(async () => finish({ remainingAmount: 200 }))

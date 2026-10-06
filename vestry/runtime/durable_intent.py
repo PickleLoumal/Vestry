@@ -324,6 +324,7 @@ class DurableToolExecutionAttempt:
     arguments_hash: str
     semantic_key: str
     execution_mode: ExecutionMode
+    interrupt_behavior: Literal["cancel", "block"] = "block"
 
     @classmethod
     def create(
@@ -334,6 +335,7 @@ class DurableToolExecutionAttempt:
         tool_name: str,
         arguments: Mapping[str, Any],
         execution_mode: ExecutionMode,
+        interrupt_behavior: Literal["cancel", "block"] = "block",
         logical_identity: ToolLogicalIdentity | None = None,
     ) -> DurableToolExecutionAttempt:
         call_id = provider_call_id.strip()
@@ -359,6 +361,7 @@ class DurableToolExecutionAttempt:
             arguments_hash=arguments_hash,
             semantic_key=semantic_key,
             execution_mode=execution_mode,
+            interrupt_behavior=interrupt_behavior,
         )
 
 
@@ -377,6 +380,9 @@ class IntentFrontierState:
     active_context_tokens: int | None = None
     compacted: bool = False
     compaction_checkpoint: ContextCheckpointItem | None = None
+    # The accepted input suffix is already recorded with its message identities
+    # in loop_state. Compaction must not add its provider projection a second time.
+    recorded_next_input_count: int = 0
 
     def __post_init__(self) -> None:
         if not (
@@ -815,10 +821,10 @@ class DurableIntentCheckpointStore:
                     INSERT INTO rag_intent_tool_executions (
                         user_id, session_id, run_id, call_id, tool_name,
                         provider_turn, arguments_hash, semantic_key,
-                        execution_mode, status, lease_id
+                        execution_mode, status, lease_id, interrupt_behavior
                     )
                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-                            'executing', $10::uuid)
+                            'executing', $10::uuid, $11)
                     ON CONFLICT DO NOTHING
                     """,
                     user_id,
@@ -831,6 +837,7 @@ class DurableIntentCheckpointStore:
                     attempt.semantic_key,
                     attempt.execution_mode.value,
                     lease_id,
+                    attempt.interrupt_behavior,
                 )
                 if inserted.endswith(" 1"):
                     await self._append_tool_execution_audit(
@@ -1062,18 +1069,24 @@ class DurableIntentCheckpointStore:
                 raise DurableIntentLeaseLost(
                     "Durable tool result could not be committed by its execution lease"
                 )
-            await self._append_tool_execution_audit(
-                conn,
-                user_id=user_id,
-                session_id=session_id,
-                run_id=run_id,
-                lease_id=lease_id,
-                attempt=attempt,
-                stage="physical_completed",
-                journal_call_id=journal_call_id,
-                source_revision=source_revision,
-                outcome=outcome,
-            )
+            # A preparation rejection closes the journal without executing the
+            # handler. Keep it out of physical-execution accounting.
+            if (
+                not isinstance(output, Mapping)
+                or output.get("execution_state") != "not_started"
+            ):
+                await self._append_tool_execution_audit(
+                    conn,
+                    user_id=user_id,
+                    session_id=session_id,
+                    run_id=run_id,
+                    lease_id=lease_id,
+                    attempt=attempt,
+                    stage="physical_completed",
+                    journal_call_id=journal_call_id,
+                    source_revision=source_revision,
+                    outcome=outcome,
+                )
         return True
 
     async def renew(
@@ -1594,6 +1607,7 @@ class DurableIntentCheckpointStore:
                              AND execution.run_id = checkpoint.run_id
                              AND execution.lease_id = checkpoint.lease_id
                              AND execution.status = 'executing'
+                             AND execution.interrupt_behavior = 'block'
                        )
                     FROM rag_intent_checkpoints checkpoint
                     WHERE checkpoint.user_id = $1

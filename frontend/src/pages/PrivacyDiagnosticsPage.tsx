@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
 import { Button } from '@/components/ui/Button'
@@ -60,7 +61,7 @@ export function PrivacyDiagnosticsPage() {
     try {
       await setTelemetryPreferences(preferences)
       setSavedPreferences(preferences)
-      toast.success('Privacy preferences saved')
+      toast.success('Privacy preferences saved', { icon: toastIcons.save })
     } catch (error) {
       toast.error('Could not save privacy preferences', {
         description: error instanceof Error ? error.message : 'Please try again.',
@@ -95,9 +96,12 @@ export function PrivacyDiagnosticsPage() {
           ? await window.vestryDesktop.exportDataBackup(backupPassphrase)
           : await window.vestryDesktop.restoreDataBackup(backupPassphrase)
       if (result.status === 'saved') {
-        toast.success('Encrypted backup exported', { description: result.filename })
+        toast.success('Encrypted backup exported', {
+          icon: toastIcons.download,
+          description: result.filename,
+        })
       } else if (result.status === 'restored') {
-        toast.success('Backup restored', { description: result.filename })
+        toast.success('Backup restored', { icon: toastIcons.restore, description: result.filename })
       }
       if (result.status !== 'cancelled') setBackupMode(null)
     } catch (error) {
@@ -180,7 +184,7 @@ export function PrivacyDiagnosticsPage() {
               action="Reset ID"
               onClick={() => {
                 resetInstallationId()
-                toast.success('Pseudonymous installation ID reset')
+                toast.success('Pseudonymous installation ID reset', { icon: toastIcons.reset })
               }}
             />
             <ActionRow
@@ -204,7 +208,7 @@ export function PrivacyDiagnosticsPage() {
       <footer className="shrink-0 border-t border-zinc-200 bg-white px-8 py-3 lg:px-16">
         <div className="mx-auto flex w-full max-w-4xl items-center justify-end">
           <Button type="button" size="sm" disabled={!changed || saving} onClick={() => void save()}>
-            {saving ? 'Saving…' : 'Save changes'}
+            Save changes
           </Button>
         </div>
       </footer>
@@ -275,13 +279,7 @@ export function PrivacyDiagnosticsPage() {
                 Cancel
               </Button>
               <Button type="submit" disabled={backupBusy}>
-                {backupBusy
-                  ? backupMode === 'export'
-                    ? 'Exporting…'
-                    : 'Restoring…'
-                  : backupMode === 'export'
-                    ? 'Choose location'
-                    : 'Choose backup'}
+                {backupMode === 'export' ? 'Choose location' : 'Choose backup'}
               </Button>
             </DialogFooter>
           </form>

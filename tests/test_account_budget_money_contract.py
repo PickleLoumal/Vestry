@@ -42,7 +42,6 @@ def test_account_opening_balance_uses_decimal_and_iso_precision() -> None:
                 "currency_code": "JPY",
                 "credit_card": {
                     "credit_limit": 1000.1,
-                    "minimum_payment_rule": "issuer_default",
                 },
             }
         )
@@ -132,7 +131,7 @@ async def test_budget_plan_persists_exact_kwd_total_and_allocations(
         def __init__(self) -> None:
             self.added: list[BudgetModel] = []
 
-        async def get(self, model, _key):
+        async def get(self, model, _key, **_kwargs):
             if model is LedgerModel:
                 return LedgerModel(
                     id=ledger_id,

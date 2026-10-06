@@ -1,0 +1,559 @@
+{
+  "origin": "artifacts/runtime-root-repair-20260928/september30-deepseek/october02-stress-payment-history-repaired-frontier.json",
+  "raw_markdown_excerpt": "[502.27 HKD](value:v115)/月、[387.50 HKD](value:v114)/月、[234.36 CNY](value:v128)/月",
+  "aliases": {
+    "v115": "e_2e8434619abe7fd32bca",
+    "v114": "e_c68b35533b4f496f2cff",
+    "v128": "e_f7cda045c1b1c88f3f03"
+  },
+  "snapshot": {
+    "run_id": "01a0fc9c-42cf-7560-9b6e-8eb173bdabf8",
+    "handles": [
+      {
+        "alias": "e_c68b35533b4f496f2cff",
+        "evidence_id": "ev_01a0fc9c-42cf-7560-9b6e-8eb173bdabf8_b45e14f0c16436e6827a",
+        "display_value": "387.50 HKD"
+      },
+      {
+        "alias": "e_2e8434619abe7fd32bca",
+        "evidence_id": "ev_01a0fc9c-42cf-7560-9b6e-8eb173bdabf8_dbe1d43893ae225c6f94",
+        "display_value": "502.27 HKD"
+      },
+      {
+        "alias": "e_f7cda045c1b1c88f3f03",
+        "evidence_id": "ev_01a0fc9c-42cf-7560-9b6e-8eb173bdabf8_5e111d4d5f031c23d96d",
+        "display_value": "234.36 CNY"
+      }
+    ],
+    "sources": [
+      {
+        "uri": null,
+        "title": "ledger_upcoming_payments_read",
+        "metadata": {
+          "tool_name": "ledger_upcoming_payments_read",
+          "origin_run_id": "01a0fc9c-42cf-7560-9b6e-8eb173bdabf8",
+          "origin_call_id": "call_02_T0KdQmH11K9g4YIltInw3549",
+          "canonicalization_version": "tool-result-json-v1"
+        },
+        "source_id": "src_01a0fc9c-42cf-7560-9b6e-8eb173bdabf8_8d56a78a2cd339f0f5e3",
+        "captured_at": null,
+        "source_kind": "ledger",
+        "content_hash": "6c90ef30e6c8dd13eef80adbf54ee974f3c3c5791cf598acf42a69fb2e16ada7",
+        "source_revision": "sha256:6c90ef30e6c8dd13eef80adbf54ee974f3c3c5791cf598acf42a69fb2e16ada7"
+      }
+    ],
+    "evidence": [
+      {
+        "kind": "fact",
+        "label": "iPhone 18 购机分期 due (2026-10-10)",
+        "source": "ledger",
+        "literal": null,
+        "locator": "obligations.1.amount",
+        "metadata": {
+          "name": "iPhone 18 购机分期",
+          "tags": [
+            "Unexpected Expenses"
+          ],
+          "as_of": "2026-10-02",
+          "group": "upcoming_payments",
+          "scope": "user_financial",
+          "status": "upcoming",
+          "category": "购物 / 生活",
+          "currency": "HKD",
+          "due_date": "2026-10-10",
+          "timezone": "Asia/Hong_Kong",
+          "auto_post": true,
+          "frequency": "monthly",
+          "ledger_id": "49af0644-7b51-4e25-bb28-755d6d9c93c6",
+          "source_id": "a1f0de7e-b77b-40a4-ac69-238e4c9b7db8",
+          "account_id": "b86ccb5d-33a7-465f-b083-1ef53f016ab0",
+          "card_last4": "7486",
+          "raw_fields": {
+            "name": "iPhone 18 购机分期",
+            "amount": "387.5",
+            "status": "upcoming",
+            "currency": "HKD",
+            "due_date": "2026-10-10",
+            "source_id": "a1f0de7e-b77b-40a4-ac69-238e4c9b7db8",
+            "account_id": "b86ccb5d-33a7-465f-b083-1ef53f016ab0",
+            "card_last4": "7486",
+            "source_type": "installment",
+            "account_name": "Visa Gold",
+            "card_network": "visa",
+            "occurrence_key": "installment:a1f0de7e-b77b-40a4-ac69-238e4c9b7db8:2:2026-10-10",
+            "detail_snapshot": {
+              "tags": [
+                "Unexpected Expenses"
+              ],
+              "auto_post": true,
+              "frequency": "monthly",
+              "category_id": "650fa210-ba83-42fa-9944-24e03f2ed7cd",
+              "total_amount": "9300.0",
+              "category_name": "生活",
+              "category_path": "购物 / 生活",
+              "source_status": "active",
+              "fee_per_period": "12.5",
+              "payment_number": 2,
+              "original_amount": "9000.0",
+              "installments_paid": 1,
+              "installments_total": 24,
+              "remaining_payments": 23,
+              "source_transaction_id": null
+            },
+            "scope_fingerprint": "766687ec7c34981ebaa83762bc7bdbbd694a4f7276263d995ab329741370bb86"
+          },
+          "scope_kind": "obligation_query",
+          "category_id": "650fa210-ba83-42fa-9944-24e03f2ed7cd",
+          "entity_type": "installment",
+          "source_type": "installment",
+          "account_name": "Visa Gold",
+          "api_endpoint": "GET /ledgers/upcoming-payments",
+          "card_network": "visa",
+          "horizon_date": "2027-01-02",
+          "source_types": [
+            "installment",
+            "subscription"
+          ],
+          "total_amount": "9300.0",
+          "category_name": "生活",
+          "category_path": "购物 / 生活",
+          "scope_payload": {
+            "as_of": "2026-10-02",
+            "timezone": "Asia/Hong_Kong",
+            "ledger_id": "49af0644-7b51-4e25-bb28-755d6d9c93c6",
+            "entity_scope": "ledger:49af0644-7b51-4e25-bb28-755d6d9c93c6",
+            "horizon_date": "2027-01-02",
+            "source_types": [
+              "installment",
+              "subscription"
+            ],
+            "horizon_start": "2026-10-02",
+            "include_overdue": false
+          },
+          "source_status": "active",
+          "fee_per_period": "12.5",
+          "occurrence_key": "installment:a1f0de7e-b77b-40a4-ac69-238e4c9b7db8:2:2026-10-10",
+          "payment_number": 2,
+          "include_overdue": false,
+          "original_amount": "9000.0",
+          "confidence_basis": "source_value_match",
+          "installments_paid": 1,
+          "scope_fingerprint": "766687ec7c34981ebaa83762bc7bdbbd694a4f7276263d995ab329741370bb86",
+          "source_record_key": "installment:a1f0de7e-b77b-40a4-ac69-238e4c9b7db8:2:2026-10-10",
+          "calculation_method": "Projected installment payment occurrence from the canonical installment schedule",
+          "installments_total": 24,
+          "raw_fields_binding": "source_record",
+          "remaining_payments": 23,
+          "source_content_hash": "6c90ef30e6c8dd13eef80adbf54ee974f3c3c5791cf598acf42a69fb2e16ada7",
+          "temporal_source_field": "due_date",
+          "query_scope_fingerprint": "766687ec7c34981ebaa83762bc7bdbbd694a4f7276263d995ab329741370bb86",
+          "source_canonicalization_version": "tool-result-json-v1"
+        },
+        "quantity": {
+          "measure": "payment_obligation",
+          "currency": "HKD",
+          "per_unit": null,
+          "dimension": "currency",
+          "aggregation": null,
+          "scenario_id": null,
+          "entity_scope": "installment:a1f0de7e-b77b-40a4-ac69-238e4c9b7db8",
+          "semantic_key": {
+            "entity_id": "650fa210-ba83-42fa-9944-24e03f2ed7cd",
+            "metric_id": "payment_obligation",
+            "period_id": "2026-10-10",
+            "aggregation": null,
+            "scenario_id": null,
+            "canonical_unit": "HKD"
+          },
+          "decimal_value": "387.5",
+          "semantic_role": "observation",
+          "canonical_unit": "HKD",
+          "temporal_scope": "2026-10-10"
+        },
+        "tool_name": "ledger_upcoming_payments_read",
+        "confidence": 1.0,
+        "captured_at": null,
+        "evidence_id": "ev_01a0fc9c-42cf-7560-9b6e-8eb173bdabf8_b45e14f0c16436e6827a",
+        "fingerprint": "cad7510497e795b18e17547e2240cea5aa0927b4e3d839efad9a656f4ba4d124",
+        "presentation": {
+          "value": "387.50 HKD",
+          "amounts": {
+            "total_amount": "9,300.00 HKD",
+            "fee_per_period": "12.50 HKD",
+            "original_amount": "9,000.00 HKD"
+          }
+        },
+        "display_value": "387.50 HKD",
+        "origin_run_id": "01a0fc9c-42cf-7560-9b6e-8eb173bdabf8",
+        "presentations": [
+          {
+            "quantum": "0.01",
+            "operation": "identity",
+            "transform_id": "pt_f8b2829e1cd4de5a9b4b",
+            "rounding_mode": "ROUND_HALF_UP",
+            "canonical_unit": "HKD",
+            "notation_scale": "1",
+            "display_decimal": "387.50"
+          }
+        ],
+        "origin_call_id": "call_02_T0KdQmH11K9g4YIltInw3549",
+        "source_revision": "sha256:6c90ef30e6c8dd13eef80adbf54ee974f3c3c5791cf598acf42a69fb2e16ada7",
+        "source_span_ids": [
+          "ev_01a0fc9c-42cf-7560-9b6e-8eb173bdabf8_b45e14f0c16436e6827a:source-span:1"
+        ],
+        "source_authority": "current_run_live"
+      },
+      {
+        "kind": "fact",
+        "label": "2026年6月分期 due (2026-10-18)",
+        "source": "ledger",
+        "literal": null,
+        "locator": "obligations.2.amount",
+        "metadata": {
+          "name": "2026年6月分期",
+          "tags": [
+            "Fixed Expenses"
+          ],
+          "as_of": "2026-10-02",
+          "group": "upcoming_payments",
+          "scope": "user_financial",
+          "status": "upcoming",
+          "category": "购物 / 生活",
+          "currency": "HKD",
+          "due_date": "2026-10-18",
+          "timezone": "Asia/Hong_Kong",
+          "auto_post": true,
+          "frequency": "monthly",
+          "ledger_id": "49af0644-7b51-4e25-bb28-755d6d9c93c6",
+          "source_id": "2a6a67f2-3890-4d6c-9853-1fddfd4f49e9",
+          "account_id": "f40e3997-0024-44ac-be33-a485c65e5b45",
+          "card_last4": "1785",
+          "raw_fields": {
+            "name": "2026年6月分期",
+            "amount": "502.27",
+            "status": "upcoming",
+            "currency": "HKD",
+            "due_date": "2026-10-18",
+            "source_id": "2a6a67f2-3890-4d6c-9853-1fddfd4f49e9",
+            "account_id": "f40e3997-0024-44ac-be33-a485c65e5b45",
+            "card_last4": "1785",
+            "source_type": "installment",
+            "account_name": "Pluse HKD",
+            "card_network": "unionpay",
+            "occurrence_key": "installment:2a6a67f2-3890-4d6c-9853-1fddfd4f49e9:5:2026-10-18",
+            "detail_snapshot": {
+              "tags": [
+                "Fixed Expenses"
+              ],
+              "auto_post": true,
+              "frequency": "monthly",
+              "category_id": "650fa210-ba83-42fa-9944-24e03f2ed7cd",
+              "total_amount": "3013.6",
+              "category_name": "生活",
+              "category_path": "购物 / 生活",
+              "source_status": "active",
+              "fee_per_period": "8.3",
+              "payment_number": 5,
+              "original_amount": "2963.8",
+              "installments_paid": 4,
+              "installments_total": 6,
+              "remaining_payments": 2,
+              "source_transaction_id": null
+            },
+            "scope_fingerprint": "766687ec7c34981ebaa83762bc7bdbbd694a4f7276263d995ab329741370bb86"
+          },
+          "scope_kind": "obligation_query",
+          "category_id": "650fa210-ba83-42fa-9944-24e03f2ed7cd",
+          "entity_type": "installment",
+          "source_type": "installment",
+          "account_name": "Pluse HKD",
+          "api_endpoint": "GET /ledgers/upcoming-payments",
+          "card_network": "unionpay",
+          "horizon_date": "2027-01-02",
+          "source_types": [
+            "installment",
+            "subscription"
+          ],
+          "total_amount": "3013.6",
+          "category_name": "生活",
+          "category_path": "购物 / 生活",
+          "scope_payload": {
+            "as_of": "2026-10-02",
+            "timezone": "Asia/Hong_Kong",
+            "ledger_id": "49af0644-7b51-4e25-bb28-755d6d9c93c6",
+            "entity_scope": "ledger:49af0644-7b51-4e25-bb28-755d6d9c93c6",
+            "horizon_date": "2027-01-02",
+            "source_types": [
+              "installment",
+              "subscription"
+            ],
+            "horizon_start": "2026-10-02",
+            "include_overdue": false
+          },
+          "source_status": "active",
+          "fee_per_period": "8.3",
+          "occurrence_key": "installment:2a6a67f2-3890-4d6c-9853-1fddfd4f49e9:5:2026-10-18",
+          "payment_number": 5,
+          "include_overdue": false,
+          "original_amount": "2963.8",
+          "confidence_basis": "source_value_match",
+          "installments_paid": 4,
+          "scope_fingerprint": "766687ec7c34981ebaa83762bc7bdbbd694a4f7276263d995ab329741370bb86",
+          "source_record_key": "installment:2a6a67f2-3890-4d6c-9853-1fddfd4f49e9:5:2026-10-18",
+          "calculation_method": "Projected installment payment occurrence from the canonical installment schedule",
+          "installments_total": 6,
+          "raw_fields_binding": "source_record",
+          "remaining_payments": 2,
+          "source_content_hash": "6c90ef30e6c8dd13eef80adbf54ee974f3c3c5791cf598acf42a69fb2e16ada7",
+          "temporal_source_field": "due_date",
+          "query_scope_fingerprint": "766687ec7c34981ebaa83762bc7bdbbd694a4f7276263d995ab329741370bb86",
+          "source_canonicalization_version": "tool-result-json-v1"
+        },
+        "quantity": {
+          "measure": "payment_obligation",
+          "currency": "HKD",
+          "per_unit": null,
+          "dimension": "currency",
+          "aggregation": null,
+          "scenario_id": null,
+          "entity_scope": "installment:2a6a67f2-3890-4d6c-9853-1fddfd4f49e9",
+          "semantic_key": {
+            "entity_id": "650fa210-ba83-42fa-9944-24e03f2ed7cd",
+            "metric_id": "payment_obligation",
+            "period_id": "2026-10-18",
+            "aggregation": null,
+            "scenario_id": null,
+            "canonical_unit": "HKD"
+          },
+          "decimal_value": "502.27",
+          "semantic_role": "observation",
+          "canonical_unit": "HKD",
+          "temporal_scope": "2026-10-18"
+        },
+        "tool_name": "ledger_upcoming_payments_read",
+        "confidence": 1.0,
+        "captured_at": null,
+        "evidence_id": "ev_01a0fc9c-42cf-7560-9b6e-8eb173bdabf8_dbe1d43893ae225c6f94",
+        "fingerprint": "c8d05ade3aa043bb9ef3230442452ba3ae95d7c9343fd80dd5a8d1c0df4c7dea",
+        "presentation": {
+          "value": "502.27 HKD",
+          "amounts": {
+            "total_amount": "3,013.60 HKD",
+            "fee_per_period": "8.30 HKD",
+            "original_amount": "2,963.80 HKD"
+          }
+        },
+        "display_value": "502.27 HKD",
+        "origin_run_id": "01a0fc9c-42cf-7560-9b6e-8eb173bdabf8",
+        "presentations": [
+          {
+            "quantum": "0.01",
+            "operation": "identity",
+            "transform_id": "pt_3dfc6228890dd9b6ab33",
+            "rounding_mode": "ROUND_HALF_UP",
+            "canonical_unit": "HKD",
+            "notation_scale": "1",
+            "display_decimal": "502.27"
+          }
+        ],
+        "origin_call_id": "call_02_T0KdQmH11K9g4YIltInw3549",
+        "source_revision": "sha256:6c90ef30e6c8dd13eef80adbf54ee974f3c3c5791cf598acf42a69fb2e16ada7",
+        "source_span_ids": [
+          "ev_01a0fc9c-42cf-7560-9b6e-8eb173bdabf8_dbe1d43893ae225c6f94:source-span:1"
+        ],
+        "source_authority": "current_run_live"
+      },
+      {
+        "kind": "fact",
+        "label": "消费分期 due (2026-10-22)",
+        "source": "ledger",
+        "literal": null,
+        "locator": "obligations.15.amount",
+        "metadata": {
+          "name": "消费分期",
+          "tags": [
+            "Fixed Expenses"
+          ],
+          "as_of": "2026-10-02",
+          "group": "upcoming_payments",
+          "scope": "user_financial",
+          "status": "upcoming",
+          "category": "购物 / 学习",
+          "currency": "CNY",
+          "due_date": "2026-10-22",
+          "timezone": "Asia/Hong_Kong",
+          "auto_post": true,
+          "frequency": "monthly",
+          "ledger_id": "49af0644-7b51-4e25-bb28-755d6d9c93c6",
+          "source_id": "1c4838af-c2ce-4b0d-8b53-dce4d8492171",
+          "account_id": "f2c3f488-4c11-4b27-b805-67957924a220",
+          "card_last4": null,
+          "raw_fields": {
+            "name": "消费分期",
+            "amount": "234.36",
+            "status": "upcoming",
+            "currency": "CNY",
+            "due_date": "2026-10-22",
+            "source_id": "1c4838af-c2ce-4b0d-8b53-dce4d8492171",
+            "account_id": "f2c3f488-4c11-4b27-b805-67957924a220",
+            "card_last4": null,
+            "source_type": "installment",
+            "account_name": "花呗",
+            "card_network": "generic",
+            "occurrence_key": "installment:1c4838af-c2ce-4b0d-8b53-dce4d8492171:8:2026-10-22",
+            "detail_snapshot": {
+              "tags": [
+                "Fixed Expenses"
+              ],
+              "auto_post": true,
+              "frequency": "monthly",
+              "category_id": "a05106a5-0c1d-498d-9ccb-f684cc20e844",
+              "total_amount": "2812.26",
+              "category_name": "学习",
+              "category_path": "购物 / 学习",
+              "source_status": "active",
+              "fee_per_period": "20.78",
+              "payment_number": 8,
+              "original_amount": "2562.9",
+              "installments_paid": 7,
+              "installments_total": 12,
+              "remaining_payments": 5,
+              "source_transaction_id": null
+            },
+            "scope_fingerprint": "766687ec7c34981ebaa83762bc7bdbbd694a4f7276263d995ab329741370bb86"
+          },
+          "scope_kind": "obligation_query",
+          "category_id": "a05106a5-0c1d-498d-9ccb-f684cc20e844",
+          "entity_type": "installment",
+          "source_type": "installment",
+          "account_name": "花呗",
+          "api_endpoint": "GET /ledgers/upcoming-payments",
+          "card_network": "generic",
+          "horizon_date": "2027-01-02",
+          "source_types": [
+            "installment",
+            "subscription"
+          ],
+          "total_amount": "2812.26",
+          "category_name": "学习",
+          "category_path": "购物 / 学习",
+          "scope_payload": {
+            "as_of": "2026-10-02",
+            "timezone": "Asia/Hong_Kong",
+            "ledger_id": "49af0644-7b51-4e25-bb28-755d6d9c93c6",
+            "entity_scope": "ledger:49af0644-7b51-4e25-bb28-755d6d9c93c6",
+            "horizon_date": "2027-01-02",
+            "source_types": [
+              "installment",
+              "subscription"
+            ],
+            "horizon_start": "2026-10-02",
+            "include_overdue": false
+          },
+          "source_status": "active",
+          "fee_per_period": "20.78",
+          "occurrence_key": "installment:1c4838af-c2ce-4b0d-8b53-dce4d8492171:8:2026-10-22",
+          "payment_number": 8,
+          "include_overdue": false,
+          "original_amount": "2562.9",
+          "confidence_basis": "source_value_match",
+          "installments_paid": 7,
+          "scope_fingerprint": "766687ec7c34981ebaa83762bc7bdbbd694a4f7276263d995ab329741370bb86",
+          "source_record_key": "installment:1c4838af-c2ce-4b0d-8b53-dce4d8492171:8:2026-10-22",
+          "calculation_method": "Projected installment payment occurrence from the canonical installment schedule",
+          "installments_total": 12,
+          "raw_fields_binding": "source_record",
+          "remaining_payments": 5,
+          "source_content_hash": "6c90ef30e6c8dd13eef80adbf54ee974f3c3c5791cf598acf42a69fb2e16ada7",
+          "temporal_source_field": "due_date",
+          "query_scope_fingerprint": "766687ec7c34981ebaa83762bc7bdbbd694a4f7276263d995ab329741370bb86",
+          "source_canonicalization_version": "tool-result-json-v1"
+        },
+        "quantity": {
+          "measure": "payment_obligation",
+          "currency": "CNY",
+          "per_unit": null,
+          "dimension": "currency",
+          "aggregation": null,
+          "scenario_id": null,
+          "entity_scope": "installment:1c4838af-c2ce-4b0d-8b53-dce4d8492171",
+          "semantic_key": {
+            "entity_id": "a05106a5-0c1d-498d-9ccb-f684cc20e844",
+            "metric_id": "payment_obligation",
+            "period_id": "2026-10-22",
+            "aggregation": null,
+            "scenario_id": null,
+            "canonical_unit": "CNY"
+          },
+          "decimal_value": "234.36",
+          "semantic_role": "observation",
+          "canonical_unit": "CNY",
+          "temporal_scope": "2026-10-22"
+        },
+        "tool_name": "ledger_upcoming_payments_read",
+        "confidence": 1.0,
+        "captured_at": null,
+        "evidence_id": "ev_01a0fc9c-42cf-7560-9b6e-8eb173bdabf8_5e111d4d5f031c23d96d",
+        "fingerprint": "984a8c83b78f278dbd58bd2a56ea23710b1581b1155ed093493644e36718f24e",
+        "presentation": {
+          "value": "234.36 CNY",
+          "amounts": {
+            "total_amount": "2,812.26 CNY",
+            "fee_per_period": "20.78 CNY",
+            "original_amount": "2,562.90 CNY"
+          }
+        },
+        "display_value": "234.36 CNY",
+        "origin_run_id": "01a0fc9c-42cf-7560-9b6e-8eb173bdabf8",
+        "presentations": [
+          {
+            "quantum": "0.01",
+            "operation": "identity",
+            "transform_id": "pt_ec073f64f068b5503754",
+            "rounding_mode": "ROUND_HALF_UP",
+            "canonical_unit": "CNY",
+            "notation_scale": "1",
+            "display_decimal": "234.36"
+          }
+        ],
+        "origin_call_id": "call_02_T0KdQmH11K9g4YIltInw3549",
+        "source_revision": "sha256:6c90ef30e6c8dd13eef80adbf54ee974f3c3c5791cf598acf42a69fb2e16ada7",
+        "source_span_ids": [
+          "ev_01a0fc9c-42cf-7560-9b6e-8eb173bdabf8_5e111d4d5f031c23d96d:source-span:1"
+        ],
+        "source_authority": "current_run_live"
+      }
+    ],
+    "formulas": [],
+    "session_id": "7e15b13a-b44e-46f9-87b6-4aa6394d5061",
+    "evidence_spans": [
+      {
+        "kind": "structured",
+        "locator": "obligations.1.amount",
+        "span_id": "ev_01a0fc9c-42cf-7560-9b6e-8eb173bdabf8_b45e14f0c16436e6827a:source-span:1",
+        "source_id": "src_01a0fc9c-42cf-7560-9b6e-8eb173bdabf8_8d56a78a2cd339f0f5e3",
+        "record_key": "installment:a1f0de7e-b77b-40a4-ac69-238e4c9b7db8:2:2026-10-10",
+        "value_hash": "2e0d78758b2283f3742ff704e89fa52f082fcaef1926a33312143c2167feb2eb",
+        "source_revision": "sha256:6c90ef30e6c8dd13eef80adbf54ee974f3c3c5791cf598acf42a69fb2e16ada7"
+      },
+      {
+        "kind": "structured",
+        "locator": "obligations.2.amount",
+        "span_id": "ev_01a0fc9c-42cf-7560-9b6e-8eb173bdabf8_dbe1d43893ae225c6f94:source-span:1",
+        "source_id": "src_01a0fc9c-42cf-7560-9b6e-8eb173bdabf8_8d56a78a2cd339f0f5e3",
+        "record_key": "installment:2a6a67f2-3890-4d6c-9853-1fddfd4f49e9:5:2026-10-18",
+        "value_hash": "0ad534910ae7dd50bde73f5e5bbfabaa9dca94ceb7e45570db150b27192a0398",
+        "source_revision": "sha256:6c90ef30e6c8dd13eef80adbf54ee974f3c3c5791cf598acf42a69fb2e16ada7"
+      },
+      {
+        "kind": "structured",
+        "locator": "obligations.15.amount",
+        "span_id": "ev_01a0fc9c-42cf-7560-9b6e-8eb173bdabf8_5e111d4d5f031c23d96d:source-span:1",
+        "source_id": "src_01a0fc9c-42cf-7560-9b6e-8eb173bdabf8_8d56a78a2cd339f0f5e3",
+        "record_key": "installment:1c4838af-c2ce-4b0d-8b53-dce4d8492171:8:2026-10-22",
+        "value_hash": "b4f0e43bca462238ae34fff658e8422ce7e4e0161732ec22c36c9ab3d11827e5",
+        "source_revision": "sha256:6c90ef30e6c8dd13eef80adbf54ee974f3c3c5791cf598acf42a69fb2e16ada7"
+      }
+    ]
+  }
+}

@@ -18,7 +18,6 @@ from vestry.attribution.user_evidence import (
         "房租只付1500块",
         "本月支出有10笔",
         "预算分成3类",
-        "餐饮预算排名第2",
         "收入增长15",
     ],
 )
@@ -46,6 +45,10 @@ def test_equal_user_amounts_keep_independent_source_spans() -> None:
         "/user-query/bytes/6:11",
         "/user-query/bytes/26:31",
     ]
+
+
+def test_rank_is_not_a_user_quantity() -> None:
+    assert not user_quantity_evidence("餐饮预算排名第2")
 
 
 def test_untyped_money_requires_an_exact_reporting_ledger_identity() -> None:
@@ -175,10 +178,59 @@ def test_calendar_month_ranges_are_not_financial_quantities():
         assert len(parse_visible_quantities(duration)) == 2
     for quantity in ("2026 HKD", "7.2%", "2026年7.2%"):
         assert parse_visible_quantities(quantity)
-    for ordinal in ("第1步", "第 1 至 3 步", "第2、4项"):
+    for ordinal in (
+        "第1步",
+        "第 1 至 3 步",
+        "第2、4项",
+        "第 3 个月",
+        "第1、2个月",
+        "第25笔",
+        "第2次",
+    ):
         parsed = parse_visible_quantities(f"{ordinal}减少100 HKD，共3项")  # noqa: RUF001
         assert [item.surface for item in parsed] == ["100 HKD", "3项"]
     parsed = parse_visible_quantities(
         "来源 3590fac5-be12-4827-ba1f-ff2621315f78 的金额 100 HKD"
     )
     assert [item.surface for item in parsed] == ["100 HKD"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "rollout_summaries/2026-09-28T16-36-50-AHH7-gift_planning.md",
+        "rollout_summaries/2026-09-28T16-36-50-CMZ1-cashflow.md",
+        "AHH 7",
+        "invoice ABC123",
+        "try 5 options",
+        "all 3 items",
+    ],
+)
+def test_identifier_text_never_becomes_an_unsupported_currency(text: str) -> None:
+    drafts = user_quantity_evidence(
+        text, reporting_currency="HKD", reporting_ledger_id="ledger-1"
+    )
+    assert all(draft.quantity.currency is None for draft in drafts)
+    assert all("scope_payload" not in draft.metadata for draft in drafts)
+
+
+def test_explicit_currencies_use_the_shared_iso_catalog_and_exact_source() -> None:
+    from vestry.attribution.source_locator import resolve_source_locator
+    from vestry.attribution.user_evidence import user_query_source_payload
+    from vestry.ledger.currencies import supported_currency_codes
+
+    for currency in supported_currency_codes():
+        query = f"Budget {currency} 100"
+        (draft,) = user_quantity_evidence(query, reporting_ledger_id="ledger-1")
+        assert draft.quantity.currency == currency
+        assert draft.metadata["scope_payload"]["input_currency"] == currency
+        assert (
+            resolve_source_locator(user_query_source_payload(query), draft.locator)[0]
+            == draft.metadata["source_quote"]
+        )
+
+
+@pytest.mark.parametrize("text,currency", [("hkd500", "HKD"), ("usd 100", "USD")])
+def test_existing_lowercase_currency_aliases_remain_explicit(text, currency):
+    (draft,) = user_quantity_evidence(text)
+    assert draft.quantity.currency == currency

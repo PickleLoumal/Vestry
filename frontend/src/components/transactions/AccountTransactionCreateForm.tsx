@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
 import { AccountIdentityMenuContent } from '@/components/accounts/AccountIdentityPicker'
 import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
@@ -1754,6 +1755,7 @@ export function AccountTransactionCreateForm({
             : null
       let undoing = false
       const toastId = toast.success(transaction ? 'Transaction updated' : 'Transaction added', {
+        icon: transaction ? toastIcons.edit : toastIcons.addTransaction,
         description: description.trim(),
         action: (
           <Button
@@ -1786,7 +1788,8 @@ export function AccountTransactionCreateForm({
                     toast.warning('Undo succeeded; reload to refresh the ledger.')
                   })
                   toast.success(
-                    transaction ? 'Transaction update undone' : 'Transaction addition undone'
+                    transaction ? 'Transaction update undone' : 'Transaction addition undone',
+                    { icon: toastIcons.undo }
                   )
                 })
                 .catch((error) => {
@@ -1921,16 +1924,8 @@ export function AccountTransactionCreateForm({
               disabled={transactionPending || accountsLoading || accountsError || hasNoAccounts}
               aria-busy={transactionPending}
             >
-              {transactionPending ? (
-                <>
-                  <Spinner data-icon="inline-start" />
-                  {isEdit ? 'Saving…' : 'Adding…'}
-                </>
-              ) : isEdit ? (
-                'Save changes'
-              ) : (
-                'Add transaction'
-              )}
+              {transactionPending ? <Spinner data-icon="inline-start" aria-hidden /> : null}
+              {isEdit ? 'Save changes' : 'Add transaction'}
             </Button>
           </motion.div>
         </DetailsChipSlot>

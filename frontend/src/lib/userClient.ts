@@ -1,5 +1,6 @@
 import { captureTelemetryError } from '@/lib/telemetry'
 import { getApiBaseUrl, isLocalAppMode } from '@/shared/api/runtime'
+import { requestBodyDiagnostics } from '../../../packages/telemetry/sentry'
 import { getSupabaseAccessToken } from './supabaseClient'
 
 const USER_UNAUTHORIZED_EVENT = 'user:unauthorized' as const
@@ -30,12 +31,34 @@ async function parseError(response: Response): Promise<unknown> {
   }
 }
 
-function messageFromBody(status: number, body: unknown): string {
-  return typeof body === 'object' && body !== null && 'detail' in body
-    ? String((body as { detail: unknown }).detail)
-    : typeof body === 'string' && body
-      ? body
-      : `API Error ${status}`
+export function apiErrorMessage(status: number, body: unknown): string {
+  if (typeof body === 'string' && body) return body
+  if (body !== null && typeof body === 'object') {
+    const record = body as Record<string, unknown>
+    const detail = record.detail ?? record.message ?? record.error ?? body
+    if (typeof detail === 'string') return detail
+    if (Array.isArray(detail)) {
+      return detail
+        .map((entry) => {
+          if (entry && typeof entry === 'object' && 'msg' in entry) {
+            const issue = entry as { loc?: unknown[]; msg: unknown }
+            return `${issue.loc?.join('.') ?? 'request'}: ${String(issue.msg)}`
+          }
+          return JSON.stringify(entry)
+        })
+        .join('; ')
+    }
+    if (
+      detail &&
+      typeof detail === 'object' &&
+      'message' in detail &&
+      typeof detail.message === 'string'
+    ) {
+      return detail.message
+    }
+    return JSON.stringify(detail)
+  }
+  return `API Error ${status}`
 }
 
 function serializeUserFetchBody(body: unknown): BodyInit | undefined {
@@ -86,13 +109,18 @@ export async function userFetch<T>(url: string, options: UserFetchOptions = {}) 
   const requestId = crypto.randomUUID()
   const startedAt = performance.now()
   let responseStatus: number | undefined
+  let requestUrl = url
+  let requestHeaders: Record<string, string> | undefined
+  let responseHeaders: Record<string, string> | undefined
   try {
     const { body, headers: customHeaders, silentOn401, ...rest } = options
     const fullUrl = resolveUserFetchUrl(url)
+    requestUrl = fullUrl
     const headers = await buildUserFetchHeaders(body, customHeaders, rest.method)
     const resolvedBody = serializeUserFetchBody(body)
 
     headers.set('X-Request-ID', requestId)
+    requestHeaders = Object.fromEntries(headers.entries())
     const response = await fetch(fullUrl, {
       ...rest,
       headers,
@@ -100,29 +128,45 @@ export async function userFetch<T>(url: string, options: UserFetchOptions = {}) 
       ...(resolvedBody !== undefined && { body: resolvedBody }),
     })
     responseStatus = response.status
+    responseHeaders = Object.fromEntries(response.headers.entries())
     if (response.status === 401 && !silentOn401) dispatchUserUnauthorized(fullUrl, startedAt)
     if (!response.ok) {
       const errorBody = await parseError(response)
       throw new UserApiError(
         response.status,
-        messageFromBody(response.status, errorBody),
+        apiErrorMessage(response.status, errorBody),
         errorBody
       )
     }
     if (response.status === 204) return undefined as T
-    return (await response.json()) as T
-  } catch (error) {
-    if (
-      !(error instanceof Error && error.name === 'AbortError') &&
-      !(options.silentOn401 && responseStatus === 401)
-    ) {
-      captureTelemetryError(error, 'api_request_failed', {
-        request_id: requestId,
-        method: options.method ?? 'GET',
-        url,
-        http_status: responseStatus,
-        duration_ms: Math.round(performance.now() - startedAt),
+    const responseText = await response.text()
+    try {
+      return JSON.parse(responseText) as T
+    } catch {
+      throw new UserApiError(response.status, `Expected a JSON API response from ${fullUrl}`, {
+        contentType: response.headers.get('content-type'),
+        responseText,
       })
+    }
+  } catch (error) {
+    if (!(error instanceof Error && error.name === 'AbortError')) {
+      const input = await requestBodyDiagnostics(options.body)
+      captureTelemetryError(
+        error,
+        'api_request_failed',
+        {
+          request_id: requestId,
+          method: options.method ?? 'GET',
+          url: requestUrl,
+          http_status: responseStatus,
+          request_body: input.body,
+          request_headers: requestHeaders,
+          response_headers: responseHeaders,
+          response_body: error instanceof UserApiError ? error.body : undefined,
+          duration_ms: Math.round(performance.now() - startedAt),
+        },
+        input.attachments
+      )
     }
     throw error
   }

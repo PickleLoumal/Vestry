@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
@@ -515,7 +516,7 @@ describe('BudgetingPage', () => {
         ],
       })
     })
-    expect(toastMocks.success).toHaveBeenCalledWith('Monthly budget saved.')
+    expect(toastMocks.success).toHaveBeenCalledWith('Monthly budget saved.', { icon: toastIcons.save })
   })
 
   it('saves edited tag allocations through the global plan', async () => {
@@ -547,6 +548,6 @@ describe('BudgetingPage', () => {
     })
     expect(upsertMutateAsync).not.toHaveBeenCalled()
     expect(deleteMutateAsync).not.toHaveBeenCalled()
-    expect(toastMocks.success).toHaveBeenCalledWith('Monthly budget saved.')
+    expect(toastMocks.success).toHaveBeenCalledWith('Monthly budget saved.', { icon: toastIcons.save })
   })
 })

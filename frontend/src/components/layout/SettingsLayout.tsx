@@ -1,8 +1,5 @@
 import { ArrowLeft01Icon } from '@/components/common/sharpArrowIcons'
-import {
-  type SettingsNavItem,
-  buildSettingsSections,
-} from '@/components/layout/settingsNavigation'
+import { type SettingsNavItem, buildSettingsSections } from '@/components/layout/settingsNavigation'
 import { cn } from '@/lib/utils'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -13,9 +10,6 @@ import '@/components/ui/GlobalNav.css'
 const SETTINGS_SIDEBAR_WIDTH = 248
 
 function isSettingsItemActive(item: SettingsNavItem, pathname: string) {
-  if (item.activePrefix) {
-    return pathname === item.activePrefix || pathname.startsWith(`${item.activePrefix}/`)
-  }
   return pathname === item.href || pathname.startsWith(`${item.href}/`)
 }
 

@@ -1,227 +1,103 @@
-/* Shared Review action surface. Size and typography belong to Button variants. */
+/* Shared flat action colors. Button variants own radius, size and focus states. */
+/* Explicit capsules retain their circular ends when Button enables squircles. */
+@supports (corner-shape: squircle) {
+  .vestry-button:where(.rounded-full, .\!rounded-full, .rounded-full\!) {
+    border-radius: 9999px;
+    corner-shape: round;
+  }
+
+  .vestry-button:where(.rounded-none, .\!rounded-none, .rounded-none\!) {
+    border-radius: 0;
+    corner-shape: round;
+  }
+
+  .transaction-action-button {
+    corner-shape: round;
+  }
+}
+
 .vestry-action-button {
   --action-fill: var(--color-primary);
   --action-ink: var(--color-primary-foreground);
-  --action-shadow: 0px 8px 16px rgba(0, 0, 0, 0.16);
-  --action-stroke: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.5) 0%,
-    rgba(255, 255, 255, 0) 25.12%,
-    rgba(255, 255, 255, 0.2) 102.08%
-  );
-  border: 0;
-  border-radius: 1000px;
-  background: var(--action-fill);
+  background-color: var(--action-fill);
   color: var(--action-ink);
-  box-shadow: var(--action-shadow);
   font-family: var(--font-family-sans);
   -webkit-tap-highlight-color: transparent;
   transition-duration: 0.2s;
 }
+
 .vestry-action-button[data-action-tone="dark"] {
   --action-fill: #0a0a0a;
   --action-ink: #fff;
 }
-/* Steel material recovered in wealthsimple-component-library/src/library/mint-tags.css.
- * Adapt the material tokens to the existing two-layer action-button geometry. */
-.vestry-action-button[data-action-tone="steel"] {
-  --action-fill: radial-gradient(ellipse 115% 180% at 100% 0%, #a2b2ba 0%, #80959f 38%, #455c68 80%);
-  --action-ink: #fff;
-  --action-shadow: 0 8px 16px rgb(0 0 0 / 8%);
-  --action-edge: conic-gradient(
-      from 180deg at 50% 50%,
-      rgba(177, 179, 185, 0.97) -4.21deg,
-      rgba(93, 99, 108, 0.94) 9.02deg,
-      rgba(85, 91, 105, 0.92) 21.83deg,
-      rgba(190, 195, 200, 0.85) 41.43deg,
-      #72798a 62.99deg,
-      rgba(169, 171, 179, 0.92) 83.06deg,
-      #a8aeb5 120.42deg,
-      #bfc5cb 149.35deg,
-      #5e646a 185.93deg,
-      rgba(142, 149, 157, 0.99) 218.85deg,
-      #bfc5cb 245.1deg,
-      rgba(126, 134, 146, 0.88) 269.35deg,
-      rgba(87, 93, 107, 0.96) 283.73deg,
-      #6d7580 300.99deg,
-      #b8bcc2 337.05deg,
-      rgba(151, 154, 163, 0.99) 349.31deg,
-      rgba(177, 179, 185, 0.97) 355.79deg,
-      rgba(93, 99, 108, 0.94) 369.02deg
-    ), #b1b8bf;
-  text-shadow: 0 .25px 0 rgb(0 0 0 / 25%);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-}
-.vestry-action-button[data-action-tone="gold"] {
-  --action-fill: linear-gradient(
-    117.58deg,
-    #e5e3df -2.35%,
-    #e4e3de 11.91%,
-    #edebe6 28.05%,
-    #9f9b91 87.03%,
-    #9d998f 100.15%
-  );
-  --action-ink: rgb(0 0 0 / 60%);
-  --action-shadow: 0 8px 16px rgb(0 0 0 / 8%);
-  --action-edge: conic-gradient(
-    from 183deg at 50% 50%,
-    rgba(187, 186, 182, 0.97) -4.21deg,
-    rgba(108, 104, 93, 0.94) 9.02deg,
-    rgba(107, 102, 89, 0.92) 21.83deg,
-    rgba(221, 219, 213, 0.9) 41.43deg,
-    #8c8674 62.99deg,
-    rgba(172, 169, 160, 0.92) 83.06deg,
-    #cfccc2 120.42deg,
-    #fffefc 149.35deg,
-    #6c6960 185.93deg,
-    rgba(165, 160, 147, 0.99) 218.85deg,
-    #fff 245.1deg,
-    rgba(151, 146, 131, 0.88) 269.35deg,
-    rgba(110, 104, 88, 0.96) 283.73deg,
-    #888476 300.99deg,
-    #f9f9f6 337.05deg,
-    rgba(158, 154, 142, 0.99) 349.31deg,
-    rgba(187, 186, 182, 0.97) 355.79deg,
-    rgba(108, 104, 93, 0.94) 369.02deg
-  );
-  text-shadow: 0 .5px 0 rgb(255 255 255 / 15%);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-}
-.vestry-action-button[data-action-tone="silver"] {
-  --action-fill: linear-gradient(
-    118.53deg,
-    #dddfe2 17.3%,
-    #e8e9eb 37.34%,
-    #c1c3c7 68.18%,
-    #a0a4aa 84.24%
-  );
-  --action-ink: rgb(0 0 0 / 50%);
-  --action-shadow: 0 8px 16px rgb(0 0 0 / 8%);
-  --action-edge: conic-gradient(
-      from 180deg at 50% 50%,
-      rgba(177, 179, 185, 0.97) -4.21deg,
-      rgba(93, 99, 108, 0.94) 9.02deg,
-      rgba(85, 91, 105, 0.92) 21.83deg,
-      rgba(223, 223, 223, 0.9) 41.43deg,
-      #72798a 62.99deg,
-      rgba(169, 171, 179, 0.92) 83.06deg,
-      #cbcdd2 120.42deg,
-      #fff 149.35deg,
-      #5e646a 185.93deg,
-      rgba(142, 149, 157, 0.99) 218.85deg,
-      #fff 245.1deg,
-      rgba(126, 134, 146, 0.88) 269.35deg,
-      rgba(87, 93, 107, 0.96) 283.73deg,
-      #6d7580 300.99deg,
-      #f1f1f3 337.05deg,
-      rgba(151, 154, 163, 0.99) 349.31deg,
-      rgba(177, 179, 185, 0.97) 355.79deg,
-      rgba(93, 99, 108, 0.94) 369.02deg
-    ), #b1b8bf;
-  text-shadow: 0 .5px 0 rgb(255 255 255 / 15%);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-}
-.vestry-action-button:is(
-    [data-action-tone="steel"],
-    [data-action-tone="gold"],
-    [data-action-tone="silver"]
-  )::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  padding: 1px;
-  border-radius: inherit;
-  background: var(--action-edge);
-  pointer-events: none;
-  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
-  -webkit-mask-composite: xor;
-  mask-composite: exclude;
-}
-/* Recovered MintButtons light glass surface; consumer sizing stays unchanged. */
+
 .vestry-action-button[data-action-tone="light"] {
   --action-fill: rgba(255, 255, 255, 0.5);
   --action-ink: #1a1a1a;
-  --action-shadow: 0px 8px 16px rgba(0, 0, 0, 0.06);
-  --action-edge: linear-gradient(
-    270deg,
-    rgba(0, 0, 0, 0.07) 0%,
-    rgba(0, 0, 0, 0) 24.61%,
-    rgba(0, 0, 0, 0.05) 100%
-  );
-  --action-stroke: linear-gradient(
-    180deg,
-    #fff 0%,
-    rgba(255, 255, 255, 0) 25.12%,
-    rgba(255, 255, 255, 0.7) 102.08%
-  );
 }
+
 .vestry-action-button[data-action-tone="green"] {
   --action-fill: rgba(53, 121, 65, 0.55);
   --action-ink: #fff;
-  --action-shadow: 0px 8px 16px rgba(0, 0, 0, 0.08);
-  --action-edge: linear-gradient(273.75deg, #2a6b38 3.96%, #4a9b58 34.23%, #357941 98.29%);
-  --action-stroke: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.6) 0%,
-    rgba(255, 255, 255, 0) 25.12%,
-    rgba(255, 255, 255, 0.5) 102.08%
-  );
 }
-.vestry-action-button[data-action-tone="red"] {
-  --action-fill: rgba(226, 43, 24, 0.7);
-  --action-ink: #fff;
-  --action-edge: linear-gradient(273.75deg, #de3221 3.96%, #ff9d8c 34.23%, #c42828 98.29%);
-}
-.vestry-action-button[data-action-tone="red"],
-.vestry-glass-surface {
-  --action-shadow: 0px 8px 16px rgba(0, 0, 0, 0.08);
-}
-.vestry-glass-surface {
-  box-shadow: var(--action-shadow);
-}
-.vestry-action-button[data-action-tone="red"],
-.vestry-action-rim {
-  --action-stroke: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.6) 0%,
-    rgba(255, 255, 255, 0) 25.12%,
-    rgba(255, 255, 255, 0.5) 102.08%
-  );
-}
+
 .vestry-action-button[data-action-tone="cream"] {
   --action-fill: rgba(228, 222, 158, 0.5);
   --action-ink: #8b7d4a;
-  --action-shadow: 0px 8px 16px rgba(0, 0, 0, 0.06);
-  --action-edge: linear-gradient(273.75deg, #bcb676 3.96%, #eae4a4 34.23%, #bcb676 98.29%);
+}
+
+.vestry-action-button[data-action-tone="red"] {
+  --action-fill: rgba(226, 43, 24, 0.7);
+  --action-ink: #fff;
+}
+
+.vestry-action-button[data-action-tone="steel"] {
+  --action-fill: #80959f;
+  --action-ink: #fff;
+}
+
+.vestry-action-button[data-action-tone="gold"] {
+  --action-fill: #e4e3de;
+  --action-ink: rgb(0 0 0 / 60%);
+}
+
+.vestry-action-button[data-action-tone="silver"] {
+  --action-fill: #c1c3c7;
+  --action-ink: rgb(0 0 0 / 50%);
+}
+
+.vestry-action-button:not(:disabled):hover {
+  opacity: 0.9;
+}
+
+/* Preserve the transaction type selector's original glass capsule. */
+.vestry-action-button.transaction-action-button {
+  border: 0;
+  border-radius: 1000px;
+  box-shadow: 0 8px 16px rgb(0 0 0 / 8%);
   --action-stroke: linear-gradient(
     180deg,
-    #fff 0%,
-    rgba(255, 255, 255, 0) 25.12%,
-    rgba(255, 255, 255, 0.7) 102.08%
+    rgb(255 255 255 / 60%) 0%,
+    rgb(255 255 255 / 0%) 25.12%,
+    rgb(255 255 255 / 50%) 102.08%
   );
 }
-.vestry-glass-surface,
-.vestry-action-button:is(
-    [data-action-tone="light"],
-    [data-action-tone="green"],
-    [data-action-tone="cream"],
-    [data-action-tone="red"]
-  ) {
+
+.transaction-action-button[data-action-tone="red"] {
+  --action-edge: linear-gradient(273.75deg, #de3221 3.96%, #ff9d8c 34.23%, #c42828 98.29%);
+}
+
+.transaction-action-button[data-action-tone="green"] {
+  --action-edge: linear-gradient(273.75deg, #2a6b38 3.96%, #4a9b58 34.23%, #357941 98.29%);
+}
+
+.transaction-action-button:is([data-action-tone="red"], [data-action-tone="green"]) {
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
 }
-.vestry-action-rim::after,
-.vestry-action-rim::before,
-.vestry-action-button::after,
-.vestry-action-button:is(
-    [data-action-tone="light"],
-    [data-action-tone="green"],
-    [data-action-tone="cream"],
-    [data-action-tone="red"]
-  )::before {
+
+.transaction-action-button::after,
+.transaction-action-button:is([data-action-tone="red"], [data-action-tone="green"])::before {
   content: "";
   position: absolute;
   inset: 1px;
@@ -232,36 +108,24 @@
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
-  transition: opacity 0.2s ease;
 }
-.vestry-action-rim::before,
-.vestry-action-button:is(
-    [data-action-tone="light"],
-    [data-action-tone="green"],
-    [data-action-tone="cream"],
-    [data-action-tone="red"]
-  )::before {
+
+.transaction-action-button::before {
   inset: 0;
   background: var(--action-edge);
 }
-.vestry-action-button:disabled {
-  opacity: 1;
-  background: rgba(13, 13, 13, 0.06);
-  color: rgba(13, 13, 13, 0.3);
-  box-shadow: 0px 8px 16px rgba(0, 0, 0, 0);
+
+.transaction-action-button:disabled {
+  box-shadow: none;
 }
-.vestry-action-button:disabled::before,
-.vestry-action-button:disabled::after {
+
+.transaction-action-button:disabled::before,
+.transaction-action-button:disabled::after {
   opacity: 0;
 }
-.vestry-action-button:focus-visible {
-  outline: 2px solid var(--color-ring);
-  outline-offset: 3px;
-}
+
 @media (prefers-reduced-motion: reduce) {
-  .vestry-action-button,
-  .vestry-action-button::before,
-  .vestry-action-button::after {
+  .vestry-action-button {
     transition: none;
   }
 }

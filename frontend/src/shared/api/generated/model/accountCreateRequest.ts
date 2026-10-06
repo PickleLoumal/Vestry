@@ -40,7 +40,7 @@ export interface AccountCreateRequest {
   card_network?: AccountCreateRequestCardNetwork
   /** Safe display-only last four digits of the payment card */
   card_last4?: string | null
-  /** Credit-card specific profile metadata */
+  /** Required for credit_card accounts; provide statement_day and payment_due_day (1-31). */
   credit_card?: CreditCardProfileInput | null
   /** Optional confirmed previous statement to seed a new credit card */
   seed_statement?: CreditCardSeedStatementInput | null

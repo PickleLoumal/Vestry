@@ -6,6 +6,9 @@ import unicodedata
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
 
+from vestry.application.services.ledger_transaction_query_contract import (
+    transaction_query_covers_match_set,
+)
 from vestry.attribution.contracts import (
     AUTHORING_RECORD_METADATA_KEY,
     CanonicalLiteral,
@@ -518,6 +521,7 @@ def extract_transactions_query_evidence(
     """Bind transaction-query counts and amounts to generation-time records."""
 
     rows: list[dict[str, Any]] = []
+    match_set_complete = transaction_query_covers_match_set(payload)
     raw_scope = payload.get("query_scope")
     query_scope = raw_scope if isinstance(raw_scope, dict) else {}
     start_date = str(query_scope.get("start_date") or "").strip()
@@ -640,7 +644,6 @@ def extract_transactions_query_evidence(
             metadata=_clean_metadata(
                 {
                     "text_query": text_query,
-                    "source_record_key": str(activity_date),
                     "source_revision": payload.get("source_revision"),
                 }
             ),
@@ -666,6 +669,8 @@ def extract_transactions_query_evidence(
                 "entity_type": "transaction",
                 "transaction_description": description,
                 "transaction_type": transaction_type,
+                "exclude_from_ei": item.get("exclude_from_ei"),
+                "exclude_from_budget": item.get("exclude_from_budget"),
                 "transaction_date": tx_date,
                 "category": str(item.get("category") or "").strip(),
                 "category_id": str(item.get("category_id") or "").strip(),
@@ -768,180 +773,102 @@ def extract_transactions_query_evidence(
                 raw_fields=item,
             )
 
-    for total_idx, total in enumerate(payload.get("returned_date_totals") or []):
-        if not isinstance(total, dict):
-            continue
-        transaction_date = str(total.get("transaction_date") or "").strip()
-        currency = str(total.get("currency") or "").strip().upper()
-        input_locators = tuple(
-            f"items.{item_idx}.amount"
-            for item_idx, item in enumerate(payload.get("items") or [])
-            if isinstance(item, dict)
-            and str(item.get("transaction_date") or "").strip() == transaction_date
-            and str(item.get("currency") or "").strip().upper() == currency
-            and _coerce_decimal(item.get("amount")) is not None
-        )
-        if not transaction_date or not currency or not input_locators:
-            continue
-        derivation = {
-            "expression": " + ".join(
-                f"x{input_index}" for input_index in range(len(input_locators))
-            ),
-            "evaluator_version": "decimal-expression-v1",
-            "inputs": tuple({"locator": locator} for locator in input_locators),
-        }
-        aggregate_entity = (
-            "transaction_query:"
-            f"{payload.get('scope_fingerprint')}:{transaction_date}:{currency}"
-        )
-        label_prefix = (
-            f"Matched transactions ({text_query})"
-            if text_query
-            else "Matched transactions"
-        )
-        _add_currency_evidence(
-            rows,
-            label=f"{label_prefix} total for {transaction_date}",
-            value=total.get("amount"),
-            currency=currency,
-            locator=f"returned_date_totals.{total_idx}.amount",
-            api_endpoint="tool:ledger_transactions_query",
-            calculation_method=(
-                "Deterministic sum of returned transaction amounts by calendar "
-                "date and currency"
-            ),
-            group="transaction_query_date_totals",
-            kind="derived",
-            metadata=_clean_metadata(
-                {
-                    "metric_type": "transaction_query_date_amount_total",
-                    "entity_id": aggregate_entity,
-                    "period_id": transaction_date,
-                    "text_query": text_query,
-                    "currency": currency,
-                    "returned_page_complete": payload.get("has_more") is False,
-                    "transaction_count": total.get("count"),
-                }
-            ),
-            temporal_scope=transaction_date,
-            entity_scope=aggregate_entity,
-            aggregation="sum",
-            measure="cash_flow_amount",
-            metric_id="transaction_date_amount_total",
-            derivation=derivation,
-        )
-        _add_scalar_evidence(
-            rows,
-            label=f"{label_prefix} count for {transaction_date}",
-            value=total.get("count"),
-            display_value=str(total.get("count")),
-            unit="count",
-            locator=f"returned_date_totals.{total_idx}.count",
-            api_endpoint="tool:ledger_transactions_query",
-            calculation_method=(
-                "Count of returned transactions by calendar date and currency"
-            ),
-            group="transaction_query_date_totals",
-            metadata=_clean_metadata(
-                {
-                    "metric_type": "transaction_query_date_count",
-                    "entity_id": aggregate_entity,
-                    "period_id": transaction_date,
-                    "text_query": text_query,
-                    "currency": currency,
-                    "returned_page_complete": payload.get("has_more") is False,
-                }
-            ),
-            temporal_scope=transaction_date,
-            entity_scope=aggregate_entity,
-            measure="transaction_count",
-        )
-
-    for total_idx, total in enumerate(payload.get("returned_period_totals") or []):
-        if not isinstance(total, dict):
-            continue
-        period = str(total.get("period") or "").strip()
-        currency = str(total.get("currency") or "").strip().upper()
-        input_locators = tuple(
-            f"items.{item_idx}.amount"
-            for item_idx, item in enumerate(payload.get("items") or [])
-            if isinstance(item, dict)
-            and str(item.get("transaction_date") or "").startswith(f"{period}-")
-            and str(item.get("currency") or "").strip().upper() == currency
-            and _coerce_decimal(item.get("amount")) is not None
-        )
-        if not period or not currency or not input_locators:
-            continue
-        derivation = {
-            "expression": " + ".join(
-                f"x{input_index}" for input_index in range(len(input_locators))
-            ),
-            "evaluator_version": "decimal-expression-v1",
-            "inputs": tuple({"locator": locator} for locator in input_locators),
-        }
-        aggregate_entity = (
-            f"transaction_query:{payload.get('scope_fingerprint')}:{period}:{currency}"
-        )
-        label_prefix = (
-            f"Matched transactions ({text_query})"
-            if text_query
-            else "Matched transactions"
-        )
-        _add_currency_evidence(
-            rows,
-            label=f"{label_prefix} total for {period}",
-            value=total.get("amount"),
-            currency=currency,
-            locator=f"returned_period_totals.{total_idx}.amount",
-            api_endpoint="tool:ledger_transactions_query",
-            calculation_method=(
-                "Deterministic sum of returned transaction amounts by month "
-                "and currency"
-            ),
-            group="transaction_query_period_totals",
-            kind="derived",
-            metadata=_clean_metadata(
-                {
-                    "metric_type": "transaction_query_amount_total",
-                    "entity_id": aggregate_entity,
-                    "period_id": period,
-                    "text_query": text_query,
-                    "currency": currency,
-                    "returned_page_complete": payload.get("has_more") is False,
-                    "transaction_count": total.get("count"),
-                }
-            ),
-            temporal_scope=period,
-            entity_scope=aggregate_entity,
-            aggregation="sum",
-            measure="cash_flow_amount",
-            metric_id="transaction_amount_total",
-            derivation=derivation,
-        )
-        _add_scalar_evidence(
-            rows,
-            label=f"{label_prefix} count for {period}",
-            value=total.get("count"),
-            display_value=str(total.get("count")),
-            unit="count",
-            locator=f"returned_period_totals.{total_idx}.count",
-            api_endpoint="tool:ledger_transactions_query",
-            calculation_method=("Count of returned transactions by month and currency"),
-            group="transaction_query_period_totals",
-            metadata=_clean_metadata(
-                {
-                    "metric_type": "transaction_query_period_count",
-                    "entity_id": aggregate_entity,
-                    "period_id": period,
-                    "text_query": text_query,
-                    "currency": currency,
-                    "returned_page_complete": payload.get("has_more") is False,
-                }
-            ),
-            temporal_scope=period,
-            entity_scope=aggregate_entity,
-            measure="transaction_count",
-        )
+    label_prefix = (
+        f"Matched transactions ({text_query})" if text_query else "Matched transactions"
+    )
+    for grain, period_field, date_width, amount_metric in (
+        ("date", "transaction_date", 10, "transaction_date_amount_total"),
+        ("period", "period", 7, "transaction_amount_total"),
+    ):
+        totals_field = f"returned_{grain}_totals"
+        for total_idx, total in enumerate(payload[totals_field]):
+            period, currency = total[period_field], total["currency"]
+            matching = [
+                item_idx
+                for item_idx, item in enumerate(payload["items"])
+                if item["transaction_date"][:date_width] == period
+                and item["currency"] == currency
+            ]
+            aggregate_entity = (
+                f"transaction_query:{payload.get('scope_fingerprint')}:"
+                f"{period}:{currency}"
+            )
+            metadata = {
+                "entity_id": aggregate_entity,
+                "period_id": period,
+                "text_query": text_query,
+                "currency": currency,
+                "match_set_complete": match_set_complete,
+            }
+            amounts = [("amount", currency, total["amount"])]
+            reporting = total["reporting_amount"]
+            if reporting["currency"] != currency:
+                amounts.append(
+                    (
+                        "reporting_amount.amount",
+                        reporting["currency"],
+                        reporting["amount"],
+                    )
+                )
+            for amount_field, amount_currency, amount in amounts:
+                is_reporting = amount_field != "amount"
+                _add_currency_evidence(
+                    rows,
+                    label=f"{label_prefix} total for {period}"
+                    + (" in reporting currency" if is_reporting else ""),
+                    value=amount,
+                    currency=amount_currency,
+                    locator=f"{totals_field}.{total_idx}.{amount_field}",
+                    api_endpoint="tool:ledger_transactions_query",
+                    calculation_method=(
+                        "Deterministic sum of returned transaction amounts"
+                    ),
+                    group=f"transaction_query_{grain}_totals",
+                    kind="derived",
+                    metadata=_clean_metadata(
+                        {
+                            **metadata,
+                            "currency": amount_currency,
+                            "original_currency": currency,
+                            "transaction_count": total["count"],
+                        }
+                    ),
+                    temporal_scope=period,
+                    entity_scope=aggregate_entity,
+                    aggregation="sum",
+                    measure="cash_flow_amount",
+                    metric_id=(
+                        amount_metric.replace("amount", "reporting_amount")
+                        if is_reporting
+                        else amount_metric
+                    ),
+                    derivation={
+                        "expression": " + ".join(f"x{i}" for i in range(len(matching))),
+                        "evaluator_version": "decimal-expression-v1",
+                        "inputs": tuple(
+                            {"locator": f"items.{i}.{amount_field}"} for i in matching
+                        ),
+                    },
+                )
+            _add_scalar_evidence(
+                rows,
+                label=f"{label_prefix} count for {period}",
+                value=total["count"],
+                display_value=str(total["count"]),
+                unit="count",
+                locator=f"{totals_field}.{total_idx}.count",
+                api_endpoint="tool:ledger_transactions_query",
+                calculation_method=(
+                    "Count of returned transactions by period and currency"
+                ),
+                group=f"transaction_query_{grain}_totals",
+                metadata=_clean_metadata(
+                    {**metadata, "metric_type": f"transaction_query_{grain}_count"}
+                ),
+                temporal_scope=period,
+                entity_scope=aggregate_entity,
+                measure="transaction_count",
+            )
 
     return _materialize_observations(rows)
 

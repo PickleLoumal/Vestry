@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { Button } from '@/components/ui/Button'
 import { AutomationForm } from '@/features/automations/AutomationForm'
@@ -66,13 +67,13 @@ export function AutomationFormPage() {
     try {
       if (isEditing) {
         await updateAutomation.mutateAsync({ id, input })
-        toast.success('Automation updated')
+        toast.success('Automation updated', { icon: toastIcons.edit })
         navigate(returnPath)
         return
       }
 
       const created = await createAutomation.mutateAsync(input)
-      toast.success('Automation created')
+      toast.success('Automation created', { icon: toastIcons.add })
       navigate(`/automations/${encodeURIComponent(created.id)}`)
     } catch (error) {
       toast.error(isEditing ? 'Could not update automation' : 'Could not create automation', {

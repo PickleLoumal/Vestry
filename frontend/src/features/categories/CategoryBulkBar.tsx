@@ -67,7 +67,7 @@ export function CategoryBulkBar({
             className="h-7 rounded-full border-zinc-200 bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
           >
             <HugeiconsIcon icon={CommandIcon} size={12} strokeWidth={1.8} aria-hidden />
-            {busy ? 'Working…' : 'Actions'}
+            Actions
           </Button>
         </PopoverTrigger>
         <PopoverContent

@@ -1,7 +1,11 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { Button } from '@/components/ui/Button'
+import { Toaster } from '@/components/ui/sonner'
+import { copyTextToClipboard } from '@/pages/ChatPage/clipboard'
 import { Alert02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Component, type ErrorInfo, type ReactNode, useState } from 'react'
+import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { toast } from 'sonner'
 
 type RootErrorBoundaryProps = {
   children: ReactNode
@@ -52,7 +56,6 @@ export function RootFatalErrorScreen({
   onReload?: () => void
 }) {
   const reload = onReload ?? (() => window.location.reload())
-  const [copyStatus, setCopyStatus] = useState('')
   const phase = stage === 'startup' ? 'Application startup' : 'Rendering this view'
   const component = componentStack?.trim().split('\n')[0]?.trim()
   const location =
@@ -75,10 +78,10 @@ export function RootFatalErrorScreen({
 
   const copyDetails = async () => {
     try {
-      await navigator.clipboard.writeText(diagnostics)
-      setCopyStatus('Copied')
+      await copyTextToClipboard(diagnostics)
+      toast.success('Copied', { icon: toastIcons.copy })
     } catch {
-      setCopyStatus('Could not copy. Select the text in Diagnostic details to copy it manually.')
+      toast.error('Could not copy details. Try again.')
     }
   }
 
@@ -145,8 +148,8 @@ export function RootFatalErrorScreen({
             Copy details
           </Button>
         </div>
-        {copyStatus ? <output className="mt-3 text-xs text-zinc-500">{copyStatus}</output> : null}
       </section>
+      <Toaster />
     </main>
   )
 }

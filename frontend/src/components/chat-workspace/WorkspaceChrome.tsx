@@ -7,15 +7,18 @@ import { motion, useAnimationControls, useReducedMotion } from 'framer-motion'
 import type { ButtonHTMLAttributes, ReactNode } from 'react'
 import { useId, useLayoutEffect, useRef } from 'react'
 import assets from './codexWorkspaceAssets.json'
+import { Book03Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import './workspaceChrome.css'
 
-export type WorkspaceIconName = keyof typeof assets
+export type WorkspaceIconName = keyof typeof assets | 'memory'
 /** Shared workspace icons, with Vestry's own spreadsheet illustration. */
 export function WorkspaceIcon({
   name,
   className = '',
 }: { name: WorkspaceIconName; className?: string }) {
   const id = useId().replace(/:/g, '')
+  if (name === 'memory') return <HugeiconsIcon icon={Book03Icon} className={`cw-icon ${className}`} size={16} aria-hidden="true" />
   if (name === 'spreadsheet') {
     return (
       <img

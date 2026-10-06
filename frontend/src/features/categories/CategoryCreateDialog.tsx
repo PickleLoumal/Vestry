@@ -190,7 +190,7 @@ export function CategoryCreateDialog({
               Cancel
             </Button>
             <Button type="submit" disabled={!canSubmit || saving}>
-              {saving ? 'Creating…' : 'Create'}
+              Create
             </Button>
           </div>
         </form>

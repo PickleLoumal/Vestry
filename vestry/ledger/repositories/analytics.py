@@ -12,7 +12,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any, Literal
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, text
 
 from vestry.application.services.installment_policy import (
     persisted_installment_schedule,
@@ -30,7 +30,7 @@ from vestry.ledger.account_visibility import (
     user_or_goal_funding_account_visible_as_of,
 )
 from vestry.ledger.analysis_scope import CategoryView, FinancialAnalysisScope
-from vestry.ledger.business_date import ledger_business_date
+from vestry.ledger.business_date import ledger_business_date, resolve_ledger_timezone
 from vestry.ledger.cashflow_windows import (
     CalendarMonthComparisonWindow,
     CashFlowWindow,
@@ -289,6 +289,41 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
             return await self._reporting_currency(session, ledger_id)
+
+    async def get_monthly_estimate(self, *, as_of: date) -> dict[str, Any] | None:
+        """Read the owner's confirmed estimate without blending it into posted flows."""
+        async with session_scope() as session:
+            row = (
+                (
+                    await session.execute(
+                        text("""
+                        SELECT reporting_currency AS currency, confirmed_at,
+                               income_stability,
+                               average_monthly_take_home_income AS income,
+                               average_monthly_all_in_expenses AS expense,
+                               average_monthly_take_home_income
+                                 - average_monthly_all_in_expenses AS net
+                        FROM user_financial_baselines
+                        WHERE owner_user_id = :owner
+                          AND (confirmed_at AT TIME ZONE :timezone)::date <= :as_of
+                    """),
+                        {
+                            "owner": self._owner_user_id,
+                            "as_of": as_of,
+                            "timezone": str(resolve_ledger_timezone()),
+                        },
+                    )
+                )
+                .mappings()
+                .first()
+            )
+        if row is None:
+            return None
+        return {
+            **dict(row),
+            "source": "user_estimate",
+            "confirmed_at": row["confirmed_at"].isoformat(),
+        }
 
     async def _convert_to_base(
         self,
@@ -1748,7 +1783,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 start_bound=scope.window.start_date,
                 end_bound=scope.window.end_date,
                 tx_type=tx_type,
-                respect_ei_exclusion=scope.exclude_from_ei,
+                respect_ei_exclusion=scope.respect_ei_exclusion,
                 tag=tag,
             )
 
@@ -2747,7 +2782,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     "sort_by": sort_by,
                     "category_match": category_match,
                     "category_view": normalized_category_view.value,
-                    "exclude_from_ei": True,
+                    "respect_ei_exclusion": True,
                 },
             }
 

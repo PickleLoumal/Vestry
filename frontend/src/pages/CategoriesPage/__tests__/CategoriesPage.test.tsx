@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import type { CategoryRecord } from '@/features/categories/types'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactElement } from 'react'
@@ -115,7 +116,7 @@ describe('CategoriesPage read states', () => {
     await removeCategory()
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
-    await waitFor(() => expect(state.success).toHaveBeenCalledWith('Category restored'))
+    await waitFor(() => expect(state.success).toHaveBeenCalledWith('Category restored', { icon: toastIcons.undo }))
     expect(state.deleteCategory).toHaveBeenCalledWith('category-id')
     expect(state.undoDeleteCategory).toHaveBeenCalledExactlyOnceWith('removal-receipt')
     expect(state.dismiss).toHaveBeenCalledWith('toast-id')
@@ -130,6 +131,6 @@ describe('CategoriesPage read states', () => {
         description: 'Budgets changed after removal',
       })
     )
-    expect(state.success).not.toHaveBeenCalledWith('Category restored')
+    expect(state.success).not.toHaveBeenCalledWith('Category restored', { icon: toastIcons.undo })
   })
 })

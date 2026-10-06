@@ -17,7 +17,6 @@ import { useUnreadAutomationRunCount } from '@/features/automations/hooks'
 import { useCategories } from '@/features/categories/hooks'
 import { GettingStartedChecklist } from '@/features/guidance/GettingStartedChecklist'
 import { OnboardingDebugResetButton } from '@/features/onboarding/OnboardingDebugResetButton'
-import { useDreamProfileStatus } from '@/hooks/useDreamProfile'
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion'
 import { requestBetaFeedback } from '@/lib/betaFeedback'
 import { cn } from '@/lib/utils'
@@ -32,6 +31,7 @@ import { isLocalAppMode } from '@/shared/api/runtime'
 import { hasSeenFirstEntryWelcome, markFirstEntryWelcomeSeen } from '@/shared/userStorage'
 import {
   AddMoneyCircleIcon,
+  Book03Icon,
   BookOpen02Icon,
   BubbleChatIcon,
   Calendar03Icon,
@@ -353,6 +353,11 @@ function buildSidebarSections({
           href: '/plugins',
           icon: PackageOpenIcon,
         },
+        {
+          text: 'Memory',
+          href: '/memory',
+          icon: Book03Icon,
+        },
       ],
     },
     {
@@ -382,10 +387,6 @@ function SidebarAccountMenu({
 }) {
   const { me, logout, status } = useUserAuth()
   const navigate = useNavigate()
-  const dreamStatus = useDreamProfileStatus(me?.id ?? null, {
-    enabled:
-      status !== 'loading' && Boolean(me?.authenticated && me.id && me.capabilities?.dreamProfile),
-  })
   const [avatarFailed, setAvatarFailed] = useState(false)
   const [accountMenuOpen, setAccountMenuOpen] = useState(false)
 
@@ -447,31 +448,6 @@ function SidebarAccountMenu({
         <HugeiconsIcon icon={Settings02Icon} size={15} strokeWidth={1.6} aria-hidden />
         Settings
       </Link>
-      {me.capabilities?.dreamProfile ? (
-        <Link
-          to={
-            dreamStatus.data?.has_unseen_changes
-              ? '/settings/memory/dream?view=changes'
-              : '/settings/memory/dream'
-          }
-          className={accountMenuItemClass}
-          onClick={() => {
-            setAccountMenuOpen(false)
-            onOpenChange?.(false)
-            onNavigate()
-          }}
-        >
-          <HugeiconsIcon icon={BookOpen02Icon} size={15} strokeWidth={1.6} aria-hidden />
-          <span className="min-w-0 flex-1 truncate">Dream</span>
-          {dreamStatus.data?.has_unseen_changes ? (
-            <span
-              className="ml-auto size-1.5 shrink-0 rounded-full bg-amber-500"
-              role="status"
-              aria-label="Dream has unseen changes"
-            />
-          ) : null}
-        </Link>
-      ) : null}
       <button
         type="button"
         className={accountMenuItemClass}
@@ -543,7 +519,7 @@ function SidebarAccountMenu({
           type="button"
           title="Account menu"
           aria-label={`Account menu (${primary})`}
-          className="flex h-7 w-fit min-w-0 max-w-[calc(100%_-_4rem)] items-center gap-1.5 rounded-[10px] bg-transparent px-[5px] py-0 text-zinc-900 outline-none ring-offset-[#FCFCFC] transition-colors hover:bg-zinc-200/40 focus-visible:ring-2 focus-visible:ring-zinc-400 data-[state=open]:bg-zinc-200/50"
+          className="ml-[3px] flex h-7 w-fit min-w-0 max-w-[calc(100%_-_4rem)] items-center gap-1.5 rounded-[10px] bg-transparent px-[5px] py-0 text-zinc-900 outline-none ring-offset-[#FCFCFC] transition-colors hover:bg-zinc-200/40 focus-visible:ring-2 focus-visible:ring-zinc-400 data-[state=open]:bg-zinc-200/50"
         >
           <span className={cn(avatarFrameClass, 'size-5')}>{avatarBody}</span>
           <span className="min-w-0 flex-1 truncate text-left text-[14px] font-medium leading-5 tracking-normal">
@@ -781,7 +757,7 @@ function SidebarNavSections({
             id={section.title && !collapsed ? 'app-sidebar-ledger-links' : undefined}
             open={!section.title || collapsed || !ledgerCollapsed}
           >
-            <ul className="flex flex-col gap-0">
+            <ul className="flex flex-col gap-px">
               {section.items.map((item) => {
                 const isActive = isSidebarItemActive({ item, pathname, currentSessionId })
                 return (
@@ -1570,7 +1546,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             onPointerLeave={() => {
               if (sidebarCollapsed) sidebarPeekApiRef.current?.setTriggerHovered(false)
             }}
-            className="electron-no-drag electron-titlebar-control-pos electron-titlebar-toggle-pos pointer-events-auto absolute z-[1] size-8 rounded-[9px] bg-transparent text-zinc-500 hover:bg-zinc-200/50 hover:text-zinc-900 aria-expanded:bg-transparent aria-expanded:text-zinc-500"
+            className="electron-no-drag electron-titlebar-control-pos electron-titlebar-toggle-pos pointer-events-auto absolute z-[1] size-8 rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] bg-transparent text-zinc-500 hover:bg-zinc-200/50 hover:text-zinc-900 aria-expanded:bg-transparent aria-expanded:text-zinc-500"
           >
             <HugeiconsIcon
               icon={sidebarCollapsed ? LayoutAlignLeftIcon : LayoutAlignRightIcon}
@@ -1641,7 +1617,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
             className={cn(
               'electron-no-drag absolute z-[110] hidden bg-transparent text-zinc-500 hover:bg-transparent hover:text-zinc-900 aria-expanded:bg-transparent aria-expanded:text-zinc-500 dark:hover:bg-transparent md:inline-flex',
               isDesktopShell && 'md:hidden',
-              'left-3 top-2.5 size-10 rounded-[10px]'
+              'left-3 top-2.5 size-10 rounded-[10px] supports-[corner-shape:squircle]:rounded-[calc(10px*1.8)]'
             )}
           >
             <HugeiconsIcon

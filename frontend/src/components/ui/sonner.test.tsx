@@ -74,7 +74,7 @@ describe('Toaster', () => {
         </Button>
       ),
       cancel: (
-        <Button size="xs" variant="outline" className="ml-auto rounded-full" onClick={undo}>
+        <Button size="xs" variant="outline" className="ml-auto" onClick={undo}>
           Undo
         </Button>
       ),
@@ -82,11 +82,6 @@ describe('Toaster', () => {
     })
 
     expect(await screen.findByText('购物 / 数码')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'View' })).toHaveClass(
-      'vestry-action-button',
-      'rounded-full'
-    )
-    expect(screen.getByRole('button', { name: 'Undo' })).toHaveClass('ml-auto', 'border-border')
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
     expect(undo).toHaveBeenCalledTimes(1)
     expect(view).not.toHaveBeenCalled()

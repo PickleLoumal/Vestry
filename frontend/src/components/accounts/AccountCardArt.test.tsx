@@ -1,14 +1,21 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { AccountResponse } from '@/shared/api'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AccountCardArtPicker, AccountCardDesignControl } from './AccountCardArtPicker'
 import { AccountCardFace } from './AccountCardFace'
+import { AccountCardThumbnail } from './AccountCardThumbnail'
 import { readAccountCardArt, setAccountCardArt } from './accountCardArt'
-import { CARD_ARTWORK, cardArtworkUrl, filterCardArtwork } from './card-art/catalogue'
+import {
+  CARD_ARTWORK,
+  cardArtworkUrl,
+  filterCardArtwork,
+  findCardArtwork,
+} from './card-art/catalogue'
+import { uploadCardArtwork } from './card-art/uploads'
 
 const account: AccountResponse = {
   id: 'art-test-account',
@@ -21,6 +28,30 @@ const account: AccountResponse = {
   card_last4: '1234',
 }
 const first = CARD_ARTWORK[0]
+const uploadedImage = 'data:image/webp;base64,UklGRg=='
+
+function mockImageDecoding(automatic = true) {
+  const images: { onload: (() => void) | null; onerror: (() => void) | null }[] = []
+  vi.stubGlobal(
+    'Image',
+    class {
+      naturalWidth = 3200
+      naturalHeight = 2000
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      set src(_value: string) {
+        images.push(this)
+        if (automatic) queueMicrotask(() => this.onload?.())
+      }
+    }
+  )
+  const drawImage = vi.fn()
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    drawImage,
+  } as unknown as CanvasRenderingContext2D)
+  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(uploadedImage)
+  return { images, drawImage }
+}
 
 beforeEach(() => {
   localStorage.clear()
@@ -60,6 +91,178 @@ describe('Packaged Cardentify catalogue', () => {
 })
 
 describe('Account card artwork', () => {
+  it('shows file drag feedback without flickering across children and resets when dragging leaves', async () => {
+    const user = userEvent.setup()
+    render(<AccountCardDesignControl accountId={account.id} />)
+    await user.click(screen.getByRole('button', { name: 'Change card face' }))
+    await user.click(screen.getByRole('tab', { name: 'Upload' }))
+    const zone = screen.getByRole('button', { name: 'Upload file' })
+    const stack = zone.querySelector('[data-card-upload-stack]')
+    expect(stack).toHaveAttribute('data-expanded', 'false')
+    const transfer = { types: ['Files'], dropEffect: 'none' }
+    fireEvent.dragEnter(zone, { dataTransfer: transfer })
+    expect(zone).toHaveAttribute('data-dragging', 'true')
+    expect(stack).toHaveAttribute('data-expanded', 'true')
+    const label = screen.getByText('Drop image here')
+    fireEvent.dragEnter(label, { dataTransfer: transfer })
+    fireEvent.dragLeave(label)
+    expect(zone).toHaveAttribute('data-dragging', 'true')
+    fireEvent.dragOver(zone, { dataTransfer: transfer })
+    expect(transfer.dropEffect).toBe('copy')
+    fireEvent.dragLeave(zone)
+    expect(zone).not.toHaveAttribute('data-dragging')
+    expect(stack).toHaveAttribute('data-expanded', 'false')
+    expect(screen.getByText(/Drag and drop your card image/)).toBeVisible()
+    fireEvent.dragEnter(zone, { dataTransfer: { types: ['text/plain'] } })
+    expect(zone).not.toHaveAttribute('data-dragging')
+  })
+
+  it('uploads a face, updates full cards and thumbnails, persists after remount and resets', async () => {
+    const user = userEvent.setup()
+    const { drawImage } = mockImageDecoding()
+    const view = () => (
+      <MemoryRouter>
+        <AccountCardDesignControl accountId={account.id} />
+        <AccountCardFace account={account} surface="vestry" />
+        <AccountCardThumbnail account={account} />
+      </MemoryRouter>
+    )
+    const result = render(view())
+    await user.click(screen.getByRole('button', { name: 'Change card face' }))
+    expect(screen.getByRole('tab', { name: 'Gallery' })).toHaveAttribute('aria-selected', 'true')
+    await user.click(screen.getByRole('tab', { name: 'Upload' }))
+    expect(screen.getByRole('button', { name: 'Upload file' })).toBeEnabled()
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument()
+    await user.upload(
+      screen.getByLabelText('Upload card face'),
+      new File(['image'], 'My design.png', { type: 'image/png' })
+    )
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const id = readAccountCardArt(account.id)
+    expect(id).toMatch(/^uploaded:/)
+    expect(readAccountCardArt('another-account')).toBeNull()
+    expect(drawImage).toHaveBeenCalledWith(expect.anything(), 0, 0, 1600, 1000)
+    expect(result.container.querySelectorAll(`img[src="${uploadedImage}"]`)).toHaveLength(2)
+    result.unmount()
+
+    const remount = render(view())
+    expect(readAccountCardArt(account.id)).toBe(id)
+    expect(remount.container.querySelectorAll(`img[src="${uploadedImage}"]`)).toHaveLength(2)
+    await user.click(screen.getByRole('button', { name: 'Change card face' }))
+    expect(screen.getByRole('button', { name: 'My design · Your upload ·' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    await user.click(screen.getByRole('button', { name: 'Remove' }))
+    expect(readAccountCardArt(account.id)).toBeNull()
+    expect(remount.container.querySelector('[data-card-art]')).toBeNull()
+  })
+
+  it('preserves the current face when a selected file is unsupported or storage is full', async () => {
+    const user = userEvent.setup({ applyAccept: false })
+    mockImageDecoding()
+    setAccountCardArt(account.id, first.id)
+    render(<AccountCardDesignControl accountId={account.id} />)
+    await user.click(screen.getByRole('button', { name: 'Change card face' }))
+    await user.click(screen.getByRole('tab', { name: 'Upload' }))
+    const input = screen.getByLabelText('Upload card face')
+    await user.upload(input, new File(['<svg/>'], 'card.svg', { type: 'image/svg+xml' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Choose a PNG, JPG or WebP image.')
+    expect(readAccountCardArt(account.id)).toBe(first.id)
+
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Full', 'QuotaExceededError')
+    })
+    await user.upload(input, new File(['image'], 'card.png', { type: 'image/png' }))
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent('Unable to save your card image')
+    )
+    expect(readAccountCardArt(account.id)).toBe(first.id)
+    expect(screen.getByRole('dialog')).toBeVisible()
+  })
+
+  it.each(['dismiss', 'switch tabs'])(
+    'does not apply an upload after %s during image decoding',
+    async (action) => {
+      const user = userEvent.setup()
+      const { images } = mockImageDecoding(false)
+      setAccountCardArt(account.id, first.id)
+      render(<AccountCardDesignControl accountId={account.id} />)
+      await user.click(screen.getByRole('button', { name: 'Change card face' }))
+      await user.click(screen.getByRole('tab', { name: 'Upload' }))
+      await user.upload(
+        screen.getByLabelText('Upload card face'),
+        new File(['image'], 'card.png', { type: 'image/png' })
+      )
+      await waitFor(() => expect(images).toHaveLength(1))
+      if (action === 'dismiss') await user.keyboard('{Escape}')
+      else await user.click(screen.getByRole('tab', { name: 'Gallery' }))
+      await act(async () => images[0].onload?.())
+      expect(readAccountCardArt(account.id)).toBe(first.id)
+      expect(
+        Object.keys(localStorage).filter((key) => key.startsWith('vestry:uploaded-card-art:'))
+      ).toEqual([])
+    }
+  )
+
+  it('rejects broken images and removes a failed account selection upload', async () => {
+    const { images } = mockImageDecoding(false)
+    const pending = uploadCardArtwork(new File(['broken'], 'broken.png', { type: 'image/png' }))
+    const rejected = expect(pending).rejects.toThrow('Unable to open this image')
+    await waitFor(() => expect(images).toHaveLength(1))
+    images[0].onerror?.()
+    await rejected
+    expect(findCardArtwork('uploaded:missing')).toBeUndefined()
+
+    mockImageDecoding()
+    const user = userEvent.setup()
+    render(
+      <AccountCardArtPicker
+        value={first.id}
+        onChange={() => {
+          throw new Error('Selection could not be saved')
+        }}
+      />
+    )
+    await user.click(screen.getByRole('button', { name: 'Change card face' }))
+    await user.click(screen.getByRole('tab', { name: 'Upload' }))
+    await user.upload(
+      screen.getByLabelText('Upload card face'),
+      new File(['image'], 'card.png', { type: 'image/png' })
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent('Selection could not be saved')
+    expect(
+      Object.keys(localStorage).filter((key) => key.startsWith('vestry:uploaded-card-art:'))
+    ).toEqual([])
+  })
+
+  it.each(['paste', 'drop'])(
+    'retains gallery search across tabs and uploads images via %s',
+    async (method) => {
+      const user = userEvent.setup()
+      mockImageDecoding()
+      render(<AccountCardDesignControl accountId={account.id} />)
+      await user.click(screen.getByRole('button', { name: 'Change card face' }))
+      await user.type(screen.getByRole('searchbox'), 'HSBC')
+      await user.click(screen.getByRole('tab', { name: 'Upload' }))
+      expect(screen.getByRole('tabpanel', { name: 'Upload' })).toBeVisible()
+      expect(screen.queryByLabelText('Page')).not.toBeInTheDocument()
+      await user.click(screen.getByRole('tab', { name: 'Gallery' }))
+      expect(screen.getByRole('searchbox')).toHaveValue('HSBC')
+      const file = new File(['image'], 'pasted.png', { type: 'image/png' })
+      const sendFile = (target: Element) => {
+        if (method === 'paste') fireEvent.paste(target, { clipboardData: { files: [file] } })
+        else fireEvent.drop(target, { dataTransfer: { files: [file] } })
+      }
+      sendFile(screen.getByRole('tabpanel'))
+      expect(readAccountCardArt(account.id)).toBeNull()
+      await user.click(screen.getByRole('tab', { name: 'Upload' }))
+      sendFile(screen.getByRole('button', { name: 'Upload file' }))
+      await waitFor(() => expect(readAccountCardArt(account.id)).toMatch(/^uploaded:/))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    }
+  )
+
   it('persists by account, synchronizes mounted faces, survives remount, and restores the original', () => {
     const view = () => (
       <MemoryRouter>
@@ -126,7 +329,7 @@ describe('Account card artwork', () => {
     expect(readAccountCardArt(account.id)).toBe(first.id)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Change card face' }))
-    await user.click(screen.getByRole('button', { name: 'Reset' }))
+    await user.click(screen.getByRole('button', { name: 'Remove' }))
     expect(readAccountCardArt(account.id)).toBeNull()
   })
 
@@ -141,7 +344,7 @@ describe('Account card artwork', () => {
       />
     )
     await user.click(screen.getByRole('button', { name: 'Change card face' }))
-    await user.click(screen.getByRole('button', { name: 'Reset' }))
+    await user.click(screen.getByRole('button', { name: 'Remove' }))
     expect(screen.getByRole('alert')).toHaveTextContent('Storage unavailable')
     expect(screen.getByRole('dialog')).toBeVisible()
   })

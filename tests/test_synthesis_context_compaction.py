@@ -85,8 +85,11 @@ async def test_compaction_summary_uses_last_completed_message_only():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("resume_after_compaction", [False, True])
+@pytest.mark.parametrize(
+    "steer_text", ["Keep the complete calendar months.", "Active question."]
+)
 async def test_compacted_tool_turn_survives_terminal_commit_and_next_turn(
-    monkeypatch, resume_after_compaction
+    monkeypatch, resume_after_compaction, steer_text
 ):
     from tests.test_context_assembly import _rec
     from tests.test_model_tool_loop import _FakeResponsesClient, _tool_snapshot
@@ -96,6 +99,7 @@ async def test_compacted_tool_turn_survives_terminal_commit_and_next_turn(
     from vestry.runtime.loop import execution
     from vestry.runtime.loop.context_assembly import CanonicalChatTranscriptStore
     from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeCompleted
+    from vestry.runtime.loop.models import PendingTurnInput
     from vestry.runtime.session_actor import SessionActor
 
     monkeypatch.setattr(
@@ -155,6 +159,21 @@ async def test_compacted_tool_turn_survives_terminal_commit_and_next_turn(
         return result
 
     states = []
+    memory_content = [
+        {"type": "input_text", "text": "The saved reporting currency is HKD."}
+    ]
+    accepted = tuple(
+        PendingTurnInput(
+            client_user_message_id=f"steer-{index}",
+            input=({"type": "text", "text": steer_text},),
+        )
+        for index in (1, 2)
+    )
+
+    async def pending_input_source():
+        nonlocal accepted
+        result, accepted = accepted, ()
+        return result
 
     class StopAfterCommit(Exception):
         pass
@@ -172,6 +191,7 @@ async def test_compacted_tool_turn_survives_terminal_commit_and_next_turn(
                 model="contract-test",
                 input=[
                     {"role": "system", "content": "System."},
+                    {"role": "developer", "content": memory_content},
                     {"role": "user", "content": "Earlier constraint."},
                     {"role": "assistant", "content": "Earlier answer."},
                     {"role": "user", "content": "Active question."},
@@ -179,6 +199,7 @@ async def test_compacted_tool_turn_survives_terminal_commit_and_next_turn(
                 metadata={"run_id": context.request.run_id},
                 frontier_compactor=compact,
                 frontier_checkpoint_sink=persist,
+                pending_input_source=pending_input_source,
             )
         ]
     except StopAfterCommit:
@@ -240,7 +261,9 @@ async def test_compacted_tool_turn_survives_terminal_commit_and_next_turn(
     history = CanonicalChatTranscriptStore(records=tuple(records)).history_messages()
     contents = [i.get("content") for i in history]
     assert contents.count("Canonical answer.") == 1
-    assert contents.count("Active question.") == 1
+    assert contents.count("Active question.") == (
+        3 if steer_text == "Active question." else 1
+    )
     assert contents.count("Earlier constraint.") == 1
     assert (
         sum(isinstance(c, str) and c.startswith(SUMMARY_PREFIX) for c in contents) == 1
@@ -250,10 +273,137 @@ async def test_compacted_tool_turn_survives_terminal_commit_and_next_turn(
     assert client.create_calls[-1]["previous_response_id"] is None
     assert tool_calls == ["read-once"]
     assert contents.index("Earlier constraint.") < contents.index("Active question.")
+    expected_occurrences = 3 if steer_text == "Active question." else 2
+    assert contents.count(steer_text) == expected_occurrences
+    steer_items = [i for i in items if getattr(i, "client_user_message_id", None)]
+    assert [i.client_user_message_id for i in steer_items] == ["steer-1", "steer-2"]
+    user_items = [i for i in items if getattr(i, "role", None) == "user"]
+    active_index = next(
+        i for i, item in enumerate(user_items) if item.content == "Active question."
+    )
+    steer_index = next(
+        i
+        for i, item in enumerate(user_items)
+        if item.client_user_message_id == "steer-1"
+    )
+    assert active_index < steer_index
+    for request in client.create_calls[1:]:
+        assert [
+            i["content"] for i in request["input"] if i.get("role") == "developer"
+        ] == [memory_content]
+        assert (
+            sum(i.get("content") == steer_text for i in request["input"])
+            == expected_occurrences
+        )
 
 
 def _empty_snapshot():
     return compile_tool_execution_snapshot(ToolRegistry(()))
+
+
+@pytest.mark.asyncio
+async def test_compaction_uses_the_same_rebound_history_as_the_provider(monkeypatch):
+    import json
+
+    from tests.test_evidence_followup_contract import _store, _target
+    from vestry.runtime.loop import execution
+    from vestry.runtime.loop.compaction import policy_from_model_info
+    from vestry.runtime.loop.context_assembly import ContextAssembler
+
+    store, origin = _store()
+    snapshot = _target(origin)
+    context = _context(auto_compact_token_limit=1, query="Explain the prior result.")
+    developer = (
+        {
+            "role": "developer",
+            "content": [
+                {
+                    "type": "input_text",
+                    "text": "Use the user's saved HKD reporting currency.",
+                }
+            ],
+        },
+    )
+    catalog = execution._format_evidence_catalog(snapshot)
+    expected = (
+        ContextAssembler(
+            system_prompt="System.",
+            query=context.request.query,
+            developer_context=developer,
+            transcript_store=store,
+            attribution_snapshot=snapshot,
+        )
+        .assemble()
+        .provider_input()
+    )
+    expected.insert(1, {"role": "system", "content": catalog})
+    plan = execution._transcript_compaction_plan(
+        context=context,
+        transcript_store=store,
+        system_prompt="System.",
+        evidence_catalog=catalog,
+        developer_context=developer,
+        attribution_snapshot=snapshot,
+        policy=policy_from_model_info(context.provider.model_info, enabled=True),
+    )
+    assert plan.provider_input == expected
+    assert plan.compactable_history == expected[3:-1]
+    tool_output = json.loads(
+        next(
+            item["output"]
+            for item in plan.compactable_history
+            if item.get("type") == "function_call_output"
+        )
+    )
+    assert tool_output["evidence"][0]["ref"] == "v2"
+    assert tool_output["evidence"][0]["value_marker"] == "[HKD 100.00](value:v2)"
+    assert (
+        plan.fixed_prefill_tokens
+        == estimate_provider_input_budget(
+            [*expected[:3], expected[-1]]
+        ).estimated_tokens
+    )
+
+    checkpoints = []
+
+    class EventStore:
+        def __init__(self, **_kwargs):
+            pass
+
+        async def append_context_checkpoint(self, **kwargs):
+            checkpoints.append(kwargs["checkpoint"])
+
+    monkeypatch.setattr(execution, "ChatRunEventStore", EventStore)
+    monkeypatch.setattr(
+        execution,
+        "get_settings",
+        lambda: SimpleNamespace(
+            context_compaction_enabled=True,
+        ),
+    )
+    executor = execution.AgentTurnExecutor(
+        tool_registry=_empty_snapshot(),
+        memory_service=_FakeMemory(),
+        system_prompt_builder=lambda **_: "System.",
+    )
+    compacted = await executor._compact_transcript_if_needed(
+        context=context,
+        transcript_store=store,
+        session_id="session-compact",
+        system_prompt="System.",
+        evidence_catalog=catalog,
+        developer_context=developer,
+        attribution_snapshot=snapshot,
+        evidence_ids=tuple(item.evidence_id for item in snapshot.evidence),
+        tool_snapshot_id=_empty_snapshot().snapshot_id,
+    )
+    summary_input = context.provider.client.requests[0]["input"]
+    assert summary_input == [
+        *expected[:-1],
+        {"role": "user", "content": SUMMARIZATION_PROMPT},
+    ]
+    assert len(checkpoints) == 1
+    assert compacted.history_messages()[-1]["content"].startswith(SUMMARY_PREFIX)
 
 
 def _frontier_tool_pool_request() -> dict[str, object]:
@@ -930,6 +1080,7 @@ async def test_intent_frontier_compaction_preserves_exact_active_request(
                     "type": "message",
                     "role": "user",
                     "content": active_request,
+                    "run_id": context.request.run_id,
                 },
             ),
             compaction_prefill=CompactionPrefill(

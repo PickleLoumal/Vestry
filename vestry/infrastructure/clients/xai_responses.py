@@ -383,6 +383,7 @@ class XAIResponsesClient:
                     attributes={"provider": "xai", "model": model},
                 )
             if resp.status_code >= 400:
+                await resp.aread()
                 raise httpx.HTTPStatusError(
                     f"xAI API error {resp.status_code}",
                     request=resp.request,

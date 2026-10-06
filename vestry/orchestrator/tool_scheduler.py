@@ -669,6 +669,8 @@ class ToolSchedulerV2:
                 stage="tool_execution",
                 summary=outcome.summary,
                 details={**failure_details, **outcome.details},
+                arguments=dict(raw_result.call.arguments),
+                result=canonical_output,
                 **_tool_code_location(raw_result.call.handler),
                 exc_info=(type(exc), exc, exc.__traceback__) if exc else None,
             )

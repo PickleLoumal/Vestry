@@ -10,9 +10,11 @@ import pytest
 
 from vestry.infrastructure.runtime_store.responses_loop_state_migration import (
     _upgrade_evidence_working_set,
+    _upgrade_progress_history,
     _upgrade_proposal_completion,
     migrate_responses_loop_state_v12,
     migrate_responses_loop_state_v13,
+    migrate_responses_loop_state_v14,
     responses_loop_state_live_check,
 )
 from vestry.runtime.durable_intent import stable_payload_sha256
@@ -28,6 +30,8 @@ def _legacy():
         executed_tool_call_count=1,
     ).to_payload()
     state["schema_version"] = 11
+    state.pop("seen_frontier_fingerprints")
+    state["last_frontier_fingerprint"] = "known-business-frontier"
     state["proposal_text_only_closeout"] = True
     state["force_final_synthesis"] = True
     state["catalog_seen_evidence_ids"] = state.pop("visible_evidence_ids")
@@ -46,9 +50,11 @@ def test_upgrade_preserves_tool_execution_and_merges_visible_evidence():
     upgraded = _upgrade_evidence_working_set(original)
     assert upgraded["loop_state"]["schema_version"] == 12
     upgraded = _upgrade_proposal_completion(upgraded)
+    upgraded = _upgrade_progress_history(upgraded)
     state = ResponsesLoopState.model_validate(upgraded["loop_state"])
     assert state.visible_evidence_ids == ("fact-a", "fact-b")
     assert state.executed_tool_call_count == 1
+    assert state.seen_frontier_fingerprints == ("known-business-frontier",)
     assert "force_final_synthesis" not in upgraded["loop_state"]
     assert state.response_items[0]["call_id"] == "write-once"
     assert upgraded["next_input"] == original["next_input"]
@@ -120,6 +126,7 @@ async def test_transactional_migration_preserves_active_checkpoint_and_permissio
     await _seed(conn)
     assert await migrate_responses_loop_state_v12(memory)
     assert await migrate_responses_loop_state_v13(memory)
+    assert await migrate_responses_loop_state_v14(memory)
     row = await conn.fetchrow("SELECT * FROM rag_intent_checkpoints")
     payload = json.loads(row["checkpoint"])
     assert row["checkpoint_hash"] == stable_payload_sha256(payload)
@@ -137,10 +144,11 @@ async def test_transactional_migration_preserves_active_checkpoint_and_permissio
         continuation["decision_id"] == "decision"
         and continuation["lease_id"] == "lease"
     )
-    assert json.loads(continuation["snapshot"])["loop_state"]["schema_version"] == 13
+    assert json.loads(continuation["snapshot"])["loop_state"]["schema_version"] == 14
     assert "proposal_text_only_closeout" not in payload["loop_state"]
     assert await migrate_responses_loop_state_v13(memory) is False
     assert await migrate_responses_loop_state_v12(memory) is False
+    assert await migrate_responses_loop_state_v14(memory) is False
     with pytest.raises(asyncpg.CheckViolationError):
         await conn.execute(
             "UPDATE rag_tool_continuations SET snapshot=$1::jsonb",
@@ -184,7 +192,7 @@ def test_proposal_completion_upgrade_removes_only_retired_latches(legacy_closeou
     expected["schema_version"] = 13
     assert upgraded == {**original, "loop_state": expected}
     assert json.dumps(original, sort_keys=True) == before
-    ResponsesLoopState.model_validate(upgraded["loop_state"])
+    ResponsesLoopState.model_validate(_upgrade_progress_history(upgraded)["loop_state"])
     with pytest.raises(ValueError):
         ResponsesLoopState.model_validate(original["loop_state"])
 
@@ -339,10 +347,74 @@ async def test_current_v13_rows_survive_new_migration_identity(database):
 
 
 @pytest.mark.asyncio
+async def test_progress_history_migration_preserves_history_and_rolls_back_corruption(
+    database,
+):
+    conn, memory = database
+    await _seed(conn)
+    await migrate_responses_loop_state_v12(memory)
+    await migrate_responses_loop_state_v13(memory)
+    await conn.execute(
+        "INSERT INTO rag_intent_checkpoints "
+        "SELECT user_id,session_id,'completed-history','completed',frontier_index,"
+        "checkpoint,checkpoint_hash,version,lease_id FROM rag_intent_checkpoints"
+    )
+    historical = dict(
+        await conn.fetchrow(
+            "SELECT * FROM rag_intent_checkpoints WHERE run_id='completed-history'"
+        )
+    )
+    original = dict(
+        await conn.fetchrow("SELECT * FROM rag_intent_checkpoints WHERE run_id='r'")
+    )
+    continuation = dict(await conn.fetchrow("SELECT * FROM rag_tool_continuations"))
+    await conn.execute(
+        "UPDATE rag_intent_checkpoints SET checkpoint_hash='corrupt' WHERE run_id='r'"
+    )
+    with pytest.raises(ValueError, match="corrupt"):
+        await migrate_responses_loop_state_v14(memory)
+    assert (
+        dict(await conn.fetchrow("SELECT * FROM rag_tool_continuations"))
+        == continuation
+    )
+    assert (
+        await conn.fetchval(
+            "SELECT count(*) FROM pg_constraint "
+            "WHERE conname='rag_intent_checkpoints_loop_state_v13_live' "
+            "AND conrelid='rag_intent_checkpoints'::regclass"
+        )
+        == 1
+    )
+    await conn.execute(
+        "UPDATE rag_intent_checkpoints SET checkpoint_hash=$1 WHERE run_id='r'",
+        original["checkpoint_hash"],
+    )
+    assert await migrate_responses_loop_state_v14(memory)
+    assert (
+        dict(
+            await conn.fetchrow(
+                "SELECT * FROM rag_intent_checkpoints WHERE run_id='completed-history'"
+            )
+        )
+        == historical
+    )
+    live = await conn.fetchrow("SELECT * FROM rag_intent_checkpoints WHERE run_id='r'")
+    state = ResponsesLoopState.model_validate(
+        json.loads(live["checkpoint"])["loop_state"]
+    )
+    assert state.seen_frontier_fingerprints == ("known-business-frontier",)
+    assert (
+        live["version"] == original["version"]
+        and live["lease_id"] == original["lease_id"]
+    )
+
+
+@pytest.mark.asyncio
 async def test_fresh_and_upgraded_constraints_preserve_recovery_boundary(database):
     conn, memory = database
     await migrate_responses_loop_state_v12(memory)
     await migrate_responses_loop_state_v13(memory)
+    await migrate_responses_loop_state_v14(memory)
     current = {"loop_state": ResponsesLoopState.create().to_payload()}
     invalid_states = [
         {},

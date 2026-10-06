@@ -27,7 +27,11 @@ from vestry.analysis_runtime.contracts import (
 )
 
 
-def test_derived_measure_is_owned_by_the_source_expression() -> None:
+@pytest.mark.parametrize("expression", ["charge * 2", "2 * charge", "charge / 0.5"])
+@pytest.mark.parametrize("unit_fields", [{}, {"currency": "HKD"}, {"unit": "HKD"}])
+def test_derived_measure_is_owned_by_the_source_expression(
+    expression, unit_fields
+) -> None:
     data = AnalysisDataFile.from_json(
         source_id="subscription",
         relative_path="subscription.json",
@@ -51,23 +55,42 @@ def test_derived_measure_is_owned_by_the_source_expression() -> None:
             ],
         },
     )
-    values, _ = materialize_analysis_values(
+    values, _, errors = materialize_analysis_values(
         [
             {
                 "key": "total",
                 "label": "Subscription costs",
                 "measure": "subscription_monthly_amount",
+                **unit_fields,
+                "derivation": {"expression": expression},
+            }
+        ],
+        data_files=(AnalysisDataBinding.from_data_file(data),),
+        input_paths={"charge": "subscription.json"},
+    )
+    assert not errors
+    assert values[0]["value"] == "180"
+    assert values[0]["label"] == "Subscription costs"
+    assert values[0]["measure"] == "cash_flow_amount"
+    assert values[0]["currency"] == "HKD"
+    assert values[0]["per_unit"] == "month"
+
+    # A caller can explicitly type a duration multiplier as a total. Currency
+    # alone must not provide this intent, or equivalent scaling changes units.
+    totals, _, errors = materialize_analysis_values(
+        [
+            {
+                "key": "two_month_total",
+                "currency": "HKD",
+                "per_unit": None,
                 "derivation": {"expression": "charge * 2"},
             }
         ],
         data_files=(AnalysisDataBinding.from_data_file(data),),
         input_paths={"charge": "subscription.json"},
     )
-    assert values[0]["value"] == "180"
-    assert values[0]["label"] == "Subscription costs"
-    assert values[0]["measure"] == "cash_flow_amount"
-    assert values[0]["currency"] == "HKD"
-    assert values[0]["per_unit"] == "month"
+    assert not errors and totals[0]["value"] == "180"
+    assert totals[0]["per_unit"] is None
 
 
 def _scope() -> AnalysisWorkspaceScope:

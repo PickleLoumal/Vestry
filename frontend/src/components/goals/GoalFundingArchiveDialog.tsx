@@ -549,13 +549,7 @@ export function GoalFundingArchiveDialog({
               (preview != null && !preview.can_archive)
             }
           >
-            {previewArchive.isPending
-              ? 'Preparing returns…'
-              : archiveGoal.isPending
-                ? 'Archiving…'
-                : preview
-                  ? 'Confirm archive'
-                  : 'Review archive'}
+            {preview ? 'Confirm archive' : 'Review archive'}
           </Button>
         </DialogFooter>
       </DialogContent>

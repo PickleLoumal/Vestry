@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { UnreadIndicator } from '@/components/common/UnreadIndicator'
 import { Button } from '@/components/ui/Button'
@@ -164,13 +165,13 @@ export function AutomationDetailPage() {
   const triggerPreview = item.trigger_summary
   const performStatusAction = async (action: 'run' | 'pause' | 'resume') => {
     const actionMeta = {
-      run: { mutate: runNow.mutateAsync, success: 'Run queued' },
-      pause: { mutate: pause.mutateAsync, success: 'Automation paused' },
-      resume: { mutate: resume.mutateAsync, success: 'Automation resumed' },
+      run: { mutate: runNow.mutateAsync, success: 'Run queued', icon: toastIcons.queue },
+      pause: { mutate: pause.mutateAsync, success: 'Automation paused', icon: toastIcons.pause },
+      resume: { mutate: resume.mutateAsync, success: 'Automation resumed', icon: toastIcons.resume },
     }[action]
     try {
       await actionMeta.mutate(item.id)
-      toast.success(actionMeta.success)
+      toast.success(actionMeta.success, { icon: actionMeta.icon })
     } catch (error) {
       toast.error(`Could not ${action} automation`, {
         description: error instanceof Error ? error.message : 'Try again.',
@@ -262,7 +263,7 @@ export function AutomationDetailPage() {
                       type="button"
                       variant="ghost"
                       size="icon-xs"
-                      className="size-8 rounded-lg text-zinc-500"
+                      className="size-8 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] text-zinc-500"
                       aria-label={`Actions for ${item.name}`}
                     >
                       <HugeiconsIcon icon={MoreHorizontalIcon} size={16} strokeWidth={1.7} />
@@ -313,7 +314,7 @@ export function AutomationDetailPage() {
                   onClick={() =>
                     void performStatusAction(item.status === 'paused' ? 'resume' : 'pause')
                   }
-                  className="size-8 rounded-lg text-zinc-500"
+                  className="size-8 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] text-zinc-500"
                   aria-label={item.status === 'paused' ? 'Resume' : 'Pause'}
                 >
                   <HugeiconsIcon
@@ -327,7 +328,7 @@ export function AutomationDetailPage() {
                   variant="ghost"
                   size="icon-xs"
                   onClick={() => navigate('/automations')}
-                  className="size-8 rounded-lg text-zinc-500"
+                  className="size-8 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] text-zinc-500"
                   aria-label="Close automation details"
                 >
                   <HugeiconsIcon icon={Cancel01Icon} size={15} strokeWidth={1.7} />
@@ -390,7 +391,7 @@ export function AutomationDetailPage() {
                   size="sm"
                   onClick={() => setResetOpen(true)}
                   disabled={resetMemory.isPending}
-                  className="h-7 rounded-lg px-2 text-[11px] font-normal text-zinc-400 hover:text-zinc-900"
+                  className="h-7 rounded-lg supports-[corner-shape:squircle]:rounded-[calc(var(--radius-lg)*1.8)] px-2 text-[11px] font-normal text-zinc-400 hover:text-zinc-900"
                 >
                   <HugeiconsIcon icon={RefreshIcon} size={12} strokeWidth={1.7} />
                   Reset
@@ -711,7 +712,7 @@ export function AutomationDetailPage() {
                 onClick={async () => {
                   try {
                     await resetMemory.mutateAsync(id)
-                    toast.success('Automation memory reset')
+                    toast.success('Automation memory reset', { icon: toastIcons.reset })
                     setResetOpen(false)
                   } catch (error) {
                     toast.error('Could not reset automation memory', {

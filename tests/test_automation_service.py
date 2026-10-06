@@ -85,9 +85,9 @@ async def test_create_accepts_the_router_default_execution_config_shape() -> Non
     )
 
     assert created.execution_config == {
-        "provider": "glm",
-        "model": "glm-5.2",
-        "options": {"mode": "glm-5.2-effort-high"},
+        "provider": "deepseek",
+        "model": "deepseek-flash",
+        "options": {"mode": "deepseek-flash-effort-high"},
         "web_search": False,
         "skill_ids": [],
         "enabled_tool_names": [],
@@ -136,8 +136,8 @@ async def test_starter_experts_copy_proven_production_configs_idempotently() -> 
     }
     assert dream.execution_config == {
         "provider": "deepseek",
-        "model": "deepseek-v4-flash-vision-exp",
-        "options": {"mode": "deepseek-v4-flash-vision-exp-effort-high"},
+        "model": "deepseek-flash",
+        "options": {"mode": "deepseek-flash-effort-high"},
         "skill_ids": ["dream-profile"],
         "web_search": False,
         "enabled_tool_names": [
@@ -225,15 +225,15 @@ async def test_create_and_update_persist_canonical_deepseek_low_mode() -> None:
         ),
         execution_config={
             "provider": "deepseek",
-            "model": "deepseek-v4-flash-vision-exp",
+            "model": "deepseek-flash",
             "options": {"thinking": True, "reasoning_effort": "low"},
         },
     )
 
     assert created.execution_config == {
         "provider": "deepseek",
-        "model": "deepseek-v4-flash-vision-exp",
-        "options": {"mode": "deepseek-v4-flash-vision-exp-effort-low"},
+        "model": "deepseek-flash",
+        "options": {"mode": "deepseek-flash-effort-low"},
         "enabled_tool_names": [],
     }
 
@@ -243,7 +243,7 @@ async def test_create_and_update_persist_canonical_deepseek_low_mode() -> None:
         changes={
             "execution_config": {
                 **created.execution_config,
-                "model": "deepseek-v4-pro",
+                "model": "deepseek-flash",
                 "options": {"thinking": True, "reasoning_effort": "low"},
             }
         },
@@ -251,8 +251,8 @@ async def test_create_and_update_persist_canonical_deepseek_low_mode() -> None:
 
     assert updated.execution_config == {
         "provider": "deepseek",
-        "model": "deepseek-v4-pro",
-        "options": {"mode": "deepseek-v4-pro-effort-low"},
+        "model": "deepseek-flash",
+        "options": {"mode": "deepseek-flash-effort-low"},
         "enabled_tool_names": [],
     }
 

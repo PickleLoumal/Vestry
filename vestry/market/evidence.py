@@ -205,7 +205,9 @@ def extract_fx_rate_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
                 "kind": "price",
                 "label": f"FX {base}_{quote}",
                 "numeric_value": rate,
-                "display_value": f"{quote} {rate:.6f}/{base}",
+                "display_value": format_currency(
+                    rate, quote, per_unit=base, measure="fx_rate"
+                ),
                 "unit": "currency",
                 "currency": quote,
                 "per_unit": base,

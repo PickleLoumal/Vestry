@@ -1,0 +1,252 @@
+{
+  "document": {
+    "schema_version": 2,
+    "document_id": "table-contract",
+    "revision": 1,
+    "visibility": "user",
+    "blocks": [
+      {
+        "type": "heading",
+        "block_id": "table-contract:block:0001",
+        "level": 2,
+        "inlines": [
+          {
+            "type": "text",
+            "node_id": "table-contract:leaf:0001",
+            "text": "历史口径",
+            "marks": []
+          }
+        ]
+      },
+      {
+        "type": "blockquote",
+        "block_id": "table-contract:block:0002",
+        "blocks": [
+          {
+            "type": "table",
+            "block_id": "table-contract:block:0003",
+            "header": [
+              {
+                "cell_id": "table-contract:block:0003:cell:1",
+                "inlines": [
+                  {
+                    "type": "text",
+                    "node_id": "table-contract:leaf:0002",
+                    "text": "金额",
+                    "marks": []
+                  }
+                ]
+              },
+              {
+                "cell_id": "table-contract:block:0003:cell:2",
+                "inlines": [
+                  {
+                    "type": "text",
+                    "node_id": "table-contract:leaf:0003",
+                    "text": "对象",
+                    "marks": []
+                  }
+                ]
+              }
+            ],
+            "rows": [
+              [
+                {
+                  "cell_id": "table-contract:block:0003:cell:3",
+                  "inlines": [
+                    {
+                      "type": "evidence_value",
+                      "node_id": "table-contract:leaf:0004",
+                      "mention_id": "table-contract:mention:0001",
+                      "evidence_id": "ev_table-contract_6754d12965abfff86325",
+                      "claim_id": "table-contract:claim:0001",
+                      "edge_id": "table-contract:edge:0001",
+                      "marks": []
+                    }
+                  ]
+                },
+                {
+                  "cell_id": "table-contract:block:0003:cell:4",
+                  "inlines": [
+                    {
+                      "type": "text",
+                      "node_id": "table-contract:leaf:0005",
+                      "text": "房租",
+                      "marks": []
+                    }
+                  ]
+                }
+              ]
+            ]
+          }
+        ]
+      }
+    ],
+    "plain_text": "历史口径\n\n金额\n对象\n100.00 HKD\n房租",
+    "digest": "e4a16c9f883a0f8b6b2a24fd68d115124ea4e5c43e2424dfc7102348e9889828"
+  },
+  "attribution": {
+    "schema_version": 3,
+    "graph_id": "table-contract:attribution:1",
+    "run_id": "table-contract",
+    "session_id": "table-session",
+    "document_id": "table-contract",
+    "revision": 1,
+    "sources": [
+      {
+        "source_id": "src_table-contract_9de31ce39ea7237291be",
+        "source_kind": "ledger",
+        "title": "ledger",
+        "source_revision": "ledger-1",
+        "captured_at": null,
+        "uri": null,
+        "content_hash": "c5b9627afba05a6e0949ed42786283f4f6a59f64bc03b34eede16a72fc862f4a",
+        "metadata": {
+          "tool_name": "ledger",
+          "origin_run_id": "table-contract",
+          "origin_call_id": "table-source",
+          "canonicalization_version": null
+        }
+      }
+    ],
+    "evidence": [
+      {
+        "evidence_id": "ev_table-contract_6754d12965abfff86325",
+        "origin_run_id": "table-contract",
+        "origin_call_id": "table-source",
+        "tool_name": "ledger",
+        "source": "ledger",
+        "kind": "fact",
+        "label": "Rent",
+        "display_value": "100.00 HKD",
+        "quantity": {
+          "decimal_value": "100.00",
+          "dimension": "currency",
+          "canonical_unit": "HKD",
+          "currency": "HKD",
+          "per_unit": null,
+          "measure": null,
+          "entity_scope": null,
+          "temporal_scope": null,
+          "aggregation": null,
+          "scenario_id": null,
+          "semantic_key": null,
+          "semantic_role": "observation"
+        },
+        "literal": null,
+        "source_revision": "ledger-1",
+        "locator": "payment.amount",
+        "captured_at": null,
+        "confidence": null,
+        "source_authority": "current_run_live",
+        "presentations": [],
+        "fingerprint": "ca45053c1cb2f744ca3f8e420859e4c626c2757aa07ac5129f0167e4faa9cc18",
+        "source_span_ids": [
+          "ev_table-contract_6754d12965abfff86325:source-span:1"
+        ],
+        "metadata": {},
+        "presentation": {
+          "value": "100.00 HKD",
+          "amounts": {}
+        }
+      }
+    ],
+    "evidence_spans": [
+      {
+        "kind": "structured",
+        "span_id": "ev_table-contract_6754d12965abfff86325:source-span:1",
+        "source_id": "src_table-contract_9de31ce39ea7237291be",
+        "source_revision": "ledger-1",
+        "locator": "payment.amount",
+        "record_key": null,
+        "value_hash": "2b1dbe29d51a82f469424ec7be3c97e2e096fef9088bc801564d333ab7204af2"
+      }
+    ],
+    "claims": [
+      {
+        "claim_id": "table-contract:claim:0001",
+        "ordinal": 0,
+        "claim_text": "[section: 历史口径; column: 金额; row: 房租] 100.00 HKD",
+        "answer_span_id": "table-contract:claim:0001:span",
+        "claim_type": "numeric",
+        "verifiability": "verifiable",
+        "entity_scope": null,
+        "temporal_scope": null,
+        "polarity": "positive"
+      }
+    ],
+    "answer_spans": [
+      {
+        "span_id": "table-contract:claim:0001:span",
+        "claim_id": "table-contract:claim:0001",
+        "start": {
+          "block_id": "table-contract:block:0003",
+          "container_id": "table-contract:block:0003:cell:3",
+          "leaf_id": "table-contract:leaf:0004",
+          "utf8_offset": 0,
+          "affinity": "before"
+        },
+        "end": {
+          "block_id": "table-contract:block:0003",
+          "container_id": "table-contract:block:0003:cell:3",
+          "leaf_id": "table-contract:leaf:0004",
+          "utf8_offset": 10,
+          "affinity": "after"
+        },
+        "quote": "100.00 HKD",
+        "quote_hash": "7ae1907cfdaf541eec8ea0b01e64777360836ff58e90c9e944d5d345fca550fd"
+      }
+    ],
+    "sentence_spans": [],
+    "citation_groups": [],
+    "edges": [
+      {
+        "edge_id": "table-contract:edge:0001",
+        "claim_id": "table-contract:claim:0001",
+        "relation": "supports",
+        "support_mode": "direct",
+        "bindings": [
+          {
+            "evidence_id": "ev_table-contract_6754d12965abfff86325",
+            "value_mention_ids": [
+              "table-contract:mention:0001"
+            ],
+            "evidence_span_ids": [
+              "ev_table-contract_6754d12965abfff86325:source-span:1"
+            ],
+            "role": "premise",
+            "necessity": "unknown"
+          }
+        ],
+        "formula_id": null,
+        "confidence": 1.0,
+        "evaluator": "deterministic-attributor-v2",
+        "explanation": "This exact evidence cell is deterministically bound to its canonical value and source."
+      }
+    ],
+    "assessments": [
+      {
+        "assessment_id": "table-contract:claim:0001:assessment:inline",
+        "claim_id": "table-contract:claim:0001",
+        "status": "verified_direct",
+        "edge_ids": [
+          "table-contract:edge:0001"
+        ],
+        "confidence": 1.0,
+        "reason_codes": [],
+        "authoritative": true
+      }
+    ],
+    "formulas": [],
+    "issues": [],
+    "metrics": [
+      {
+        "name": "claim_coverage",
+        "numerator": 1,
+        "denominator": 1,
+        "value": "1"
+      }
+    ],
+    "graph_hash": "ca99ba4a5c727c133acf98ae57992055f018bb976b567cf3bbe98f4c5b9a917a"
+  }
+}

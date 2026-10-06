@@ -67,7 +67,7 @@ export function DesktopNavigationControls() {
         title="Go back"
         disabled={!navigationState.canGoBack}
         onClick={goBack}
-        className="electron-no-drag size-8 rounded-[9px] bg-transparent text-zinc-500 hover:bg-zinc-200/50 hover:text-zinc-900 disabled:opacity-30"
+        className="electron-no-drag size-8 rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] bg-transparent text-zinc-500 hover:bg-zinc-200/50 hover:text-zinc-900 disabled:opacity-30"
       >
         <HugeiconsIcon icon={ArrowLeft02Icon} size={17} strokeWidth={1.5} aria-hidden />
       </Button>
@@ -79,7 +79,7 @@ export function DesktopNavigationControls() {
         title="Go forward"
         disabled={!navigationState.canGoForward}
         onClick={goForward}
-        className="electron-no-drag size-8 rounded-[9px] bg-transparent text-zinc-500 hover:bg-zinc-200/50 hover:text-zinc-900 disabled:opacity-30"
+        className="electron-no-drag size-8 rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] bg-transparent text-zinc-500 hover:bg-zinc-200/50 hover:text-zinc-900 disabled:opacity-30"
       >
         <HugeiconsIcon icon={ArrowRight02Icon} size={17} strokeWidth={1.5} aria-hidden />
       </Button>

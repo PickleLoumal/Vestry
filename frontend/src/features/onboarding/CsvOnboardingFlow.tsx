@@ -1024,7 +1024,7 @@ export function CsvOnboardingFlow({
                       currencyCodes={CURRENCY_CODES}
                       userCurrencyCodes={prefill?.accountImportSession?.currencies ?? []}
                       ariaLabel="Reporting currency"
-                      triggerClassName="onboarding-detail h-10 w-full rounded-[10px] px-3"
+                      triggerClassName="onboarding-detail h-10 w-full rounded-[10px] supports-[corner-shape:squircle]:rounded-[18px] px-3"
                       contentClassName="w-[min(24rem,calc(100vw-2rem))]"
                       onValueChange={(value) => {
                         if (source !== 'csv') {
@@ -1325,7 +1325,7 @@ function StepActions({
           disabled={busy || continueDisabled}
           onClick={continueType === 'button' ? onContinue : undefined}
         >
-          {busy ? 'Saving…' : continueLabel}
+          {continueLabel}
         </Button>
       </motion.div>
     </div>
@@ -1398,17 +1398,24 @@ function buildFinancialReviewMetrics(
   )
   const liabilityBalance = reportingAccounts.reduce(
     (total, account) =>
-      account.accountType === 'liability' ? total + Math.abs(account.balance ?? 0) : total,
+      account.accountType === 'liability' || account.accountType === 'credit_card'
+        ? total + Math.abs(account.balance ?? 0)
+        : total,
     0
   )
-  const creditLimit = reportingAccounts.reduce(
+  const creditCards = reportingAccounts.filter((account) => account.accountType === 'credit_card')
+  const cardBalance = creditCards.reduce(
+    (total, account) => total + Math.abs(account.balance ?? 0),
+    0
+  )
+  const creditLimit = creditCards.reduce(
     (total, account) => total + Math.max(0, account.creditLimit ?? 0),
     0
   )
   const income = parseReviewAmount(values.averageMonthlyIncome)
   const spending = parseReviewAmount(values.averageMonthlyExpenses)
   const surplus = income - spending
-  const utilization = creditLimit > 0 ? liabilityBalance / creditLimit : null
+  const utilization = creditLimit > 0 ? cardBalance / creditLimit : null
 
   return {
     surplus,
@@ -1568,7 +1575,7 @@ export function FinancialProfileCard({
                   'Balance unavailable'
                 ) : (
                   <MoneyParts
-                    amount={Math.abs(account.balance)}
+                    amount={account.balance}
                     currency={account.currencyCode}
                     options={currencyMoneyOptions(account.currencyCode)}
                   />

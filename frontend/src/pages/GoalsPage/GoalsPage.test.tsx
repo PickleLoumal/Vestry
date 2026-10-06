@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { GoalMetricTooltip } from '@/components/goals/GoalMetricChart'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
@@ -17,6 +18,7 @@ const apiMocks = vi.hoisted(() => ({
   useReviseGoalDefinition: vi.fn(),
   useTransitionGoalLifecycle: vi.fn(),
   useGoalFundingHistory: vi.fn(),
+  useAccountsForType: vi.fn(),
 }))
 const toastMocks = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 vi.mock('sonner', () => ({ toast: toastMocks }))
@@ -34,12 +36,7 @@ vi.mock('@/components/goals/api', () => ({
   useSetGoalFundingBalanceInclusion: () => ({ mutate: vi.fn(), isPending: false, error: null }),
 }))
 vi.mock('@/components/transactions/api', () => ({
-  useAccountsForType: () => ({
-    data: { source_accounts: [], destination_accounts: [] },
-    isLoading: false,
-    isError: false,
-    refetch: vi.fn(),
-  }),
+  useAccountsForType: apiMocks.useAccountsForType,
 }))
 vi.mock('@/components/goals/GoalFundingActions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/goals/GoalFundingActions')>()
@@ -260,6 +257,12 @@ const series = {
 
 describe('Goals library', () => {
   beforeEach(() => {
+    apiMocks.useAccountsForType.mockReturnValue({
+      data: { source_accounts: [], destination_accounts: [] },
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn(),
+    })
     toastMocks.success.mockReset()
     toastMocks.error.mockReset()
     apiMocks.useBindGoalFunding.mockReturnValue({
@@ -395,6 +398,167 @@ describe('Goals library', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Archived 1' }))
     expect(screen.queryByRole('link', { name: 'Open Savings resilience' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Open Archived resilience' })).toBeInTheDocument()
+  })
+
+  it('keeps Confirm clickable and highlights missing fields until they are corrected', async () => {
+    render(
+      <MemoryRouter>
+        <GoalCreatePage />
+      </MemoryRouter>
+    )
+    const confirm = screen.getByRole('button', { name: 'Confirm' })
+    const name = screen.getByRole('textbox', { name: 'Goal name' })
+    const metrics = screen.getByRole('combobox', { name: 'Goal metrics' })
+    expect(confirm).toBeEnabled()
+    expect(name).not.toHaveAttribute('aria-invalid', 'true')
+    fireEvent.click(confirm)
+    expect(name).toHaveAttribute('aria-invalid', 'true')
+    expect(metrics).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('textbox', { name: 'Goal purpose' })).not.toHaveAttribute(
+      'aria-invalid',
+      'true'
+    )
+    expect(apiMocks.useCreateGoal().mutateAsync).not.toHaveBeenCalled()
+    await waitFor(() => expect(name).toHaveFocus())
+
+    fireEvent.change(name, { target: { value: 'Emergency reserve' } })
+    expect(name).not.toHaveAttribute('aria-invalid', 'true')
+    expect(metrics).toHaveAttribute('aria-invalid', 'true')
+    fireEvent.click(confirm)
+    await waitFor(() => expect(metrics).toHaveFocus())
+    fireEvent.click(screen.getByRole('button', { name: 'Add funding' }))
+    expect(metrics).not.toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('textbox', { name: 'Funding target amount' })).not.toHaveAttribute(
+      'aria-invalid',
+      'true'
+    )
+    expect(confirm).toBeEnabled()
+  })
+
+  it('marks missing metric boundaries and invalid ordering without submitting', async () => {
+    render(
+      <MemoryRouter>
+        <GoalCreatePage />
+      </MemoryRouter>
+    )
+    fireEvent.change(screen.getByRole('textbox', { name: 'Goal name' }), {
+      target: { value: 'Net worth goal' },
+    })
+    fireEvent.click(screen.getByRole('combobox', { name: 'Goal metrics' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Net worth' }))
+    const healthy = screen.getByRole('textbox', { name: 'Net worth healthy boundary' })
+    const critical = screen.getByRole('textbox', { name: 'Net worth critical boundary' })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(healthy).toHaveAttribute('aria-invalid', 'true')
+    expect(critical).toHaveAttribute('aria-invalid', 'true')
+    await waitFor(() => expect(healthy).toHaveFocus())
+    fireEvent.change(healthy, { target: { value: '10000' } })
+    expect(healthy).not.toHaveAttribute('aria-invalid', 'true')
+    expect(critical).toHaveAttribute('aria-invalid', 'true')
+    fireEvent.change(critical, { target: { value: '20000' } })
+    expect(healthy).toHaveAttribute('aria-invalid', 'true')
+    expect(critical).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByRole('alert')).toHaveTextContent('critical must be below healthy')
+    fireEvent.change(critical, { target: { value: '200' } })
+    expect(healthy).not.toHaveAttribute('aria-invalid', 'true')
+    expect(critical).not.toHaveAttribute('aria-invalid', 'true')
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(apiMocks.useCreateGoal().mutateAsync).not.toHaveBeenCalled()
+  })
+
+  it('marks a missing funding account and an invalid optional funding target', async () => {
+    render(
+      <MemoryRouter>
+        <GoalCreatePage />
+      </MemoryRouter>
+    )
+    fireEvent.change(screen.getByRole('textbox', { name: 'Goal name' }), {
+      target: { value: 'Reserve' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Add funding' }))
+    const target = screen.getByRole('textbox', { name: 'Funding target amount' })
+    fireEvent.change(target, { target: { value: '-10' } })
+    fireEvent.click(screen.getByRole('combobox', { name: 'Funding account type' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Existing account' }))
+    const account = screen.getByRole('combobox', { name: 'Funding account' })
+    const confirm = screen.getByRole('button', { name: 'Confirm' })
+    expect(confirm).toBeEnabled()
+    fireEvent.click(confirm)
+    expect(target).toHaveAttribute('aria-invalid', 'true')
+    expect(account).toHaveAttribute('aria-invalid', 'true')
+    fireEvent.change(target, { target: { value: '' } })
+    expect(target).not.toHaveAttribute('aria-invalid', 'true')
+    expect(account).toHaveAttribute('aria-invalid', 'true')
+    expect(apiMocks.useCreateGoal().mutateAsync).not.toHaveBeenCalled()
+  })
+
+  it('keeps Confirm disabled while saving and ignores duplicate form submissions', () => {
+    const create = vi.fn()
+    apiMocks.useCreateGoal.mockReturnValue({ isPending: true, mutateAsync: create })
+    render(
+      <MemoryRouter>
+        <GoalCreatePage />
+      </MemoryRouter>
+    )
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled()
+    fireEvent.submit(screen.getByRole('form', { name: 'Create goal' }))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('creates a funding-only goal without requiring an optional target or purpose', async () => {
+    const create = vi.fn().mockResolvedValue({ goal })
+    const bind = vi.fn().mockResolvedValue({ goal })
+    apiMocks.useCreateGoal.mockReturnValue({ isPending: false, mutateAsync: create })
+    apiMocks.usePreviewGoalFundingBinding.mockReturnValue({
+      isPending: false,
+      mutateAsync: vi.fn().mockResolvedValue({
+        can_execute: true,
+        funding_mode: 'virtual',
+        expected_state: { lifecycle_state: 'active', definition_revision: 1 },
+      }),
+    })
+    apiMocks.useBindGoalFunding.mockReturnValue({ isPending: false, mutateAsync: bind })
+    render(
+      <MemoryRouter>
+        <GoalCreatePage />
+      </MemoryRouter>
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    fireEvent.change(screen.getByRole('textbox', { name: 'Goal name' }), {
+      target: { value: 'Emergency reserve' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Add funding' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(bind).toHaveBeenCalledOnce())
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        definition: expect.objectContaining({
+          title: 'Emergency reserve',
+          purpose: null,
+          factors: [],
+          funding_plan: { currency: 'HKD', target_amount: null },
+        }),
+      })
+    )
+  })
+
+  it.each([
+    { isLoading: true, isError: false },
+    { isLoading: false, isError: true },
+  ])('does not submit while funding accounts are unavailable (%j)', async (status) => {
+    apiMocks.useAccountsForType.mockReturnValue({ ...status, refetch: vi.fn() })
+    render(
+      <MemoryRouter>
+        <GoalCreatePage />
+      </MemoryRouter>
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Add funding' }))
+    fireEvent.click(screen.getByRole('combobox', { name: 'Funding account type' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Existing account' }))
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled()
+    fireEvent.submit(screen.getByRole('form', { name: 'Create goal' }))
+    expect(apiMocks.useCreateGoal().mutateAsync).not.toHaveBeenCalled()
   })
 
   it('creates a Goal through the shared page-level settings form', async () => {
@@ -570,7 +734,7 @@ describe('Goals library', () => {
         expect.objectContaining({ goal_id: goal.id, to_state: 'paused' })
       )
     )
-    expect(toastMocks.success).toHaveBeenCalledWith('Goal paused')
+    expect(toastMocks.success).toHaveBeenCalledWith('Goal paused', { icon: toastIcons.pause })
     expect(screen.getByRole('textbox', { name: 'Goal purpose' })).toHaveValue(
       'Maintain a durable savings rate.'
     )
@@ -684,7 +848,7 @@ describe('Goals library', () => {
         expect.objectContaining({ goal_id: goal.id, to_state: 'active' })
       )
     )
-    expect(toastMocks.success).toHaveBeenCalledWith('Goal resumed')
+    expect(toastMocks.success).toHaveBeenCalledWith('Goal resumed', { icon: toastIcons.resume })
   })
 
   it('shows the persisted funding binding on the Goal page', () => {

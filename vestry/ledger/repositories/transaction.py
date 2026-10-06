@@ -310,6 +310,8 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             destination_account_id=self._uuid_str(row.counter_account_id),
             category_id=self._uuid_str(row.category_id),
             tags=list(row.tags or []),
+            exclude_from_ei=bool(row.exclude_from_ei),
+            exclude_from_budget=bool(row.exclude_from_budget),
         )
 
     async def query_transactions(
@@ -325,6 +327,18 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 CurrentTransactionModel.date <= request.end_date,
                 CurrentTransactionModel.type.in_(request.transaction_types),
             ]
+            if request.exclude_from_ei is not None:
+                conditions.append(
+                    CurrentTransactionModel.exclude_from_ei.is_(
+                        request.exclude_from_ei
+                    )
+                )
+            if request.exclude_from_budget is not None:
+                conditions.append(
+                    CurrentTransactionModel.exclude_from_budget.is_(
+                        request.exclude_from_budget
+                    )
+                )
             if request.start_date is not None:
                 conditions.append(CurrentTransactionModel.date >= request.start_date)
             if request.account_ids_any:
@@ -359,6 +373,12 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                         request.currencies_any
                     )
                 )
+            if request.currencies_exclude:
+                conditions.append(
+                    func.upper(CurrentTransactionModel.currency).not_in(
+                        request.currencies_exclude
+                    )
+                )
             if request.amount_min is not None:
                 conditions.append(CurrentTransactionModel.amount >= request.amount_min)
             if request.amount_max is not None:
@@ -375,6 +395,8 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                         CurrentTransactionModel.description,
                         CurrentTransactionModel.journal_entry_id,
                         CurrentTransactionModel.entry_kind,
+                        CurrentTransactionModel.exclude_from_ei,
+                        CurrentTransactionModel.exclude_from_budget,
                         CurrentTransactionModel.account_id,
                         CurrentTransactionModel.counter_account_id,
                         CurrentTransactionModel.category_id,

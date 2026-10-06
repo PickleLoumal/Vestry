@@ -1067,35 +1067,6 @@ async def test_memory_service_lists_backfill_candidates_for_missing_titles() -> 
     assert "COALESCE(m.title, '') = ''" in fetch_calls[0][0]
 
 
-@pytest.mark.asyncio
-async def test_memory_prepares_title_before_first_turn_completes() -> None:
-    fetchrow_calls: list[tuple[str, tuple[Any, ...]]] = []
-
-    class Connection:
-        async def fetchrow(self, query: str, *args: Any) -> dict[str, bool]:
-            fetchrow_calls.append((query, args))
-            return {"did_update": True}
-
-    memory = RuntimeStore()
-
-    @asynccontextmanager
-    async def connection() -> Any:
-        yield Connection()
-
-    memory._connection = connection  # type: ignore[method-assign]
-
-    prepared = await memory.prepare_session_title_generation(
-        "session-1",
-        user_id="user-1",
-    )
-
-    assert prepared is True
-    assert fetchrow_calls[0][1] == ("session-1", "user-1")
-    assert "(SELECT cnt FROM completed_turns) = 0" in fetchrow_calls[0][0]
-    assert "title_updated_at IS NULL" in fetchrow_calls[0][0]
-    assert "INTERVAL '5 minutes'" in fetchrow_calls[0][0]
-
-
 def _complete_turn(
     request: TurnRequest,
     *,

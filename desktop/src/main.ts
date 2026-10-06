@@ -14,7 +14,7 @@ import {
   session,
   shell,
 } from 'electron'
-import { scrubSentryEvent } from '../../packages/telemetry/sentry'
+import { enrichSentryEvent } from '../../packages/telemetry/sentry'
 import { buildDesktopCsp } from './csp'
 import {
   type DesktopPreferences,
@@ -150,6 +150,9 @@ function writeDesktopPreferences(preferences: DesktopPreferences): void {
 
 let sentryInitialized = false
 const DISALLOWED_SENTRY_INTEGRATIONS = new Set([
+  'Dedupe',
+  'EventFilters',
+  'InboundFilters',
   'ChildProcess',
   'ElectronMinidump',
   'LocalVariables',
@@ -174,17 +177,21 @@ function initializeDesktopSentry(): void {
     maxValueLength: 16384,
     normalizeDepth: 8,
     profilesSampleRate: 0,
-    sendClientReports: false,
+    sendClientReports: true,
     sendDefaultPii: false,
     tracesSampleRate: 0,
     attachScreenshot: false,
     skipOpenTelemetrySetup: true,
-    transport: Sentry.makeElectronTransport,
+    transport: Sentry.makeElectronOfflineTransport(),
+    transportOptions: {
+      shouldSend: () => readTelemetryPreferences().crashReports,
+      shouldStore: () => readTelemetryPreferences().crashReports,
+    },
     integrations: (integrations) =>
       integrations.filter((integration) => !DISALLOWED_SENTRY_INTEGRATIONS.has(integration.name)),
     beforeSend: (event, hint) => {
       if (!readTelemetryPreferences().crashReports) return null
-      return scrubSentryEvent(
+      return enrichSentryEvent(
         event as unknown as Record<string, unknown>, hint
       ) as unknown as typeof event
     },
@@ -968,8 +975,13 @@ async function boot(): Promise<void> {
       onStateChange: (status) => {
         if (status.state === 'failed' && previousBackendState !== 'failed' && !shuttingDown) {
           Sentry.captureException(new Error(status.lastError ?? 'Backend failed'), {
-            tags: { stage: 'desktop_backend', error_code: 'backend_failed' },
-            contexts: { backend: { ...status, previous_state: previousBackendState } },
+            captureContext: {
+              tags: { stage: 'desktop_backend', error_code: 'backend_failed' },
+              contexts: { backend: { ...status, previous_state: previousBackendState } },
+            },
+            attachments: fs.existsSync(backendLogFile)
+              ? [{ filename: 'vestry-backend.log', data: fs.readFileSync(backendLogFile), contentType: 'text/plain' }]
+              : [],
           })
         }
         previousBackendState = status.state

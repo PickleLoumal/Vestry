@@ -100,8 +100,6 @@ ACCOUNT_SPECS = (
             "statement_day": 20,
             "payment_due_day": 10,
             "grace_period_days": 21,
-            "autopay_mode": "statement_balance",
-            "minimum_payment_rule": "issuer_default",
         },
     ),
     AccountSpec("Education Loan", "liability", "HKD", Decimal("-42000.00"), 8),

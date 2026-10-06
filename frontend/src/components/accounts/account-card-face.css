@@ -55,7 +55,7 @@
 
 /* At thumbnail size the proportional radius is only 1px; retain a visible card edge. */
 .account-card-thumbnail {
-  border-radius: 2px;
+  border-radius: calc(2px * var(--card-thumbnail-scale, 1));
   box-shadow: 0 1px 2px rgb(0 0 0 / 18%), 0 2px 5px rgb(0 0 0 / 14%);
   transition: transform 160ms ease-out, box-shadow 160ms ease-out;
 }
@@ -69,7 +69,7 @@
   }
 
   .account-card-thumbnail {
-    border-radius: 3.6px;
+    border-radius: calc(3.6px * var(--card-thumbnail-scale, 1));
   }
 }
 

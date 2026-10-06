@@ -5,6 +5,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { type AnswerBlock, parseAttributedAnswer } from '@vestry/runtime-contracts'
 import moneyFixture from '@/components/widgets/__fixtures__/money-presentation.json'
 import { type ReactNode, useState } from 'react'
+import { MemoryRouter } from 'react-router'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StructuredStrategistRow } from '../StructuredStrategistRow'
 import type { ChatMessage, ProposalGroupView, ToolPermissionState } from '../types'
@@ -14,6 +16,12 @@ const copyTextMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined))
 vi.mock('../clipboard', () => ({ copyTextToClipboard: copyTextMock }))
 
 vi.mock('@/shared/api/fetcher', () => ({ customFetch: customFetchMock }))
+vi.mock('@/contexts/UserAuthContext', () => ({ useUserAuth: () => ({ me: { id: 'actor' } }) }))
+vi.mock('@/hooks/useMemoryFiles', () => ({
+  useMemoryWiki: () => ({
+    data: { pages: [{ id: 'projects/research', title: 'Research project' }] },
+  }),
+}))
 
 vi.mock('../ThinkingBlock', () => ({
   webSearchActivityAction: (item: { status: string }) =>
@@ -275,6 +283,45 @@ describe('StructuredStrategistRow', () => {
   beforeEach(() => customFetchMock.mockReset())
   afterEach(() => vi.useRealTimers())
 
+  it('keeps memory sources out of the message footer', () => {
+    const msg = buildMessage({
+      memoryCitation: {
+        entries: [
+          {
+            path: 'knowledge/projects/research.md',
+            line_start: 12,
+            line_end: 16,
+            note: 'Research project',
+          },
+        ],
+        rollout_ids: [],
+      },
+    })
+    render(
+      <MemoryRouter>
+        <StructuredStrategistRow msg={msg} onToolPermissionDecision={vi.fn()} showLogo={false} />
+      </MemoryRouter>
+    )
+    expect(screen.queryByRole('link', { name: 'Research project' })).not.toBeInTheDocument()
+    expect(screen.queryByText('Sources')).not.toBeInTheDocument()
+  })
+
+  it('keeps original chat sources out of the footer without fetching their titles', () => {
+    customFetchMock.mockResolvedValue({ titles: { 'past-thread': '挪威旅行与储蓄率' } })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const msg = buildMessage({ memoryCitation: { entries: [], rollout_ids: ['past-thread'] } })
+    render(
+      <MemoryRouter>
+        <QueryClientProvider client={client}>
+          <StructuredStrategistRow msg={msg} onToolPermissionDecision={vi.fn()} showLogo={false} />
+        </QueryClientProvider>
+      </MemoryRouter>
+    )
+    expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    expect(customFetchMock).not.toHaveBeenCalled()
+    client.clear()
+  })
+
   it('renders the typed answer through AttributedAnswerRenderer', () => {
     const { container } = renderRow(buildMessage())
 
@@ -523,7 +570,7 @@ describe('StructuredStrategistRow', () => {
       />
     )
 
-    expect(screen.getByTestId('thinking-block')).toHaveAttribute('data-complete', 'true')
+    expect(screen.getByTestId('thinking-block')).toHaveAttribute('data-complete', 'false')
     expect(screen.queryByTestId('tool-activity-row')).not.toBeInTheDocument()
     expect(screen.getByTestId('attributed-answer-renderer')).toHaveTextContent('Streaming answer')
   })

@@ -122,7 +122,7 @@ export function AutomationCard({
           variant="ghost"
           size="icon-sm"
           onClick={() => onEdit(automation)}
-          className="-mt-1 -mr-1 rounded-[9px] text-zinc-400 opacity-70 hover:bg-zinc-100 hover:text-zinc-900 group-hover:opacity-100"
+          className="-mt-1 -mr-1 rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] text-zinc-400 opacity-70 hover:bg-zinc-100 hover:text-zinc-900 group-hover:opacity-100"
           aria-label={`Edit ${automation.name}`}
         >
           <HugeiconsIcon icon={Edit02Icon} size={15} strokeWidth={1.7} />
@@ -177,11 +177,11 @@ export function AutomationCard({
           size="sm"
           onClick={() => onRunNow(automation)}
           disabled={!isRunnable || isBusy}
-          className="rounded-[9px] border-zinc-200 bg-white text-[12px]"
+          className="rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] border-zinc-200 bg-white text-[12px]"
           aria-label={`Run ${automation.name} now`}
         >
           <HugeiconsIcon icon={PlayIcon} size={13} strokeWidth={1.8} />
-          {busyAction === `${automation.id}:run` ? 'Queuing…' : 'Run now'}
+          Run now
         </Button>
         {automation.status === 'paused' ? (
           <Button
@@ -190,10 +190,10 @@ export function AutomationCard({
             size="sm"
             onClick={() => onResume(automation)}
             disabled={isBusy}
-            className="rounded-[9px] text-[12px] text-zinc-600"
+            className="rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] text-[12px] text-zinc-600"
           >
             <HugeiconsIcon icon={PlayIcon} size={13} strokeWidth={1.8} />
-            {busyAction === `${automation.id}:resume` ? 'Resuming…' : 'Resume'}
+            Resume
           </Button>
         ) : (
           <Button
@@ -202,10 +202,10 @@ export function AutomationCard({
             size="sm"
             onClick={() => onPause(automation)}
             disabled={!isRunnable || isBusy}
-            className="rounded-[9px] text-[12px] text-zinc-600"
+            className="rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] text-[12px] text-zinc-600"
           >
             <HugeiconsIcon icon={PauseIcon} size={13} strokeWidth={1.8} />
-            {busyAction === `${automation.id}:pause` ? 'Pausing…' : 'Pause'}
+            Pause
           </Button>
         )}
         <Button
@@ -214,7 +214,7 @@ export function AutomationCard({
           size="icon-sm"
           onClick={() => onDelete(automation)}
           disabled={isBusy}
-          className="rounded-[9px] text-zinc-400 hover:bg-red-50 hover:text-red-600"
+          className="rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] text-zinc-400 hover:bg-red-50 hover:text-red-600"
           aria-label={`Delete ${automation.name}`}
         >
           <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={1.7} />
@@ -223,7 +223,7 @@ export function AutomationCard({
           asChild
           variant="ghost"
           size="sm"
-          className="ml-auto rounded-[9px] text-[12px] text-zinc-600 hover:text-zinc-950"
+          className="ml-auto rounded-[9px] supports-[corner-shape:squircle]:rounded-[calc(9px*1.8)] text-[12px] text-zinc-600 hover:text-zinc-950"
         >
           <Link to={`/automations/${encodeURIComponent(automation.id)}`}>
             View details

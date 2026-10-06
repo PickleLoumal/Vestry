@@ -1195,9 +1195,11 @@ class CanonicalChatTranscriptStore:
                     output = json.loads(item.output)
                 except ValueError:
                     output = item.output
-                output = project_model_output(output, "full")
                 output = rebind_model_references(
                     output, reference_maps.get(item.run_id or "", {})
+                )
+                output = project_model_output(
+                    output, "full", canonical_evidence=current.evidence_by_reference
                 )
                 item = item.model_copy(
                     update={

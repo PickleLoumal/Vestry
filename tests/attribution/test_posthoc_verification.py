@@ -1341,7 +1341,7 @@ async def test_posthoc_replays_quant_expense_category_with_canonical_range(
                 "sort_by": "amount",
                 "category_match": "root",
                 "category_view": "root",
-                "exclude_from_ei": True,
+                "respect_ei_exclusion": True,
             },
         },
         "summary_text": "Expense breakdown retrieved from the ledger.",
@@ -1381,7 +1381,8 @@ async def test_posthoc_replays_quant_expense_category_with_canonical_range(
         "match": "root",
         "view": "root",
     }
-    assert query_scope["exclude_from_ei"] is True
+    assert query_scope["respect_ei_exclusion"] is True
+    assert "exclude_from_ei" not in query_scope
 
     drafts = tuple(
         EvidenceDraft.model_validate_json(json.dumps(item))
@@ -1395,6 +1396,8 @@ async def test_posthoc_replays_quant_expense_category_with_canonical_range(
     )
     assert category_draft.metadata["source_record_key"] == category_id
     assert category_draft.metadata["raw_fields_binding"] == "source_record"
+    assert category_draft.metadata["respect_ei_exclusion"] is True
+    assert "exclude_from_ei" not in category_draft.metadata
 
     run = AttributionRun.open(
         run_id="run-quant-range",

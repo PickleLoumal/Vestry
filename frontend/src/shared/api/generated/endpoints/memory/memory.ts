@@ -39,6 +39,11 @@ import type {
   ReadMemoryFileMemoryFileGetParams,
   ResetMemoriesMemoryResetPost200,
   SetMemoryModeMemoryThreadsThreadIdModePut200,
+  WikiCatalog,
+  WikiOrganization,
+  WikiPage,
+  WikiPreferences,
+  WikiWrite,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
@@ -58,6 +63,556 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
   return result
 }
 
+export const getMemoryKnowledgeMemoryKnowledgeGetUrl = () => {
+  return `/memory/knowledge`
+}
+
+/**
+ * @summary Memory Knowledge
+ */
+export const memoryKnowledgeMemoryKnowledgeGet = async (
+  options?: RequestInit
+): Promise<WikiCatalog> => {
+  return customFetch<WikiCatalog>(getMemoryKnowledgeMemoryKnowledgeGetUrl(), {
+    ...options,
+    method: 'GET',
+  })
+}
+
+export const getMemoryKnowledgeMemoryKnowledgeGetQueryKey = () => {
+  return [`/memory/knowledge`] as const
+}
+
+export const getMemoryKnowledgeMemoryKnowledgeGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof memoryKnowledgeMemoryKnowledgeGet>>,
+  TError = HTTPValidationError,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<Awaited<ReturnType<typeof memoryKnowledgeMemoryKnowledgeGet>>, TError, TData>
+  >
+}) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey = queryOptions?.queryKey ?? getMemoryKnowledgeMemoryKnowledgeGetQueryKey()
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof memoryKnowledgeMemoryKnowledgeGet>>
+  > = () => memoryKnowledgeMemoryKnowledgeGet()
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof memoryKnowledgeMemoryKnowledgeGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type MemoryKnowledgeMemoryKnowledgeGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof memoryKnowledgeMemoryKnowledgeGet>>
+>
+export type MemoryKnowledgeMemoryKnowledgeGetQueryError = HTTPValidationError
+
+export function useMemoryKnowledgeMemoryKnowledgeGet<
+  TData = Awaited<ReturnType<typeof memoryKnowledgeMemoryKnowledgeGet>>,
+  TError = HTTPValidationError,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof memoryKnowledgeMemoryKnowledgeGet>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof memoryKnowledgeMemoryKnowledgeGet>>,
+          TError,
+          Awaited<ReturnType<typeof memoryKnowledgeMemoryKnowledgeGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useMemoryKnowledgeMemoryKnowledgeGet<
+  TData = Awaited<ReturnType<typeof memoryKnowledgeMemoryKnowledgeGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof memoryKnowledgeMemoryKnowledgeGet>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof memoryKnowledgeMemoryKnowledgeGet>>,
+          TError,
+          Awaited<ReturnType<typeof memoryKnowledgeMemoryKnowledgeGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useMemoryKnowledgeMemoryKnowledgeGet<
+  TData = Awaited<ReturnType<typeof memoryKnowledgeMemoryKnowledgeGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof memoryKnowledgeMemoryKnowledgeGet>>, TError, TData>
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Memory Knowledge
+ */
+
+export function useMemoryKnowledgeMemoryKnowledgeGet<
+  TData = Awaited<ReturnType<typeof memoryKnowledgeMemoryKnowledgeGet>>,
+  TError = HTTPValidationError,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof memoryKnowledgeMemoryKnowledgeGet>>, TError, TData>
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getMemoryKnowledgeMemoryKnowledgeGetQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>
+  }
+
+  return withQueryKey(query, queryOptions.queryKey)
+}
+
+export const getCreateMemoryPageMemoryKnowledgePostUrl = () => {
+  return `/memory/knowledge`
+}
+
+/**
+ * @summary Create Memory Page
+ */
+export const createMemoryPageMemoryKnowledgePost = async (
+  wikiWrite: WikiWrite,
+  options?: RequestInit
+): Promise<WikiPage> => {
+  return customFetch<WikiPage>(getCreateMemoryPageMemoryKnowledgePostUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(wikiWrite),
+  })
+}
+
+export const getCreateMemoryPageMemoryKnowledgePostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createMemoryPageMemoryKnowledgePost>>,
+    TError,
+    { data: WikiWrite },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createMemoryPageMemoryKnowledgePost>>,
+  TError,
+  { data: WikiWrite },
+  TContext
+> => {
+  const mutationKey = ['createMemoryPageMemoryKnowledgePost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createMemoryPageMemoryKnowledgePost>>,
+    { data: WikiWrite }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return createMemoryPageMemoryKnowledgePost(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type CreateMemoryPageMemoryKnowledgePostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createMemoryPageMemoryKnowledgePost>>
+>
+export type CreateMemoryPageMemoryKnowledgePostMutationBody = WikiWrite
+export type CreateMemoryPageMemoryKnowledgePostMutationError = HTTPValidationError
+
+/**
+ * @summary Create Memory Page
+ */
+export const useCreateMemoryPageMemoryKnowledgePost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof createMemoryPageMemoryKnowledgePost>>,
+      TError,
+      { data: WikiWrite },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof createMemoryPageMemoryKnowledgePost>>,
+  TError,
+  { data: WikiWrite },
+  TContext
+> => {
+  return useMutation(getCreateMemoryPageMemoryKnowledgePostMutationOptions(options), queryClient)
+}
+export const getUpdateMemoryPreferencesMemoryKnowledgePreferencesPutUrl = () => {
+  return `/memory/knowledge/preferences`
+}
+
+/**
+ * @summary Update Memory Preferences
+ */
+export const updateMemoryPreferencesMemoryKnowledgePreferencesPut = async (
+  wikiPreferences: WikiPreferences,
+  options?: RequestInit
+): Promise<WikiPreferences> => {
+  return customFetch<WikiPreferences>(
+    getUpdateMemoryPreferencesMemoryKnowledgePreferencesPutUrl(),
+    {
+      ...options,
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(wikiPreferences),
+    }
+  )
+}
+
+export const getUpdateMemoryPreferencesMemoryKnowledgePreferencesPutMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateMemoryPreferencesMemoryKnowledgePreferencesPut>>,
+    TError,
+    { data: WikiPreferences },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateMemoryPreferencesMemoryKnowledgePreferencesPut>>,
+  TError,
+  { data: WikiPreferences },
+  TContext
+> => {
+  const mutationKey = ['updateMemoryPreferencesMemoryKnowledgePreferencesPut']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateMemoryPreferencesMemoryKnowledgePreferencesPut>>,
+    { data: WikiPreferences }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return updateMemoryPreferencesMemoryKnowledgePreferencesPut(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type UpdateMemoryPreferencesMemoryKnowledgePreferencesPutMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateMemoryPreferencesMemoryKnowledgePreferencesPut>>
+>
+export type UpdateMemoryPreferencesMemoryKnowledgePreferencesPutMutationBody = WikiPreferences
+export type UpdateMemoryPreferencesMemoryKnowledgePreferencesPutMutationError = HTTPValidationError
+
+/**
+ * @summary Update Memory Preferences
+ */
+export const useUpdateMemoryPreferencesMemoryKnowledgePreferencesPut = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateMemoryPreferencesMemoryKnowledgePreferencesPut>>,
+      TError,
+      { data: WikiPreferences },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateMemoryPreferencesMemoryKnowledgePreferencesPut>>,
+  TError,
+  { data: WikiPreferences },
+  TContext
+> => {
+  return useMutation(
+    getUpdateMemoryPreferencesMemoryKnowledgePreferencesPutMutationOptions(options),
+    queryClient
+  )
+}
+export const getRebuildMemoryKnowledgeMemoryKnowledgeRebuildPostUrl = () => {
+  return `/memory/knowledge/rebuild`
+}
+
+/**
+ * @summary Rebuild Memory Knowledge
+ */
+export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPost = async (
+  options?: RequestInit
+): Promise<WikiOrganization> => {
+  return customFetch<WikiOrganization>(getRebuildMemoryKnowledgeMemoryKnowledgeRebuildPostUrl(), {
+    ...options,
+    method: 'POST',
+  })
+}
+
+export const getRebuildMemoryKnowledgeMemoryKnowledgeRebuildPostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof rebuildMemoryKnowledgeMemoryKnowledgeRebuildPost>>,
+    TError,
+    void,
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof rebuildMemoryKnowledgeMemoryKnowledgeRebuildPost>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ['rebuildMemoryKnowledgeMemoryKnowledgeRebuildPost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof rebuildMemoryKnowledgeMemoryKnowledgeRebuildPost>>,
+    void
+  > = () => {
+    return rebuildMemoryKnowledgeMemoryKnowledgeRebuildPost()
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type RebuildMemoryKnowledgeMemoryKnowledgeRebuildPostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof rebuildMemoryKnowledgeMemoryKnowledgeRebuildPost>>
+>
+
+export type RebuildMemoryKnowledgeMemoryKnowledgeRebuildPostMutationError = HTTPValidationError
+
+/**
+ * @summary Rebuild Memory Knowledge
+ */
+export const useRebuildMemoryKnowledgeMemoryKnowledgeRebuildPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof rebuildMemoryKnowledgeMemoryKnowledgeRebuildPost>>,
+      TError,
+      void,
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof rebuildMemoryKnowledgeMemoryKnowledgeRebuildPost>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(
+    getRebuildMemoryKnowledgeMemoryKnowledgeRebuildPostMutationOptions(options),
+    queryClient
+  )
+}
+export const getUpdateMemoryPageMemoryKnowledgePageIdPutUrl = (pageId: string) => {
+  return `/memory/knowledge/${pageId}`
+}
+
+/**
+ * @summary Update Memory Page
+ */
+export const updateMemoryPageMemoryKnowledgePageIdPut = async (
+  pageId: string,
+  wikiWrite: WikiWrite,
+  options?: RequestInit
+): Promise<WikiPage> => {
+  return customFetch<WikiPage>(getUpdateMemoryPageMemoryKnowledgePageIdPutUrl(pageId), {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(wikiWrite),
+  })
+}
+
+export const getUpdateMemoryPageMemoryKnowledgePageIdPutMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateMemoryPageMemoryKnowledgePageIdPut>>,
+    TError,
+    { pageId: string; data: WikiWrite },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateMemoryPageMemoryKnowledgePageIdPut>>,
+  TError,
+  { pageId: string; data: WikiWrite },
+  TContext
+> => {
+  const mutationKey = ['updateMemoryPageMemoryKnowledgePageIdPut']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateMemoryPageMemoryKnowledgePageIdPut>>,
+    { pageId: string; data: WikiWrite }
+  > = (props) => {
+    const { pageId, data } = props ?? {}
+
+    return updateMemoryPageMemoryKnowledgePageIdPut(pageId, data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type UpdateMemoryPageMemoryKnowledgePageIdPutMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateMemoryPageMemoryKnowledgePageIdPut>>
+>
+export type UpdateMemoryPageMemoryKnowledgePageIdPutMutationBody = WikiWrite
+export type UpdateMemoryPageMemoryKnowledgePageIdPutMutationError = HTTPValidationError
+
+/**
+ * @summary Update Memory Page
+ */
+export const useUpdateMemoryPageMemoryKnowledgePageIdPut = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateMemoryPageMemoryKnowledgePageIdPut>>,
+      TError,
+      { pageId: string; data: WikiWrite },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateMemoryPageMemoryKnowledgePageIdPut>>,
+  TError,
+  { pageId: string; data: WikiWrite },
+  TContext
+> => {
+  return useMutation(
+    getUpdateMemoryPageMemoryKnowledgePageIdPutMutationOptions(options),
+    queryClient
+  )
+}
+export const getDeleteMemoryPageMemoryKnowledgePageIdDeleteUrl = (pageId: string) => {
+  return `/memory/knowledge/${pageId}`
+}
+
+/**
+ * @summary Delete Memory Page
+ */
+export const deleteMemoryPageMemoryKnowledgePageIdDelete = async (
+  pageId: string,
+  options?: RequestInit
+): Promise<unknown> => {
+  return customFetch<unknown>(getDeleteMemoryPageMemoryKnowledgePageIdDeleteUrl(pageId), {
+    ...options,
+    method: 'DELETE',
+  })
+}
+
+export const getDeleteMemoryPageMemoryKnowledgePageIdDeleteMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteMemoryPageMemoryKnowledgePageIdDelete>>,
+    TError,
+    { pageId: string },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteMemoryPageMemoryKnowledgePageIdDelete>>,
+  TError,
+  { pageId: string },
+  TContext
+> => {
+  const mutationKey = ['deleteMemoryPageMemoryKnowledgePageIdDelete']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteMemoryPageMemoryKnowledgePageIdDelete>>,
+    { pageId: string }
+  > = (props) => {
+    const { pageId } = props ?? {}
+
+    return deleteMemoryPageMemoryKnowledgePageIdDelete(pageId)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type DeleteMemoryPageMemoryKnowledgePageIdDeleteMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteMemoryPageMemoryKnowledgePageIdDelete>>
+>
+
+export type DeleteMemoryPageMemoryKnowledgePageIdDeleteMutationError = HTTPValidationError
+
+/**
+ * @summary Delete Memory Page
+ */
+export const useDeleteMemoryPageMemoryKnowledgePageIdDelete = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof deleteMemoryPageMemoryKnowledgePageIdDelete>>,
+      TError,
+      { pageId: string },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof deleteMemoryPageMemoryKnowledgePageIdDelete>>,
+  TError,
+  { pageId: string },
+  TContext
+> => {
+  return useMutation(
+    getDeleteMemoryPageMemoryKnowledgePageIdDeleteMutationOptions(options),
+    queryClient
+  )
+}
 export const getListMemoryFilesMemoryFilesGetUrl = (
   params?: ListMemoryFilesMemoryFilesGetParams
 ) => {

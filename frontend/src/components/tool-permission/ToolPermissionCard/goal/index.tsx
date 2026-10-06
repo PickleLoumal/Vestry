@@ -658,7 +658,7 @@ export const renderGoalCard = (
             Cancel
           </Button>
           <Button type="button" size="sm" onClick={() => void saveEdit(item)} disabled={savingEdit}>
-            {savingEdit ? 'Saving…' : 'Save changes'}
+            Save changes
           </Button>
         </div>
       </div>
@@ -692,7 +692,7 @@ export const renderGoalCard = (
                 onClick={() => void saveEdit(item)}
                 disabled={savingEdit || !definitionDraft}
               >
-                {savingEdit ? 'Saving…' : 'Save changes'}
+                Save changes
               </Button>
             </div>
           ) : null}

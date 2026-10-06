@@ -152,7 +152,7 @@ class LedgerOnboardingApplier:
         repo = self._account_repository_factory(owner_user_id=owner_user_id)
         existing = {
             str(row["name"]).strip().casefold(): row
-            for row in await repo.get_all_accounts()
+            for row in await repo.get_account_identities(include_goal_virtual=False)
         }
         ids: list[str] = []
         for account in draft.accounts:

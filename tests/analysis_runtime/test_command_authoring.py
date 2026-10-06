@@ -131,10 +131,15 @@ async def test_inline_simulation_constant_and_dependent_result_keep_assumption_i
     runtime,
 ):
     result = await _execute_calculation(
-        runtime, _calculation_context(amount="47330.06", previous="35360.40"),
+        runtime,
+        _calculation_context(amount="47330.06", previous="35360.40"),
         [
-            {"key": "cut_scenario", "kind": "simulation", "scenario_id": "spending_cut",
-             "expression": "current - 3000 * 3"},
+            {
+                "key": "cut_scenario",
+                "kind": "simulation",
+                "scenario_id": "spending_cut",
+                "expression": "current - 3000 * 3",
+            },
             {"key": "remaining", "expression": "cut_scenario - previous"},
         ],
     )
@@ -294,6 +299,7 @@ async def test_source_arithmetic_owns_precision_instead_of_output_display_metada
 @pytest.mark.parametrize(
     "duplicate_inputs",
     [
+        ["v999"],
         [{"name": "unrelated", "evidence_ref": "v999"}],
         [
             {"name": "current", "locator": "value"},
@@ -301,25 +307,129 @@ async def test_source_arithmetic_owns_precision_instead_of_output_display_metada
         ],
     ],
 )
+@pytest.mark.parametrize("direct_results", [False, True])
 async def test_named_formula_uses_actual_bound_variables_not_a_duplicate_input_list(
     runtime,
     duplicate_inputs,
+    direct_results,
 ):
-    result = await _execute_calculation(
-        runtime,
-        _calculation_context(),
-        {
-            "key": "difference",
-            "expression": "current - previous",
-            "inputs": duplicate_inputs,
-        },
-    )
+    context = _calculation_context()
+    value = {
+        "key": "difference",
+        "expression": "current - previous",
+        "inputs": duplicate_inputs,
+    }
+    if direct_results:
+        prepared = await _prepare_analysis_exec(
+            {
+                "inputs": [
+                    {"name": "current", "selection": "value", "evidence_ref": "v1"},
+                    {"name": "previous", "selection": "value", "evidence_ref": "v2"},
+                ],
+                "results": {"values": [value]},
+            },
+            context,
+        )
+        result = await runtime.analysis_exec(prepared.handler_arguments["request"])
+    else:
+        result = await _execute_calculation(runtime, context, value)
     assert result.status == "succeeded", result.error_message
     assert result.values[0].value == "-9.10"
     assert {ref.name for ref in result.values[0].derivation.inputs} == {
         "current",
         "previous",
     }
+
+
+@pytest.mark.asyncio
+async def test_direct_recipe_ignores_unused_ref_and_points_to_authored_unknown_ref(
+    runtime,
+):
+    from vestry.orchestrator.tool_contract import ToolInputRepairError
+
+    context = _calculation_context()
+    prepared = await _prepare_analysis_exec(
+        {
+            "results": {
+                "values": [
+                    {
+                        "key": "difference",
+                        "expression": "v1 - v2",
+                        "inputs": ["v999"],
+                    }
+                ]
+            },
+        },
+        context,
+    )
+    result = await runtime.analysis_exec(prepared.handler_arguments["request"])
+    assert result.status == "succeeded", result.error_message
+    assert result.values[0].value == "-9.10"
+    assert set(prepared.handler_arguments["request"].input_paths) == {"v1", "v2"}
+
+    with pytest.raises(ToolInputRepairError) as error:
+        await _prepare_analysis_exec(
+            {
+                "results": {
+                    "values": [{"key": "difference", "expression": "v1 - v999"}]
+                },
+            },
+            context,
+        )
+    assert error.value.details["validation_path"] == "$.results.values[0].expression"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["monthly-expense", "a.b"])
+async def test_analysis_names_have_one_expression_grammar(runtime, name):
+    from jsonschema import Draft202012Validator
+
+    from vestry.orchestrator.tool_contract import ToolInputRepairError
+    from vestry.orchestrator.tools.analysis_workspace import make_analysis_tool_defs
+
+    arguments = {
+        "inputs": [{"name": name, "selection": "value", "evidence_ref": "v1"}],
+        "results": {
+            "values": [{"key": "difference", "expression": "x0 * 2", "inputs": [name]}]
+        },
+    }
+    schema = make_analysis_tool_defs(runtime)[0].input_schema
+    assert list(Draft202012Validator(schema).iter_errors(arguments))
+    with pytest.raises(ToolInputRepairError, match="expression identifiers"):
+        await _prepare_analysis_exec(arguments, _calculation_context())
+    output_key = {"results": {"values": [{"key": name, "expression": "v1 * 2"}]}}
+    assert list(Draft202012Validator(schema).iter_errors(output_key))
+    # A program's result file uses the same grammar even without the tool schema.
+    result = await _execute_calculation(
+        runtime, _calculation_context(), {"key": name, "expression": "current * 2"}
+    )
+    assert result.status == "failed"
+    assert "expression identifiers" in result.error_message
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["monthly_expense", "class", "增收"])
+async def test_named_direct_recipe_accepts_the_formula_lexer_identifiers(runtime, name):
+    from jsonschema import Draft202012Validator
+
+    from vestry.orchestrator.tools.analysis_workspace import make_analysis_tool_defs
+
+    arguments = {
+        "inputs": [{"name": name, "selection": "value", "evidence_ref": "v1"}],
+        "results": {
+            "values": [
+                {"key": "差额", "expression": f"{name} - v2"},
+                {"key": "doubled", "expression": "差额 * 2"},
+            ]
+        },
+    }
+    schema = make_analysis_tool_defs(runtime)[0].input_schema
+    Draft202012Validator(schema).validate(arguments)
+    prepared = await _prepare_analysis_exec(arguments, _calculation_context())
+    result = await runtime.analysis_exec(prepared.handler_arguments["request"])
+    assert result.status == "succeeded", result.error_message
+    assert [value.value for value in result.values] == ["-9.10", "-18.20"]
+    assert {ref.name for ref in result.values[0].derivation.inputs} == {name, "v2"}
 
 
 @pytest.mark.asyncio
@@ -439,18 +549,14 @@ async def test_calculation_batch_keeps_forward_dependencies_and_scope(
             difference["inputs"] = []
             mean["inputs"] = []
         if name_references == "expression_with_scalar_locators":
-            difference["inputs"] = [
-                {"name": "current", "locator": "value"}
-            ]
+            difference["inputs"] = [{"name": "current", "locator": "value"}]
             mean["inputs"] = [
                 {"name": "current", "locator": "value"},
                 {"name": "previous", "locator": "value"},
             ]
     elif name_references:
         for value in (difference, mean):
-            value["inputs"] = [
-                item["name"] for item in value["inputs"]
-            ]
+            value["inputs"] = [item["name"] for item in value["inputs"]]
     result = await _execute_calculation(runtime, context, [difference, mean])
     assert result.status == "succeeded", result.error_message
     assert [v.value for v in result.values] == ["-4.55", "46.65"]
@@ -502,9 +608,14 @@ async def test_local_dependency_cannot_use_cycle_or_unproved_observation(
             }
         )
     result = await _execute_calculation(runtime, _calculation_context(), values)
-    assert result.error_code == "analysis_result_invalid"
-    assert ("cycle" if cycle else "own source derivation") in result.error_message
-    assert not result.values
+    if cycle:
+        assert result.error_code == "analysis_result_invalid"
+        assert "cycle" in result.error_message
+        assert not result.values
+    else:
+        assert result.status == "succeeded"
+        assert "own source derivation" in "\n".join(result.value_errors)
+        assert [(v.key, v.kind) for v in result.values] == [("other", "observation")]
 
 
 @pytest.mark.asyncio
@@ -525,11 +636,13 @@ async def test_simulation_premise_remains_explicit_through_source_calculations(
     values = [
         {
             "key": "gap",
-            "expression": "x0-x1", "inputs": ["current", "ceiling"],
+            "expression": "x0-x1",
+            "inputs": ["current", "ceiling"],
         },
         {
             "key": "ceiling",
-            "expression": "x0*0.85", "inputs": ["income"],
+            "expression": "x0*0.85",
+            "inputs": ["income"],
         },
         {
             "key": "income",
@@ -605,9 +718,10 @@ async def test_monthly_scenario_preserves_period_through_tool_projection(
         ],
     )
     if assumption_period is None:
-        assert result.error_code == "analysis_result_invalid"
-        assert "month" in result.error_message
-        assert not result.values
+        assert result.status == "succeeded"
+        assert "month" in "\n".join(result.value_errors)
+        assert [v.key for v in result.values] == ["extra"]
+        assert result.values[0].kind == "simulation"
         return
     assert result.status == "succeeded", result.error_message
     assert result.values[1].value == "62.10"
@@ -631,13 +745,24 @@ async def test_monthly_scenario_preserves_period_through_tool_projection(
     ]
     projected = _model_projection(output)
     assert all(value["per_unit"] == "month" for value in projected["values"])
-    assert all("key" not in value for value in projected["values"])
-    assert projected["values"][1]["calculation"]["operands"][1] == {
-        "evidence_ref": refs.reference_for_evidence_id(handles[0].evidence_id)
+    assert [value["key"] for value in projected["values"]] == ["extra", "income"]
+    # The original call owns the recipe; the receipt/graph own provenance.
+    # Model output carries the result once, without a second operand catalogue.
+    assert all("calculation" not in value for value in projected["values"])
+    assert len(snapshot.formulas) == 1
+    assert set(snapshot.formulas[0].input_evidence_ids) == {
+        snapshot.evidence[0].evidence_id,
+        handles[0].evidence_id,
     }
-    operand = projected["values"][1]["calculation"]["operands"][0]
-    assert operand["per_unit"] == "month"
-    assert operand["decimal_value"] == "42.10"
+    assert "formula_value" not in json.dumps(projected)
+    binding = next(
+        file
+        for file in result.receipt.data_files
+        if file.relative_path == result.receipt.input_paths["current"]
+    )
+    assert (
+        binding.metadata["quantity_evidence"][0]["quantity"]["decimal_value"] == "42.10"
+    )
 
 
 @pytest.mark.asyncio
@@ -656,6 +781,168 @@ async def test_authored_output_unit_cannot_relabel_source_arithmetic(runtime):
     assert result.values[0].unit is None
     assert result.values[0].value == "4210.00"
     assert result.receipt is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("operand_style", ["refs", "keys", "restored_keys"])
+async def test_rounded_model_values_rebind_exact_receipted_operands(
+    runtime, operand_style
+):
+    from vestry.analysis_runtime import AnalysisValue, analysis_published_output_sha256
+    from vestry.attribution.source_snapshot import ToolResultProofPersistenceResult
+    from vestry.orchestrator.tool_result_store import project_tool_model_output
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+    from vestry.orchestrator.tools.analysis_workspace import make_analysis_tool_defs
+
+    # Saved October 1 amounts: subtracting the displays differs by one cent.
+    required_cut = "5757.906280050194333333333333"
+    subscription_cut = "2083.532104988814500"
+    expected = Decimal("3674.374175061379833333333333")
+    context = _calculation_context(required_cut, subscription_cut, per_unit="month")
+    snapshots = list(await context.source_snapshot_resolver(()))
+
+    async def persist(snapshot):
+        snapshots.append(snapshot)
+        return ToolResultProofPersistenceResult(status="available", attempts=1)
+
+    async def resolve(refs):
+        requested = {(ref.run_id, ref.call_id) for ref in refs}
+        return tuple(
+            snapshot
+            for snapshot in snapshots
+            if (snapshot.run_id, snapshot.call_id) in requested
+        )
+
+    definitions = make_analysis_tool_defs(runtime)
+    run = context.attribution_run
+    handlers = build_runtime_tool_handlers(
+        custom_tool_handlers={tool.name: tool.handler for tool in definitions},
+        tool_defs=definitions,
+        attribution_run=run,
+        intent_user_id="user",
+        source_snapshot_sink=persist,
+        source_snapshot_resolver=resolve,
+        snapshot_user_id="user",
+        snapshot_ledger_id="ledger",
+    )
+    first = await handlers["analysis_exec"](
+        {
+            "inputs": ["v1", "v2"],
+            "results": {
+                "values": [
+                    {"key": "required_cut", "expression": "v1 * 1"},
+                    {"key": "subscription_cut", "expression": "v2 * 1"},
+                ]
+            },
+        },
+        call_id="precise-amounts",
+    )
+    assert first.succeeded, first.public_payload()
+    first_output = first.public_payload()
+    projected = project_tool_model_output(first_output, definitions[0])
+    model_values = projected["values"]
+    refs = [value["evidence_ref"] for value in model_values]
+    assert [value["value_marker"] for value in model_values] == [
+        f"[5,757.91 HKD/month](value:{refs[0]})",
+        f"[2,083.53 HKD/month](value:{refs[1]})",
+    ]
+    assert all("value" not in value for value in model_values)
+    assert "formula_value" not in json.dumps(projected)
+    assert "decimal_value" not in json.dumps(projected)
+    assert [value["value"] for value in first_output["values"]] == [
+        required_cut,
+        subscription_cut,
+    ]
+
+    if operand_style == "restored_keys":
+        run = AttributionRun.from_snapshot(run.freeze())
+        handlers = build_runtime_tool_handlers(
+            custom_tool_handlers={tool.name: tool.handler for tool in definitions},
+            tool_defs=definitions,
+            attribution_run=run,
+            intent_user_id="user",
+            source_snapshot_sink=persist,
+            source_snapshot_resolver=resolve,
+            snapshot_user_id="user",
+            snapshot_ledger_id="ledger",
+        )
+    expression = (
+        f"{refs[0]} - {refs[1]}"
+        if operand_style == "refs"
+        else "required_cut - subscription_cut"
+    )
+    second = await handlers["analysis_exec"](
+        {
+            "results": {
+                "values": [
+                    {"key": "remaining_cut", "expression": expression},
+                ]
+            },
+        },
+        call_id="remaining-cut",
+    )
+    assert second.succeeded, second.public_payload()
+    second_output = second.public_payload()
+    value = AnalysisValue.model_validate_json(json.dumps(second_output["values"][0]))
+    assert Decimal(value.value) == expected
+    receipt = second_output["receipt"]
+    assert receipt["published_output_sha256"] == analysis_published_output_sha256(
+        values=(value,), artifacts=()
+    )
+    assert {
+        field["quantity"]["decimal_value"]
+        for file in receipt["data_files"]
+        for field in file["metadata"]["quantity_evidence"]
+    } == {required_cut, subscription_cut}
+    projected_second = project_tool_model_output(second_output, definitions[0])
+    final_value = projected_second["values"][0]
+    assert final_value["value_marker"] == (
+        f"[3,674.37 HKD/month](value:{final_value['evidence_ref']})"
+    )
+    assert Decimal("5757.91") - Decimal("2083.53") == Decimal("3674.38")
+    graph = run.freeze()
+    assert graph.evidence[-1].quantity.decimal_value == expected
+    assert len(graph.formulas) == 3
+
+    if operand_style == "keys":
+        reused = await handlers["analysis_exec"](
+            {"results": {"values": [{"key": "required_cut", "expression": "v1 * 2"}]}},
+            call_id="other-scenario",
+        )
+        assert reused.succeeded
+        ambiguous = await handlers["analysis_exec"](
+            {
+                "results": {
+                    "values": [
+                        {"key": "valid", "expression": f"{refs[0]} - {refs[1]}"},
+                        {
+                            "key": "ambiguous",
+                            "expression": "required_cut - subscription_cut",
+                        },
+                    ]
+                }
+            },
+            call_id="ambiguous-name",
+        )
+        assert ambiguous.succeeded
+        assert [v["key"] for v in ambiguous.public_payload()["values"]] == ["valid"]
+        assert ambiguous.public_payload()["value_errors"]
+        shadowed = await handlers["analysis_exec"](
+            {
+                "results": {
+                    "values": [
+                        {"key": "required_cut", "expression": "v1 * 1"},
+                        {
+                            "key": "local_remaining",
+                            "expression": "required_cut - subscription_cut",
+                        },
+                    ]
+                }
+            },
+            call_id="local-name",
+        )
+        assert shadowed.succeeded and not shadowed.public_payload().get("value_errors")
+        assert Decimal(shadowed.public_payload()["values"][1]["value"]) == expected
 
 
 @pytest.mark.asyncio
@@ -816,9 +1103,10 @@ async def test_formula_result_replaces_a_wrong_handwritten_output(runtime):
 
 
 @pytest.mark.asyncio
-async def test_failed_batch_reports_independent_errors_and_recovers_atomically(runtime):
+async def test_rejected_values_preserve_independent_outputs_and_forward_proof(runtime):
     context = _calculation_context()
     values = [
+        {"key": "valid_forward", "expression": "good - current"},
         {"key": "dependent", "expression": "bad_currency + current"},
         {"key": "foreign", "kind": "simulation", "value": "10", "currency": "USD"},
         {"key": "bad_currency", "expression": "current + foreign"},
@@ -827,29 +1115,60 @@ async def test_failed_batch_reports_independent_errors_and_recovers_atomically(r
         {"key": "loop_b", "expression": "loop_a"},
         {"key": "good", "expression": "current + previous"},
     ]
-    failed = await _execute_calculation(runtime, context, values)
-    assert failed.status == "failed"
-    assert failed.error_code == "analysis_result_invalid"
+    partial = await _execute_calculation(runtime, context, values)
+    assert partial.status == "succeeded", partial.error_message
+    assert partial.error_code is None
+    diagnostics = "\n".join(partial.value_errors)
     for name in ("bad_currency", "divide_zero", "loop_a", "loop_b"):
-        assert name in failed.error_message
-    assert (
-        failed.error_message.count("additive operands have different identities") == 1
+        assert name in diagnostics
+    assert diagnostics.count("additive operands have different identities") == 1
+    assert "value 'dependent'" not in diagnostics
+    assert "arithmetic failed" in diagnostics
+    assert "cycle at 'bad_currency'" not in diagnostics
+    assert "cycle at 'dependent'" not in diagnostics
+    assert [(v.key, Decimal(v.value)) for v in partial.values] == [
+        ("valid_forward", Decimal("51.2")),
+        ("foreign", Decimal("10")),
+        ("good", Decimal("93.3")),
+    ]
+    assert partial.receipt is not None
+    restored = runtime.store.terminal_result(partial.workspace_id, partial.execution_id)
+    assert restored == partial
+    from vestry.attribution.tool_evidence import observations_to_evidence
+    from vestry.orchestrator.tools.analysis_workspace import (
+        _analysis_evidence,
+        _model_projection,
+        _tool_output,
     )
-    assert "value 'dependent'" not in failed.error_message
-    assert "arithmetic failed" in failed.error_message
-    assert "cycle at 'bad_currency'" not in failed.error_message
-    assert "cycle at 'dependent'" not in failed.error_message
-    assert not failed.values and not failed.artifacts and failed.receipt is None
-    restored = runtime.store.terminal_result(failed.workspace_id, failed.execution_id)
-    assert restored.error_message == failed.error_message
 
-    repaired = await _execute_calculation(runtime, context, [
-        {"key": "dependent", "expression": "good - current"},
-        {"key": "good", "expression": "current + previous"},
-    ])
+    output = _tool_output(restored, chat_session_id="chat")
+    assert _model_projection(output)["value_errors"] == list(partial.value_errors)
+    handles = context.attribution_run.ingest_tool_result(
+        call_id="partial",
+        tool_name="analysis_exec",
+        drafts=observations_to_evidence(
+            _analysis_evidence(output), source_revision="partial"
+        ),
+    )
+    formula = next(
+        f
+        for f in context.attribution_run.freeze().formulas
+        if f.output_evidence_id == handles[0].evidence_id
+    )
+    assert handles[2].evidence_id in formula.input_evidence_ids
+
+    repaired = await _execute_calculation(
+        runtime,
+        context,
+        [
+            {"key": "dependent", "expression": "good - current"},
+            {"key": "good", "expression": "current + previous"},
+        ],
+    )
     assert repaired.status == "succeeded", repaired.error_message
     assert [Decimal(v.value) for v in repaired.values] == [
-        Decimal("51.2"), Decimal("93.3")
+        Decimal("51.2"),
+        Decimal("93.3"),
     ]
     assert repaired.receipt is not None
 
@@ -1021,17 +1340,29 @@ async def test_ctrl_c_interrupts_both_process_modes(runtime, tty):
 async def test_polling_does_not_erase_persisted_command_transcript(runtime):
     running = await runtime.analysis_exec(
         request(
-            "import time; print('before-yield', flush=True); "
-            "time.sleep(0.6); print('after-yield', flush=True)",
+            "print('before-yield', flush=True); "
+            "input(); print('after-yield', flush=True)",
+            tty=True,
             yield_time_ms=250,
         )
     )
-    assert running.status == "running"
-    assert "before-yield" in running.stdout.text
+    # Wait for the producer's first chunk, not a scheduling assumption that a
+    # subprocess always starts within the first 250 ms on a busy desktop.
+    async with asyncio.timeout(5):
+        while "before-yield" not in running.stdout.text:
+            assert running.status == "running"
+            running = await runtime.analysis_write(
+                AnalysisWriteRequest(
+                    session_scope_id="session",
+                    session_id=running.session_id,
+                    yield_time_ms=250,
+                )
+            )
     result = await runtime.analysis_write(
         AnalysisWriteRequest(
             session_scope_id="session",
             session_id=running.session_id,
+            chars="\n",
         )
     )
     while not result.terminal:
@@ -1292,3 +1623,102 @@ async def test_tool_preparation_to_native_execution_preserves_selection(
         .metadata["execution_receipt"]["command"]
         .startswith("audit-only-")
     )
+
+
+@pytest.mark.asyncio
+async def test_scenario_parameters_replay_through_the_canonical_source_proof(runtime):
+    from vestry.attribution.anchors import value_anchor
+    from vestry.attribution.compiler import AnswerAttributor
+    from vestry.attribution.posthoc_verification import verify_answer_snapshot
+    from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
+    from vestry.orchestrator.tools.analysis_workspace import (
+        _tool_output,
+        make_analysis_tool_defs,
+    )
+
+    context = _calculation_context()
+    prepared = await _prepare_analysis_exec(
+        {
+            "results": {
+                "values": [
+                    {
+                        "key": "month",
+                        "kind": "simulation",
+                        "value": "1",
+                        "unit": "month",
+                    },
+                    {
+                        "key": "income",
+                        "kind": "simulation",
+                        "value": "100",
+                        "currency": "HKD",
+                        "per_unit": "month",
+                    },
+                    {"key": "amount", "expression": "income * month"},
+                ]
+            }
+        },
+        context,
+    )
+    result = await runtime.analysis_exec(prepared.handler_arguments["request"])
+    assert result.status == "succeeded"
+    restored = runtime.store.terminal_result(result.workspace_id, result.execution_id)
+    assert restored == result
+    tool, _ = make_analysis_tool_defs(runtime)
+    output = attach_tool_evidence(
+        "analysis_exec", _tool_output(restored, chat_session_id="chat"), tool.evidence
+    )
+    run = AttributionRun.open(run_id="calculation", session_id="chat")
+    handles = run.ingest_tool_result(
+        call_id="scenario",
+        tool_name="analysis_exec",
+        drafts=tuple(
+            EvidenceDraft.model_validate_json(json.dumps(d)) for d in output["evidence"]
+        ),
+    )
+    graph = run.freeze()
+    assert all(
+        e.metadata["analysis_value_kind"] == "simulation" for e in graph.evidence
+    )
+    assert all(
+        e.source_authority == "parametric_unattributed" and e.confidence is None
+        for e in graph.evidence[:2]
+    )
+    anchor = value_anchor(handles[2].alias, handles[2].display_value)
+    answer = AnswerAttributor.compile(
+        raw_markdown=f"Conditional income: {anchor}.",
+        evidence=graph,
+    )
+    snapshot = ToolResultSnapshot.capture(
+        interaction_id="calculation",
+        user_id="user",
+        session_id="chat",
+        run_id="calculation",
+        call_id="scenario",
+        tool_name="analysis_exec",
+        arguments=prepared.snapshot_arguments,
+        payload=output,
+    )
+    verified = verify_answer_snapshot(
+        answer, interaction_id="calculation", source_snapshots=(snapshot,)
+    )
+    assert verified.status == "passed", verified
+    assert verified.evidence[0].verified_confidence == 1.0
+    # Matching arithmetic is not a substitute for the original parameter proof.
+    corrupted = json.loads(json.dumps(output))
+    corrupted["values"][0]["value"] = "12"
+    tampered = ToolResultSnapshot.capture(
+        interaction_id="calculation",
+        user_id="user",
+        session_id="chat",
+        run_id="calculation",
+        call_id="scenario",
+        tool_name="analysis_exec",
+        arguments=prepared.snapshot_arguments,
+        payload=corrupted,
+    )
+    rejected = verify_answer_snapshot(
+        answer, interaction_id="calculation", source_snapshots=(tampered,)
+    )
+    assert rejected.status == "failed"
+    assert "FORMULA_INPUT_PROOF_FAILED" in rejected.evidence[0].reason_codes

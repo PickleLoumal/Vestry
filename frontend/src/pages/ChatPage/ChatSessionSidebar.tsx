@@ -1,3 +1,4 @@
+import { toastIcons } from '@/components/ui/toast-icons'
 import { useOptionalChatStream } from '@/components/chat/ChatStreamProvider'
 import { UnreadIndicator } from '@/components/common/UnreadIndicator'
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
@@ -16,6 +17,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
+import { RunningSpinner } from '@/components/ui/spinner'
 import {
   VestrySelectionMenuSeparator,
   vestrySelectionMenuOptionClassName,
@@ -594,12 +596,7 @@ function SessionStatus({ session, isRunning }: { session: SessionInfo; isRunning
               <HugeiconsIcon icon={Alert02Icon} size={13} strokeWidth={1.6} aria-hidden />
             </output>
           ) : isRunning ? (
-            <span
-              role="status"
-              aria-label="Session running"
-              title="Session running"
-              className="size-3 animate-spin rounded-full border-[1.5px] border-zinc-300 border-t-zinc-600 motion-reduce:animate-none"
-            />
+            <RunningSpinner aria-label="Session running" title="Session running" />
           ) : session.isUnread ? (
             <UnreadIndicator isUnread label="Unread session" />
           ) : (
@@ -1027,6 +1024,7 @@ export function ChatSessionSidebar({
           onSessionArchived?.(session.id)
           let undoing = false
           const toastId = toast.success('Chat archived', {
+            icon: toastIcons.archive,
             duration: 5_000,
             action: (
               <Button
@@ -1043,7 +1041,7 @@ export function ChatSessionSidebar({
               <Button
                 size="xs"
                 variant="outline"
-                className="ml-auto rounded-full"
+                className="ml-auto"
                 onClick={() => {
                   if (undoing) return
                   undoing = true
@@ -1055,7 +1053,7 @@ export function ChatSessionSidebar({
                       if (restored.is_archived) throw new Error('The chat is still archived.')
                       toast.dismiss(toastId)
                       invalidateChatSessionList()
-                      toast.success('Chat restored')
+                      toast.success('Chat restored', { icon: toastIcons.restore })
                     })
                     .catch((error) => {
                       toast.dismiss(toastId)
