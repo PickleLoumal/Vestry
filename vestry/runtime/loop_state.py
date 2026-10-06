@@ -11,6 +11,7 @@ from typing import Any, Literal
 from pydantic import Field, field_validator
 
 from vestry.runtime.contracts import RuntimeModel
+from vestry.runtime.transcript_items import ModelResponseItem
 
 LOOP_STATE_SCHEMA_VERSION = 14
 LOOP_USAGE_KEYS = (
@@ -45,6 +46,7 @@ class ResponsesLoopState(RuntimeModel):
     seen_frontier_fingerprints: tuple[str, ...]
     repeated_frontier_count: int = Field(ge=0)
     visible_evidence_ids: tuple[str, ...]
+    answer_draft: ModelResponseItem | None = None
 
     @field_validator(
         "compaction_initial_input",
