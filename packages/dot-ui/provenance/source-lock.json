@@ -1,0 +1,36 @@
+{
+  "artifact": {
+    "application": "Codex (CFBundleIdentifier com.openai.codex, installed as ChatGPT.app)",
+    "version": "26.928.20755",
+    "build": "12246",
+    "sha256": "2301fba40bd8fa237ccdb1369363e1deefaf27953da2d767d428225d5e9eedee",
+    "size": 538253308
+  },
+  "bridges": [
+    {
+      "file": "app-shared-5d8e744d1fa1.js",
+      "rawSha256": "f7edf3bfe729e74f0e375732a956f4d428ce4baea920908ae0ab5e325e4196f6",
+      "insertion": "export { YHe as dotInitIntl, JHe as DotIntlProvider, TA as dotInitScopes, Rct as DotScopeProvider, KP as dotInitAppScope, Q as dotAppScope, dY as dotInitThreadScope, nY as dotThreadScope, R1 as dotInitRouteScope, L1 as dotRouteScope, Mot as dotInitQuery, jot as DotQueryClient, Pct as DotScopeQueryProvider, Mdt as DotRouter, ult as dotMemoryHistory, vHt as dotSeedPersisted, PP as dotInitReactQuery, mNt as DotReactQueryProvider, mLr as dotInitAuthContext, B2 as DotAuthContext, OLr as dotEmptyAuthState };"
+    },
+    {
+      "file": "app-initial-74096abaa6b3.js",
+      "rawSha256": "c7ce23320a36c6a52cc0357a1b76571475445bd8966b31d179dc25f3b05e78f8",
+      "insertion": "export { T1i as dotInitTheme, $$i as dotApplyTheme, jq as dotThemeDefaults, LUa as dotInitCharacter, jUa as DotCharacter, kYi as dotInitTransportError, mq as DotNativeTransportError };"
+    },
+    {
+      "file": "native-room-1f624f1690af.js",
+      "rawSha256": "513c70030294d3d97cf44944d8da035419c7a9c157b39ac1b9b122653f712e01",
+      "insertion": "export { Xu as dotInitMessage, Gu as DotMessage, ld as dotInitTyping, nd as DotTyping, wf as dotInitSend, _f as dotObserveSend, Gd as dotInitReceive, Ud as dotAnimateReceive, ff as dotInitRoom, sf as DotRoom, hp as dotInitComposer, sp as DotComposer, Ac as dotInitController, kc as dotCreateController };"
+    },
+    {
+      "file": "room-view-eed2cf4d9c5c.js",
+      "rawSha256": "f271983498c5045cb0c7dba39368cc24f0dfe022be8982f0e30a4556dd7bf3cd",
+      "insertion": "export { lr as DotHeader };"
+    },
+    {
+      "file": "mcp-app-host-styles-c6a9de3edf62.js",
+      "rawSha256": "71fcdd02f5e8be8afc22804537a68be467ef2247fef2d8da02a301440d437aef",
+      "insertion": "export { s as dotReadHostStyles };"
+    }
+  ]
+}
