@@ -70,6 +70,10 @@ rsync -a --delete --exclude '.DS_Store' \
 cp "$REPO_ROOT/alembic.ini" "$RESOURCES/backend/"
 cp "$REPO_ROOT/LICENSE" "$RESOURCES/backend/"
 cp "$REPO_ROOT/THIRD_PARTY_NOTICES.md" "$RESOURCES/backend/"
+cp "$REPO_ROOT/desktop/config/business-update-root.json" "$RESOURCES/backend/"
+node "$SCRIPT_DIR/business-updates.mjs" contract "$REPO_ROOT" HEAD \
+  "$(tr -d '[:space:]' < "$REPO_ROOT/VERSION")" \
+  "$RESOURCES/backend/business-update-contract.json"
 
 bash "$SCRIPT_DIR/prepare-genui-resources.sh"
 
@@ -235,7 +239,12 @@ bash "$SCRIPT_DIR/prune-runtime-bytecode.sh" "$RESOURCES/python"
 if [ "$SKIP_FRONTEND" = false ]; then
   echo "==> frontend build (local_app mode)"
   rm -rf "$RESOURCES/frontend"
-  (cd "$REPO_ROOT/frontend" && npm run build:desktop)
+  if [[ -n "${VESTRY_DESKTOP_RENDERER_TYPECHECKED_SHA:-}" &&
+        "$VESTRY_DESKTOP_RENDERER_TYPECHECKED_SHA" == "$(git -C "$REPO_ROOT" rev-parse HEAD)" ]]; then
+    (cd "$REPO_ROOT/frontend" && VITE_VESTRY_RUNTIME_MODE=local_app ./node_modules/.bin/vite build)
+  else
+    (cd "$REPO_ROOT/frontend" && npm run build:desktop)
+  fi
   rsync -a --exclude '.DS_Store' --exclude '*.map' \
     "$REPO_ROOT/frontend/dist/" "$RESOURCES/frontend/"
 fi

@@ -66,6 +66,9 @@ jobs:
             "${RELEASE_CHANNEL}-mac.yml"; do
             grep -Fx "$asset" <<<"$assets" >/dev/null
           done
+          if grep -Fq 'zip.blockmap' .github/workflows/desktop-beta.yml; then
+            grep -Fx "Vestry-${RELEASE_VERSION}-arm64.zip.blockmap" <<<"$assets" >/dev/null
+          fi
 
       - name: Sync completed release to Linear
         env:

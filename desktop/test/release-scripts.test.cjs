@@ -869,7 +869,7 @@ test('public app config is built from independent validated release values', asy
   })
   assert.deepEqual(config.updates, {
     enabled: true,
-    checkIntervalHours: 4,
+    checkIntervalMinutes: 10,
     channel: 'beta',
   })
 

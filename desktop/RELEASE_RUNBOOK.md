@@ -102,7 +102,7 @@ never read or modify the user's real `Application Support/Vestry`.
    temporary home, authenticates, reads a ledger, and launches Electron
    headlessly. No multi-gigabyte private Actions artifact is uploaded or
    downloaded between jobs.
-6. After those checks pass, CI publishes the DMG, ZIP, and `beta-mac.yml`
+6. After those checks pass, CI publishes the DMG, ZIP, ZIP blockmap, and `beta-mac.yml`
    together as a GitHub
    prerelease in the public `PickleLoumal/Vestry-Releases` repository. Do not
    upload or edit one of these files independently.
@@ -144,6 +144,24 @@ waits for the signed public release, and only then completes the Linear
 release. Do not relabel a beta artifact as stable.
 
 ## Rollback and hotfix
+
+Compatible Python fixes use [signed business updates](BUSINESS_UPDATES.md)
+after the one-time desktop bootstrap upgrade. The full app still handles
+renderer, native runtime, dependency, API and schema changes. Full release
+checks remain mandatory.
+
+The runtime cache contains only Python, PostgreSQL/dylibs and the fixed Node
+runtime. Its key uses the runtime lockfiles and assembly scripts, excluding
+the application version-bearing `uv.lock`. Backend/renderer are always prepared
+from the reviewed release source. A receipt validates the cached Node binary
+before reuse. The tested Electron build and renderer typecheck are reused for
+the same source SHA; signing, notarization and installed-runtime gates remain.
+
+The ZIP blockmap is required for Mac differential downloads. A first update
+after installing from DMG still needs the complete ZIP; subsequent updates can
+reuse Electron updater's cached `update.zip`. Never promise differential
+downloads to clients without that cache. New full releases check every ten
+minutes; already-installed 0.2.96 retains its embedded polling configuration.
 
 Never downgrade the installed binary or database schema. If a release is bad:
 

@@ -38,8 +38,11 @@ Verify `PickleLoumal/Vestry-Releases` contains exactly the required unit:
 ```text
 Vestry-X.Y.Z-arm64.dmg
 Vestry-X.Y.Z-arm64.zip
+Vestry-X.Y.Z-arm64.zip.blockmap
 beta-mac.yml or latest-mac.yml
 ```
+
+Legacy releases whose tagged workflow publishes three assets keep their original contract.
 
 Confirm:
 
