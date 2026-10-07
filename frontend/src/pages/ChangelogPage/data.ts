@@ -5976,4 +5976,51 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ],
   ),
+  release(
+    '0.2.98',
+    'October 8, 2026',
+    ['Memory', 'Desktop'],
+    'Memory updates as each topic is ready',
+    'Organize includes new and changed conversations and makes reviewed topics available while the remaining work continues. A failed topic keeps its own review status, while successfully published knowledge remains readable. Memory also shows the model’s current explanation alongside the actual stage of the task.',
+    [
+      group('Highlights', [
+        item(
+          'Reviewed topics appear during organization',
+          'Each topic becomes available after its source review succeeds. One failed topic no longer cancels other topics, and a partial result reports the work that remains.'
+        ),
+        item(
+          'Organize includes eligible conversation changes',
+          'A manual organization checks all conversations that permit learning, extracts changed sources, and skips unchanged successful results. Failed sources can be retried without resetting completed work.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Knowledge grounded in original conversations',
+          'Memory focuses on supported preferences, relationships, decisions, and project context. Original records remain available through citations, while topic text distinguishes confirmed facts from proposals and unresolved choices.'
+        ),
+        item(
+          'Current explanations and truthful outcomes',
+          'The organization notification displays the model’s current explanation above its stage, reports partial completion, and retires stale progress when Memory is reset or the backend restarts.'
+        ),
+        item(
+          'Readable topic bodies and available links',
+          'Topic pages avoid repeating their title and summary, preserve useful content headings, and display the update date. Related-topic links become interactive when their destination has been published.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Published knowledge survives interrupted bookkeeping',
+          'Readers use a consistent published revision. Concurrent edits to different topics can coexist, overlapping edits require a fresh review, and deleted knowledge stays protected from stale background updates.'
+        ),
+        item(
+          'Manual and background task ownership',
+          'A manual organization takes over from background maintenance without losing its own progress identity. Reset cancels the account’s tasks and clears their obsolete state.'
+        ),
+        item(
+          'Historical and empty conversation sources',
+          'Older message formats remain readable as source evidence, media data is omitted from extraction input, and genuinely empty sources finish without an unnecessary provider request.'
+        ),
+      ]),
+    ],
+  ),
 ]

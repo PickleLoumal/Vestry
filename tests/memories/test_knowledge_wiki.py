@@ -150,9 +150,16 @@ def test_undo_delete_preserves_sources_links_and_later_edits(tmp_path):
     )
     edited = write(tmp_path, "Other", "projects", f"Knows [[{original.id}|Person]].")
     snapshot = wiki.delete_page(tmp_path, original.id)
-    wiki.save_page(tmp_path, wiki.WikiWrite(
-        title=edited.title, summary=edited.summary, group="projects", body="Later edit"
-    ), edited.id)
+    wiki.save_page(
+        tmp_path,
+        wiki.WikiWrite(
+            title=edited.title,
+            summary=edited.summary,
+            group="projects",
+            body="Later edit",
+        ),
+        edited.id,
+    )
     restored = wiki.restore_page(tmp_path, snapshot)
     assert restored.body == original.body
     assert restored.sources == original.sources
@@ -191,14 +198,14 @@ def test_forget_removes_links_and_prevents_recreation(tmp_path):
     validate_artifacts(tmp_path)
 
 
-def test_duplicate_destination_and_invalid_link_are_reviewable_errors(tmp_path):
+def test_duplicate_destination_rejects_but_pending_navigation_does_not_block(tmp_path):
     ensure_layout(tmp_path)
     write(tmp_path, "Person")
     with pytest.raises(wiki.WikiConflict, match="already exists"):
         write(tmp_path, "Person")
     write(tmp_path, "Broken", body="[[projects/missing|Missing]]")
-    with pytest.raises(ValueError, match="dangling"):
-        validate_artifacts(tmp_path)
+    validate_artifacts(tmp_path)
+    assert wiki.page(tmp_path, "topics/broken").links == []
 
 
 def test_source_ranges_and_generated_citations_are_verified(tmp_path):
@@ -329,8 +336,9 @@ def test_memory_git_preserves_revisions_instead_of_resetting_history(tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["close", "reset"])
 async def test_organization_returns_accepted_and_shutdown_cancels_owned_work(
-    tmp_path, monkeypatch
+    tmp_path, monkeypatch, action
 ):
     from fastapi import FastAPI
     from httpx import ASGITransport, AsyncClient
@@ -350,7 +358,7 @@ async def test_organization_returns_accepted_and_shutdown_cancels_owned_work(
         finally:
             stopped.set()
 
-    monkeypatch.setattr(service, "consolidate", organize)
+    monkeypatch.setattr(service, "organize", organize)
     monkeypatch.setattr(providers, "get_memories", lambda: service)
     app = FastAPI()
     app.include_router(router)
@@ -375,9 +383,24 @@ async def test_organization_returns_accepted_and_shutdown_cancels_owned_work(
     assert catalog["state"] == "updating"
     assert catalog["organization"] == response.json()
     await started.wait()
-    await service.close()
+    service.start("alice", "background-trigger")
+    assert set(service._tasks) == {("alice", "knowledge-organization")}
+    if action == "reset":
+        await service.reset("alice")
+    else:
+        await service.close()
     assert stopped.is_set()
-    assert service.organization("alice").stage == "cancelled"
+    if action == "reset":
+        assert service.organization("alice") is None
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            catalog = (await client.get("/memory/knowledge")).json()
+        assert catalog["state"] == "empty"
+        assert catalog["pages"] == []
+        assert service.store("alice").status()["output_count"] == 0
+    else:
+        assert service.organization("alice").stage == "cancelled"
 
 
 @pytest.mark.asyncio
@@ -391,7 +414,7 @@ async def test_organization_startup_failure_does_not_leave_waiting(
     async def unavailable(*_args, **_kwargs):
         raise RuntimeError("Runtime unavailable before the lease was claimed")
 
-    monkeypatch.setattr(service, "consolidate", unavailable)
+    monkeypatch.setattr(service, "organize", unavailable)
     organization = service.schedule_consolidation("alice")
     task = service._tasks[("alice", "knowledge-organization")]
     with pytest.raises(RuntimeError, match="Runtime unavailable"):

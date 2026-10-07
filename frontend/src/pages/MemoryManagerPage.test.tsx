@@ -102,6 +102,22 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllGlobals())
 describe('Connected memory library', () => {
+  it('activates a related topic link when that page publishes later', () => {
+    state.data.pages[1].body = 'Work with [[projects/later|Related project]]. [cite:1]'
+    const view = mount()
+    fireEvent.click(screen.getByRole('button', { name: /Research project overview/ }))
+    expect(screen.getByText(/Work with Related project/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Related project' })).not.toBeInTheDocument()
+    state.data = {
+      ...state.data,
+      state: 'updating',
+      pages: [...state.data.pages, topic('projects/later', 'Related project', 'Published later. [cite:1]')],
+    }
+    view.rerender(<MemoryRouter><MemoryManagerPage /></MemoryRouter>)
+    fireEvent.click(screen.getByRole('button', { name: 'Related project' }))
+    expect(screen.getByRole('heading', { name: 'Related project', level: 1 })).toBeInTheDocument()
+  })
+
   it('opens the cited topic from a chat source link', () => {
     render(
       <MemoryRouter initialEntries={['/memory?topic=projects/research']}>
@@ -109,8 +125,7 @@ describe('Connected memory library', () => {
       </MemoryRouter>
     )
     expect(screen.getByRole('heading', { name: 'Research project', level: 1 })).toBeInTheDocument()
-    const summary = screen.getByText('Research project overview')
-    expect(summary.querySelector('time')).not.toBeInTheDocument()
+    expect(screen.queryByText('Research project overview')).not.toBeInTheDocument()
     expect(
       within(screen.getByRole('complementary', { name: 'Memory connections' })).getByText(/Updated/)
     ).toHaveAttribute('dateTime', '2026-10-03T00:00:00Z')

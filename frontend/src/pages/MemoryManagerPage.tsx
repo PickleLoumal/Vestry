@@ -196,7 +196,7 @@ export function MemoryManagerPage() {
                   {page ? (
                     <>
                       <header className="mb-9">
-                        <MemoryTopicHeading title={page.title} summary={page.summary} />
+                        <MemoryTopicHeading title={page.title} updatedAt={page.updated_at} />
                       </header>
                       <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_240px]">
                         <MemoryTopicBody

@@ -8,6 +8,7 @@ only the memory workspace. Disabled/external parent policies are inherited.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import secrets
 import time
@@ -44,6 +45,9 @@ from vestry.runtime.loop.compaction import (
 )
 from vestry.runtime.loop.model_loop import (
     ModelToolLoop,
+    RuntimeAssistantMessage,
+    RuntimeAssistantMessageDelta,
+    RuntimeAssistantMessageStart,
     RuntimeCompleted,
     RuntimeContextWindowUsage,
     RuntimeReasoningWindowStarted,
@@ -92,6 +96,7 @@ class ConsolidationCommands:
         self.monitors: set[asyncio.Task] = set()
 
     async def exec(self, arguments: dict, *, call_id: str | None = None) -> dict:
+        del call_id  # Shared invocation protocol; processes have their own IDs.
         args = ExecArguments.model_validate(arguments)
         command = SandboxCommand(
             shell=Path(args.shell or os.environ.get("SHELL", "/bin/sh")),
@@ -138,6 +143,7 @@ class ConsolidationCommands:
         return await self._collect(session, args.yield_time_ms, args.max_output_tokens)
 
     async def stdin(self, arguments: dict, *, call_id: str | None = None) -> dict:
+        del call_id
         args = StdinArguments.model_validate(arguments)
         session = self.sessions[args.session_id]
         async with session.interaction_lock:
@@ -166,12 +172,10 @@ class ConsolidationCommands:
         self, session: ProcessSession, wait_ms: int, tokens: int
     ) -> dict:
         started = time.monotonic()
-        try:
+        with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(
                 session.done.wait(), max(0, min(wait_ms, 30000)) / 1000
             )
-        except TimeoutError:
-            pass
         stdout = session.stdout.drain(max(0, tokens))
         stderr = session.stderr.drain(max(0, tokens - len(stdout.text.encode()) // 4))
         result = {
@@ -216,7 +220,8 @@ class ConsolidationCommands:
                     "write_stdin",
                     StdinArguments,
                     self.stdin,
-                    "Write characters to an existing command session, or poll its output with empty chars.",
+                    "Write characters to an existing command session, or poll its "
+                    "output with empty chars.",
                 ),
             )
         )
@@ -252,6 +257,7 @@ async def consolidate(
         tool_policy_engine=ToolPolicyEngine(),
     )
     completed = False
+    commentary_item: str | None = None
 
     async def summarize(messages):
         if organization:
@@ -261,7 +267,7 @@ async def consolidate(
         async for event in ModelToolLoop(client=client).run(
             model=model,
             input=[*messages, {"role": "user", "content": SUMMARIZATION_PROMPT}],
-            reasoning={"effort": "medium"},
+            reasoning={"effort": "low"},
             max_output_tokens=None,
             metadata={"purpose": "memory_consolidation_compaction"},
         ):
@@ -269,9 +275,8 @@ async def consolidate(
                 organization.updated_at = time.time()
                 if isinstance(event, RuntimeContextWindowUsage):
                     organization.model_responses += 1
-            if isinstance(event, RuntimeStreamError):
-                if organization:
-                    organization.detail = "Connection interrupted; retrying"
+            if isinstance(event, RuntimeStreamError) and organization:
+                organization.detail = "Connection interrupted; retrying"
             if isinstance(event, RuntimeTextDelta):
                 summary = event.text
         return summary
@@ -335,14 +340,46 @@ async def consolidate(
     try:
         async for event in loop.run(
             model=model,
-            input=[{"type": "message", "role": "user", "content": prompt}],
-            reasoning={"effort": "medium"},
+            instructions=prompt,
+            input=[
+                {
+                    "type": "message",
+                    "role": "user",
+                    "content": "Organize the changed conversation sources.",
+                }
+            ],
+            reasoning={"effort": "low"},
             max_output_tokens=None,
             metadata={"purpose": "memory_consolidation"},
             frontier_compactor=compact,
         ):
             if organization:
                 organization.updated_at = time.time()
+                if (
+                    isinstance(event, RuntimeAssistantMessageStart)
+                    and event.phase == "commentary"
+                ):
+                    commentary_item = event.item_id
+                    organization.commentary = None
+                elif (
+                    isinstance(event, RuntimeAssistantMessageDelta)
+                    and event.phase == "commentary"
+                ):
+                    if event.item_id != commentary_item:
+                        commentary_item = event.item_id
+                        organization.commentary = None
+                    organization.commentary = (
+                        organization.commentary or ""
+                    ) + event.text
+                elif (
+                    isinstance(event, RuntimeAssistantMessage)
+                    and event.phase == "commentary"
+                ):
+                    if event.status == "completed":
+                        commentary_item = event.item_id
+                        organization.commentary = event.text.strip() or None
+                    elif event.item_id == commentary_item:
+                        organization.commentary = None
                 if isinstance(event, RuntimeContextWindowUsage):
                     organization.model_responses += 1
                 elif isinstance(event, RuntimeReasoningWindowStarted):
@@ -352,9 +389,8 @@ async def consolidate(
                 elif isinstance(event, RuntimeToolEnd):
                     organization.tool_calls += 1
                     organization.detail = "Processing memory updates"
-            if isinstance(event, RuntimeStreamError):
-                if organization:
-                    organization.detail = "Connection interrupted; retrying"
+            if isinstance(event, RuntimeStreamError) and organization:
+                organization.detail = "Connection interrupted; retrying"
             if isinstance(event, RuntimeCompleted):
                 completed = True
         if not completed:

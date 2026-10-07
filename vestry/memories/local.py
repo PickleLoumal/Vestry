@@ -35,6 +35,8 @@ class LocalMemories:
                 raise ValueError(
                     f"path '{relative}' traverses a non-directory component"
                 )
+        from .publication import materialize
+        materialize(self.root, relative)
         return current
 
     @staticmethod

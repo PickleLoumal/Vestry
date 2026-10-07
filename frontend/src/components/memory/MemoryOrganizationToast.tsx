@@ -30,7 +30,10 @@ export function MemoryOrganizationToast() {
     const starting = request?.status === 'pending'
     const organization = data?.organization
     const organizationKey = `${userId}:${organization?.id}`
-    if (starting || data?.state === 'updating') {
+    const active = organization
+      ? ['queued', 'preparing', 'organizing', 'reviewing', 'publishing'].includes(organization.stage ?? '')
+      : data?.state === 'updating'
+    if (starting || active) {
       const progress = starting ? undefined : (organization?.progress ?? undefined)
       const label = starting
         ? 'Organizing memory'
@@ -39,6 +42,11 @@ export function MemoryOrganizationToast() {
           : (organization?.detail ?? 'Organizing memory')
       toast.loading(
         <>
+          {!starting && organization?.commentary && (
+            <span className="mb-1 block max-w-sm text-sm font-normal text-foreground">
+              {organization.commentary}
+            </span>
+          )}
           {progress === undefined ? (
             <Shimmer as="span" cadenced textSwapOnChange={false}>
               {label}
@@ -87,6 +95,13 @@ export function MemoryOrganizationToast() {
       }
       return
     }
+    if (data && !organization) {
+      // A restarted backend or reset has no active organization to poll.
+      // Retire the previous infinite loading toast without claiming success.
+      if (observedOrganization.current !== null) toast.dismiss(toastId)
+      observedOrganization.current = null
+      return
+    }
     const acceptedId = request?.status === 'success' ? (request.data as WikiOrganization)?.id : null
     if (
       !organization ||
@@ -96,12 +111,18 @@ export function MemoryOrganizationToast() {
       return
     if (organization.stage === 'completed') {
       notifiedOutcome.current = organizationKey
-      toast.success('Memory organized', { ...options, icon: toastIcons.organize })
+      toast.success(organization.detail ?? 'Memory organized', {
+        ...options,
+        icon: toastIcons.organize,
+      })
     } else if (organization.stage === 'failed' || organization.stage === 'cancelled') {
       notifiedOutcome.current = organizationKey
-      toast.error(
+      const showOutcome = organization.updated_topics?.length ? toast.warning : toast.error
+      showOutcome(
         organization.stage === 'failed'
-          ? 'Could not organize memory'
+          ? organization.updated_topics?.length
+            ? organization.detail ?? 'Some topics still need review'
+            : 'Could not organize memory'
           : 'Memory organization stopped',
         options
       )

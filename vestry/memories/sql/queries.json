@@ -26,7 +26,6 @@
     "UPDATE jobs\nSET lease_until = ?\nWHERE kind = ? AND job_key = ?\n  AND status = 'running' AND ownership_token = ?"
   ],
   "mark_global_phase2_job_succeeded": [
-    "UPDATE stage1_outputs\nSET\n    selected_for_phase2 = 0,\n    selected_for_phase2_source_updated_at = NULL\nWHERE selected_for_phase2 != 0 OR selected_for_phase2_source_updated_at IS NOT NULL",
     "UPDATE stage1_outputs\nSET\n    selected_for_phase2 = 1,\n    selected_for_phase2_source_updated_at = ?\nWHERE thread_id = ? AND source_updated_at = ?"
   ],
   "mark_global_phase2_job_failed": [

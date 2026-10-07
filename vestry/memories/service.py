@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import os
-import shutil
 import time
 from collections.abc import Callable
 from contextlib import suppress
@@ -38,7 +37,6 @@ from vestry.runtime.providers.contracts import ProviderName
 
 from . import wiki
 from .config import (
-    CONCURRENCY_LIMIT,
     JOB_HEARTBEAT_SECONDS,
     ROLLOUT_SUMMARY_MAX_BYTES,
     MemoryConfig,
@@ -47,6 +45,16 @@ from .contracts import EXTRACTION_OUTPUT_SCHEMA, ExtractionOutput
 from .history import MemoryHistory
 from .local import LocalMemories
 from .prompts import consolidation_prompt, extraction_input, read_context, render
+from .publication import (
+    PublicationConflict,
+    checkout,
+    mark_sources,
+    materialize,
+    progress,
+    publish,
+    snapshot,
+    tree,
+)
 from .rollout import redact_secrets, serialize_tiered_input, token_limit
 from .store import PHASE2, STAGE1, MemoryStore
 from .text import truncate_text
@@ -56,12 +64,8 @@ from .workspace import (
     clear_workspace,
     ensure_layout,
     migrate_workspace,
-    prepare_workspace,
-    publish_workspace,
-    reset_baseline,
     sync_summaries,
     valid_summary,
-    validate_artifacts,
     workspace_diff,
     write_workspace_diff,
 )
@@ -78,6 +82,21 @@ async def _workspace_io(operation, *args, **kwargs):
     except asyncio.CancelledError:
         await asyncio.gather(task, return_exceptions=True)
         raise
+
+
+def _report_pending_sources(
+    organization: wiki.WikiOrganization | None, pending: list[str]
+) -> bool:
+    if not pending or organization is None or organization.stage != "completed":
+        return False
+    organization.stage = "failed"
+    organization.progress = None
+    unit = "conversation" if len(pending) == 1 else "conversations"
+    organization.detail = (
+        f"Processed available conversations; {len(pending)} {unit} pending"
+    )
+    organization.updated_at = time.time()
+    return True
 
 
 class Memories:
@@ -137,7 +156,7 @@ class Memories:
         return self.root / hashlib.sha256(user_id.encode()).hexdigest()
 
     def files(self, user_id: str) -> LocalMemories:
-        return LocalMemories(self.home(user_id) / "memories")
+        return LocalMemories(snapshot(self.home(user_id) / "memories"))
 
     def store(self, user_id: str) -> MemoryStore:
         return MemoryStore(self.home(user_id) / "memories.sqlite")
@@ -181,8 +200,14 @@ class Memories:
             )
 
     async def reset(self, user_id: str) -> None:
+        tasks = [task for (owner, _), task in self._tasks.items() if owner == user_id]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         await asyncio.to_thread(self.store(user_id).clear)
-        await asyncio.to_thread(clear_workspace, self.files(user_id).root)
+        await _workspace_io(clear_workspace, self.home(user_id) / "memories")
+        await _workspace_io(clear_workspace, self.home(user_id) / ".memory-views")
+        self._organizations.pop(user_id, None)
 
     async def delete_thread(self, user_id: str, thread_id: str) -> None:
         task = self._tasks.pop((user_id, thread_id), None)
@@ -215,6 +240,7 @@ class Memories:
             or not self.config.generate_memories
             or not self.is_online(user_id)
             or key in self._tasks
+            or (user_id, "knowledge-organization") in self._tasks
         ):
             return
         if not wiki.preferences(self.files(user_id).root).learn_from_conversations:
@@ -244,53 +270,107 @@ class Memories:
                 self.store(user_id),
                 self.history(user_id),
             )
-            claimed = []
             try:
                 if not self.is_online(user_id):
                     return
                 await asyncio.to_thread(ensure_layout, root)
                 # Durable knowledge is not forgotten merely because it was unused.
                 # Native quota check applies only to Codex-auth rate limits. Vestry's
-                # configured providers supply no such quota snapshot: native None=>allow.
+                # configured providers supply no such quota snapshot:
+                # native None=>allow.
                 candidates = await history.enabled_threads(
                     current_thread=thread_id, candidates=self.config
                 )
-                for row in candidates.values():
-                    if len(claimed) >= self.config.max_rollouts_per_startup:
-                        break
-                    claim = await asyncio.to_thread(
-                        store.claim_stage1,
-                        row["thread_id"],
-                        f"{os.getpid()}:{thread_id}",
-                        row["source_updated_at"],
-                        max_running_jobs=self.config.max_rollouts_per_startup,
-                    )
-                    if claim.status == "claimed":
-                        claimed.append((row, claim.ownership_token))
-                semaphore = asyncio.Semaphore(CONCURRENCY_LIMIT)
-
-                async def extract(row, token):
-                    async with semaphore:
-                        await self._extract(user_id, row, token)
-
-                await asyncio.gather(*(extract(row, token) for row, token in claimed))
+                pending = await self.extract_changes(
+                    user_id, candidates, limit=self.config.max_rollouts_per_startup
+                )
                 if self.is_online(user_id) and store.status()["jobs"]:
                     await self.consolidate(user_id, thread_id)
+                    _report_pending_sources(self.organization(user_id), pending)
             except asyncio.CancelledError:
                 raise
             except Exception:
-                # Upstream background generation failure does not cancel foreground chat.
+                # Upstream background generation failure does not
+                # cancel foreground chat.
                 logger.exception(
                     "memory_startup_failed",
                     user_id=user_id,
                     thread_id=thread_id,
                     stage="memory_startup",
                 )
-            finally:
-                for row, token in claimed:
-                    store.release_job(STAGE1, row["thread_id"], token)
 
-    async def _extract(self, user_id: str, row: dict, token: str) -> None:
+    async def extract_changes(
+        self,
+        user_id: str,
+        candidates: dict[str, dict],
+        *,
+        limit: int | None = None,
+        organization: wiki.WikiOrganization | None = None,
+    ) -> list[str]:
+        store = self.store(user_id)
+        concurrency = 4 if organization else self.config.max_rollouts_per_startup
+        semaphore = asyncio.Semaphore(concurrency)
+        pending, claimed = [], []
+        checked = 0
+
+        async def extract(row):
+            nonlocal checked
+            async with semaphore:
+                if limit is not None and len(claimed) >= limit:
+                    return
+                for attempt in range(2 if organization else 1):
+                    claim = store.claim_stage1(
+                        row["thread_id"],
+                        f"{os.getpid()}:{organization.id if organization else uuid4()}",
+                        row["source_updated_at"],
+                        max_running_jobs=concurrency,
+                        user_requested=organization is not None,
+                    )
+                    if claim.status == "claimed":
+                        claimed.append((row["thread_id"], claim.ownership_token))
+                        await self._extract(
+                            user_id,
+                            row,
+                            claim.ownership_token,
+                            organization=organization,
+                        )
+                        job = next(
+                            job
+                            for job in store.status()["jobs"]
+                            if job["kind"] == STAGE1
+                            and job["job_key"] == row["thread_id"]
+                        )
+                        if organization and attempt == 0 and job["status"] == "error":
+                            continue
+                        if job["status"] != "done":
+                            pending.append(job["status"])
+                    elif claim.status != "skipped_up_to_date":
+                        pending.append(claim.status)
+                    break
+                checked += 1
+                if organization:
+                    organization.detail = (
+                        f"Checked {checked} of {len(candidates)} conversations"
+                    )
+                    organization.updated_at = time.time()
+
+        try:
+            async with asyncio.TaskGroup() as tasks:
+                for row in candidates.values():
+                    tasks.create_task(extract(row))
+        finally:
+            for thread_id, token in claimed:
+                store.release_job(STAGE1, thread_id, token)
+        return pending
+
+    async def _extract(
+        self,
+        user_id: str,
+        row: dict,
+        token: str,
+        *,
+        organization: wiki.WikiOrganization | None = None,
+    ) -> None:
         store, thread_id = self.store(user_id), row["thread_id"]
         diagnostics = {
             "run_id": str(uuid4()),
@@ -303,6 +383,13 @@ class Memories:
             "deltas": [],
         }
         with (
+            ledger_owner_scope(user_id),
+            ai_usage_scope(
+                user_id=user_id,
+                scenario="memory_generation",
+                run_id=diagnostics["run_id"],
+                session_id=thread_id,
+            ),
             set_runtime_identity(
                 user_id=user_id, session_id=thread_id, run_id=diagnostics["run_id"]
             ),
@@ -318,6 +405,17 @@ class Memories:
             scope.set_tag("thread_id", thread_id)
             result, completion = "", None
             try:
+                items = await self.history(user_id).export(thread_id)
+                if not items:
+                    await asyncio.to_thread(
+                        store.finish_stage1,
+                        thread_id,
+                        token,
+                        row["source_updated_at"],
+                        summary="",
+                        slug="",
+                    )
+                    return
                 with provider_credentials_scope(
                     await load_actor_provider_credentials(user_id)
                 ):
@@ -335,7 +433,6 @@ class Memories:
                         info.resolved_context_window() if info else None,
                         info.effective_context_window_percent if info else 95,
                     )
-                    items = await self.history(user_id).export(thread_id)
                     contents = serialize_tiered_input(items, budget)
                     stream = await client.create(
                         model=binding.model,
@@ -369,6 +466,9 @@ class Memories:
                             if not result:
                                 result = event.text
                         elif isinstance(event, ResponseCompleted):
+                            if organization:
+                                organization.model_responses += 1
+                                organization.updated_at = time.time()
                             completion = event
                             break
                     if (
@@ -425,7 +525,19 @@ class Memories:
         key = (user_id, "knowledge-organization")
         if key in self._tasks and not self._tasks[key].done():
             return self._organizations[user_id]
-        organization = self._organizations.get(user_id)
+        background = self._tasks.get((user_id, "maintenance"))
+        if background is not None and not background.done():
+            background.cancel()
+            organization = None
+        else:
+            organization = self._organizations.get(user_id)
+        if organization is not None and organization.stage in {
+            "preparing",
+            "organizing",
+            "reviewing",
+            "publishing",
+        }:
+            return organization
         if organization is None or organization.stage != "queued":
             organization = wiki.WikiOrganization(id=str(uuid4()))
             self.store(user_id).enqueue_consolidation()
@@ -436,9 +548,7 @@ class Memories:
             return organization
         organization.detail = "Waiting to start"
         organization.updated_at = time.time()
-        task = asyncio.create_task(
-            self.consolidate(user_id, user_requested=True, organization=organization)
-        )
+        task = asyncio.create_task(self.organize(user_id, organization))
         self._tasks[key] = task
 
         def finished(task):
@@ -471,6 +581,27 @@ class Memories:
         task.add_done_callback(finished)
         return organization
 
+    async def organize(self, user_id: str, organization: wiki.WikiOrganization) -> str:
+        """Manual organization includes unextracted conversation changes."""
+        background = self._tasks.get((user_id, "maintenance"))
+        if background is not None:
+            await asyncio.gather(background, return_exceptions=True)
+        organization.stage = "preparing"
+        organization.detail = "Reading new conversation details"
+        organization.updated_at = time.time()
+        with ledger_owner_scope(user_id):
+            history = self.history(user_id)
+            candidates = await history.enabled_threads()
+            pending = await self.extract_changes(
+                user_id, candidates, organization=organization
+            )
+            result = await self.consolidate(
+                user_id, user_requested=True, organization=organization
+            )
+            if _report_pending_sources(organization, pending):
+                return "partial"
+            return result
+
     async def consolidate(
         self,
         user_id: str,
@@ -500,7 +631,19 @@ class Memories:
         ):
             scope.set_tag("run_id", run_id)
             scope.set_tag("user_id", user_id)
-            store, published_root = self.store(user_id), self.files(user_id).root
+            store, published_root = self.store(user_id), self.home(user_id) / "memories"
+            published_view = await _workspace_io(snapshot, published_root)
+            await asyncio.to_thread(
+                store.acknowledge_sources, progress(published_view)["sources"]
+            )
+            previous_failure = next(
+                (
+                    job["last_error"]
+                    for job in store.status()["jobs"]
+                    if job["kind"] == PHASE2
+                ),
+                None,
+            )
             while True:
                 # Adopt the claimed lease before the next cancellation boundary.
                 claim = store.claim_phase2(
@@ -508,8 +651,7 @@ class Memories:
                 )
                 if not user_requested or claim.status != "skipped_running":
                     break
-                # Serialize edits with the existing durable consolidation lease.
-                # Do not write notes while another worker is resetting its baseline.
+                # Coalesce background updates; foreground edits publish independently.
                 if organization:
                     organization.detail = (
                         "Waiting for the current memory update to finish"
@@ -523,15 +665,14 @@ class Memories:
                 return claim.status
             if organization is None:
                 organization = wiki.WikiOrganization(id=run_id)
-                self._organizations[user_id] = organization
+            self._organizations[user_id] = organization
             organization.progress = None
-            organization.model_responses = 0
-            organization.tool_calls = 0
             organization.started_at = organization.updated_at = time.time()
             token = claim.ownership_token
             diagnostics.update(worker_id=worker_id, job_id=token)
             heartbeat = None
             staging = None
+            changed_pages: list[wiki.WikiPage] = []
             try:
                 diagnostics["stage"] = "memory_workspace"
                 if organization:
@@ -542,13 +683,13 @@ class Memories:
                     prefix=".memory-consolidate-", dir=published_root.parent
                 )
                 root = Path(staging.name) / "memories"
-                await _workspace_io(ensure_layout, published_root)
-                await _workspace_io(
-                    shutil.copytree, published_root, root, symlinks=True
-                )
-                await _workspace_io(prepare_workspace, root)
+                base = await _workspace_io(checkout, published_root, root)
                 await _workspace_io(migrate_workspace, root)
                 metadata = await self.history(user_id).enabled_threads()
+                withdrawn = await asyncio.to_thread(store.withdrawn_threads)
+                metadata = {
+                    key: row for key, row in metadata.items() if key not in withdrawn
+                }
                 selected = await asyncio.to_thread(
                     store.phase2_inputs,
                     limit=self.config.max_raw_memories_for_consolidation,
@@ -561,24 +702,34 @@ class Memories:
                 await _workspace_io(
                     sync_summaries, root, selected, enabled_threads=metadata
                 )
+                # Coding commands use one ordinary filesystem. Source withdrawal
+                # above remains authoritative; materialize never restores it.
+                for directory in ("knowledge", "notes", "sessions"):
+                    await _workspace_io(materialize, root, directory)
                 controls = wiki.read_control(root)
                 previous = {
                     p.id: (p.title, p.summary, p.aliases, p.sources, p.body)
                     for p in wiki.pages(root)
                 }
-                # Evidence and human instructions are immutable to the generator.
+                page_bases: dict[str, str] = {}
+                # Compare immutable Git objects, including sources loaded later.
                 protected = {
-                    p.relative_to(root).as_posix(): p.read_bytes()
-                    for directory in ("sessions", "notes", "extensions")
-                    for p in (root / directory).rglob("*")
-                    if p.is_file() and not p.is_symlink()
+                    name: oid
+                    for name, oid in (await _workspace_io(tree, root)).items()
+                    if not name.startswith("knowledge/")
+                    and name not in {"memory_summary.md", wiki.CONTROL}
                 }
                 changes, diff = await _workspace_io(workspace_diff, root)
+                migration_needed = progress(root)["content_version"] < 1 and bool(
+                    previous
+                )
                 try:
                     valid = valid_summary((root / "memory_summary.md").read_text())
                 except (OSError, UnicodeError):
                     valid = False
-                if changes or not valid:
+                if not valid:
+                    await _workspace_io(wiki.rebuild_index, root)
+                if changes or migration_needed:
                     with provider_credentials_scope(
                         await load_actor_provider_credentials(user_id)
                     ):
@@ -616,6 +767,15 @@ class Memories:
 
                         heartbeat = asyncio.create_task(renew())
                         prompt = consolidation_prompt(root)
+                        if previous_failure:
+                            prompt += (
+                                "\nThe previous update did not finish. Recheck these "
+                                "reported defects against the current original "
+                                "sources and repair only affected topics:\n"
+                                + previous_failure
+                            )
+                        if migration_needed:
+                            prompt += "\n" + render("migration.md")
                         for attempt in range(2):
                             worker = asyncio.create_task(
                                 consolidate(
@@ -638,27 +798,41 @@ class Memories:
                             finally:
                                 worker.cancel()
                                 await asyncio.gather(worker, return_exceptions=True)
-                            for relative, content in protected.items():
-                                path = root / relative
-                                if not path.is_file() or path.read_bytes() != content:
-                                    raise ValueError(
-                                        "memory generator modified source evidence"
-                                    )
+                            after = await _workspace_io(tree, root)
+                            changed_evidence = {
+                                name: oid
+                                for name, oid in after.items()
+                                if not name.startswith("knowledge/")
+                                and name not in {"memory_summary.md", wiki.CONTROL}
+                            }
+                            if (
+                                changed_evidence != protected
+                                or wiki.read_control(root) != controls
+                            ):
+                                raise ValueError(
+                                    "memory generator modified source evidence or "
+                                    "controls"
+                                )
                             diagnostics["stage"] = "memory_verification"
                             if organization:
                                 organization.progress = None
                                 organization.stage = "reviewing"
+                                organization.commentary = None
                                 organization.detail = (
                                     "Checking topic structure and source references"
                                 )
                                 organization.updated_at = time.time()
-                            await _workspace_io(wiki.enforce_controls, root, controls)
-                            await _workspace_io(wiki.rebuild_index, root)
-                            await _workspace_io(validate_artifacts, root)
                             try:
+                                await _workspace_io(
+                                    wiki.enforce_controls, root, controls
+                                )
+                                organization.failed_topics = {}
+                                drafts = await _workspace_io(
+                                    wiki.pages, root, errors=organization.failed_topics
+                                )
                                 changed_pages = [
                                     p
-                                    for p in wiki.pages(root)
+                                    for p in drafts
                                     if previous.get(p.id)
                                     != (
                                         p.title,
@@ -668,18 +842,97 @@ class Memories:
                                         p.body,
                                     )
                                 ]
-                                organization.detail = (
-                                    f"Reviewing sources for {len(changed_pages)} "
-                                    "updated topics"
-                                )
-                                organization.updated_at = time.time()
-                                await verify_knowledge(
-                                    root=root,
-                                    pages=changed_pages,
-                                    client=client,
-                                    model=binding.model,
-                                    organization=organization,
-                                )
+                                reviewers = asyncio.Semaphore(3)
+
+                                async def review_page(page, reviewers=reviewers):
+                                    async with reviewers:
+                                        organization.stage = "reviewing"
+                                        organization.detail = f"Reviewing {page.title}"
+                                        organization.updated_at = time.time()
+                                        try:
+                                            await _workspace_io(
+                                                wiki.validate_wiki, root, {page.id}
+                                            )
+                                            await verify_knowledge(
+                                                root=root,
+                                                pages=[page],
+                                                client=client,
+                                                model=binding.model,
+                                                organization=organization,
+                                            )
+                                        except Exception as exc:
+                                            return page, str(exc)
+                                        return page, None
+
+                                reviews = [
+                                    asyncio.create_task(review_page(page))
+                                    for page in changed_pages
+                                ]
+                                try:
+                                    for reviewed in asyncio.as_completed(reviews):
+                                        page, failure = await reviewed
+                                        if failure is not None:
+                                            organization.failed_topics[page.id] = (
+                                                failure
+                                            )
+                                            continue
+                                        organization.stage = "publishing"
+                                        organization.detail = f"Saving {page.title}"
+                                        if not store.heartbeat_phase2(token):
+                                            raise RuntimeError(
+                                                "memory consolidation lease was lost "
+                                                "before topic publication"
+                                            )
+                                        try:
+                                            page_bases[page.id] = await _workspace_io(
+                                                publish,
+                                                published_root,
+                                                root,
+                                                page_bases.get(page.id, base),
+                                                paths={
+                                                    f"knowledge/{page.id}.md",
+                                                    *(
+                                                        source.path
+                                                        for source in page.sources
+                                                    ),
+                                                },
+                                            )
+                                        except ValueError as exc:
+                                            organization.failed_topics[page.id] = str(
+                                                exc
+                                            )
+                                            continue
+                                        previous[page.id] = (
+                                            page.title,
+                                            page.summary,
+                                            page.aliases,
+                                            page.sources,
+                                            page.body,
+                                        )
+                                        if (
+                                            page.title
+                                            not in organization.updated_topics
+                                        ):
+                                            organization.updated_topics.append(
+                                                page.title
+                                            )
+                                        organization.stage = "reviewing"
+                                        organization.detail = (
+                                            "Reviewing remaining topics"
+                                        )
+                                finally:
+                                    for review in reviews:
+                                        review.cancel()
+                                    await asyncio.gather(
+                                        *reviews, return_exceptions=True
+                                    )
+                                if organization.failed_topics:
+                                    failures = organization.failed_topics.items()
+                                    raise ValueError(
+                                        "; ".join(
+                                            f"{key}: {error}" for key, error in failures
+                                        )
+                                    )
                                 break
                             except ValueError as exc:
                                 if attempt == 1:
@@ -702,16 +955,16 @@ class Memories:
                                 )
                         if not await asyncio.to_thread(store.heartbeat_phase2, token):
                             raise RuntimeError(
-                                "memory consolidation lease was lost "
-                                "before baseline reset"
+                                "memory consolidation lease was lost before publication"
                             )
-                        await _workspace_io(reset_baseline, root)
-                # No await between publishing files and committing the lease.
-                # Existing readers keep their path; the summary is published last.
+
+                # The Git commit and source manifest publish together. SQLite is an
+                # acknowledgement; recovery never needs to call the model again.
                 diagnostics["stage"] = "memory_publication"
                 if organization:
                     organization.progress = None
                     organization.stage = "publishing"
+                    organization.commentary = None
                     organization.detail = "Saving reviewed topics"
                     organization.updated_at = time.time()
                 watermark = max(
@@ -720,21 +973,53 @@ class Memories:
                         *(row["source_updated_at"] for row in selected),
                     ]
                 )
-                if not store.finish_phase2(
-                    token,
-                    watermark,
-                    selected,
-                    publication=lambda: publish_workspace(published_root, root),
-                ):
+                mark_sources(root, selected, metadata, content_version=1)
+                if not store.heartbeat_phase2(token):
+                    raise RuntimeError(
+                        "memory consolidation lease was lost before publication"
+                    )
+                # Pages already accepted above remain published even when a later
+                # page fails. Finish source bookkeeping and removals separately.
+                final_paths = {
+                    path
+                    for path in (set(protected) | set(await _workspace_io(tree, root)))
+                    if not path.startswith("knowledge/")
+                } | {
+                    f"knowledge/{page_id}.md"
+                    for page_id in previous
+                    if not (root / f"knowledge/{page_id}.md").exists()
+                }
+                await _workspace_io(
+                    publish, published_root, root, base, paths=final_paths
+                )
+                if not store.finish_phase2(token, watermark, selected):
                     raise RuntimeError(
                         "memory consolidation completion was not committed"
                     )
+                if store.phase2_inputs(limit=1, enabled_threads=metadata):
+                    store.enqueue_consolidation()
                 if organization:
                     organization.progress = 100
                     organization.stage = "completed"
-                    organization.detail = "Memory organized"
+                    organization.detail = (
+                        (
+                            "No lasting details found in eligible conversations"
+                            if organization.model_responses
+                            else "No new conversation details to organize"
+                        )
+                        if not wiki.pages(self.files(user_id).root)
+                        else "Memory organized"
+                        if organization.model_responses
+                        else "Memory is already up to date"
+                    )
                     organization.updated_at = time.time()
                 return "succeeded"
+            except PublicationConflict:
+                store.release_job(PHASE2, "global", token)
+                organization.stage = "queued"
+                organization.detail = "Reading updated topics before retrying"
+                organization.updated_at = time.time()
+                return "pending"
             except asyncio.CancelledError:
                 store.release_job(PHASE2, "global", token)
                 if organization:
@@ -767,7 +1052,26 @@ class Memories:
                 await asyncio.to_thread(store.fail_phase2, token, str(exc))
                 if organization:
                     organization.stage = "failed"
-                    organization.detail = "The memory update could not finish"
+                    organization.commentary = None
+                    for page in changed_pages:
+                        if previous.get(page.id) != (
+                            page.title,
+                            page.summary,
+                            page.aliases,
+                            page.sources,
+                            page.body,
+                        ):
+                            organization.failed_topics.setdefault(
+                                page.id, "Source review did not finish"
+                            )
+                    updated = len(organization.updated_topics)
+                    failed = len(organization.failed_topics)
+                    organization.detail = (
+                        f"Updated {updated} {'topic' if updated == 1 else 'topics'}; "
+                        f"{failed} still {'needs' if failed == 1 else 'need'} review"
+                        if updated and failed
+                        else "The memory update could not finish"
+                    )
                     organization.updated_at = time.time()
                 return "failed"
             finally:
@@ -786,47 +1090,31 @@ class Memories:
         preferences: wiki.WikiPreferences | None = None,
         restore: wiki.WikiRestore | None = None,
     ):
-        """Human edits share the background worker's durable publication lease."""
-        store, published = self.store(user_id), self.files(user_id).root
-        while True:
-            claim = store.claim_phase2(f"{os.getpid()}:{uuid4()}", user_requested=True)
-            if claim.status == "claimed":
-                break
-            if claim.status != "skipped_running":
-                raise RuntimeError("memory workspace is unavailable")
-            await asyncio.sleep(1)
-        try:
-            ensure_layout(published)
-            with TemporaryDirectory(
-                prefix=".memory-edit-", dir=published.parent
-            ) as temporary:
-                root = Path(temporary) / "memories"
-                await _workspace_io(shutil.copytree, published, root, symlinks=True)
-                if preferences is not None:
-                    control = wiki.read_control(root)
-                    control["preferences"] = preferences.model_dump()
-                    wiki.write_control(root, control)
-                    wiki.rebuild_index(root)
-                    result = preferences
-                elif restore is not None:
-                    result = await _workspace_io(wiki.restore_page, root, restore)
-                elif request is None:
-                    result = await _workspace_io(wiki.delete_page, root, page_id)
-                else:
-                    result = await _workspace_io(wiki.save_page, root, request, page_id)
-                await _workspace_io(validate_artifacts, root)
-                await _workspace_io(reset_baseline, root)
-                if not store.finish_phase2(
-                    claim.ownership_token,
-                    claim.input_watermark,
-                    None,
-                    publication=lambda: publish_workspace(published, root),
-                ):
-                    raise RuntimeError("memory publication lease was lost")
+        """Explicit human edits do not acquire the background generation lease."""
+        published = self.home(user_id) / "memories"
+        published.parent.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(
+            prefix=".memory-edit-", dir=self.home(user_id)
+        ) as temporary:
+            root = Path(temporary) / "memories"
+            base = await _workspace_io(checkout, published, root)
+            if preferences is not None:
+                control = wiki.read_control(root)
+                control["preferences"] = preferences.model_dump()
+                wiki.write_control(root, control)
+                wiki.rebuild_index(root)
+                result = preferences
+            elif restore is not None:
+                result = await _workspace_io(wiki.restore_page, root, restore)
+            elif request is None:
+                result = await _workspace_io(wiki.delete_page, root, page_id)
+            else:
+                result = await _workspace_io(wiki.save_page, root, request, page_id)
+            try:
+                await _workspace_io(publish, published, root, base)
                 return result
-        except BaseException:
-            store.fail_phase2(claim.ownership_token, "knowledge edit did not publish")
-            raise
+            except PublicationConflict as exc:
+                raise wiki.WikiConflict(str(exc)) from exc
 
     async def close(self) -> None:
         tasks = list(self._tasks.values())

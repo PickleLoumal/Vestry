@@ -7,6 +7,7 @@ is used. The complete storage/read path runs rather than mocking file commits.
 import asyncio
 import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -16,6 +17,206 @@ from vestry.memories.service import Memories
 from vestry.memories.workspace import prepare_workspace, reset_baseline, workspace_diff
 
 USER = "lifecycle-test-owner"
+
+
+@pytest.mark.asyncio
+async def test_empty_committed_history_finishes_without_model_call(memory, monkeypatch):
+    import vestry.memories.service as module
+    from vestry.memories.history import MemoryHistory
+
+    reads = []
+
+    async def records(**kwargs):
+        reads.append(kwargs["thread_id"])
+        return []
+
+    history = MemoryHistory(
+        runtime=None,
+        control=SimpleNamespace(protocol_records=records),
+        user_id=USER,
+        home=memory.home(USER),
+    )
+    monkeypatch.setattr(memory, "history", lambda _: history)
+    credentials = AsyncMock(side_effect=RuntimeError("Credentials unavailable"))
+    monkeypatch.setattr(module, "load_actor_provider_credentials", credentials)
+    store = memory.store(USER)
+    before = store.status()["output_count"]
+    claim = store.claim_stage1("empty", "test", 1.5, max_running_jobs=2)
+    # The fixture's provider has no create method: an empty-history model call
+    # would fail the job, rather than masquerade as successful extraction.
+    await memory._extract(
+        USER, {"thread_id": "empty", "source_updated_at": 1.5}, claim.ownership_token
+    )
+    assert reads == ["empty"]
+    assert (memory.home(USER) / "rollouts/empty.jsonl").read_text() == ""
+    job = next(j for j in store.status()["jobs"] if j["job_key"] == "empty")
+    assert job["status"] == "done"
+    assert job["last_success_watermark"] == 1.5
+    assert store.status()["output_count"] == before
+    credentials.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "defect",
+    ["unsupported", "malformed", "citation", "interrupted", "early_interrupted"],
+)
+async def test_one_rejected_topic_does_not_hold_back_an_accepted_page(
+    memory, monkeypatch, defect
+):
+    import vestry.memories.service as module
+    from vestry.memories import wiki
+
+    reviewed = []
+    organization = wiki.WikiOrganization(id="independent-pages")
+
+    async def worker(**kwargs):
+        root = kwargs["root"]
+        broken = root / "knowledge/topics/unsupported.md"
+        broken.unlink(missing_ok=True)
+        write_summary(root, "Reviewed preference")
+        meta = wiki.WikiMetadata(
+            id="topics/unsupported",
+            title="Unsupported topic",
+            summary="Unsupported claim",
+            sources=[
+                wiki.WikiSource(
+                    path="sessions/test.jsonl", line_start=1, line_end=1, label="Source"
+                )
+            ],
+        )
+        broken.write_text(
+            "Malformed front matter"
+            if defect == "malformed"
+            else wiki.encode_page(
+                meta,
+                "Unsupported claim [cite:9]"
+                if defect == "citation"
+                else "Unsupported claim [cite:1]",
+            )
+        )
+
+    async def review(**kwargs):
+        assert len(kwargs["pages"]) == 1
+        page = kwargs["pages"][0]
+        reviewed.append(page.id)
+        if defect == "early_interrupted" and page.id == "topics/current":
+            await asyncio.sleep(0.1)
+        if page.id == "topics/unsupported":
+            if defect == "early_interrupted":
+                raise RuntimeError("Provider could not finish the review")
+
+            async def wait_for_publication():
+                while True:
+                    current = wiki.pages(memory.files(USER).root)
+                    if any(
+                        p.id == "topics/current" and "Reviewed preference" in p.body
+                        for p in current
+                    ):
+                        return
+                    await asyncio.sleep(0.01)
+
+            await asyncio.wait_for(wait_for_publication(), 5)
+            if defect == "interrupted":
+                raise RuntimeError("Provider could not finish the review")
+            raise ValueError("The source does not support this claim")
+
+    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr(module, "verify_knowledge", review)
+    assert (
+        await memory.consolidate(USER, user_requested=True, organization=organization)
+        == "failed"
+    )
+    assert reviewed.count("topics/current") == 1
+    assert (
+        "Reviewed preference"
+        in wiki.page(memory.files(USER).root, "topics/current").body
+    )
+    assert all(
+        page.id != "topics/unsupported" for page in wiki.pages(memory.files(USER).root)
+    )
+    assert organization.updated_topics == ["Current memory"]
+    assert list(organization.failed_topics) == ["topics/unsupported"]
+    assert organization.detail == "Updated 1 topic; 1 still needs review"
+
+
+@pytest.mark.asyncio
+async def test_manual_extraction_retries_invalid_output_and_only_marks_real_success(
+    memory, monkeypatch
+):
+    import vestry.memories.service as module
+    from vestry.infrastructure.clients.responses_types import (
+        ResponseAssistantMessageDelta,
+        ResponseCompleted,
+    )
+    from vestry.memories.wiki import WikiOrganization
+
+    calls = []
+
+    async def create(**kwargs):
+        calls.append(kwargs)
+
+        async def stream():
+            text = (
+                '{"type":"summary","text":"Wrong fields"}'
+                if len(calls) == 1
+                else json.dumps(
+                    {
+                        "rollout_summary": "The user prefers concise prose.",
+                        "rollout_slug": "writing",
+                    }
+                )
+            )
+            yield ResponseAssistantMessageDelta("extract", "final_answer", text, 0)
+            yield ResponseCompleted("extract", {})
+
+        return stream()
+
+    monkeypatch.setattr(
+        module,
+        "resolve_provider_client",
+        lambda *_, **__: (
+            SimpleNamespace(create=create),
+            SimpleNamespace(provider="deepseek", model="test"),
+        ),
+    )
+    monkeypatch.setattr(
+        memory,
+        "history",
+        lambda _: SimpleNamespace(
+            export=AsyncMock(
+                return_value=[
+                    {
+                        "type": "message",
+                        "role": "user",
+                        "source_line": 2,
+                        "content": [
+                            {"type": "input_text", "text": "I prefer concise prose."}
+                        ],
+                    }
+                ]
+            )
+        ),
+    )
+    rows = {
+        "thread": {
+            "thread_id": "thread",
+            "source_updated_at": 1.5,
+            "rollout_path": "sessions/thread.jsonl",
+            "cwd": "test",
+            "git_branch": None,
+        }
+    }
+    organization = WikiOrganization(id="retry")
+    assert await memory.extract_changes(USER, rows, organization=organization) == []
+    assert len(calls) == 2
+    job = next(
+        j for j in memory.store(USER).status()["jobs"] if j["job_key"] == "thread"
+    )
+    assert job["status"] == "done"
+    assert job["last_success_watermark"] == 1.5
+    assert await memory.extract_changes(USER, rows, organization=organization) == []
+    assert len(calls) == 2
 
 
 def summary(value):
@@ -66,8 +267,8 @@ def memory(tmp_path, monkeypatch):
 
     monkeypatch.setattr(module, "load_actor_provider_credentials", credentials)
 
-    async def enabled_threads(**_kwargs):
-        return {"test": {}}
+    async def enabled_threads(**kwargs):
+        return {} if kwargs.get("candidates") is not None else {"test": {}}
 
     service = Memories(
         root=tmp_path,
@@ -93,12 +294,13 @@ def memory(tmp_path, monkeypatch):
             SimpleNamespace(provider="deepseek", model="lifecycle-test"),
         ),
     )
-    root = service.files(USER).root
+    root = service.home(USER) / "memories"
     prepare_workspace(root)
     write_summary(root, "Original memory")
     (root / "old-source.md").write_text("Original source")
     reset_baseline(root)
     (root / "incoming.md").write_text("New fixture observation")
+    reset_baseline(root)
     return service
 
 
@@ -108,23 +310,34 @@ async def test_consolidation_is_invisible_until_validated_publication(
 ):
     import vestry.memories.service as module
 
+    published = memory.home(USER) / "memories"
+    (published / "sessions/withdrawn.jsonl").write_text("Withdrawn source\n")
+    (published / "notes/user").mkdir(parents=True, exist_ok=True)
+    (published / "notes/user/correction.md").write_text("A user's correction\n")
+    reset_baseline(published)
     written, finish = asyncio.Event(), asyncio.Event()
     from vestry.memories.wiki import WikiOrganization
 
     organization = WikiOrganization(id="publication-test")
-    publish = module.publish_workspace
+    publish = module.publish
 
-    def publish_at_final_step(*args):
+    def publish_at_final_step(*args, **kwargs):
         assert organization.stage == "publishing"
         assert organization.progress is None
-        return publish(*args)
+        return publish(*args, **kwargs)
 
-    monkeypatch.setattr(module, "publish_workspace", publish_at_final_step)
+    monkeypatch.setattr(module, "publish", publish_at_final_step)
 
     async def worker(*, root, **_kwargs):
+        assert "Original memory" in (root / "knowledge/topics/current.md").read_text()
+        assert (root / "sessions/test.jsonl").read_text() == (
+            "Original fixture evidence\n"
+        )
+        assert (root / "notes/user/correction.md").read_text() == (
+            "A user's correction\n"
+        )
+        assert not (root / "sessions/withdrawn.jsonl").exists()
         write_summary(root, "Corrected memory")
-        (root / "new-source.md").write_text("Corrected source")
-        (root / "old-source.md").unlink()
         written.set()
         await finish.wait()
 
@@ -139,7 +352,7 @@ async def test_consolidation_is_invisible_until_validated_publication(
         assert memory.files(USER).read(ReadArguments(path="memory_summary.md"))[
             "content"
         ] == summary("Original memory")
-        assert (memory.files(USER).root / "old-source.md").exists()
+        assert memory.files(USER).scoped_path("old-source.md").exists()
         assert not (memory.files(USER).root / "new-source.md").exists()
         assert "Original memory" in str(memory.context(USER))
         finish.set()
@@ -152,7 +365,7 @@ async def test_consolidation_is_invisible_until_validated_publication(
     assert memory.files(USER).read(ReadArguments(path="memory_summary.md"))[
         "content"
     ] == summary("Corrected memory")
-    assert not (memory.files(USER).root / "old-source.md").exists()
+    assert memory.files(USER).scoped_path("old-source.md").exists()
     assert workspace_diff(memory.files(USER).root)[0] == []
     assert memory.store(USER).status()["jobs"][0]["status"] == "done"
 
@@ -212,6 +425,7 @@ async def test_open_online_memory_resumes_after_disconnect_without_failed_state(
 
     online = [USER]
     memory._online_user_ids = lambda: tuple(online)
+    monkeypatch.setattr(memory, "extract_changes", AsyncMock(return_value=[]))
     entered = asyncio.Event()
     calls = []
 
@@ -262,8 +476,11 @@ async def test_failed_consolidation_has_no_visible_side_effect_and_can_retry(
     organization = WikiOrganization(id="failure-test")
 
     async def failing_worker(*, root, **_kwargs):
-        (root / "knowledge/topics/current.md").write_text("Invalid intermediate output")
-        (root / "old-source.md").unlink()
+        from vestry.memories.local import LocalMemories
+
+        LocalMemories(root).scoped_path("knowledge/topics/current.md").write_text(
+            "Invalid intermediate output"
+        )
         written.set()
         if failure == "exception":
             raise RuntimeError("provider stream failed")
@@ -285,9 +502,19 @@ async def test_failed_consolidation_has_no_visible_side_effect_and_can_retry(
     assert organization.progress is None
     root = memory.files(USER).root
     assert (root / "memory_summary.md").read_text() == summary("Original memory")
-    assert (root / "old-source.md").read_text() == "Original source"
+    assert (
+        memory.files(USER).scoped_path("old-source.md").read_text() == "Original source"
+    )
 
-    async def retry_worker(*, root, **_kwargs):
+    previous = next(
+        job["last_error"]
+        for job in memory.store(USER).status()["jobs"]
+        if job["kind"] == module.PHASE2
+    )
+
+    async def retry_worker(*, root, prompt, **_kwargs):
+        if previous:
+            assert previous in prompt
         write_summary(root, "Corrected memory")
 
     monkeypatch.setattr(module, "consolidate", retry_worker)
@@ -295,7 +522,9 @@ async def test_failed_consolidation_has_no_visible_side_effect_and_can_retry(
         await asyncio.wait_for(memory.consolidate(USER, user_requested=True), 5)
         == "succeeded"
     )
-    assert (root / "memory_summary.md").read_text() == summary("Corrected memory")
+    assert (memory.files(USER).root / "memory_summary.md").read_text() == summary(
+        "Corrected memory"
+    )
     assert memory.store(USER).status()["jobs"][0]["status"] == "done"
 
 
@@ -345,77 +574,33 @@ async def test_lost_lease_cannot_publish_prepared_files(memory, monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("fault", ["source", "summary", "cleanup", "db_commit"])
-async def test_publication_failure_restores_sources_and_allows_exact_retry(
-    memory, monkeypatch, fault
+async def test_sqlite_ack_failure_does_not_roll_back_published_knowledge(
+    memory, monkeypatch
 ):
-    from contextlib import contextmanager
-    from pathlib import Path
-
     import vestry.memories.service as module
-    import vestry.memories.workspace as workspace
 
-    root = memory.files(USER).root
-    store = memory.store(USER)
-    monkeypatch.setattr(memory, "store", lambda _: store)
-    original_transaction = store.transaction
-    original_replace = workspace.os.replace
-    original_unlink = Path.unlink
-    original_changes = workspace_diff(root)[0]
-    injected = False
+    calls = []
 
     async def worker(*, root, **_kwargs):
-        write_summary(root, "Corrected memory: new-source.md")
-        (root / "new-source.md").write_text("Corrected source")
-        (root / "old-source.md").unlink()
+        calls.append(True)
+        write_summary(root, "Corrected memory")
 
-    def replace(source, target):
-        nonlocal injected
-        target = Path(target)
-        expected = "new-source.md" if fault == "source" else "memory_summary.md"
-        if (
-            fault in ("source", "summary")
-            and target == root / expected
-            and not injected
-        ):
-            injected = True
-            raise OSError("injected publication write failure")
-        return original_replace(source, target)
+    store = memory.store(USER)
+    original = store.finish_phase2
+    monkeypatch.setattr(memory, "store", lambda _: store)
 
-    def unlink(path, *args, **kwargs):
-        nonlocal injected
-        if fault == "cleanup" and path == root / "old-source.md" and not injected:
-            injected = True
-            raise OSError("injected source cleanup failure")
-        return original_unlink(path, *args, **kwargs)
-
-    @contextmanager
-    def transaction():
-        nonlocal injected
-        with original_transaction() as db:
-            yield db
-            row = db.execute(
-                "SELECT status FROM jobs WHERE kind=?", ("memory_consolidate_global",)
-            ).fetchone()
-            if fault == "db_commit" and row and row[0] == "done" and not injected:
-                injected = True
-                raise OSError("injected SQLite commit failure")
+    def fail_ack(*_args):
+        raise OSError("injected SQLite acknowledgement failure")
 
     monkeypatch.setattr(module, "consolidate", worker)
-    monkeypatch.setattr(workspace.os, "replace", replace)
-    monkeypatch.setattr(Path, "unlink", unlink)
-    monkeypatch.setattr(store, "transaction", transaction)
+    monkeypatch.setattr(store, "finish_phase2", fail_ack)
     assert await memory.consolidate(USER, user_requested=True) == "failed"
-    assert injected
-    assert (root / "memory_summary.md").read_text() == summary("Original memory")
-    assert (root / "old-source.md").read_text() == "Original source"
-    assert not (root / "new-source.md").exists()
-    assert store.status()["jobs"][0]["status"] == "error"
-    assert workspace_diff(root)[0] == original_changes
+    assert (memory.files(USER).root / "memory_summary.md").read_text() == summary(
+        "Corrected memory"
+    )
+    monkeypatch.setattr(store, "finish_phase2", original)
     assert await memory.consolidate(USER, user_requested=True) == "succeeded"
-    assert (root / "new-source.md").read_text() == "Corrected source"
-    assert not (root / "old-source.md").exists()
-    assert not list(root.parent.glob(".memory-*"))
+    assert len(calls) == 1
 
 
 @pytest.mark.asyncio
@@ -434,8 +619,9 @@ async def test_no_new_input_does_not_run_the_generator_again(memory, monkeypatch
     assert await memory.consolidate(USER, user_requested=True) == "succeeded"
     assert calls == 1
     assert (
-        memory.files(USER).root / "incoming.md"
-    ).read_text() == "New fixture observation"
+        memory.files(USER).scoped_path("incoming.md").read_text()
+        == "New fixture observation"
+    )
 
 
 def test_explicit_retry_bypasses_failure_backoff_without_stealing_running_lease(
@@ -497,8 +683,8 @@ async def test_concurrent_topic_edits_preserve_both_pages(memory, monkeypatch):
             ),
         )
     )
-    await asyncio.sleep(0.05)
-    assert calls == 1
+    await asyncio.wait_for(asyncio.shield(second), 5)
+    assert calls == 2
     finish_first.set()
     try:
         results = await asyncio.wait_for(asyncio.gather(first, second), 5)
@@ -526,14 +712,14 @@ async def test_cancel_waits_for_workspace_writer_before_releasing_lease(
     import vestry.memories.service as module
 
     entered, finish = threading.Event(), threading.Event()
-    original = module.prepare_workspace
+    original = module.checkout
 
-    def preparing(root):
+    def preparing(*args):
         entered.set()
         finish.wait(5)
-        original(root)
+        return original(*args)
 
-    monkeypatch.setattr(module, "prepare_workspace", preparing)
+    monkeypatch.setattr(module, "checkout", preparing)
     operation = asyncio.create_task(memory.consolidate(USER, user_requested=True))
     try:
         assert await asyncio.to_thread(entered.wait, 5)
@@ -550,7 +736,7 @@ async def test_cancel_waits_for_workspace_writer_before_releasing_lease(
     finally:
         finish.set()
         await asyncio.gather(operation, return_exceptions=True)
-    assert not list(memory.files(USER).root.parent.glob(".memory-*"))
+    assert not list(memory.home(USER).glob(".memory-consolidate-*"))
     assert (
         memory.store(USER).claim_phase2("other", user_requested=True).status
         == "claimed"
@@ -591,6 +777,12 @@ async def test_memory_resolves_its_owner_credentials_without_caller_context(
         assert client._require_enabled().api_key == "memory-owner-key"
 
         async def stream():
+            from vestry.infrastructure.ai_usage import current_ai_usage_context
+
+            usage = current_ai_usage_context()
+            assert usage.user_id == USER
+            assert usage.scenario == "memory_generation"
+            assert usage.session_id == "thread"
             assert client._require_enabled().api_key == "memory-owner-key"
             yield ResponseAssistantMessageDelta(
                 "extract",
@@ -616,7 +808,13 @@ async def test_memory_resolves_its_owner_credentials_without_caller_context(
         return None
 
     async def export(_thread):
-        return []
+        return [
+            {
+                "type": "message",
+                "role": "user",
+                "content": [{"type": "input_text", "text": "I prefer concise prose."}],
+            }
+        ]
 
     monkeypatch.setattr(module, "load_actor_provider_credentials", credentials)
     monkeypatch.setattr(module, "consolidate", worker)
@@ -709,11 +907,12 @@ async def test_memory_concurrent_owners_keep_credentials_through_review(
     from vestry.runtime.provider_credentials import provider_credentials_scope
 
     other = "another-memory-owner"
-    root = memory.files(other).root
+    root = memory.home(other) / "memories"
     prepare_workspace(root)
     write_summary(root, "Original other memory")
     reset_baseline(root)
     (root / "incoming.md").write_text("Other observation")
+    reset_baseline(root)
     keys = {USER: "owner-a-key", other: "owner-b-key"}
     client = DeepSeekResponsesClient()
     entered, observed = set(), []
@@ -765,6 +964,17 @@ async def test_memory_credential_load_failure_marks_lease_failed(
 
     monkeypatch.setattr(module, "load_actor_provider_credentials", credentials)
     if phase == "extraction":
+        monkeypatch.setattr(
+            memory,
+            "history",
+            lambda _: SimpleNamespace(
+                export=AsyncMock(
+                    return_value=[
+                        {"type": "message", "role": "user", "content": "A durable fact"}
+                    ]
+                )
+            ),
+        )
         claim = memory.store(USER).claim_stage1("thread", "test", 1, max_running_jobs=2)
         await memory._extract(USER, {"thread_id": "thread"}, claim.ownership_token)
     else:
@@ -791,6 +1001,7 @@ async def test_manual_memory_rebuild_binds_owner_key_without_ai_request_scope(
     from vestry.presentation.routers.memory import router
 
     client = DeepSeekResponsesClient()
+    monkeypatch.setattr(memory, "extract_changes", AsyncMock(return_value=[]))
 
     async def credentials(owner):
         assert owner == USER

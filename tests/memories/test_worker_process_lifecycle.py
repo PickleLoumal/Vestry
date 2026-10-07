@@ -27,6 +27,9 @@ async def test_model_activity_is_visible_before_consolidation_finishes(
         ToolSideEffectState,
     )
     from vestry.runtime.loop.model_loop import (
+        RuntimeAssistantMessage,
+        RuntimeAssistantMessageDelta,
+        RuntimeAssistantMessageStart,
         RuntimeCompleted,
         RuntimeContextWindowUsage,
         RuntimeReasoningWindowStarted,
@@ -49,9 +52,31 @@ async def test_model_activity_is_visible_before_consolidation_finishes(
         def __init__(self, **_kwargs):
             pass
 
-        async def run(self, **_kwargs):
+        async def run(self, **kwargs):
+            assert kwargs["instructions"] == "Organize"
+            assert kwargs["input"] == [
+                {
+                    "type": "message",
+                    "role": "user",
+                    "content": "Organize the changed conversation sources.",
+                }
+            ]
+            yield RuntimeAssistantMessageStart("progress-a", "commentary", 0)
+            yield RuntimeAssistantMessageDelta(
+                "progress-a", "commentary", "正在合并", 0
+            )
+            assert organization.commentary == "正在合并"
+            yield RuntimeAssistantMessageDelta(
+                "progress-a", "commentary", "重复的礼物偏好。", 0
+            )
+            assert organization.commentary == "正在合并重复的礼物偏好。"
+            yield RuntimeAssistantMessage(
+                "progress-a", "commentary", "正在合并重复的礼物偏好。"
+            )
+            assert organization.commentary == "正在合并重复的礼物偏好。"
             yield RuntimeReasoningWindowStarted("window", 0, "medium", "medium")
             assert organization.detail == "Generating and updating topics"
+            assert organization.commentary == "正在合并重复的礼物偏好。"
             yield RuntimeContextWindowUsage(
                 active_context_tokens=800, provider_model="test"
             )
@@ -73,6 +98,23 @@ async def test_model_activity_is_visible_before_consolidation_finishes(
             assert organization.tool_calls == 1
             assert organization.updated_at is not None
             assert organization.progress == 25
+            yield RuntimeAssistantMessageStart("progress-b", "commentary", 0)
+            assert organization.commentary is None
+            yield RuntimeAssistantMessageDelta(
+                "progress-b", "commentary", "正在核对人物关系来源。", 0
+            )
+            yield RuntimeAssistantMessage(
+                "progress-a", "commentary", "", status="retracted"
+            )
+            assert organization.commentary == "正在核对人物关系来源。"
+            yield RuntimeAssistantMessage(
+                "answer", "final_answer", "Do not show the final answer as progress."
+            )
+            assert organization.commentary == "正在核对人物关系来源。"
+            yield RuntimeAssistantMessage(
+                "progress-b", "commentary", "", status="retracted"
+            )
+            assert organization.commentary is None
             yield RuntimeCompleted("response", {})
 
     monkeypatch.setattr(worker, "ModelToolLoop", Loop)

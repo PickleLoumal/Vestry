@@ -117,7 +117,7 @@ def test_diff_lists_original_sessions_but_only_embeds_distilled_changes(tmp_path
 
 
 @pytest.mark.asyncio
-async def test_publication_rejects_broken_link_once_and_keeps_current_page(tmp_path):
+async def test_pending_link_does_not_block_publication(tmp_path):
     service = Memories(
         root=tmp_path, runtime=None, control=None, providers=None, config=MemoryConfig()
     )
@@ -126,14 +126,15 @@ async def test_publication_rejects_broken_link_once_and_keeps_current_page(tmp_p
     )
     original = await service.edit_page("actor", request)
     with patch.object(wiki, "validate_wiki", wraps=wiki.validate_wiki) as validate:
-        with pytest.raises(ValueError, match="dangling"):
-            await service.edit_page(
-                "actor",
-                request.model_copy(update={"body": "[[topics/absent]]"}),
-                page_id=original.id,
-            )
+        await service.edit_page(
+            "actor",
+            request.model_copy(update={"body": "[[topics/absent]]"}),
+            page_id=original.id,
+        )
         assert validate.call_count == 1
-    assert wiki.page(service.files("actor").root, original.id).body == original.body
+    current = wiki.page(service.files("actor").root, original.id)
+    assert "[[topics/absent]]" in current.body
+    assert current.links == []
     await service.edit_page("actor", None, page_id=original.id)
     restored = await service.edit_page(
         "actor", request.model_copy(update={"body": "Explicitly remembered again"})
@@ -187,6 +188,12 @@ async def test_review_shares_exact_source_records_without_nested_transport_json(
         async def create(self, **kwargs):
             data = json.loads(kwargs["input"][0]["content"][0]["text"])
             assert len(data["source_records_by_path_and_lines"]) == 1
+            assert [p["summary"] for p in data["changed_pages"]] == [
+                p.summary for p in pages
+            ]
+            assert [p["aliases"] for p in data["changed_pages"]] == [
+                p.aliases for p in pages
+            ]
             assert (
                 data["source_records_by_path_and_lines"]["sessions/thread.jsonl:1-1"][
                     0

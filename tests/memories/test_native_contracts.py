@@ -19,8 +19,65 @@ from vestry.runtime.contracts import FinalResponseIdentity
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "image_part",
+    [
+        {"type": "input_image", "image_url": "data:image/png;base64,historical-image"},
+        {
+            "type": "input_image_ref",
+            "sourceId": "image",
+            "mediaType": "image/png",
+            "sha256": "a" * 64,
+            "byteLength": 30,
+        },
+    ],
+)
+async def test_history_preserves_image_source_without_replaying_current_input_schema(
+    tmp_path, image_part
+):
+    from vestry.memories.history import MemoryHistory
+    from vestry.memories.rollout import serialize_tiered_input
+
+    original = {
+        "type": "message",
+        "role": "user",
+        "content": [
+            {"type": "input_text", "text": "I prefer concise writing."},
+            image_part,
+        ],
+    }
+
+    async def protocol_records(**_kwargs):
+        return [
+            SimpleNamespace(
+                record_kind="context_marker",
+                payload={"markerKind": "response_item", "item": original},
+                created_at=datetime(2026, 10, 1, tzinfo=UTC),
+            )
+        ]
+
+    history = MemoryHistory(
+        None, SimpleNamespace(protocol_records=protocol_records), "actor", tmp_path
+    )
+    items = await history.export("history")
+    source = json.loads(
+        (tmp_path / "rollouts/history.jsonl").read_text().splitlines()[-1]
+    )
+    assert source["payload"] == original
+    assert items[0]["source_line"] == 2
+    assert "source_line" not in source["payload"]
+    context = serialize_tiered_input(items, 1000)
+    assert "I prefer concise writing." in context
+    assert '"source_line":2' in context
+    assert "[image omitted]" in context
+    assert "historical-image" not in context
+    assert "sourceId" not in context
+    assert original["content"][1] == image_part
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("marker_form", ["complete", "reference_only", "stale_display"])
-async def test_memory_projection_preserves_facts_without_reusing_authoring_handles(
+async def test_memory_omits_financial_tool_trace_but_retains_exact_source(
     tmp_path, marker_form
 ):
     from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
@@ -132,32 +189,10 @@ async def test_memory_projection_preserves_facts_without_reusing_authoring_handl
         user_id="user",
         home=tmp_path,
     )
-    (item,) = await history.export("thread")
-    projected = json.loads(item["output"])
-    cells = projected["result"]["values"]
-    assert projected["description"] == "GPT v2; API v3"
-    assert projected["business"] == output["business"]
-    assert cells[0]["value"] == "33,038.00 HKD"
-    assert cells[0]["temporal_scope"] == "2026-07"
-    assert cells[1]["value"] == "-30,715.60 HKD"
-    assert cells[1]["currency"] == "HKD"
-    calculation = cells[1]["calculation"]
-    assert calculation["expression"] == "x0 - x1"
-    source = calculation["inputs"][0]["evidence_ref"]
-    assert "Monthly Income: 2026-07" in source
-    assert "33,038.00 HKD" in source
-    assert calculation["operands"] == [
-        {
-            "evidence_ref": source,
-            "canonical_unit": "HKD",
-            "per_unit": "month",
-            "temporal_scope": "2026-07",
-        }
-    ]
-    assert all("value_marker" not in cell for cell in cells)
-    assert all("ref" not in cell and "evidence_ref" not in cell for cell in cells)
-    assert "formula_value" not in json.dumps(cells)
-    assert "decimal_value" not in json.dumps(cells)
+    items = await history.export("thread")
+    assert items == [], (
+        "Financial tool outputs belong in exact sources, not extraction context"
+    )
     assert json.dumps(output) == original
     assert records[1].payload["item"]["output"] == original
     rollout = [

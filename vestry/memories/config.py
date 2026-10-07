@@ -16,7 +16,6 @@ class MemoryConfig:
     max_raw_memories_for_consolidation: int = 256
 
 
-CONCURRENCY_LIMIT = 8
 JOB_LEASE_SECONDS = 3600
 JOB_RETRY_DELAY_SECONDS = 3600
 JOB_HEARTBEAT_SECONDS = 90

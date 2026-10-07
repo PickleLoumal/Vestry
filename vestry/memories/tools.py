@@ -10,6 +10,7 @@ from vestry.orchestrator.tool_contract import (
     ToolCatalogSpec,
     ToolDef,
     ToolDisplaySpec,
+    ToolInputRepairError,
     ToolResultSpec,
     ToolRuntimeSpec,
 )
@@ -129,16 +130,34 @@ def memory_tools(service) -> tuple[ToolDef, ...]:
                 request = WikiWrite.model_validate(
                     parsed.model_dump(exclude={"page_id"})
                 )
-                result = await service.edit_page(
-                    user_id, request, page_id=parsed.page_id
-                )
+                try:
+                    result = await service.edit_page(
+                        user_id, request, page_id=parsed.page_id
+                    )
+                except (FileNotFoundError, ValueError) as exc:
+                    raise ToolInputRepairError(
+                        str(exc),
+                        details={"page_id": parsed.page_id, "published": False},
+                    ) from exc
                 return result.model_dump()
             if operation == "delete_page":
-                await service.edit_page(user_id, None, page_id=parsed.page_id)
+                try:
+                    await service.edit_page(user_id, None, page_id=parsed.page_id)
+                except (FileNotFoundError, ValueError) as exc:
+                    raise ToolInputRepairError(
+                        str(exc),
+                        details={"page_id": parsed.page_id, "published": False},
+                    ) from exc
                 return {}
-            return await asyncio.to_thread(
-                getattr(service.files(user_id), operation), parsed
-            )
+            try:
+                return await asyncio.to_thread(
+                    getattr(service.files(user_id), operation), parsed
+                )
+            except FileNotFoundError as exc:
+                raise ToolInputRepairError(
+                    str(exc) + " List knowledge/ to find existing paths.",
+                    details={"path": parsed.path},
+                ) from exc
 
         write = name in {"save_page", "delete_page"}
         definitions.append(

@@ -12,6 +12,7 @@ from vestry.infrastructure.clients.responses_types import (
 )
 from vestry.runtime.loop.model_loop import _response_terminal_disposition
 
+from .local import LocalMemories
 from .wiki import WikiOrganization, WikiPage
 
 
@@ -34,7 +35,12 @@ async def verify_knowledge(
             if key in sources:
                 continue
             if source.path not in files:
-                files[source.path] = (root / source.path).read_text().splitlines()
+                files[source.path] = (
+                    LocalMemories(root)
+                    .scoped_path(source.path)
+                    .read_text()
+                    .splitlines()
+                )
             lines = files[source.path][source.line_start - 1 : source.line_end]
             if source.path.startswith("sessions/"):
                 # JSONL and serialized tool JSON are transport encodings, not
@@ -60,6 +66,8 @@ async def verify_knowledge(
             {
                 "id": page.id,
                 "title": page.title,
+                "summary": page.summary,
+                "aliases": page.aliases,
                 "body": page.body,
                 "sources": [source.model_dump() for source in page.sources],
             }
@@ -76,8 +84,15 @@ async def verify_knowledge(
             "by its cited source and later explicit user corrections have "
             "replaced contradicted older assertions. Distinguish a user "
             "statement from assistant speculation, quoted documents, other "
-            "people's circumstances, and hypothetical cases. Do not infer "
-            "missing income or ledger completeness from silence. "
+            "people's circumstances, and hypothetical cases. Assistant messages "
+            "are context, not primary evidence of the user's circumstances or "
+            "completed actions; those need direct user statements or original "
+            "observations. Check qualifiers in titles and summaries as well as "
+            "the body: isolated examples or a named list do not establish "
+            "frequency, dominance, duration, exclusivity or completeness. "
+            "Allow faithful paraphrases and direct logical consequences of the "
+            "evidence; do not require verbatim wording or a separate source for "
+            "an entailed explanation. Reject conclusions that need new assumptions. "
             "Identify unsupported claims or unresolved contradictions in issues. "
             "Assess the claims made, not whether every source fact is repeated. "
             "An omitted example is not a contradiction unless the page explicitly "
@@ -103,7 +118,7 @@ async def verify_knowledge(
                 ],
             }
         ],
-        reasoning={"effort": "medium"},
+        reasoning={"effort": "low"},
         max_output_tokens=None,
         stream=True,
         text={

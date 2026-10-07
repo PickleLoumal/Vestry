@@ -106,7 +106,9 @@ describe('MemoryManagerPage', () => {
     ['completed', 'Memory organized', 'success'],
     ['failed', 'Could not organize memory', 'error'],
     ['cancelled', 'Memory organization stopped', 'error'],
+    ['partial', 'Updated 1 topic; 1 still needs review', 'warning'],
     ['request-failed', 'Could not start memory organization', 'error'],
+    ['missing', '', 'dismissed'],
   ] as const)(
     'keeps one toast across navigation until organization is %s',
     async (stage, message, type) => {
@@ -182,6 +184,7 @@ describe('MemoryManagerPage', () => {
         progress: null,
         stage: 'organizing',
         detail: 'Reading and updating memory files',
+        commentary: '正在合并礼物规划中重复的偏好。',
       }
       state = 'updating'
       accept(jsonResponse(202, { id: organization.id, progress: null, stage: 'queued' }))
@@ -197,6 +200,13 @@ describe('MemoryManagerPage', () => {
       )
       expect(document.querySelectorAll('[data-sonner-toast]')).toHaveLength(1)
       expect(success).not.toHaveBeenCalled()
+      expect(within(notification).getByText('正在合并礼物规划中重复的偏好。')).toBeVisible()
+      expect(
+        within(notification)
+          .getByText('正在合并礼物规划中重复的偏好。')
+          .compareDocumentPosition(within(notification).getByText('Reading and updating memory files')) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
 
       organization = {
         id: 'organization-run',
@@ -220,11 +230,28 @@ describe('MemoryManagerPage', () => {
       expect(notification.querySelector('span[aria-hidden="true"]')).toBeNull()
       expect(notification).toHaveAttribute('data-type', 'loading')
       expect(notification).not.toHaveTextContent('%')
+      expect(within(notification).queryByText('正在合并礼物规划中重复的偏好。')).not.toBeInTheDocument()
       expect(document.querySelectorAll('[data-sonner-toast]')).toHaveLength(1)
       expect(success).not.toHaveBeenCalled()
 
-      organization = { id: 'organization-run', progress: stage === 'completed' ? 100 : null, stage }
-      state = stage === 'completed' ? 'ready' : 'failed'
+      if (stage === 'missing') {
+        organization = null
+        state = 'empty'
+        await waitFor(() => expect(notification).not.toBeInTheDocument(), { timeout: 5000 })
+        expect(success).not.toHaveBeenCalled()
+        return
+      }
+      organization = {
+        id: 'organization-run',
+        progress: stage === 'completed' ? 100 : null,
+        stage: stage === 'partial' ? 'failed' : stage,
+        ...(stage === 'partial' ? {
+          detail: 'Updated 1 topic; 1 still needs review',
+          updated_topics: ['Research'],
+          failed_topics: {'domains/subscriptions': 'Unsupported claim'},
+        } : {}),
+      }
+      state = stage === 'completed' ? 'ready' : stage === 'partial' ? 'updating' : 'failed'
       await waitFor(() => expect(notification).toHaveAttribute('data-type', type), {
         timeout: 4000,
       })

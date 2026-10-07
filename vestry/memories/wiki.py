@@ -71,10 +71,16 @@ class WikiOrganization(BaseModel):
         "cancelled",
     ] = "queued"
     detail: str | None = None
+    commentary: str | None = Field(
+        default=None,
+        description="Latest public progress sentence emitted by the model.",
+    )
     started_at: float | None = None
     updated_at: float | None = None
     model_responses: int = Field(default=0, ge=0)
     tool_calls: int = Field(default=0, ge=0)
+    updated_topics: list[str] = Field(default_factory=list)
+    failed_topics: dict[str, str] = Field(default_factory=dict)
 
 
 class WikiCatalog(BaseModel):
@@ -148,30 +154,35 @@ def decode_page(text: str) -> tuple[WikiMetadata, str]:
     return meta, body.strip()
 
 
-def pages(root: Path) -> list[WikiPage]:
+def pages(root: Path, *, errors: dict[str, str] | None = None) -> list[WikiPage]:
     control = read_control(root)
     result = []
-    for directory in sorted((root / "knowledge").glob("*")):
-        for path in sorted(directory.glob("*.md")):
-            if path.is_symlink():
-                raise ValueError("knowledge pages cannot be symbolic links")
-            text = path.read_text()
+    from .publication import topic_documents
+
+    for relative, text, modified_at in topic_documents(root):
+        try:
             meta, body = decode_page(text)
-            if page_path(root, meta.id) != path:
+            if relative != f"knowledge/{meta.id}.md":
                 raise ValueError("knowledge page id does not match its path")
-            if meta.id in control["deleted"]:
-                continue
-            result.append(
-                WikiPage(
-                    **meta.model_dump(),
-                    body=body,
-                    updated_at=datetime.fromtimestamp(
-                        path.stat().st_mtime, UTC
-                    ).isoformat(),
-                    links=sorted({match[0] for match in LINK.findall(body)}),
-                )
+        except ValueError as exc:
+            if errors is None:
+                raise
+            errors[relative.removeprefix("knowledge/").removesuffix(".md")] = str(exc)
+            continue
+        if meta.id in control["deleted"]:
+            continue
+        result.append(
+            WikiPage(
+                **meta.model_dump(),
+                body=body,
+                updated_at=datetime.fromtimestamp(modified_at, UTC).isoformat(),
+                links=sorted({match[0] for match in LINK.findall(body)}),
             )
+        )
+    ids = {item.id for item in result}
     for page in result:
+        # Related topics may publish later; citations carry factual support.
+        page.links = sorted(set(page.links) & ids)
         page.backlinks = sorted(other.id for other in result if page.id in other.links)
     return result
 
@@ -181,7 +192,11 @@ def page(root: Path, page_id: str) -> WikiPage:
     for item in pages(root):
         if item.id == page_id:
             return item
-    raise FileNotFoundError("knowledge page was not found")
+    raise FileNotFoundError(
+        f"Knowledge page {page_id!r} does not exist. "
+        "List knowledge/ to find its current ID, or omit page_id to create "
+        "a new topic. No changes were published."
+    )
 
 
 def _name_key(value: str) -> str:
@@ -196,26 +211,40 @@ def enforce_controls(root: Path, before: dict) -> None:
         for page_id, entry in before["deleted"].items()
         for name in entry["names"]
     }
-    for directory in (root / "knowledge").glob("*"):
-        for path in directory.glob("*.md"):
-            meta, _ = decode_page(path.read_text())
-            if meta.id in before["deleted"] or any(
-                (meta.id.split("/")[0], _name_key(name)) in blocked_names
-                for name in [meta.title, *meta.aliases]
-            ):
-                path.unlink()
+    from .publication import topic_documents
+
+    for relative, text, _ in topic_documents(root):
+        page_id = relative.removeprefix("knowledge/").removesuffix(".md")
+        if page_id in before["deleted"]:
+            LocalMemories(root).scoped_path(relative).unlink()
+            continue
+        try:
+            meta, _ = decode_page(text)
+        except ValueError:
+            # The per-page reader reports malformed drafts for focused repair.
+            continue
+        if meta.id in before["deleted"] or any(
+            (meta.id.split("/")[0], _name_key(name)) in blocked_names
+            for name in [meta.title, *meta.aliases]
+        ):
+            LocalMemories(root).scoped_path(relative).unlink()
 
 
-def validate_wiki(root: Path) -> None:
-    items = pages(root)
-    ids, names = {item.id for item in items}, set()
+def validate_wiki(root: Path, changed_ids: set[str] | None = None) -> None:
+    errors = {} if changed_ids is not None else None
+    items = pages(root, errors=errors)
+    if errors and (invalid := changed_ids & errors.keys()):
+        raise ValueError("; ".join(f"{key}: {errors[key]}" for key in sorted(invalid)))
+    names: dict[tuple[str, str], list[str]] = {}
     for item in items:
         key = (item.id.split("/")[0], _name_key(item.title))
-        if key in names:
+        names.setdefault(key, []).append(item.id)
+    for item in items:
+        if changed_ids is not None and item.id not in changed_ids:
+            continue
+        key = (item.id.split("/")[0], _name_key(item.title))
+        if len(names[key]) > 1:
             raise ValueError(f"duplicate knowledge topic: {item.title}")
-        names.add(key)
-        if set(item.links) - ids:
-            raise ValueError(f"dangling wikilink in {item.id}")
         cited = {int(n) for n in CITE.findall(item.body)}
         if cited - set(range(1, len(item.sources) + 1)):
             raise ValueError(f"unresolved citation in {item.id}")
@@ -306,7 +335,7 @@ def save_page(root: Path, request: WikiWrite, page_id: str | None = None) -> Wik
     if existing and page_id != existing.id:
         page_path(root, existing.id).unlink()
         for item in pages(root):
-            if existing.id in item.links:
+            if existing.id in {match[0] for match in LINK.findall(item.body)}:
                 meta, body = decode_page(page_path(root, item.id).read_text())
                 body = LINK.sub(
                     lambda m: f"[[{page_id}|{m[2] or request.title}]]"
@@ -364,7 +393,7 @@ def delete_page(root: Path, page_id: str) -> WikiRestore:
     write_control(root, control)
     # Turn references into plain prose without changing the linked knowledge.
     for item in pages(root):
-        if page_id in item.links:
+        if page_id in {match[0] for match in LINK.findall(item.body)}:
             path = page_path(root, item.id)
             before = path.read_text()
             meta, body = decode_page(before)

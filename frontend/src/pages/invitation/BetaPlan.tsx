@@ -215,7 +215,7 @@ export function BetaPlan() {
 						<li id="conversation-1" tabIndex={-1}>
 							<div className="conversation-week">
 								<span>Week</span>
-								<span>03</span>
+								<span>43</span>
 							</div>
 							<div className="conversation-copy">
 								<p>
@@ -226,7 +226,7 @@ export function BetaPlan() {
 						<li id="conversation-2" tabIndex={-1}>
 							<div className="conversation-week">
 								<span>Week</span>
-								<span>04</span>
+								<span>45</span>
 							</div>
 							<div className="conversation-copy">
 								<p>
@@ -237,7 +237,7 @@ export function BetaPlan() {
 						<li id="conversation-3" tabIndex={-1}>
 							<div className="conversation-week">
 								<span>Week</span>
-								<span>06</span>
+								<span>47</span>
 							</div>
 							<div className="conversation-copy">
 								<p>
@@ -248,7 +248,7 @@ export function BetaPlan() {
 						<li id="conversation-4" tabIndex={-1}>
 							<div className="conversation-week">
 								<span>Week</span>
-								<span>08</span>
+								<span>49</span>
 							</div>
 							<div className="conversation-copy">
 								<p>
