@@ -231,10 +231,10 @@ async def test_cancel_propagates_without_closing_process_shared_client(monkeypat
 def test_input_contract_reuses_chat_image_validation_and_rejects_ambiguous_context():
     from pydantic import ValidationError
 
-    from vestry.presentation.routers.agents import _canonical_image_data_url
+    from vestry.runtime.image_input import canonical_image_data_url
 
     assert TransactionParseRequest(images=[PNG]).images == [
-        _canonical_image_data_url(PNG)
+        canonical_image_data_url(PNG)
     ]
     for payload in (
         {},

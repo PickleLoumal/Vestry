@@ -789,11 +789,6 @@ class _WsRequestError(Exception):
 
 
 _MAX_USER_INPUT_TEXT_CHARS = 1 << 20
-_MAX_CHAT_IMAGES = 4
-_DEEPSEEK_VISION_MODEL = "deepseek-v4-flash-vision-exp"
-_CHAT_IMAGE_MEDIA_TYPES = frozenset(
-    {"image/png", "image/jpeg", "image/gif", "image/webp"}
-)
 
 
 def _validate_codex_user_input_limit(items: list[Any]) -> None:
@@ -816,13 +811,6 @@ def _validate_codex_user_input_limit(items: list[Any]) -> None:
     )
 
 
-def _canonical_image_data_url(value: str) -> str:
-    from vestry.runtime.image_input import canonical_image_data_url
-
-    try:
-        return canonical_image_data_url(value)
-    except ValueError as exc:
-        raise _WsRequestError(code=-32602, message=str(exc)) from exc
 def _attachment_filename(value: str) -> str:
     filename = PurePosixPath(value.replace("\\", "/")).name.strip()
     if filename in {"", ".", ".."}:
@@ -980,7 +968,8 @@ async def _canonical_chat_input_items(
                 "name": mention["label_snapshot"],
                 "path": f"{mention['type']}://{mention['id']}",
             }
-        elif dumped.get("type") == "image":
+        elif dumped.get("type") in {"image", "file"}:
+            input_type = dumped["type"]
             if workspace_service is None:
                 raise RuntimeError("Chat attachment workspace is unavailable")
             binding = await workspace_service.session_data_binding(
@@ -998,82 +987,34 @@ async def _canonical_chat_input_items(
             ):
                 raise _WsRequestError(
                     code=-32602,
-                    message="image input reference no longer resolves in this Chat",
-                )
-            if binding.media_type not in _CHAT_IMAGE_MEDIA_TYPES:
-                raise _WsRequestError(
-                    code=-32602,
-                    message="image input must be PNG, JPEG, GIF, or WebP",
-                )
-            if binding.byte_length > _MAX_CHAT_IMAGE_BYTES:
-                raise _WsRequestError(
-                    code=-32602,
                     message=(
-                        f"image input must not exceed {_MAX_CHAT_IMAGE_BYTES} bytes"
+                        f"{input_type} input reference no longer resolves in this Chat"
                     ),
                 )
             attachment_id = _chat_attachment_id(binding.source_id)
             if dumped["id"] != attachment_id:
                 raise _WsRequestError(
                     code=-32602,
-                    message="image input ID does not match its immutable source",
+                    message=(
+                        f"{input_type} input ID does not match its immutable source"
+                    ),
                 )
             try:
                 filename = _attachment_metadata_filename(binding.metadata)
             except ValueError as exc:
                 raise _WsRequestError(code=-32602, message=str(exc)) from exc
             dumped = {
-                "type": "image",
+                "type": input_type,
                 "id": attachment_id,
-                "detail": dumped.get("detail") or "high",
-                "name": filename,
-                "sourceId": binding.source_id,
-                "relativePath": binding.relative_path,
-                "mediaType": binding.media_type,
-                "sha256": binding.sha256,
-                "byteLength": binding.byte_length,
-                "contentHref": _chat_attachment_content_href(
-                    session_id,
-                    attachment_id,
+                **(
+                    {"detail": dumped.get("detail") or "high"}
+                    if input_type == "image"
+                    else {}
                 ),
-            }
-        elif dumped.get("type") == "file":
-            if workspace_service is None:
-                raise RuntimeError("Chat attachment workspace is unavailable")
-            binding = await workspace_service.session_data_binding(
-                owner_id=actor,
-                session_id=session_id,
-                source_id=dumped["sourceId"],
-            )
-            if binding is None or any(
-                (
-                    binding.relative_path != dumped["relativePath"],
-                    binding.media_type != dumped["mediaType"],
-                    binding.sha256 != dumped["sha256"],
-                    binding.byte_length != dumped["byteLength"],
-                )
-            ):
-                raise _WsRequestError(
-                    code=-32602,
-                    message="file input reference no longer resolves in this Chat",
-                )
-            attachment_id = _chat_attachment_id(binding.source_id)
-            if dumped["id"] != attachment_id:
-                raise _WsRequestError(
-                    code=-32602,
-                    message="file input ID does not match its immutable source",
-                )
-            try:
-                filename = _attachment_metadata_filename(binding.metadata)
-            except ValueError as exc:
-                raise _WsRequestError(code=-32602, message=str(exc)) from exc
-            dumped = {
-                "type": "file",
-                "id": attachment_id,
                 "name": filename,
-                "mediaType": binding.media_type,
                 "sourceId": binding.source_id,
                 "relativePath": binding.relative_path,
+                "mediaType": binding.media_type,
                 "sha256": binding.sha256,
                 "byteLength": binding.byte_length,
                 "contentHref": _chat_attachment_content_href(
@@ -1190,17 +1131,6 @@ async def _execute_ws_request(
         params = request.params
         profile = resolve_chat_turn_model(params.model, params.effort)
         image_count = sum(item.type == "image" for item in params.input)
-        if image_count > _MAX_CHAT_IMAGES:
-            raise _WsRequestError(
-                code=-32602,
-                message=f"a Chat turn accepts at most {_MAX_CHAT_IMAGES} images",
-            )
-        if image_count and profile.provider_model != _DEEPSEEK_VISION_MODEL:
-            raise _WsRequestError(
-                code=-32602,
-                message="image input requires DeepSeek V4 Flash Vision",
-                data={"requiredModel": _DEEPSEEK_VISION_MODEL},
-            )
         transport_metadata = dict(params.responsesapi_client_metadata or {})
         financial_mission_metadata: dict[str, str | int] = {}
         active_ledger_id = transport_metadata.get("active_ledger_id")
@@ -1288,20 +1218,6 @@ async def _execute_ws_request(
     if isinstance(request, TurnSteerRequestModel):
         _validate_codex_user_input_limit(request.params.input)
         params = request.params
-        image_count = sum(item.type == "image" for item in params.input)
-        if image_count > _MAX_CHAT_IMAGES:
-            raise _WsRequestError(
-                code=-32602,
-                message=f"a Chat turn accepts at most {_MAX_CHAT_IMAGES} images",
-            )
-        if image_count:
-            runtime_config = await actor_handle.thread_runtime_config()
-            if runtime_config.get("model") != _DEEPSEEK_VISION_MODEL:
-                raise _WsRequestError(
-                    code=-32602,
-                    message="image input requires DeepSeek V4 Flash Vision",
-                    data={"requiredModel": _DEEPSEEK_VISION_MODEL},
-                )
         if not params.expected_turn_id:
             raise _WsRequestError(
                 code=-32600,
@@ -2724,6 +2640,3 @@ async def put_model_preferences(
         prefs=prefs,
     )
     return _model_preferences_response(prefs)
-
-
-_MAX_CHAT_IMAGE_BYTES = 20 * 1024 * 1024

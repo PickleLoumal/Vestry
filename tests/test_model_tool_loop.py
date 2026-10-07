@@ -99,6 +99,7 @@ async def test_accepted_steer_forces_same_turn_provider_follow_up() -> None:
 
     assert len(client.create_calls) == 2
     assert client.create_calls[1]["input"][-2] == {
+        "type": "message",
         "role": "system",
         "content": (
             "The user explicitly mentioned these Vestry plugins:\n"
@@ -108,6 +109,7 @@ async def test_accepted_steer_forces_same_turn_provider_follow_up() -> None:
         ),
     }
     assert client.create_calls[1]["input"][-1] == {
+        "type": "message",
         "role": "user",
         "content": "补充条件",
     }
@@ -129,6 +131,103 @@ async def test_accepted_steer_forces_same_turn_provider_follow_up() -> None:
     ]
     assert len(steered) == 1
     assert steered[0].content == "补充条件"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_text", [False, True])
+async def test_steered_image_is_projected_for_provider_and_retained_as_reference(
+    with_text: bool,
+) -> None:
+    from vestry.runtime.loop.context import TurnContextSnapshot
+    from vestry.runtime.loop.execution import AgentTurnExecutor
+    from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeCompleted
+    from vestry.runtime.loop.models import PendingTurnInput
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                *assistant_message_events("first"),
+                ResponseCompleted(
+                    response_id="r1",
+                    usage={"input_tokens": 100, "output_tokens": 10},
+                    usage_reported=True,
+                ),
+            ],
+            [
+                *assistant_message_events("image received"),
+                ResponseCompleted(
+                    response_id="r2",
+                    usage={"input_tokens": 100, "output_tokens": 10},
+                    usage_reported=True,
+                ),
+            ],
+        ]
+    )
+    image = {
+        "type": "image",
+        "sourceId": "attachment:steer",
+        "name": "card-b.png",
+        "relativePath": "attachments/card-b.png",
+        "mediaType": "image/png",
+        "sha256": "a" * 64,
+        "byteLength": 10,
+        "detail": "high",
+    }
+    pending = [
+        PendingTurnInput(
+            client_user_message_id="image-followup",
+            input=(
+                *(({"type": "text", "text": "Read this image"},) if with_text else ()),
+                image,
+            ),
+        )
+    ]
+
+    async def drain():
+        return (pending.pop(),) if pending else ()
+
+    class Projector:
+        async def provider_image_data_url(self, **kwargs):
+            assert kwargs["owner_id"] == "user-1"
+            assert kwargs["source_id"] == "attachment:steer"
+            return "data:image/png;base64,provider-only"
+
+    executor = object.__new__(AgentTurnExecutor)
+    executor._provider_image_projector = Projector()
+    context = TurnContextSnapshot.from_chat_stream(
+        run_id="turn-image",
+        query="Original",
+        session_id="thread-1",
+        actor="user-1",
+        provider="deepseek",
+        provider_model="deepseek-flash",
+    )
+    events = [
+        event
+        async for event in ModelToolLoop(client=client).run(
+            model="qwen-test",
+            input=[{"role": "user", "content": "Original"}],
+            metadata={"run_id": "turn-image", "provider": "qwen"},
+            pending_input_source=drain,
+            provider_input_projector=lambda items: (
+                executor._materialize_provider_images(items, context)
+            ),
+        )
+    ]
+    content = client.create_calls[1]["input"][-1]["content"]
+    assert any(
+        part.get("type") == "input_image" and part["image_url"].startswith("data:")
+        for part in content
+    )
+    assert "Attached workspace files" in content[-1]["text"]
+    completed = next(event for event in events if isinstance(event, RuntimeCompleted))
+    retained = next(
+        item
+        for item in completed.response_items
+        if getattr(item, "client_user_message_id", None) == "image-followup"
+    )
+    assert any(part.get("type") == "input_image_ref" for part in retained.content)
+    assert "base64" not in json.dumps(retained.model_dump(mode="json"))
 
 
 @pytest.mark.asyncio

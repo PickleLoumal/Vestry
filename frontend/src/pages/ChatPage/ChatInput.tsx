@@ -30,7 +30,6 @@ import { ChatModelEffortPicker } from './ChatModelEffortPicker'
 import { ContextWindowIndicator } from './ContextWindowIndicator'
 import { FinancialMissionPlanChip } from './FinancialMissionPlanChip'
 import { ImagePreviewDialog } from './ImagePreviewDialog'
-import { chatModelReasoningEffort } from './chatModelSelection'
 import { ChatComposer, type ChatComposerPlaceholderVariant } from './mentions/ChatComposer'
 import { type ChatMention, chatMentionsEqual } from './mentions/types'
 import type { ContextWindowUsage } from './types'
@@ -41,21 +40,10 @@ const NOOP_QUEUE_ITEM = (_clientUserMessageId: string) => {}
 const NOOP_QUEUEING_PREFERENCE = (_preference: ChatQueueingPreference) => {}
 const NOOP_QUEUE_ORDER = (_orderedIds: readonly string[]) => {}
 const NOOP_QUEUE_RESUME = () => {}
-const MAX_CHAT_IMAGES = 4
-const MAX_CHAT_IMAGE_BYTES = 20 * 1024 * 1024
-const VISION_MODEL_PREFIX = 'deepseek-v4-flash-vision-exp-effort-'
 const CHAT_IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
 const readImageFile = (file: File): Promise<string> =>
   new Promise((resolve, reject) => {
-    if (!CHAT_IMAGE_MEDIA_TYPES.has(file.type)) {
-      reject(new Error(`${file.name} is not a supported image`))
-      return
-    }
-    if (file.size <= 0 || file.size > MAX_CHAT_IMAGE_BYTES) {
-      reject(new Error(`${file.name} must be smaller than 20 MB`))
-      return
-    }
     const reader = new FileReader()
     reader.onerror = () => reject(reader.error ?? new Error(`Could not read ${file.name}`))
     reader.onload = () => resolve(String(reader.result))
@@ -385,21 +373,12 @@ export const ChatInput = memo(function ChatInput({
     (next: ChatImageAttachment[]) => {
       if (next.length === 0) return
       setImages((current) => {
-        const available = Math.max(0, MAX_CHAT_IMAGES - current.length)
-        const accepted = next.slice(0, available)
-        if (accepted.length < next.length) {
-          toast.error(`You can attach up to ${MAX_CHAT_IMAGES} images`)
-        }
-        const merged = [...current, ...accepted]
+        const merged = [...current, ...next]
         payloadRef.current = { ...payloadRef.current, images: merged }
         return merged
       })
-      const effort = chatModelReasoningEffort(model)
-      const visionEffort = effort === 'max' ? 'max' : effort === 'high' ? 'high' : 'low'
-      const visionModel = `${VISION_MODEL_PREFIX}${visionEffort}`
-      if (model !== visionModel) onModelChange(visionModel)
     },
-    [model, onModelChange]
+    []
   )
 
   const addFiles = useCallback((next: ChatFileAttachment[]) => {
@@ -412,26 +391,12 @@ export const ChatInput = memo(function ChatInput({
 
   const stageFiles = useCallback((selectedFiles: File[]) => {
     if (isUploading) return
-      let remainingImages = Math.max(0, MAX_CHAT_IMAGES - images.length)
-      let droppedImages = 0
-      const files = selectedFiles.filter((file) => {
-        if (!CHAT_IMAGE_MEDIA_TYPES.has(file.type)) return true
-        if (remainingImages > 0) {
-          remainingImages -= 1
-          return true
-        }
-        droppedImages += 1
-        return false
-      })
-      if (droppedImages > 0) {
-        toast.error(`You can attach up to ${MAX_CHAT_IMAGES} images`)
-      }
       if (!sessionId) {
         toast.error('Open a Chat before attaching files')
         return
       }
       setPendingUploads((current) => current + 1)
-      void Promise.allSettled(files.map((file) => stageChatAttachment(sessionId, file)))
+      void Promise.allSettled(selectedFiles.map((file) => stageChatAttachment(sessionId, file)))
         .then(async (results) => {
           const successful = await resolveStagedChatAttachments(
             sessionId,
@@ -453,7 +418,7 @@ export const ChatInput = memo(function ChatInput({
           })
         )
         .finally(() => setPendingUploads((current) => Math.max(0, current - 1)))
-  }, [addFiles, addImages, images.length, isUploading, sessionId])
+  }, [addFiles, addImages, isUploading, sessionId])
 
   useWorkspaceUploads(files, images, stageFiles, isUploading)
 
