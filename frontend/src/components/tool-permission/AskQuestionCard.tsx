@@ -1,6 +1,8 @@
 import { Button } from '@/components/ui/Button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
+import { EvidenceMarkdownInline } from '@/components/widgets/AttributedAnswerRenderer'
+import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
 import { ChevronDown, ChevronUp, MessageCircleQuestion } from 'lucide-react'
 import {
   type KeyboardEvent,
@@ -103,7 +105,13 @@ function optionLetter(index: number): string {
   return String.fromCharCode(65 + index)
 }
 
-function OptionDescription({ description }: { description: string }) {
+function OptionDescription({
+  description,
+  liveEvidence,
+}: {
+  description: string
+  liveEvidence: MaterializedToolEvidence[]
+}) {
   const descriptionRef = useRef<HTMLSpanElement | null>(null)
   const [isOverflowing, setIsOverflowing] = useState(false)
   const measureOverflow = useCallback(() => {
@@ -133,7 +141,7 @@ function OptionDescription({ description }: { description: string }) {
           )}
           onMouseEnter={measureOverflow}
         >
-          {description}
+          <EvidenceMarkdownInline markdown={description} liveEvidence={liveEvidence} />
         </span>
       </TooltipTrigger>
       {isOverflowing ? (
@@ -142,18 +150,28 @@ function OptionDescription({ description }: { description: string }) {
           align="end"
           className="w-max max-w-[22rem] whitespace-normal px-2.5 py-1.5 text-[12px] leading-snug text-zinc-600"
         >
-          {description}
+          <EvidenceMarkdownInline markdown={description} liveEvidence={liveEvidence} />
         </TooltipContent>
       ) : null}
     </Tooltip>
   )
 }
 
-function OptionCaption({ opt }: { opt: AskQuestionOption }) {
+function OptionCaption({
+  opt,
+  liveEvidence,
+}: {
+  opt: AskQuestionOption
+  liveEvidence: MaterializedToolEvidence[]
+}) {
   return (
     <span className="flex min-w-0 max-w-full items-center gap-2 align-middle">
-      <span className="shrink-0 text-zinc-800">{opt.label}</span>
-      {opt.description ? <OptionDescription description={opt.description} /> : null}
+      <span className="shrink-0 text-zinc-800">
+        <EvidenceMarkdownInline markdown={opt.label} liveEvidence={liveEvidence} />
+      </span>
+      {opt.description ? (
+        <OptionDescription description={opt.description} liveEvidence={liveEvidence} />
+      ) : null}
     </span>
   )
 }
@@ -182,6 +200,7 @@ function OptionLetterSlot({ children }: { children: ReactNode }) {
 
 export interface AskQuestionCardProps {
   permission: ToolPermissionState
+  liveEvidence?: MaterializedToolEvidence[]
   disabled?: boolean
   className?: string
   onSubmit?: (answers: Record<string, string>) => Promise<void> | void
@@ -191,6 +210,7 @@ export interface AskQuestionCardProps {
 
 export function AskQuestionCard({
   permission,
+  liveEvidence = [],
   disabled,
   className,
   onSubmit,
@@ -312,7 +332,7 @@ export function AskQuestionCard({
           {answeredQuestions.map((item) => (
             <div key={item.key} className="space-y-1">
               <p className="vestry-type-small m-0 text-[12px] font-medium text-zinc-500">
-                {item.header}
+                <EvidenceMarkdownInline markdown={item.header} liveEvidence={liveEvidence} />
               </p>
               <div className="flex items-start gap-2.5">
                 <span className="flex h-6 w-6 shrink-0 items-center justify-start px-[7px]">
@@ -322,10 +342,14 @@ export function AskQuestionCard({
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="m-0 text-[13px] font-medium leading-snug text-zinc-900">
-                    {item.question}
+                    <EvidenceMarkdownInline markdown={item.question} liveEvidence={liveEvidence} />
                   </p>
                   <p className="mt-1 text-[12px] leading-snug text-zinc-600">
-                    {item.answer === ASK_USER_QUESTION_SKIPPED_ANSWER ? 'Skipped' : item.answer}
+                    {item.answer === ASK_USER_QUESTION_SKIPPED_ANSWER ? (
+                      'Skipped'
+                    ) : (
+                      <EvidenceMarkdownInline markdown={item.answer} liveEvidence={liveEvidence} />
+                    )}
                   </p>
                 </div>
               </div>
@@ -487,7 +511,7 @@ export function AskQuestionCard({
 
   const otherLetterIndex = q.multiSelect ? -1 : q.options.length
   const handleCardKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'Escape' || blocked) {
+    if (event.key !== 'Escape' || blocked || !event.currentTarget.contains(event.target as Node)) {
       return
     }
     event.preventDefault()
@@ -541,7 +565,7 @@ export function AskQuestionCard({
 
       <div className="mt-2 space-y-1">
         <p className="vestry-type-small m-0 py-[3px] text-[12px] font-medium text-zinc-400">
-          {q.header}
+          <EvidenceMarkdownInline markdown={q.header} liveEvidence={liveEvidence} />
         </p>
         <p className="m-0 flex items-center gap-2.5">
           <span className="flex h-6 w-6 shrink-0 items-center justify-start px-[7px]">
@@ -550,7 +574,7 @@ export function AskQuestionCard({
             </span>
           </span>
           <span className="min-w-0 flex-1 text-[13px] font-medium leading-snug text-zinc-900">
-            {q.question}
+            <EvidenceMarkdownInline markdown={q.question} liveEvidence={liveEvidence} />
           </span>
         </p>
       </div>
@@ -583,7 +607,7 @@ export function AskQuestionCard({
                   onChange={() => toggleMulti(activeSelectionKey, opt.label)}
                 />
                 <span className="vestry-type-normal min-w-0 flex-1 text-[14px] leading-tight">
-                  <OptionCaption opt={opt} />
+                  <OptionCaption opt={opt} liveEvidence={liveEvidence} />
                 </span>
               </label>
             )
@@ -620,7 +644,7 @@ export function AskQuestionCard({
                   }}
                 />
                 <span className="vestry-type-normal min-w-0 flex-1 text-[14px] leading-tight">
-                  <OptionCaption opt={opt} />
+                  <OptionCaption opt={opt} liveEvidence={liveEvidence} />
                 </span>
               </label>
             )

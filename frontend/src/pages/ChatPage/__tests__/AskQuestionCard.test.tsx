@@ -1,7 +1,13 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { MaterializedToolEvidenceSchema } from '@vestry/runtime-contracts'
 import { describe, expect, it, vi } from 'vitest'
 import { ASK_USER_QUESTION_SKIPPED_ANSWER, AskQuestionCard } from '../AskQuestionCard'
 import type { ToolPermissionState } from '../types'
+import { ToolActivityRow } from '../ThinkingBlock'
+
+vi.mock('@/hooks/useReportingCurrency', () => ({
+  useReportingCurrency: () => ({ currency: 'HKD' }),
+}))
 
 const basePermission = (): ToolPermissionState => ({
   callId: 'c1',
@@ -21,6 +27,52 @@ const basePermission = (): ToolPermissionState => ({
   },
   decision: 'ask',
   status: 'pending',
+})
+
+const questionEvidence = MaterializedToolEvidenceSchema.parse({
+  model_ref: 'v179',
+  handle: {
+    alias: `e_${'a'.repeat(20)}`,
+    evidence_id: 'ev_gap',
+    display_value: '89,672.96 HKD',
+  },
+  item: {
+    evidence_id: 'ev_gap',
+    origin_run_id: 'run-question',
+    origin_call_id: 'call-gap',
+    tool_name: 'analysis_exec',
+    source: 'calc',
+    kind: 'calculation',
+    label: 'Savings gap',
+    display_value: '89,672.96 HKD',
+    source_revision: 'ledger:42',
+    locator: 'savings.gap',
+    captured_at: null,
+    confidence: 1,
+    fingerprint: 'a'.repeat(64),
+    source_span_ids: ['es_gap'],
+    metadata: {},
+  },
+})
+
+const evidencePermission = (): ToolPermissionState => ({
+  ...basePermission(),
+  arguments: {
+    questions: [
+      {
+        question_id: 'timeframe',
+        header: 'Timeframe',
+        question: 'Close the [89,672.96 HKD](value:v179) gap?',
+        options: [
+          {
+            label: 'Save [89,672.96 HKD](value:v179)',
+            description: 'Gap: [value:v179] [cite:v179]',
+          },
+          { label: 'Later', description: 'Wait' },
+        ],
+      },
+    ],
+  },
 })
 
 const twoQuestionPermission = (): ToolPermissionState => ({
@@ -50,6 +102,91 @@ const twoQuestionPermission = (): ToolPermissionState => ({
 })
 
 describe('AskQuestionCard', () => {
+  it('renders question, option and description evidence without changing submitted identifiers', async () => {
+    const onSubmit = vi.fn()
+    const onCancel = vi.fn()
+    const permission = evidencePermission()
+    const { container } = render(
+      <AskQuestionCard
+        permission={permission}
+        liveEvidence={[questionEvidence]}
+        onSubmit={onSubmit}
+        onCancel={onCancel}
+      />
+    )
+    expect(container).not.toHaveTextContent('value:v179')
+    expect(container).not.toHaveTextContent('cite:v179')
+    expect(container.querySelectorAll('[data-evidence-id="ev_gap"]')).toHaveLength(3)
+    const option = screen.getAllByRole('radio')[0]
+    const optionLabel = option.closest('label')
+    if (!optionLabel) throw new Error('Missing option label')
+    const optionEvidence = within(optionLabel).getAllByRole('button')[0]
+    fireEvent.click(optionEvidence)
+    expect(screen.getByRole('dialog', { name: 'Evidence for Savings gap' })).toBeVisible()
+    expect(option).not.toBeChecked()
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'Evidence for Savings gap' }), {
+      key: 'Escape',
+    })
+    expect(onCancel).not.toHaveBeenCalled()
+    fireEvent.click(option)
+    fireEvent.click(screen.getByRole('button', { name: /Continue/i }))
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith({
+        timeframe: 'Save [89,672.96 HKD](value:v179)',
+      })
+    )
+    expect(permission.arguments).toEqual(evidencePermission().arguments)
+  })
+
+  it('hydrates evidence arriving after the question and renders answered history with the same inspector', () => {
+    const permission = evidencePermission()
+    const { container, rerender } = render(<AskQuestionCard permission={permission} />)
+    expect(container).not.toHaveTextContent('value:v179')
+    expect(container.querySelector('[data-evidence-id]')).toBeNull()
+    rerender(<AskQuestionCard permission={permission} liveEvidence={[questionEvidence]} />)
+    expect(container.querySelectorAll('[data-evidence-id="ev_gap"]')).toHaveLength(3)
+    rerender(
+      <AskQuestionCard
+        permission={{
+          ...permission,
+          status: 'allowed',
+          arguments: {
+            ...permission.arguments,
+            answers: { timeframe: 'Save [89,672.96 HKD](value:v179)' },
+          },
+        }}
+        liveEvidence={[questionEvidence]}
+      />
+    )
+    expect(screen.getByRole('region', { name: 'Answers' })).not.toHaveTextContent('value:v179')
+    expect(container.querySelectorAll('[data-evidence-id="ev_gap"]')).toHaveLength(2)
+  })
+
+  it('renders evidence in the completed clarification result table', () => {
+    render(
+      <ToolActivityRow
+        liveEvidence={[questionEvidence]}
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Completed Clarification',
+          metadata: {
+            tool: 'ask_user_question',
+            status: 'success',
+            arguments: {
+              ...evidencePermission().arguments,
+              answers: { timeframe: 'Save [89,672.96 HKD](value:v179)' },
+            },
+          },
+        }}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /Clarification$/ }))
+    const table = screen.getByRole('table', { name: 'Clarification answers' })
+    expect(table).not.toHaveTextContent('value:v179')
+    expect(table.querySelectorAll('[data-evidence-id="ev_gap"]')).toHaveLength(2)
+  })
+
   it('submits new question payloads by stable question_id', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined)
     const permission: ToolPermissionState = {
@@ -202,7 +339,11 @@ describe('AskQuestionCard', () => {
   it('continues from a custom answer and submits all answers only when complete', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined)
     render(
-      <AskQuestionCard permission={twoQuestionPermission()} onSubmit={onSubmit} onCancel={vi.fn()} />
+      <AskQuestionCard
+        permission={twoQuestionPermission()}
+        onSubmit={onSubmit}
+        onCancel={vi.fn()}
+      />
     )
 
     const otherField = screen.getByPlaceholderText(/Other/i)

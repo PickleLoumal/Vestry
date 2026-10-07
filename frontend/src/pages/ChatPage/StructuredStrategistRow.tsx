@@ -1223,6 +1223,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
           return (
             <ToolActivityRow
               step={item.step}
+              liveEvidence={msg.liveEvidence}
               details={item.details}
               isActive={isActive}
               leadingVisual={context?.leadingVisual}
@@ -1274,6 +1275,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
           return (
             <ToolActivityRow
               isActive={false}
+              liveEvidence={msg.liveEvidence}
               step={{
                 type: 'log',
                 agent: 'orchestrator',

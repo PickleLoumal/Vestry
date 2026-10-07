@@ -4,6 +4,7 @@ import { MemoryContent } from '@/components/memory/MemoryContent'
 import { ConversationSourceLink } from '@/components/memory/ConversationSourceLink'
 import { ChevronRightIcon } from '@/components/ui/Icons'
 import { VestryDataTable } from '@/components/ui/VestryDataTable'
+import { EvidenceMarkdownInline } from '@/components/widgets/AttributedAnswerRenderer'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { normalizeToolDisplay } from '@/shared/api/streaming'
 import type { LogChunk, NormalizedToolDisplay, UsageSummary } from '@/shared/api/streaming'
@@ -103,7 +104,7 @@ type GoalPortfolioDisplayRow = {
 type StandardToolTableCell = {
   value: number | string | null
   currency?: string | null
-  format?: 'money' | 'state' | 'percent' | 'text'
+  format?: 'money' | 'state' | 'percent' | 'text' | 'evidence'
   href?: string
 }
 
@@ -329,7 +330,10 @@ const renderExpenseAmount = (
   return <MoneyParts amount={amount.numberText.replaceAll(',', '')} currency={amount.currency} />
 }
 
-const renderStandardToolTable = (table: StandardToolTableData): ReactNode => (
+const renderStandardToolTable = (
+  table: StandardToolTableData,
+  liveEvidence: MaterializedToolEvidence[]
+): ReactNode => (
   <VestryDataTable aria-label={table.ariaLabel} className="min-w-[640px]">
     {table.caption ? (
       <caption className="px-4 py-2.5 text-left text-zinc-500 [overflow-wrap:anywhere]">
@@ -369,7 +373,11 @@ const renderStandardToolTable = (table: StandardToolTableData): ReactNode => (
                   ? formatResultState(toStringValue(cell.value))
                   : cell.format === 'percent' && typeof cell.value === 'number'
                     ? formatPercentValue(cell.value)
-                    : (cell.value ?? '—')
+                    : cell.format === 'evidence' && typeof cell.value === 'string'
+                      ? (
+                          <EvidenceMarkdownInline markdown={cell.value} liveEvidence={liveEvidence} />
+                        )
+                      : (cell.value ?? '—')
             const linkedContent = cell.href ? (
               <a
                 key={`link-${column.key}`}
@@ -772,9 +780,9 @@ const clarificationTablesFromMetadata = (metadata: MetadataValue): StandardToolT
       {
         key: questionId ?? `${index}-${question}`,
         cells: {
-          question: { value: question },
-          answer: { value: answer ?? '—' },
-          topic: { value: toStringValue(questionDefinition.header) },
+          question: { value: question, format: 'evidence' as const },
+          answer: { value: answer ?? '—', format: 'evidence' as const },
+          topic: { value: toStringValue(questionDefinition.header), format: 'evidence' as const },
           status: {
             value: skipped ? 'Skipped' : answer ? 'Answered' : 'Awaiting answer',
             format: 'state' as const,
@@ -3076,12 +3084,14 @@ export const webSearchActivityAction = (item: WorkActivityItem): string => {
 /** Shared tool row used by both the legacy Thinking block and the ordered run timeline. */
 export const ToolActivityRow = ({
   step,
+  liveEvidence = [],
   isActive = false,
   details: canonicalDetails,
   webSearchDetails,
   leadingVisual,
 }: {
   step: LogChunk
+  liveEvidence?: MaterializedToolEvidence[]
   isActive?: boolean
   details?: ToolActivityDetails
   webSearchDetails?: WorkActivityItem['details']
@@ -3318,7 +3328,7 @@ export const ToolActivityRow = ({
           ) : null}
           {standardToolTables.map((table) => (
             <div key={table.ariaLabel} className="vcw-tool-result-content">
-              {renderStandardToolTable(table)}
+              {renderStandardToolTable(table, liveEvidence)}
             </div>
           ))}
         </div>
@@ -3730,7 +3740,11 @@ const ThinkingBlockComponent = ({
                   exit={{ opacity: 0 }}
                   transition={{ opacity: timelineFadeTransition }}
                 >
-                  <ToolActivityRow step={step} isActive={i === activeInterleavedIndex} />
+                  <ToolActivityRow
+                    step={step}
+                    liveEvidence={liveEvidence}
+                    isActive={i === activeInterleavedIndex}
+                  />
                 </motion.div>
               )
             })}
@@ -3748,6 +3762,7 @@ const ThinkingBlockComponent = ({
             'step' in item ? (
               <ToolActivityRow
                 step={item.step}
+                liveEvidence={liveEvidence}
                 isActive={context.isActive}
                 details={item.kind === 'tool' ? item.details : undefined}
                 leadingVisual={context.leadingVisual}

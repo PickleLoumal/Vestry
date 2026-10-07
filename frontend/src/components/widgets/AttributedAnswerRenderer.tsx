@@ -1936,6 +1936,23 @@ const PreviewInlineSequence = ({
   )
 }
 
+/** Inline tool copy uses the same Markdown/evidence path as answer previews. */
+export const EvidenceMarkdownInline = ({
+  markdown,
+  liveEvidence = [],
+}: {
+  markdown: string
+  liveEvidence?: MaterializedToolEvidence[]
+}) => {
+  const inlines = useMemo(() => {
+    const root = markdownParser.parse(prepareEvidencePreview(markdown)) as unknown as MarkdownNode
+    return (root.children ?? []).flatMap((node) =>
+      node.type === 'paragraph' ? node.children ?? [] : [node]
+    )
+  }, [markdown])
+  return <PreviewInlineSequence inlines={inlines} liveEvidence={liveEvidence} path="tool-copy" />
+}
+
 type RevealState = {
   itemId: string
   target: string
