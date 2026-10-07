@@ -277,7 +277,7 @@ async def _run_recurring_auto_post_for_owner(
 
 
 async def _run_recurring_auto_post_once() -> dict[str, object]:
-    if not settings.supabase_url:
+    if not settings.supabase_url and settings.runtime_mode != "local_app":
         with actor_timezone_scope(DEFAULT_LEDGER_TIMEZONE):
             result = await _run_recurring_auto_post_for_owner(owner_user_id=None)
         return {
@@ -291,10 +291,21 @@ async def _run_recurring_auto_post_once() -> dict[str, object]:
     failure_count = 0
     owner_results: list[dict[str, object]] = []
     profile_service = ProfileService()
-    owner_user_ids = await profile_service.list_active_ledger_owner_ids()
+    if settings.runtime_mode == "local_app":
+        from vestry.presentation.dependencies.providers import get_automation_update_bus
+
+        connections = get_automation_update_bus()
+        owner_user_ids = connections.authenticated_user_ids()
+    else:
+        owner_user_ids = await profile_service.list_active_ledger_owner_ids()
     for owner_user_id in owner_user_ids:
         try:
             owner_tz = await profile_service.get_timezone(owner_user_id)
+            if (
+                settings.runtime_mode == "local_app"
+                and owner_user_id not in connections.authenticated_user_ids()
+            ):
+                continue
             with ledger_owner_scope(owner_user_id), actor_timezone_scope(owner_tz):
                 result = await _run_recurring_auto_post_for_owner(
                     owner_user_id=owner_user_id,
@@ -578,14 +589,17 @@ def create_app() -> FastAPI:
                         )
                         app.state.automation_scheduler = automation_scheduler
                         from vestry.presentation.dependencies.providers import (
+                            get_chat_suggestion_service,
                             get_memories,
                         )
 
                         memories = get_memories()
+                        suggestions = get_chat_suggestion_service()
 
                         async def background_presence_changed(
                             user_id: str, online: bool
                         ) -> None:
+                            await suggestions.set_online(user_id, online)
                             if online:
                                 await session_manager.recover_durable_intents(
                                     user_id=user_id, automation_only=True

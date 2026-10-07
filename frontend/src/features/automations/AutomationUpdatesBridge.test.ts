@@ -57,6 +57,8 @@ class MockSocket {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  authState.me = { id: 'user-1' }
+  authState.status = 'authed'
   MockSocket.instances = []
   vi.stubGlobal('WebSocket', MockSocket as unknown as typeof WebSocket)
 })
@@ -68,6 +70,29 @@ afterEach(() => {
 })
 
 describe('Automation update cache projection', () => {
+  it('closes the old account connection on switching and never reconnects after logout', async () => {
+    vi.useFakeTimers()
+    const queryClient = new QueryClient()
+    const bridge = () => createElement(QueryClientProvider, { client: queryClient }, createElement(AutomationUpdatesBridge))
+    const rendered = render(bridge())
+    await act(async () => Promise.resolve())
+    const first = MockSocket.instances[0]!
+    first.open()
+    authState.me = { id: 'user-2' }
+    rendered.rerender(bridge())
+    await act(async () => Promise.resolve())
+    expect(first.close).toHaveBeenCalledOnce()
+    expect(MockSocket.instances).toHaveLength(2)
+    const second = MockSocket.instances[1]!
+    second.open()
+    authState.status = 'unauthed'
+    rendered.rerender(bridge())
+    expect(second.close).toHaveBeenCalledOnce()
+    await act(async () => vi.advanceTimersByTimeAsync(60_000))
+    window.dispatchEvent(new Event('online'))
+    expect(MockSocket.instances).toHaveLength(2)
+  })
+
   it('reports offline as waiting, resumes once online, and removes activity listeners', async () => {
     let online = true
     vi.spyOn(navigator, 'onLine', 'get').mockImplementation(() => online)

@@ -173,7 +173,10 @@ def get_chat_suggestion_service():
     from vestry.application.services.chat_suggestions import ChatSuggestionService
 
     memory = get_runtime_store()
-    return ChatSuggestionService(memory, get_memories())
+    return ChatSuggestionService(
+        memory, get_memories(),
+        online_user_ids=get_automation_update_bus().online_user_ids,
+    )
 
 
 def get_attribution_evaluation_store() -> AttributionEvaluationStore:

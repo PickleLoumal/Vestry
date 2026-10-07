@@ -52,7 +52,10 @@ async def test_presence_is_shared_and_one_disconnect_keeps_other_window_online()
     bus._ensure_listener = AsyncMock()
     listener = AsyncMock()
     bus.set_presence_listener(listener)
+    assert bus.authenticated_user_ids() == ()
     async with bus.subscribe(user_id="actor") as first:
+        assert bus.authenticated_user_ids() == ("actor",)
+        assert bus.online_user_ids() == ()
         await bus.set_online(first, user_id="actor", online=True)
         async with bus.subscribe(user_id="actor") as second:
             await bus.set_online(second, user_id="actor", online=True)
@@ -60,7 +63,9 @@ async def test_presence_is_shared_and_one_disconnect_keeps_other_window_online()
             assert bus.online_user_ids() == ("actor",)
             listener.assert_awaited_once_with("actor", True)
         assert bus.online_user_ids() == ()
+        assert bus.authenticated_user_ids() == ("actor",)
         assert listener.await_args.args == ("actor", False)
+    assert bus.authenticated_user_ids() == ()
     assert listener.await_count == 2
 
 
