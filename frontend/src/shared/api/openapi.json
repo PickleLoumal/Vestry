@@ -50837,18 +50837,26 @@
       "WikiOrganization": {
         "properties": {
           "id": {
-            "type": "string",
-            "title": "Id"
+            "title": "Id",
+            "type": "string"
           },
           "progress": {
-            "type": "integer",
-            "maximum": 100.0,
-            "minimum": 0.0,
-            "title": "Progress",
-            "default": 0
+            "anyOf": [
+              {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Measured completion percentage; null when total work is unknown.",
+            "title": "Progress"
           },
           "stage": {
-            "type": "string",
+            "default": "queued",
             "enum": [
               "queued",
               "preparing",
@@ -50860,7 +50868,7 @@
               "cancelled"
             ],
             "title": "Stage",
-            "default": "queued"
+            "type": "string"
           },
           "detail": {
             "anyOf": [
@@ -50871,6 +50879,7 @@
                 "type": "null"
               }
             ],
+            "default": null,
             "title": "Detail"
           },
           "started_at": {
@@ -50882,6 +50891,7 @@
                 "type": "null"
               }
             ],
+            "default": null,
             "title": "Started At"
           },
           "updated_at": {
@@ -50893,26 +50903,27 @@
                 "type": "null"
               }
             ],
+            "default": null,
             "title": "Updated At"
           },
           "model_responses": {
-            "type": "integer",
-            "minimum": 0.0,
+            "default": 0,
+            "minimum": 0,
             "title": "Model Responses",
-            "default": 0
+            "type": "integer"
           },
           "tool_calls": {
-            "type": "integer",
-            "minimum": 0.0,
+            "default": 0,
+            "minimum": 0,
             "title": "Tool Calls",
-            "default": 0
+            "type": "integer"
           }
         },
-        "type": "object",
         "required": [
           "id"
         ],
-        "title": "WikiOrganization"
+        "title": "WikiOrganization",
+        "type": "object"
       },
       "WikiPage": {
         "properties": {

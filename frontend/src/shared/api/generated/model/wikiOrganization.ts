@@ -9,11 +9,8 @@ import type { WikiOrganizationStage } from './wikiOrganizationStage'
 
 export interface WikiOrganization {
   id: string
-  /**
-   * @minimum 0
-   * @maximum 100
-   */
-  progress?: number
+  /** Measured completion percentage; null when total work is unknown. */
+  progress?: number | null
   stage?: WikiOrganizationStage
   detail?: string | null
   started_at?: number | null

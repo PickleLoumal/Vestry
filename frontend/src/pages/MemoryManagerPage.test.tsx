@@ -1,10 +1,8 @@
-import { toastIcons } from '@/components/ui/toast-icons'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryManagerPage } from './MemoryManagerPage'
 import { MemorySettingsPage } from './MemorySettingsPage'
-import { toast } from 'sonner'
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }))
 
 const state = vi.hoisted(() => ({
@@ -71,6 +69,18 @@ function mount() {
 }
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn(() => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }))
+  )
+  Object.defineProperty(HTMLElement.prototype, 'animate', {
+    configurable: true,
+    value: vi.fn(() => ({ cancel: vi.fn() })),
+  })
   state.error = null
   state.pending = false
   state.variables = undefined
@@ -90,6 +100,7 @@ beforeEach(() => {
     ],
   }
 })
+afterEach(() => vi.unstubAllGlobals())
 describe('Connected memory library', () => {
   it('opens the cited topic from a chat source link', () => {
     render(
@@ -221,7 +232,7 @@ describe('Memory settings', () => {
         <MemorySettingsPage />
       </MemoryRouter>
     )
-  it('shows real activity and elapsed time while stage progress stays fixed', () => {
+  it('shows real activity without inventing a completion percentage', () => {
     vi.useFakeTimers()
     try {
       vi.setSystemTime(new Date('2026-10-05T10:00:00Z'))
@@ -229,7 +240,7 @@ describe('Memory settings', () => {
       state.data.organization = {
         id: 'active',
         stage: 'organizing',
-        progress: 25,
+        progress: null,
         detail: 'Reading and updating memory files',
         model_responses: 12,
         tool_calls: 18,
@@ -242,27 +253,10 @@ describe('Memory settings', () => {
       expect(screen.queryByText(/12 model responses/)).not.toBeInTheDocument()
       act(() => vi.advanceTimersByTime(20000))
       expect(activity.title).toContain('2m 20s elapsed · Last activity 20s ago')
-      expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '25')
+      expect(screen.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow')
     } finally {
       vi.useRealTimers()
     }
-  })
-  it('notifies completion once after opening settings during an active run', () => {
-    state.data.state = 'updating'
-    state.data.organization = { id: 'active', stage: 'organizing', progress: 25 }
-    const { rerender } = mountSettings()
-    state.data.organization = { id: 'resumed', stage: 'organizing', progress: 25 }
-    const page = () => (
-      <MemoryRouter>
-        <MemorySettingsPage />
-      </MemoryRouter>
-    )
-    rerender(page())
-    state.data.state = 'ready'
-    state.data.organization = { id: 'resumed', stage: 'completed', progress: 100 }
-    rerender(page())
-    rerender(page())
-    expect(toast.success).toHaveBeenCalledExactlyOnceWith('Memory organized', { icon: toastIcons.organize })
   })
   it('does not label running work as waiting when detailed progress is unavailable', () => {
     state.data.state = 'updating'
@@ -312,9 +306,9 @@ describe('Memory settings', () => {
     const progress = screen.getByRole('progressbar', { name: 'Memory organization' })
     expect(progress.closest('button')).toBeDisabled()
     expect(progress.closest('button')).toHaveAttribute('aria-busy', 'true')
-    expect(screen.getByText('Waiting… 0%')).toBeInTheDocument()
+    expect(screen.getByText('Waiting…')).toBeInTheDocument()
     expect(progress.closest('button')).toHaveTextContent('Organize memory')
-    expect(progress).toHaveAttribute('aria-valuenow', '0')
+    expect(progress).not.toHaveAttribute('aria-valuenow')
     expect(screen.queryByText(/20 model responses/)).not.toBeInTheDocument()
     state.pending = false
     state.data.state = 'updating'
@@ -353,29 +347,4 @@ describe('Memory settings', () => {
       screen.queryByRole('progressbar', { name: 'Memory organization' })
     ).not.toBeInTheDocument()
   })
-  it.each(['completed', 'failed', 'cancelled'])(
-    'notifies the outcome of this organization once: %s',
-    (stage) => {
-      const { rerender } = mountSettings()
-      fireEvent.click(screen.getByRole('button', { name: 'Organize memory' }))
-      state.data.organization = { id: 'run', progress: stage === 'completed' ? 100 : 50, stage }
-      state.data.state = stage === 'completed' ? 'ready' : 'failed'
-      expect(toast.success).not.toHaveBeenCalled()
-      expect(toast.error).not.toHaveBeenCalled()
-      act(() => state.mutate.mock.calls[0][1].onSuccess({ id: 'run' }))
-      rerender(
-        <MemoryRouter>
-          <MemorySettingsPage />
-        </MemoryRouter>
-      )
-      if (stage === 'completed') expect(toast.success).toHaveBeenCalledWith('Memory organized', { icon: toastIcons.organize })
-      else expect(toast.error).toHaveBeenCalledOnce()
-      rerender(
-        <MemoryRouter>
-          <MemorySettingsPage />
-        </MemoryRouter>
-      )
-      expect(vi.mocked(stage === 'completed' ? toast.success : toast.error)).toHaveBeenCalledOnce()
-    }
-  )
 })

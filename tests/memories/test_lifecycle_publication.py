@@ -116,7 +116,7 @@ async def test_consolidation_is_invisible_until_validated_publication(
 
     def publish_at_final_step(*args):
         assert organization.stage == "publishing"
-        assert organization.progress == 75
+        assert organization.progress is None
         return publish(*args)
 
     monkeypatch.setattr(module, "publish_workspace", publish_at_final_step)
@@ -135,7 +135,7 @@ async def test_consolidation_is_invisible_until_validated_publication(
     try:
         await asyncio.wait_for(written.wait(), 5)
         assert organization.stage == "organizing"
-        assert organization.progress == 25
+        assert organization.progress is None
         assert memory.files(USER).read(ReadArguments(path="memory_summary.md"))[
             "content"
         ] == summary("Original memory")
@@ -189,7 +189,7 @@ async def test_background_organization_reports_activity_through_the_catalog(
             active = (await client.get("/memory/knowledge")).json()
             assert active["state"] == "updating"
             assert active["organization"]["stage"] == "organizing"
-            assert active["organization"]["progress"] == 25
+            assert active["organization"]["progress"] is None
             assert active["organization"]["detail"] == "Generating and updating topics"
             assert active["organization"]["started_at"] is not None
             finish.set()
@@ -282,7 +282,7 @@ async def test_failed_consolidation_has_no_visible_side_effect_and_can_retry(
     else:
         assert await operation == "failed"
     assert organization.stage == ("cancelled" if failure == "cancel" else "failed")
-    assert organization.progress < 100
+    assert organization.progress is None
     root = memory.files(USER).root
     assert (root / "memory_summary.md").read_text() == summary("Original memory")
     assert (root / "old-source.md").read_text() == "Original source"

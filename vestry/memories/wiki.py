@@ -54,7 +54,12 @@ class WikiWrite(BaseModel):
 
 class WikiOrganization(BaseModel):
     id: str
-    progress: int = Field(default=0, ge=0, le=100)
+    progress: int | None = Field(
+        default=None,
+        ge=0,
+        le=100,
+        description="Measured completion percentage; null when total work is unknown.",
+    )
     stage: Literal[
         "queued",
         "preparing",

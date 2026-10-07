@@ -521,7 +521,7 @@ class Memories:
             if organization is None:
                 organization = wiki.WikiOrganization(id=run_id)
                 self._organizations[user_id] = organization
-            organization.progress = 0
+            organization.progress = None
             organization.model_responses = 0
             organization.tool_calls = 0
             organization.started_at = organization.updated_at = time.time()
@@ -581,7 +581,7 @@ class Memories:
                     ):
                         diagnostics["stage"] = "memory_generation"
                         if organization:
-                            organization.progress = 25
+                            organization.progress = None
                             organization.stage = "organizing"
                             organization.detail = "Generating and updating topics"
                             organization.updated_at = time.time()
@@ -643,7 +643,7 @@ class Memories:
                                     )
                             diagnostics["stage"] = "memory_verification"
                             if organization:
-                                organization.progress = 50
+                                organization.progress = None
                                 organization.stage = "reviewing"
                                 organization.detail = (
                                     "Checking topic structure and source references"
@@ -707,7 +707,7 @@ class Memories:
                 # Existing readers keep their path; the summary is published last.
                 diagnostics["stage"] = "memory_publication"
                 if organization:
-                    organization.progress = 75
+                    organization.progress = None
                     organization.stage = "publishing"
                     organization.detail = "Saving reviewed topics"
                     organization.updated_at = time.time()
