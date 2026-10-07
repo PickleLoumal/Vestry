@@ -114,6 +114,30 @@ async def verify_runtime_persistence_hardcut(conn: _Connection) -> None:
                 "RAG runtime persistence retains a pre-v2 tool outcome"
             )
 
+    protocol_table = await conn.fetchval("SELECT to_regclass('chat_protocol_records')")
+    if protocol_table is not None:
+        legacy_replay_outcomes = await conn.fetchval(
+            """
+            SELECT EXISTS (
+                SELECT 1
+                FROM chat_protocol_records
+                WHERE record_kind = 'sidecar'
+                  AND payload->>'method' = 'vestry/tool/result'
+                  AND (
+                      jsonb_typeof(payload #> '{params,outcome}')
+                          IS DISTINCT FROM 'object'
+                      OR payload #>> '{params,outcome,schema_version}'
+                          IS DISTINCT FROM '2'
+                      OR payload #> '{params,outcome}' ? 'publication_state'
+                  )
+            )
+            """
+        )
+        if legacy_replay_outcomes is True:
+            raise RuntimePersistenceHardcutError(
+                "RAG runtime persistence retains a pre-v2 tool replay outcome"
+            )
+
 
 __all__ = [
     "MIGRATION_NAME",

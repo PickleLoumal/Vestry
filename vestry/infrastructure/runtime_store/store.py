@@ -1818,7 +1818,7 @@ class RuntimeStore:
         """Persist one immutable provider-call proof with retry idempotency."""
 
         payload = snapshot.model_dump(mode="json")
-        async with self._connection() as conn, conn.transaction():
+        async with self._transaction_connection() as conn:
             await conn.execute(
                 """
                 INSERT INTO rag_tool_result_snapshots (

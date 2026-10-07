@@ -24,7 +24,10 @@ from vestry.logging import get_logger
 TOOL_RESULT_CANONICALIZATION_VERSION = "tool-result-json-v1"
 TOOL_EVIDENCE_EXTRACTOR_VERSION = "tool-evidence-v1"
 TOOL_RESULT_PROOF_RETRY_DELAYS = (0.05, 0.2)
-TOOL_RESULT_PROOF_ATTEMPT_TIMEOUT_SECONDS = 0.5
+# This bounds a complete durable write, including shared-pool admission,
+# transaction commit and connection reset. A 500ms envelope cancelled valid
+# proofs during ordinary transcript/background contention before SQL began.
+TOOL_RESULT_PROOF_ATTEMPT_TIMEOUT_SECONDS = 5.0
 
 logger = get_logger(__name__)
 
