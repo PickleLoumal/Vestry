@@ -5,6 +5,7 @@ is used. The complete storage/read path runs rather than mocking file commits.
 """
 
 import asyncio
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -59,6 +60,11 @@ def write_summary(root, value):
 @pytest.fixture
 def memory(tmp_path, monkeypatch):
     import vestry.memories.service as module
+
+    async def credentials(_user_id):
+        return {}
+
+    monkeypatch.setattr(module, "load_actor_provider_credentials", credentials)
 
     async def enabled_threads(**_kwargs):
         return {"test": {}}
@@ -548,4 +554,268 @@ async def test_cancel_waits_for_workspace_writer_before_releasing_lease(
     assert (
         memory.store(USER).claim_phase2("other", user_requested=True).status
         == "claimed"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["extraction", "consolidation"])
+@pytest.mark.parametrize("inherited", [None, {"deepseek": "another-actor-key"}])
+async def test_memory_resolves_its_owner_credentials_without_caller_context(
+    memory, monkeypatch, phase, inherited
+):
+    from contextlib import nullcontext
+
+    import vestry.memories.service as module
+    from vestry.config import settings
+    from vestry.infrastructure.clients.deepseek_responses import DeepSeekResponsesClient
+    from vestry.infrastructure.clients.responses_types import (
+        ResponseAssistantMessageDelta,
+        ResponseCompleted,
+    )
+    from vestry.runtime.provider_credentials import (
+        provider_credentials_scope,
+        resolve_provider_api_key,
+    )
+
+    loads, calls, preference_reads = [], [], []
+    client = DeepSeekResponsesClient()
+    monkeypatch.setattr(settings, "deepseek_api_key", None)
+
+    async def credentials(owner):
+        loads.append(owner)
+        return {"deepseek": "memory-owner-key"}
+
+    async def create(**_kwargs):
+        calls.append(client._require_enabled().api_key)
+        await asyncio.sleep(0)
+        assert client._require_enabled().api_key == "memory-owner-key"
+
+        async def stream():
+            assert client._require_enabled().api_key == "memory-owner-key"
+            yield ResponseAssistantMessageDelta(
+                "extract",
+                "final_answer",
+                json.dumps({"rollout_summary": "Durable fact", "rollout_slug": "fact"}),
+                0,
+            )
+            yield ResponseCompleted("extract", {})
+
+        return stream()
+
+    async def worker(*, root, **_kwargs):
+        calls.append(client._require_enabled().api_key)
+        await asyncio.sleep(0)
+        assert client._require_enabled().api_key == "memory-owner-key"
+        write_summary(root, "Credential-bound memory")
+
+    async def review(**_kwargs):
+        assert client._require_enabled().api_key == "memory-owner-key"
+
+    async def preferences(owner):
+        preference_reads.append(owner)
+        return None
+
+    async def export(_thread):
+        return []
+
+    monkeypatch.setattr(module, "load_actor_provider_credentials", credentials)
+    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr(module, "verify_knowledge", review)
+    monkeypatch.setattr(client, "create", create)
+    monkeypatch.setattr(
+        module,
+        "resolve_provider_client",
+        lambda *_, **__: (
+            client,
+            SimpleNamespace(provider="deepseek", model="deepseek-flash"),
+        ),
+    )
+    memory.runtime = SimpleNamespace(get_user_model_preferences=preferences)
+    history = memory.history(USER)
+    history.export = export
+    monkeypatch.setattr(memory, "history", lambda _: history)
+    caller_scope = (
+        provider_credentials_scope(inherited)
+        if inherited is not None
+        else nullcontext()
+    )
+    with caller_scope:
+        if phase == "extraction":
+            claim = memory.store(USER).claim_stage1(
+                "thread", "test", 1, max_running_jobs=2
+            )
+            await memory._extract(
+                USER,
+                {
+                    "thread_id": "thread",
+                    "source_updated_at": 1,
+                    "rollout_path": "sessions/thread.jsonl",
+                    "cwd": "/test",
+                    "git_branch": "main",
+                },
+                claim.ownership_token,
+            )
+            assert (
+                next(
+                    job
+                    for job in memory.store(USER).status()["jobs"]
+                    if job["job_key"] == "thread"
+                )["status"]
+                == "done"
+            )
+        else:
+            assert await memory.consolidate(USER, user_requested=True) == "succeeded"
+        assert resolve_provider_api_key("deepseek") == (
+            inherited.get("deepseek") if inherited is not None else None
+        )
+    assert loads == [USER]
+    assert calls == ["memory-owner-key"]
+    assert preference_reads == []
+
+
+@pytest.mark.asyncio
+async def test_memory_with_no_actor_key_does_not_use_caller_or_deployment_key(
+    memory, monkeypatch
+):
+    import vestry.memories.service as module
+    from vestry.config import settings
+    from vestry.infrastructure.clients.deepseek_responses import DeepSeekResponsesClient
+    from vestry.runtime.provider_credentials import provider_credentials_scope
+
+    monkeypatch.setattr(settings, "deepseek_api_key", "deployment-key")
+    client = DeepSeekResponsesClient()
+
+    async def worker(**_kwargs):
+        client._require_enabled()
+        pytest.fail("A missing actor key must fail before a provider call")
+
+    monkeypatch.setattr(module, "consolidate", worker)
+    original = (memory.files(USER).root / "memory_summary.md").read_text()
+    with provider_credentials_scope({"deepseek": "another-actor-key"}):
+        assert await memory.consolidate(USER, user_requested=True) == "failed"
+        assert client._require_enabled().api_key == "another-actor-key"
+    assert (memory.files(USER).root / "memory_summary.md").read_text() == original
+    assert memory.organization(USER).stage == "failed"
+    assert memory.store(USER).status()["jobs"][0]["status"] == "error"
+
+
+@pytest.mark.asyncio
+async def test_memory_concurrent_owners_keep_credentials_through_review(
+    memory, monkeypatch
+):
+    import vestry.memories.service as module
+    from vestry.config import settings
+    from vestry.infrastructure.clients.deepseek_responses import DeepSeekResponsesClient
+    from vestry.runtime.provider_credentials import provider_credentials_scope
+
+    other = "another-memory-owner"
+    root = memory.files(other).root
+    prepare_workspace(root)
+    write_summary(root, "Original other memory")
+    reset_baseline(root)
+    (root / "incoming.md").write_text("Other observation")
+    keys = {USER: "owner-a-key", other: "owner-b-key"}
+    client = DeepSeekResponsesClient()
+    entered, observed = set(), []
+    ready = asyncio.Event()
+    monkeypatch.setattr(settings, "deepseek_api_key", None)
+
+    async def credentials(owner):
+        await asyncio.sleep(0)
+        return {"deepseek": keys[owner]}
+
+    async def worker(*, root, **_kwargs):
+        key = client._require_enabled().api_key
+        entered.add(key)
+        if len(entered) == 2:
+            ready.set()
+        await asyncio.wait_for(ready.wait(), 5)
+        assert client._require_enabled().api_key == key
+        observed.append(key)
+        write_summary(root, key)
+
+    async def review(**_kwargs):
+        assert client._require_enabled().api_key in keys.values()
+
+    monkeypatch.setattr(module, "load_actor_provider_credentials", credentials)
+    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr(module, "verify_knowledge", review)
+    with provider_credentials_scope({"deepseek": "unrelated-caller-key"}):
+        assert await asyncio.gather(
+            memory.consolidate(USER, user_requested=True),
+            memory.consolidate(other, user_requested=True),
+        ) == ["succeeded", "succeeded"]
+        assert client._require_enabled().api_key == "unrelated-caller-key"
+    assert set(observed) == set(keys.values())
+    for owner, key in keys.items():
+        assert (memory.files(owner).root / "memory_summary.md").read_text() == summary(
+            key
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phase", ["extraction", "consolidation"])
+async def test_memory_credential_load_failure_marks_lease_failed(
+    memory, monkeypatch, phase
+):
+    import vestry.memories.service as module
+
+    async def credentials(_owner):
+        raise RuntimeError("Credential storage unavailable")
+
+    monkeypatch.setattr(module, "load_actor_provider_credentials", credentials)
+    if phase == "extraction":
+        claim = memory.store(USER).claim_stage1("thread", "test", 1, max_running_jobs=2)
+        await memory._extract(USER, {"thread_id": "thread"}, claim.ownership_token)
+    else:
+        assert await memory.consolidate(USER, user_requested=True) == "failed"
+        assert memory.organization(USER).stage == "failed"
+    jobs = memory.store(USER).status()["jobs"]
+    assert all(job["status"] != "running" for job in jobs)
+    assert any(
+        "Credential storage unavailable" in (job.get("last_error") or "")
+        for job in jobs
+    )
+
+
+@pytest.mark.asyncio
+async def test_manual_memory_rebuild_binds_owner_key_without_ai_request_scope(
+    memory, monkeypatch
+):
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    import vestry.memories.service as module
+    from vestry.infrastructure.clients.deepseek_responses import DeepSeekResponsesClient
+    from vestry.presentation.dependencies import get_current_user, providers
+    from vestry.presentation.routers.memory import router
+
+    client = DeepSeekResponsesClient()
+
+    async def credentials(owner):
+        assert owner == USER
+        return {"deepseek": "manual-memory-key"}
+
+    async def worker(*, root, **_kwargs):
+        assert client._require_enabled().api_key == "manual-memory-key"
+        write_summary(root, "Manual rebuild")
+
+    monkeypatch.setattr(module, "load_actor_provider_credentials", credentials)
+    monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr(providers, "get_memories", lambda: memory)
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=USER)
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as http:
+        response = await http.post(
+            "/memory/knowledge/rebuild", headers={"X-Vestry-User": "1"}
+        )
+    assert response.status_code == 202
+    task = memory._tasks[(USER, "knowledge-organization")]
+    await asyncio.wait_for(task, 5)
+    assert memory.organization(USER).stage == "completed"
+    assert (memory.files(USER).root / "memory_summary.md").read_text() == summary(
+        "Manual rebuild"
     )
