@@ -19,6 +19,7 @@ import { readFileSync } from 'node:fs'
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
 import type { CanonicalChatNotification } from '@/shared/api/ws'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
+import { MaterializedToolEvidenceSchema } from '@vestry/runtime-contracts'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
@@ -798,6 +799,76 @@ describe('ChatPage (event-sourced)', () => {
     expect(getComputedStyle(fade).opacity).toBe('1')
     expect(screen.queryByRole('complementary', { name: 'Sources' })).not.toBeInTheDocument()
     expect(screen.getByTestId('chat-page-surface')).toHaveClass('bg-white')
+  })
+
+  it('passes the owning message evidence to the pending question dock', async () => {
+    const sessionId = 'question-evidence-session'
+    renderChatPage({ fixedSessionId: sessionId })
+    await completeInitialReplay()
+    const evidence = MaterializedToolEvidenceSchema.parse({
+      model_ref: 'v179',
+      handle: {
+        alias: `e_${'a'.repeat(20)}`,
+        evidence_id: 'ev_gap',
+        display_value: '89,672.96 HKD',
+      },
+      item: {
+        evidence_id: 'ev_gap',
+        origin_run_id: 'run-question',
+        origin_call_id: 'call-gap',
+        tool_name: 'analysis_exec',
+        source: 'calc',
+        kind: 'calculation',
+        label: 'Savings gap',
+        display_value: '89,672.96 HKD',
+        source_revision: 'ledger:42',
+        locator: 'savings.gap',
+        captured_at: null,
+        fingerprint: 'a'.repeat(64),
+        source_span_ids: ['es_gap'],
+        metadata: {},
+      },
+    })
+    act(() =>
+      transcriptStore?.dispatch(
+        sessionId,
+        chatPageActions.replaceHistory([
+          {
+            id: 42,
+            role: 'strategist',
+            content: '',
+            timestamp: '11:43:00',
+            isLoading: true,
+            streamComplete: false,
+            liveEvidence: [evidence],
+            toolPermissions: [
+              {
+                callId: 'question-evidence',
+                toolName: 'ask_user_question',
+                decision: 'ask',
+                status: 'pending',
+                arguments: {
+                  questions: [
+                    {
+                      question_id: 'timeframe',
+                      header: 'Timeframe',
+                      question: 'Close the [89,672.96 HKD](value:v179) gap?',
+                      options: [
+                        { label: 'Two years', description: 'Gradually' },
+                        { label: 'One year', description: 'Quickly' },
+                      ],
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ])
+      )
+    )
+    const dock = screen.getByTestId('pending-question-dock')
+    expect(dock).not.toHaveTextContent('value:v179')
+    expect(dock.querySelector('[data-evidence-id="ev_gap"]')).toHaveTextContent('89,672.96 HKD')
   })
 
   it('docks a live pending question once and adds its compact timeline event after resolution', async () => {

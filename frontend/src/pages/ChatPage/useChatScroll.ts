@@ -47,6 +47,8 @@ interface LayoutChangeSnapshot {
   followMode: FollowMode
   /** Manual disclosure changes leave reading position paused. */
   restoreFollowMode: FollowMode
+  /** Manual disclosures keep their trigger in place after the animation. */
+  preserveViewportAfterChange: boolean
   /** Inline min-height to restore after the layout transaction commits. */
   viewportContentMinHeight: string
   /** User input cancels geometric restoration but not the in-flight animation. */
@@ -292,7 +294,6 @@ export function useChatScroll({
   const lastScrollIntentRef = useRef<ScrollIntent | null>(null)
   const lastObservedScrollTopRef = useRef<number | null>(null)
   const layoutChangeRef = useRef<LayoutChangeSnapshot | null>(null)
-  const layoutChangeFinishSeenRef = useRef(false)
   const layoutChangeReleaseTimerRef = useRef<number | null>(null)
   const contentHeightRef = useRef<number | null>(null)
   const pendingContentHeightRef = useRef<number | null>(null)
@@ -669,7 +670,10 @@ export function useChatScroll({
       }
       viewportContent.style.minHeight = snapshot.viewportContentMinHeight
     }
-    if (snapshot.userIntervened) {
+    if (snapshot.userIntervened || !snapshot.preserveViewportAfterChange) {
+      // An automatic collapse retires its old height. Keeping the captured
+      // scroll offset reachable here would turn removed work into blank space.
+      layoutChangeRef.current = null
       if (anchorActiveRef.current) {
         syncAnchorScrollRange()
       } else {
@@ -682,7 +686,6 @@ export function useChatScroll({
       reconcileLayoutChange()
     }
     layoutChangeRef.current = null
-    layoutChangeFinishSeenRef.current = false
     if (!snapshot.userIntervened) {
       followModeRef.current = snapshot.restoreFollowMode
       if (snapshot.restoreFollowMode !== 'paused') {
@@ -746,13 +749,14 @@ export function useChatScroll({
             : null,
           followMode: followModeRef.current,
           restoreFollowMode: manualDisclosure ? 'paused' : followModeRef.current,
+          preserveViewportAfterChange: !change || change.action === 'unknown' || manualDisclosure,
           viewportContentMinHeight,
           userIntervened: false,
         }
       } else if (manualDisclosure) {
         previousSnapshot.restoreFollowMode = 'paused'
+        previousSnapshot.preserveViewportAfterChange = true
       }
-      layoutChangeFinishSeenRef.current = false
       followModeRef.current = 'paused'
       clearPendingFollow()
       scheduleLayoutChangeRelease(LAYOUT_CHANGE_FAILSAFE_MS)
@@ -762,7 +766,8 @@ export function useChatScroll({
 
   const finishLayoutChange = useCallback(() => {
     if (!layoutChangeRef.current) return
-    layoutChangeFinishSeenRef.current = true
+    // Coalesce disclosure completions only. Answer reveal resizes must not
+    // extend this window and retain the expanded Working height indefinitely.
     scheduleLayoutChangeRelease(LAYOUT_CHANGE_SETTLE_MS)
   }, [scheduleLayoutChangeRelease])
 
@@ -807,14 +812,11 @@ export function useChatScroll({
       // the numeric max without being the semantic transcript bottom.
       if (layoutChangeRef.current) {
         reconcileLayoutChange()
-        if (layoutChangeFinishSeenRef.current) {
-          scheduleLayoutChangeRelease(LAYOUT_CHANGE_SETTLE_MS)
-        }
       } else {
         syncAnchorScrollRange()
       }
     },
-    [reconcileLayoutChange, scheduleFollow, scheduleLayoutChangeRelease, syncAnchorScrollRange]
+    [reconcileLayoutChange, scheduleFollow, syncAnchorScrollRange]
   )
 
   const scrollContentRef = useCallback<RefCallback<HTMLDivElement>>(
@@ -924,7 +926,6 @@ export function useChatScroll({
       if (snapshot && viewportContent) {
         viewportContent.style.minHeight = snapshot.viewportContentMinHeight
       }
-      layoutChangeFinishSeenRef.current = false
       layoutChangeRef.current = null
       resizeObserverRef.current?.disconnect()
       resizeObserverRef.current = null
