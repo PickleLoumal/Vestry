@@ -1297,9 +1297,8 @@ export const memoryKnowledgeMemoryKnowledgeGetResponsePagesItemSourcesMax = 100
 
 export const memoryKnowledgeMemoryKnowledgeGetResponseLearnFromConversationsDefault = true
 export const memoryKnowledgeMemoryKnowledgeGetResponseUseInAnswersDefault = true
-export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneProgressDefault = 0
-export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneProgressMin = 0
-export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneProgressMax = 100
+export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneProgressOneMin = 0
+export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneProgressOneMax = 100
 
 export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneStageDefault = `queued`
 export const memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneModelResponsesDefault = 0
@@ -1354,10 +1353,15 @@ export const MemoryKnowledgeMemoryKnowledgeGetResponse = zod.object({
       zod.object({
         id: zod.string(),
         progress: zod
-          .number()
-          .min(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneProgressMin)
-          .max(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneProgressMax)
-          .default(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneProgressDefault),
+          .union([
+            zod
+              .number()
+              .min(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneProgressOneMin)
+              .max(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneProgressOneMax),
+            zod.null(),
+          ])
+          .optional()
+          .describe('Measured completion percentage; null when total work is unknown.'),
         stage: zod
           .enum([
             'queued',
@@ -1371,6 +1375,10 @@ export const MemoryKnowledgeMemoryKnowledgeGetResponse = zod.object({
           ])
           .default(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneStageDefault),
         detail: zod.union([zod.string(), zod.null()]).optional(),
+        commentary: zod
+          .union([zod.string(), zod.null()])
+          .optional()
+          .describe('Latest public progress sentence emitted by the model.'),
         started_at: zod.union([zod.number(), zod.null()]).optional(),
         updated_at: zod.union([zod.number(), zod.null()]).optional(),
         model_responses: zod
@@ -1381,6 +1389,8 @@ export const MemoryKnowledgeMemoryKnowledgeGetResponse = zod.object({
           .number()
           .min(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneToolCallsMin)
           .default(memoryKnowledgeMemoryKnowledgeGetResponseOrganizationOneToolCallsDefault),
+        updated_topics: zod.array(zod.string()).optional(),
+        failed_topics: zod.record(zod.string(), zod.string()).optional(),
       }),
       zod.null(),
     ])
@@ -1484,9 +1494,8 @@ export const RebuildMemoryKnowledgeMemoryKnowledgeRebuildPostHeader = zod.object
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseProgressDefault = 0
-export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseProgressMin = 0
-export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseProgressMax = 100
+export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseProgressOneMin = 0
+export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseProgressOneMax = 100
 
 export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseStageDefault = `queued`
 export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseModelResponsesDefault = 0
@@ -1498,10 +1507,15 @@ export const rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseToolCallsMi
 export const RebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponse = zod.object({
   id: zod.string(),
   progress: zod
-    .number()
-    .min(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseProgressMin)
-    .max(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseProgressMax)
-    .default(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseProgressDefault),
+    .union([
+      zod
+        .number()
+        .min(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseProgressOneMin)
+        .max(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseProgressOneMax),
+      zod.null(),
+    ])
+    .optional()
+    .describe('Measured completion percentage; null when total work is unknown.'),
   stage: zod
     .enum([
       'queued',
@@ -1515,6 +1529,10 @@ export const RebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponse = zod.obje
     ])
     .default(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseStageDefault),
   detail: zod.union([zod.string(), zod.null()]).optional(),
+  commentary: zod
+    .union([zod.string(), zod.null()])
+    .optional()
+    .describe('Latest public progress sentence emitted by the model.'),
   started_at: zod.union([zod.number(), zod.null()]).optional(),
   updated_at: zod.union([zod.number(), zod.null()]).optional(),
   model_responses: zod
@@ -1525,6 +1543,8 @@ export const RebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponse = zod.obje
     .number()
     .min(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseToolCallsMin)
     .default(rebuildMemoryKnowledgeMemoryKnowledgeRebuildPostResponseToolCallsDefault),
+  updated_topics: zod.array(zod.string()).optional(),
+  failed_topics: zod.record(zod.string(), zod.string()).optional(),
 })
 
 /**

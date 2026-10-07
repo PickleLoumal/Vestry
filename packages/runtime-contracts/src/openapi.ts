@@ -14914,30 +14914,25 @@ export interface components {
             /**
              * Progress
              * @description Measured completion percentage; null when total work is unknown.
-             * @default null
              */
-            progress: number | null;
+            progress?: number | null;
             /**
              * Stage
              * @default queued
              * @enum {string}
              */
             stage: "queued" | "preparing" | "organizing" | "reviewing" | "publishing" | "completed" | "failed" | "cancelled";
+            /** Detail */
+            detail?: string | null;
             /**
-             * Detail
-             * @default null
+             * Commentary
+             * @description Latest public progress sentence emitted by the model.
              */
-            detail: string | null;
-            /**
-             * Started At
-             * @default null
-             */
-            started_at: number | null;
-            /**
-             * Updated At
-             * @default null
-             */
-            updated_at: number | null;
+            commentary?: string | null;
+            /** Started At */
+            started_at?: number | null;
+            /** Updated At */
+            updated_at?: number | null;
             /**
              * Model Responses
              * @default 0
@@ -14948,6 +14943,12 @@ export interface components {
              * @default 0
              */
             tool_calls: number;
+            /** Updated Topics */
+            updated_topics?: string[];
+            /** Failed Topics */
+            failed_topics?: {
+                [key: string]: string;
+            };
         };
         /** WikiPage */
         WikiPage: {

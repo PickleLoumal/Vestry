@@ -50837,26 +50837,25 @@
       "WikiOrganization": {
         "properties": {
           "id": {
-            "title": "Id",
-            "type": "string"
+            "type": "string",
+            "title": "Id"
           },
           "progress": {
             "anyOf": [
               {
-                "maximum": 100,
-                "minimum": 0,
-                "type": "integer"
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
               }
             ],
-            "default": null,
-            "description": "Measured completion percentage; null when total work is unknown.",
-            "title": "Progress"
+            "title": "Progress",
+            "description": "Measured completion percentage; null when total work is unknown."
           },
           "stage": {
-            "default": "queued",
+            "type": "string",
             "enum": [
               "queued",
               "preparing",
@@ -50868,7 +50867,7 @@
               "cancelled"
             ],
             "title": "Stage",
-            "type": "string"
+            "default": "queued"
           },
           "detail": {
             "anyOf": [
@@ -50879,8 +50878,19 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Detail"
+          },
+          "commentary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commentary",
+            "description": "Latest public progress sentence emitted by the model."
           },
           "started_at": {
             "anyOf": [
@@ -50891,7 +50901,6 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Started At"
           },
           "updated_at": {
@@ -50903,27 +50912,40 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "title": "Updated At"
           },
           "model_responses": {
-            "default": 0,
-            "minimum": 0,
+            "type": "integer",
+            "minimum": 0.0,
             "title": "Model Responses",
-            "type": "integer"
+            "default": 0
           },
           "tool_calls": {
-            "default": 0,
-            "minimum": 0,
+            "type": "integer",
+            "minimum": 0.0,
             "title": "Tool Calls",
-            "type": "integer"
+            "default": 0
+          },
+          "updated_topics": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Updated Topics"
+          },
+          "failed_topics": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Failed Topics"
           }
         },
+        "type": "object",
         "required": [
           "id"
         ],
-        "title": "WikiOrganization",
-        "type": "object"
+        "title": "WikiOrganization"
       },
       "WikiPage": {
         "properties": {

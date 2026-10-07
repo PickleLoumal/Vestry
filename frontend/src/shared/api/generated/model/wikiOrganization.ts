@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { WikiOrganizationFailedTopics } from './wikiOrganizationFailedTopics'
 import type { WikiOrganizationStage } from './wikiOrganizationStage'
 
 export interface WikiOrganization {
@@ -13,10 +14,14 @@ export interface WikiOrganization {
   progress?: number | null
   stage?: WikiOrganizationStage
   detail?: string | null
+  /** Latest public progress sentence emitted by the model. */
+  commentary?: string | null
   started_at?: number | null
   updated_at?: number | null
   /** @minimum 0 */
   model_responses?: number
   /** @minimum 0 */
   tool_calls?: number
+  updated_topics?: string[]
+  failed_topics?: WikiOrganizationFailedTopics
 }
