@@ -670,10 +670,13 @@ class ChatSuggestionService:
         return False
 
     async def run_forever(self) -> None:
+        from vestry.desktop.business_updates import admission
+
         while True:
             self._wake.clear()
             try:
-                worked = await self.run_once()
+                with admission.background_activity() as admitted:
+                    worked = await self.run_once() if admitted else False
             except asyncio.CancelledError:
                 raise
             except Exception as exc:

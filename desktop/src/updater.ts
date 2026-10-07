@@ -29,17 +29,21 @@ export async function setupAutoUpdater(
   mainWindow: BrowserWindow,
   logFile: string,
   onFailure: (error: unknown) => void,
-  onStatusChange: (status: DesktopUpdateState) => void
+  onStatusChange: (status: DesktopUpdateState) => void,
+  prepareToInstall: () => Promise<void>
 ): Promise<DesktopUpdaterController> {
   const channel: UpdateChannel = config.channel === 'stable' ? 'stable' : 'beta'
   const policy = resolveUpdatePolicy(channel)
-  const intervalHours =
+  const legacyIntervalHours =
     typeof config.checkIntervalHours === 'number' &&
     Number.isFinite(config.checkIntervalHours) &&
     config.checkIntervalHours >= 1 &&
     config.checkIntervalHours <= 24
       ? config.checkIntervalHours
       : 4
+  const intervalMinutes = typeof config.checkIntervalMinutes === 'number' &&
+    Number.isFinite(config.checkIntervalMinutes) && config.checkIntervalMinutes >= 1 &&
+    config.checkIntervalMinutes <= 1440 ? config.checkIntervalMinutes : legacyIntervalHours * 60
 
   autoUpdater.autoDownload = policy.autoDownload
   autoUpdater.autoInstallOnAppQuit = policy.autoInstallOnAppQuit
@@ -51,6 +55,33 @@ export async function setupAutoUpdater(
 
   let availableVersion = ''
   let manualCheckPending = false
+  let lastAvailablePrompt = ''
+  let readyVersion = ''
+  let promptOpen = false
+  let downloading = false
+  let installing = false
+
+  const showInstallPrompt = async (version: string) => {
+    if (promptOpen || installing) return
+    promptOpen = true
+    try {
+      const result = await dialog.showMessageBox(mainWindow, {
+        type: 'info', title: 'Vestry update ready',
+        message: `Vestry ${version} is ready to install.`,
+        detail: 'Restart now to apply the signed update. Choosing Later leaves the current version installed.',
+        buttons: ['Later', 'Restart now'], defaultId: 1, cancelId: 0, noLink: true,
+      })
+      if (result.response !== 1) return
+      installing = true
+      await prepareToInstall()
+      appendUpdateLog(logFile, 'installing', { version })
+      autoUpdater.quitAndInstall()
+    } catch (error) {
+      installing = false
+      onStatusChange({ phase: 'failed' })
+      onFailure(error)
+    } finally { promptOpen = false }
+  }
 
   const showManualCheckFailure = () => {
     void dialog.showMessageBox(mainWindow, {
@@ -69,10 +100,15 @@ export async function setupAutoUpdater(
     onStatusChange({ phase: 'checking' })
   })
   autoUpdater.on('update-available', (info) => {
+    const manual = manualCheckPending
     manualCheckPending = false
+    if (readyVersion || downloading || installing || promptOpen ||
+        (!manual && lastAvailablePrompt === info.version)) return
     availableVersion = info.version
+    lastAvailablePrompt = info.version
     appendUpdateLog(logFile, 'available', { version: info.version, channel })
     onStatusChange({ phase: 'available', version: info.version })
+    promptOpen = true
     void dialog
       .showMessageBox(mainWindow, {
         type: 'info',
@@ -87,14 +123,19 @@ export async function setupAutoUpdater(
       })
       .then((result) => {
         if (result.response !== 1) return
+        downloading = true
         appendUpdateLog(logFile, 'download-requested', { version: info.version })
         onStatusChange(downloadingUpdateState(info.version, { percent: 0 }))
         void autoUpdater.downloadUpdate().catch((error) => {
+          downloading = false
+          lastAvailablePrompt = ''
           appendUpdateLog(logFile, 'download-rejected', { version: info.version })
           onStatusChange({ phase: 'failed' })
           onFailure(error)
         })
       })
+      .catch(onFailure)
+      .finally(() => { promptOpen = false })
   })
   autoUpdater.on('update-not-available', (info) => {
     const shouldNotify = manualCheckPending
@@ -120,6 +161,8 @@ export async function setupAutoUpdater(
     onStatusChange(downloadingUpdateState(availableVersion, progress))
   })
   autoUpdater.on('error', (error) => {
+    downloading = false
+    lastAvailablePrompt = ''
     const shouldNotify = manualCheckPending
     manualCheckPending = false
     appendUpdateLog(logFile, 'failed', { channel })
@@ -128,29 +171,20 @@ export async function setupAutoUpdater(
     if (shouldNotify) showManualCheckFailure()
   })
   autoUpdater.on('update-downloaded', (info) => {
+    downloading = false
+    if (readyVersion === info.version) return
+    readyVersion = info.version
     appendUpdateLog(logFile, 'downloaded', { version: info.version, channel })
     onStatusChange({ phase: 'ready', version: info.version })
-    void dialog
-      .showMessageBox(mainWindow, {
-        type: 'info',
-        title: 'Vestry update ready',
-        message: `Vestry ${info.version} is ready to install.`,
-        detail:
-          'Restart now to apply the signed update. Choosing Later leaves the current version installed.',
-        buttons: ['Later', 'Restart now'],
-        defaultId: 1,
-        cancelId: 0,
-        noLink: true,
-      })
-      .then((result) => {
-        if (result.response === 1) {
-          appendUpdateLog(logFile, 'installing', { version: info.version })
-          autoUpdater.quitAndInstall()
-        }
-      })
+    void showInstallPrompt(info.version)
   })
 
   const check = (manual = false) => {
+    if (installing || downloading) return
+    if (readyVersion) {
+      if (manual) void showInstallPrompt(readyVersion)
+      return
+    }
     if (manual) {
       manualCheckPending = true
       appendUpdateLog(logFile, 'manual-check-requested', { channel })
@@ -161,8 +195,8 @@ export async function setupAutoUpdater(
   }
   const firstCheck = setTimeout(check, 30_000)
   firstCheck.unref()
-  const interval = setInterval(check, intervalHours * 60 * 60 * 1000)
+  const interval = setInterval(check, intervalMinutes * 60 * 1000)
   interval.unref()
-  appendUpdateLog(logFile, 'configured', { channel, intervalHours })
+  appendUpdateLog(logFile, 'configured', { channel, intervalMinutes })
   return { checkForUpdates: () => check(true) }
 }

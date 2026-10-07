@@ -99,6 +99,12 @@ def _init_sentry() -> None:
         before_send_transaction=enrich_sentry_event,
         before_send_log=authorize_sentry_log,
     )
+    sentry_sdk.set_tag(
+        "business_bundle", os.environ.get("VESTRY_BUSINESS_BUNDLE_ID", "bundled")
+    )
+    sentry_sdk.set_tag(
+        "business_source_sha", os.environ.get("VESTRY_BUSINESS_SOURCE_SHA", "bundled")
+    )
 
 
 def _capture_exception(exc: BaseException, *, stage: str) -> None:
@@ -353,6 +359,9 @@ def create_desktop_app():
     # Install this last so it remains the outer authorization boundary even
     # when SPA navigation middleware serves index.html before API routing.
     install_desktop_startup_guard(app)
+    from vestry.desktop.business_updates import install_business_update_admission
+
+    install_business_update_admission(app)
     _start_parent_pipe_watchdog()
     return app
 

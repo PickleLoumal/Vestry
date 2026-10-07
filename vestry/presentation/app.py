@@ -347,9 +347,15 @@ async def _run_recurring_auto_post_once() -> dict[str, object]:
 
 async def _recurring_auto_post_loop() -> None:
     """Periodically post due subscription and installment occurrences."""
+    from vestry.desktop.business_updates import admission
+
     while True:
         try:
-            result = await _run_recurring_auto_post_once()
+            with admission.background_activity() as admitted:
+                if not admitted:
+                    await asyncio.sleep(2)
+                    continue
+                result = await _run_recurring_auto_post_once()
             if result.get("posted_count", 0) > 0:
                 logger.info(
                     "recurring_auto_post_applied",

@@ -1,6 +1,9 @@
 import { randomBytes } from 'node:crypto'
+import { BusinessUpdates } from './business-updates'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
+import * as tls from 'node:tls'
+import { autoUpdater } from 'electron-updater'
 import * as Sentry from '@sentry/electron/main'
 import {
   BrowserWindow,
@@ -65,7 +68,41 @@ if (headlessCiDataHome) {
 
 const runtimePaths = resolveRuntimePaths()
 const appConfig = loadAppConfig(runtimePaths.appConfigFile)
+// Signed update E2E uses an isolated home and a local HTTPS fixture. It cannot
+// override the trust root embedded in the app, or run against the user's home.
+const updateE2EFile = isHeadlessCi && headlessCiDataHome
+  ? path.join(path.resolve(headlessCiDataHome), 'update-test.json') : null
+const updateE2E = updateE2EFile && process.env.VESTRY_DESKTOP_UPDATE_E2E === '1'
+  ? JSON.parse(fs.readFileSync(updateE2EFile, 'utf8')) as {
+    repositoryUrl: string; caFile: string; appRepositoryUrl?: string; visible?: boolean
+  } : null
+if (updateE2E) {
+  if (path.dirname(path.resolve(updateE2E.caFile)) !== path.resolve(headlessCiDataHome!)) throw new Error('E2E CA must be inside its isolated home')
+  tls.setDefaultCACertificates([...tls.getCACertificates('default'), fs.readFileSync(updateE2E.caFile, 'utf8')])
+  if (appConfig.businessUpdates) appConfig.businessUpdates.repositoryUrl = updateE2E.repositoryUrl
+  if (updateE2E.appRepositoryUrl) {
+    if (!isLoopbackHttpUrl(updateE2E.appRepositoryUrl)) throw new Error('Full-update E2E feed must be on loopback')
+    autoUpdater.setFeedURL({ provider: 'generic', url: updateE2E.appRepositoryUrl })
+  }
+}
 let desktopStartupToken = ''
+let businessUpdates: BusinessUpdates | null = null
+let businessSourceSha: string | null = null
+let businessBundleId: string | null = null
+let businessUpdateInProgress = false
+let desktopDataOperation = false
+
+function assertRuntimeAvailable(): void {
+  if (businessUpdateInProgress || desktopDataOperation || sidecar?.isRestarting()) throw new Error('Vestry is completing a runtime operation. Try again shortly.')
+}
+
+function releaseBusinessAdmission(): void {
+  businessUpdateInProgress = false
+  if (shuttingDown || sidecar?.getStatus().state !== 'ready') return
+  void fetch(`http://127.0.0.1:${sidecar.getStatus().apiPort}/_desktop/business-update/cancel`, {
+    method: 'POST', headers: { 'X-Vestry-Update-Token': desktopStartupToken }, signal: AbortSignal.timeout(5000),
+  }).catch(() => {})
+}
 const DESKTOP_STARTUP_COOKIE = 'vestry_desktop_startup'
 
 function ensureDesktopStartupToken(dataHome: string): string {
@@ -310,7 +347,7 @@ function createWindow(): BrowserWindow {
   win.once('closed', () => {
     if (mainWindow === win) mainWindow = null
   })
-  if (!isHeadlessCi) {
+  if (!isHeadlessCi || updateE2E?.visible) {
     win.once('ready-to-show', () => win.show())
   }
 
@@ -510,61 +547,70 @@ function registerTrustedIpcHandler(channel: string, handler: TrustedIpcHandler):
 function registerIpc(): void {
   registerTrustedIpcHandler('backend:status', () => sidecar?.getStatus() ?? null)
   registerTrustedIpcHandler('backend:restart', async () => {
+    assertRuntimeAvailable()
     if (!sidecar) return null
     await sidecar.restart(sidecarEnvironment())
     return sidecar.getStatus()
   })
 
   registerTrustedIpcHandler('data-backup:export', async (_event, rawPassphrase: unknown) => {
-    const passphrase = validateBackupPassphrase(rawPassphrase)
-    const win = getLiveMainWindow()
-    if (!win || !sidecar) throw new Error('Vestry is not ready to create a backup')
-    const date = new Date().toISOString().slice(0, 10)
-    const result = await dialog.showSaveDialog(win, {
-      title: 'Export encrypted Vestry backup',
-      defaultPath: path.join(app.getPath('documents'), `Vestry-backup-${date}.vestrybackup`),
-      filters: [{ name: 'Vestry encrypted backup', extensions: ['vestrybackup'] }],
-      properties: ['createDirectory', 'showOverwriteConfirmation'],
-    })
-    if (result.canceled || !result.filePath) return { status: 'cancelled' as const }
-    const destination = result.filePath.endsWith('.vestrybackup')
-      ? result.filePath
-      : `${result.filePath}.vestrybackup`
-    await sidecar.exportEncryptedBackup(destination, passphrase, app.getVersion())
-    return { status: 'saved' as const, filename: path.basename(destination) }
+    assertRuntimeAvailable()
+    desktopDataOperation = true
+    try {
+      const passphrase = validateBackupPassphrase(rawPassphrase)
+      const win = getLiveMainWindow()
+      if (!win || !sidecar) throw new Error('Vestry is not ready to create a backup')
+      const date = new Date().toISOString().slice(0, 10)
+      const result = await dialog.showSaveDialog(win, {
+        title: 'Export encrypted Vestry backup',
+        defaultPath: path.join(app.getPath('documents'), `Vestry-backup-${date}.vestrybackup`),
+        filters: [{ name: 'Vestry encrypted backup', extensions: ['vestrybackup'] }],
+        properties: ['createDirectory', 'showOverwriteConfirmation'],
+      })
+      if (result.canceled || !result.filePath) return { status: 'cancelled' as const }
+      const destination = result.filePath.endsWith('.vestrybackup')
+        ? result.filePath
+        : `${result.filePath}.vestrybackup`
+      await sidecar.exportEncryptedBackup(destination, passphrase, app.getVersion())
+      return { status: 'saved' as const, filename: path.basename(destination) }
+    } finally { desktopDataOperation = false }
   })
 
   registerTrustedIpcHandler('data-backup:restore', async (_event, rawPassphrase: unknown) => {
-    const passphrase = validateBackupPassphrase(rawPassphrase)
-    const win = getLiveMainWindow()
-    if (!win || !sidecar) throw new Error('Vestry is not ready to restore a backup')
-    const selection = await dialog.showOpenDialog(win, {
-      title: 'Restore encrypted Vestry backup',
-      filters: [{ name: 'Vestry encrypted backup', extensions: ['vestrybackup'] }],
-      properties: ['openFile'],
-    })
-    const source = selection.filePaths[0]
-    if (selection.canceled || !source) return { status: 'cancelled' as const }
+    assertRuntimeAvailable()
+    desktopDataOperation = true
+    try {
+      const passphrase = validateBackupPassphrase(rawPassphrase)
+      const win = getLiveMainWindow()
+      if (!win || !sidecar) throw new Error('Vestry is not ready to restore a backup')
+      const selection = await dialog.showOpenDialog(win, {
+        title: 'Restore encrypted Vestry backup',
+        filters: [{ name: 'Vestry encrypted backup', extensions: ['vestrybackup'] }],
+        properties: ['openFile'],
+      })
+      const source = selection.filePaths[0]
+      if (selection.canceled || !source) return { status: 'cancelled' as const }
 
-    await sidecar.verifyEncryptedBackup(source, passphrase, app.getVersion())
-    const confirmation = await dialog.showMessageBox(win, {
-      type: 'warning',
-      title: 'Restore Vestry backup?',
-      message: 'Restore this encrypted backup?',
-      detail:
-        'Your current local database will be replaced. Vestry creates a verified safety snapshot before making changes and restores it automatically if the import fails.',
-      buttons: ['Cancel', 'Restore backup'],
-      defaultId: 0,
-      cancelId: 0,
-      noLink: true,
-    })
-    if (confirmation.response !== 1) return { status: 'cancelled' as const }
+      await sidecar.verifyEncryptedBackup(source, passphrase, app.getVersion())
+      const confirmation = await dialog.showMessageBox(win, {
+        type: 'warning',
+        title: 'Restore Vestry backup?',
+        message: 'Restore this encrypted backup?',
+        detail:
+          'Your current local database will be replaced. Vestry creates a verified safety snapshot before making changes and restores it automatically if the import fails.',
+        buttons: ['Cancel', 'Restore backup'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      })
+      if (confirmation.response !== 1) return { status: 'cancelled' as const }
 
-    await sidecar.restoreEncryptedBackup(source, passphrase, app.getVersion(), sidecarEnvironment())
-    const status = sidecar.getStatus()
-    const appUrl = getAppUrl(status.apiPort)
-    if (appUrl) await win.loadURL(appUrl)
-    return { status: 'restored' as const, filename: path.basename(source) }
+      await sidecar.restoreEncryptedBackup(source, passphrase, app.getVersion(), sidecarEnvironment())
+      const status = sidecar.getStatus()
+      const appUrl = getAppUrl(status.apiPort)
+      if (appUrl) await win.loadURL(appUrl)
+      return { status: 'restored' as const, filename: path.basename(source) }
+    } finally { desktopDataOperation = false }
   })
 
   registerTrustedIpcHandler(DESKTOP_NAVIGATION_CHANNELS.getState, (event) =>
@@ -711,6 +757,9 @@ function sidecarEnvironment(): Record<string, string | undefined> {
   const devOrigin = originOf(getDevRendererUrl() ?? '')
   return {
     VESTRY_DESKTOP_BUILD_ID: app.isPackaged ? app.getVersion() : 'dev',
+    VESTRY_DESKTOP_BUSINESS_UPDATES: businessUpdates ? '1' : undefined,
+    VESTRY_BUSINESS_SOURCE_SHA: businessSourceSha ?? businessUpdates?.baselineSourceSha,
+    VESTRY_BUSINESS_BUNDLE_ID: businessBundleId ?? undefined,
     VESTRY_DESKTOP_DEV: app.isPackaged ? undefined : '1',
     VESTRY_RUNTIME_MODE: 'local_app',
     // The packaged backend has no .env files; without this the sidecar cannot
@@ -723,6 +772,19 @@ function sidecarEnvironment(): Record<string, string | undefined> {
     CORS_ALLOWED_ORIGINS: encodeCorsAllowedOrigins([devOrigin ?? sidecarOrigin()]),
     VESTRY_DESKTOP_STARTUP_TOKEN: desktopStartupToken,
   }
+}
+
+async function restartBusinessCode(backendRoot: string, sourceSha: string | null, bundleId: string | null): Promise<void> {
+  businessSourceSha = sourceSha
+  businessBundleId = bundleId
+  Sentry.setTag('business_bundle', bundleId ?? 'bundled')
+  Sentry.setTag('business_source_sha', sourceSha ?? businessUpdates?.baselineSourceSha ?? 'bundled')
+  await sidecar!.restart(sidecarEnvironment(), backendRoot)
+  const url = `http://127.0.0.1:${sidecar!.getStatus().apiPort}/ready`
+  await waitForHealth(url)
+  const response = await fetch(url, { signal: AbortSignal.timeout(5000) })
+  const ready = await response.json()
+  if (!response.ok || ready.business_bundle !== (bundleId ?? 'bundled')) throw new Error('Business package did not pass runtime readiness')
 }
 
 async function installDesktopStartupCookies(apiPort: number): Promise<void> {
@@ -968,8 +1030,9 @@ async function boot(): Promise<void> {
     ? await resolvePackagedApiPort(dataHome, backendLogFile)
     : undefined
   let previousBackendState = 'stopped'
+  let businessBootRoot = runtimePaths.backendRoot
   sidecar = new SidecarManager(
-    runtimePaths,
+    { ...runtimePaths },
     dataHome,
     {
       onStateChange: (status) => {
@@ -997,6 +1060,45 @@ async function boot(): Promise<void> {
     !app.isPackaged
   )
 
+  if (app.isPackaged && appConfig.businessUpdates?.enabled && (!isHeadlessCi || updateE2E)) {
+    businessUpdates = new BusinessUpdates(runtimePaths.backendRoot,
+      path.join(dataHome, 'business-updates', app.getVersion(), appConfig.updates?.channel ?? 'beta'),
+      appConfig.businessUpdates, {
+        isStopping: () => shuttingDown,
+        complete: releaseBusinessAdmission,
+        prepare: async () => {
+          if (shuttingDown || businessUpdateInProgress || desktopDataOperation || sidecar!.isRestarting() ||
+              sidecar!.getStatus().state !== 'ready' || !sidecar!.isProcessOwner()) return false
+          businessUpdateInProgress = true
+          try {
+            const response = await fetch(`http://127.0.0.1:${sidecar!.getStatus().apiPort}/_desktop/business-update/prepare`, {
+              method: 'POST', headers: { 'X-Vestry-Update-Token': desktopStartupToken }, signal: AbortSignal.timeout(5000),
+            })
+            if (response.status === 409) { businessUpdateInProgress = false; return false }
+            if (!response.ok) throw new Error(`Backend update preparation failed: ${response.status}`)
+            if (shuttingDown) { businessUpdateInProgress = false; return false }
+            return true
+          } catch (error) { releaseBusinessAdmission(); throw error }
+        },
+        restart: restartBusinessCode,
+        onEvent: (event, fields) => {
+          const log = path.join(app.getPath('logs'), 'vestry-business-updates.log')
+          try {
+            fs.mkdirSync(path.dirname(log), { recursive: true })
+            fs.appendFileSync(log, `${JSON.stringify({ at: new Date().toISOString(), event, ...fields })}\n`, { mode: 0o600 })
+          } catch { /* Logging cannot interrupt a code selection or recovery. */ }
+          if (event.endsWith('failed') || event.endsWith('restored') || event.endsWith('rejected')) {
+            Sentry.captureMessage(`business_update_${event}`, { level: 'warning', extra: fields })
+          }
+        },
+      })
+    const selected = businessUpdates.boot()
+    // Sidecar was constructed but has not spawned yet.
+    businessSourceSha = selected.sourceSha
+    businessBundleId = selected.bundleId
+    businessBootRoot = selected.backendRoot
+  }
+
   installCsp()
   installPermissionPolicy()
   registerIpc()
@@ -1016,7 +1118,21 @@ async function boot(): Promise<void> {
       (error) => {
         Sentry.captureException(error, { tags: { stage: 'desktop_update' } })
       },
-      publishDesktopUpdateStatus
+      publishDesktopUpdateStatus,
+      async () => {
+        assertRuntimeAvailable()
+        shuttingDown = true
+        businessUpdates?.stop()
+        try {
+          await sidecar?.stop()
+          if (sidecar && sidecar.getStatus().state !== 'stopped') throw new Error('Backend did not finish shutting down')
+        }
+        catch (error) {
+          shuttingDown = false
+          businessUpdates?.start()
+          throw error
+        }
+      }
     )
       .then((controller) => {
         manualUpdateCheck = controller.checkForUpdates
@@ -1029,7 +1145,16 @@ async function boot(): Promise<void> {
 
   // Dev/tsup restarts Electron often; attach to a healthy API when present
   // so Vite's proxy never sees a cold-boot ECONNREFUSED window.
-  await sidecar.ensureReady(sidecarEnvironment())
+  if (businessBundleId) {
+    try {
+      await restartBusinessCode(businessBootRoot, businessSourceSha, businessBundleId)
+    } catch (error) {
+      businessUpdates!.rejectActive()
+      const restored = businessUpdates!.boot()
+      await restartBusinessCode(restored.backendRoot, restored.sourceSha, restored.bundleId)
+      Sentry.captureException(error, { tags: { stage: 'business_update_boot_restored' } })
+    }
+  } else await sidecar.ensureReady(sidecarEnvironment())
   const status = await sidecar.waitUntilReady()
   if (!status.apiPort) throw new Error('Backend reported ready without an API port')
   const backendUrl = `http://127.0.0.1:${status.apiPort}/`
@@ -1043,6 +1168,7 @@ async function boot(): Promise<void> {
   await installDesktopStartupCookies(status.apiPort)
   const win = getLiveMainWindow()
   if (win) await win.loadURL(appUrl)
+  businessUpdates?.start()
 }
 
 function handleDesktopBootFailure(error: unknown): void {
@@ -1092,6 +1218,7 @@ app.on('will-quit', (event) => {
   if (!app.isPackaged) return
   event.preventDefault()
   shuttingDown = true
+  businessUpdates?.stop()
   void sidecar
     .stop()
     .catch((error: unknown) => {

@@ -514,8 +514,13 @@ export class SidecarManager {
     }
   }
 
-  restart(secretsEnv: Record<string, string | undefined>): Promise<void> {
-    if (this.restartPromise) return this.restartPromise
+  isRestarting(): boolean { return this.restartPromise !== null }
+
+  restart(secretsEnv: Record<string, string | undefined>, backendRoot?: string): Promise<void> {
+    if (this.restartPromise) {
+      if (backendRoot) return Promise.reject(new Error('Backend restart already in progress'))
+      return this.restartPromise
+    }
     this.restartPromise = (async () => {
       await this.stopOwnedOrKillPort()
       this.transition({
@@ -525,6 +530,7 @@ export class SidecarManager {
         pid: null,
         lastError: null,
       })
+      if (backendRoot) this.paths.backendRoot = backendRoot
       this.start(secretsEnv)
       await this.waitUntilReady()
     })().finally(() => {
