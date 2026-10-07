@@ -73,7 +73,11 @@ def test_cached_runtime_assembly_removes_bytecode_without_rebuilding(
     repo = tmp_path / "repo"
     scripts = repo / "desktop/scripts"
     scripts.mkdir(parents=True)
-    for name in ("prepare-resources.sh", "prune-runtime-bytecode.sh"):
+    for name in (
+        "prepare-resources.sh",
+        "prune-runtime-bytecode.sh",
+        "audit-product-resources.mjs",
+    ):
         shutil.copy2(ROOT / "desktop/scripts" / name, scripts / name)
     # This regression exercises Python cache pruning, not Node downloads/bundling.
     # The production assembler invokes the separate composer resource builder.
@@ -204,7 +208,9 @@ def test_packaged_artifacts_exclude_maps_and_enable_apple_release_security() -> 
     )
 
     assert '"!**/*.map"' in builder
-    assert "--exclude '*.map'" in prepare
+    assert 'copy-product-frontend.sh' in prepare
+    copy_frontend = (ROOT / "desktop/scripts/copy-product-frontend.sh").read_text()
+    assert "--exclude '*.map'" in copy_frontend
     assert "identity: null" not in builder
     assert "notarize: true" in builder
     notarizer = (ROOT / "desktop/scripts/notarize-macos.mjs").read_text(
@@ -434,8 +440,8 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     assert 'PG_DYLIB_ROOT="$PG_PACKAGE_ROOT/.dylibs"' in prepare
     assert 'rsync -a "$PG_DYLIB_ROOT/" "$RESOURCES/.dylibs/"' in prepare
     assert (
-        "rsync -a --exclude '.DS_Store' --exclude '*.map' "
-        '\\\n    "$REPO_ROOT/frontend/dist/" "$RESOURCES/frontend/"' in prepare
+        'bash "$SCRIPT_DIR/copy-product-frontend.sh" '
+        '\\\n    "$REPO_ROOT/frontend/dist" "$RESOURCES/frontend"' in prepare
     )
     assert 'rm -rf "$PG_ROOT" "$PG_DYLIB_ROOT"' in prepare
     assert "pg_duckdb*.dylib" in prepare

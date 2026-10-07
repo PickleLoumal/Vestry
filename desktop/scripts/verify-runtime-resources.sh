@@ -11,6 +11,8 @@ PG_BIN="$RESOURCES/pg/bin"
 PYTHON="$RESOURCES/python/bin/python3"
 export PYTHONDONTWRITEBYTECODE=1
 
+node "$SCRIPT_DIR/audit-product-resources.mjs" "$RESOURCES"
+
 required_postgres_tools=(
   initdb
   postgres

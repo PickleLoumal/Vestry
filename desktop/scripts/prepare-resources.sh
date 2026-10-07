@@ -245,8 +245,10 @@ if [ "$SKIP_FRONTEND" = false ]; then
   else
     (cd "$REPO_ROOT/frontend" && npm run build:desktop)
   fi
-  rsync -a --exclude '.DS_Store' --exclude '*.map' \
-    "$REPO_ROOT/frontend/dist/" "$RESOURCES/frontend/"
+  bash "$SCRIPT_DIR/copy-product-frontend.sh" \
+    "$REPO_ROOT/frontend/dist" "$RESOURCES/frontend"
 fi
+
+node "$SCRIPT_DIR/audit-product-resources.mjs" "$RESOURCES"
 
 echo "==> done. Local: cd desktop && npm run dist; release: npm run dist:sentry"
