@@ -22,6 +22,7 @@ import guestNameImageUrl from "./assets/xiaohaiyang-kiona-fine-script-v1.png";
 import yihengNameImageUrl from "./assets/wang-yiheng-fine-script-v1.png";
 import cedarNameImageUrl from "./assets/yinboyan-cedar-fine-script-v1.png";
 import amberNameImageUrl from "./assets/baiyixuan-amber-fine-script-v1.png";
+import wanghaiNameImageUrl from "./assets/wanghai-yan-fine-script-v1.png";
 
 const recipients = [
 	{
@@ -47,6 +48,12 @@ const recipients = [
 		name: "Baiyixuan Amber",
 		image: amberNameImageUrl,
 		width: 2091,
+		height: 752,
+	},
+	{
+		name: "Wanghai Yan",
+		image: wanghaiNameImageUrl,
+		width: 2092,
 		height: 752,
 	},
 ];
