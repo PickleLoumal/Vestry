@@ -134,8 +134,14 @@ def serialize_tiered_input(items: list[dict], token_budget: int) -> str:
             continue
         if item["type"] == "message":
             item["content"] = [
-                {"type": "input_text", "text": "[image omitted]" if part["type"] == "input_image" else "[audio omitted]"}
-                if part.get("type") in {"input_image", "input_audio"} else part
+                {
+                    "type": "input_text",
+                    "text": "[audio omitted]"
+                    if part["type"] == "input_audio"
+                    else "[image omitted]",
+                }
+                if part.get("type") in {"input_image", "input_image_ref", "input_audio"}
+                else part
                 for part in item["content"]
             ]
         question = None

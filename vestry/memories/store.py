@@ -9,7 +9,7 @@ import os
 import sqlite3
 import time
 from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager, ExitStack, contextmanager
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import uuid4
@@ -30,7 +30,7 @@ PHASE2 = "memory_consolidate_global"
 class Claim:
     status: str
     ownership_token: str | None = None
-    input_watermark: int = 0
+    input_watermark: float = 0
 
 
 class MemoryStore:
@@ -63,13 +63,13 @@ class MemoryStore:
             db.close()
 
     @staticmethod
-    def _enqueue(db: sqlite3.Connection, watermark: int) -> None:
+    def _enqueue(db: sqlite3.Connection, watermark: float) -> None:
         db.execute(
             _QUERIES["enqueue_global_consolidation_with_executor"][0],
             (PHASE2, "global", DEFAULT_RETRY_REMAINING, watermark),
         )
 
-    def enqueue_consolidation(self, watermark: int | None = None) -> None:
+    def enqueue_consolidation(self, watermark: float | None = None) -> None:
         with self.transaction() as db:
             self._enqueue(db, int(self.clock()) if watermark is None else watermark)
 
@@ -77,9 +77,10 @@ class MemoryStore:
         self,
         thread_id: str,
         worker_id: str,
-        source_updated_at: int,
+        source_updated_at: float,
         *,
         max_running_jobs: int,
+        user_requested: bool = False,
         lease_seconds: int = JOB_LEASE_SECONDS,
     ) -> Claim:
         now, token = int(self.clock()), str(uuid4())
@@ -91,6 +92,12 @@ class MemoryStore:
                 job and job[0] is not None and job[0] >= source_updated_at
             ):
                 return Claim("skipped_up_to_date")
+            if user_requested:
+                db.execute(
+                    "UPDATE jobs SET retry_at=NULL, retry_remaining=? "
+                    "WHERE kind=? AND job_key=? AND status='error'",
+                    (DEFAULT_RETRY_REMAINING, STAGE1, thread_id),
+                )
             changed = db.execute(
                 queries[2],
                 (
@@ -123,7 +130,7 @@ class MemoryStore:
         self,
         thread_id: str,
         token: str,
-        source_updated_at: int,
+        source_updated_at: float,
         *,
         summary: str,
         slug: str,
@@ -176,7 +183,8 @@ class MemoryStore:
                     """UPDATE jobs SET status='pending',
                 worker_id=NULL, ownership_token=NULL, lease_until=NULL,
                 retry_at=NULL, finished_at=NULL, last_error=NULL
-                WHERE kind=? AND job_key=? AND status='running' AND ownership_token=?""",
+                WHERE kind=? AND job_key=? AND status='running'
+                AND ownership_token=?""",
                     (kind, job_key, token),
                 ).rowcount
             )
@@ -263,28 +271,36 @@ class MemoryStore:
                 ).rowcount
             )
 
+    def acknowledge_sources(self, sources: dict[str, float]) -> None:
+        """Recover acknowledgements from the authoritative published revision."""
+        with self.transaction() as db:
+            for thread_id, version in sources.items():
+                db.execute(
+                    "UPDATE stage1_outputs SET selected_for_phase2=1, "
+                    "selected_for_phase2_source_updated_at=? WHERE thread_id=? "
+                    "AND source_updated_at=?",
+                    (version, thread_id, version),
+                )
+            db.execute(
+                "UPDATE consolidation_progress SET max_thread_count = "
+                "MAX(max_thread_count, ?)",
+                (len(sources),),
+            )
+
     def finish_phase2(
-        self,
-        token: str,
-        watermark: int,
-        selected: list[dict] | None,
-        *,
-        publication: Callable[[], AbstractContextManager[None]] | None = None,
+        self, token: str, watermark: float, selected: list[dict] | None
     ) -> bool:
-        # Keep ownership, publication and job completion in one non-awaiting
-        # critical section. If SQLite commit fails, publication restores files.
-        with ExitStack() as effects, self.transaction() as db:
+        # Publication is already durable. A failed DB acknowledgement is recoverable
+        # from its source manifest and must never roll the Git ref back.
+        with self.transaction() as db:
             if not db.execute(
                 _QUERIES["mark_global_phase2_job_succeeded_row"][0],
                 (int(self.clock()), watermark, PHASE2, "global", token),
             ).rowcount:
                 return False
-            queries = _QUERIES["mark_global_phase2_job_succeeded"]
-            if selected is not None:
-                db.execute(queries[0])
             for row in selected or []:
                 db.execute(
-                    queries[1],
+                    _QUERIES["mark_global_phase2_job_succeeded"][0],
                     (
                         row["source_updated_at"],
                         row["thread_id"],
@@ -292,12 +308,15 @@ class MemoryStore:
                     ),
                 )
             db.execute(
-                "UPDATE consolidation_progress "
-                "SET max_thread_count = MAX(max_thread_count, ?)",
-                (len(selected or []),),
+                "UPDATE consolidation_progress SET max_thread_count = "
+                "MAX(max_thread_count, "
+                "(SELECT count(*) FROM stage1_outputs WHERE selected_for_phase2=1))"
             )
-            if publication is not None:
-                effects.enter_context(publication())
+            db.execute(
+                "UPDATE jobs SET status='pending' WHERE kind=? AND job_key='global' "
+                "AND input_watermark > ?",
+                (PHASE2, watermark),
+            )
             return True
 
     def fail_phase2(self, token: str, reason: str, *, if_unowned: bool = False) -> bool:
@@ -334,9 +353,9 @@ class MemoryStore:
                     """SELECT * FROM stage1_outputs
                 WHERE (length(trim(raw_memory)) > 0
                     OR length(trim(rollout_summary)) > 0)
-                ORDER BY COALESCE(usage_count,0) DESC,
-                  COALESCE(last_usage,source_updated_at) DESC,
-                  source_updated_at DESC, thread_id DESC
+                AND (selected_for_phase2_source_updated_at IS NULL
+                     OR selected_for_phase2_source_updated_at < source_updated_at)
+                ORDER BY source_updated_at, thread_id
                 LIMIT ? OFFSET ?""",
                     (page_size, offset),
                 ).fetchall()
@@ -351,6 +370,18 @@ class MemoryStore:
                         if len(selected) == limit:
                             break
             return sorted(selected, key=lambda row: row["thread_id"])
+
+    def withdrawn_threads(self) -> set[str]:
+        with self.transaction() as db:
+            return {
+                row[0]
+                for row in db.execute(
+                    "SELECT job_key FROM jobs WHERE kind=? AND status='done' "
+                    "AND NOT EXISTS (SELECT 1 FROM stage1_outputs WHERE "
+                    "thread_id=job_key)",
+                    (STAGE1,),
+                )
+            }
 
     def delete_thread(self, thread_id: str) -> None:
         with self.transaction() as db:
