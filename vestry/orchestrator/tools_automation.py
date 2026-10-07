@@ -753,7 +753,7 @@ def make_automation_tool_defs(
             items = [
                 {
                     "id": manifest.id,
-                    "name": manifest.name,
+                    "name": manifest.display_name,
                     "description": manifest.description,
                 }
                 for manifest in manifests
