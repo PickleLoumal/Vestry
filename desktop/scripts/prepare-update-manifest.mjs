@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { gunzipSync } from 'node:zlib'
 
 function unquote(value) {
   const trimmed = value.trim()
@@ -47,6 +48,18 @@ export function prepareUpdateManifest(manifestFile, expectedVersion, stagingPerc
   const actualSha512 = sha512Base64(artifact)
   if (actualSha512 !== expectedSha512) {
     throw new Error(`Update artifact checksum does not match: ${artifactName}`)
+  }
+  // Native ZIP differential updates require this companion asset. The final
+  // downloaded ZIP is still independently checked against the SHA-512 above.
+  const blockmapFile = `${artifact}.blockmap`
+  if (fs.existsSync(blockmapFile)) {
+    const blockmap = JSON.parse(gunzipSync(fs.readFileSync(blockmapFile)))
+    if (blockmap.version !== '2' || !Array.isArray(blockmap.files) || blockmap.files.length !== 1 ||
+        blockmap.files[0].offset !== 0 ||
+        blockmap.files[0].sizes.reduce((sum, size) => sum + size, 0) !== fs.statSync(artifact).size ||
+        blockmap.files[0].checksums.length !== blockmap.files[0].sizes.length) {
+      throw new Error('ZIP blockmap does not match the complete update artifact')
+    }
   }
 
   manifest = manifest.replace(/^stagingPercentage:\s*.*(?:\r?\n)?/m, '')

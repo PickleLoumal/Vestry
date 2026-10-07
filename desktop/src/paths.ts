@@ -79,6 +79,12 @@ export interface AppConfig {
     enabled?: boolean
     channel?: 'beta' | 'stable'
     checkIntervalHours?: number
+    checkIntervalMinutes?: number
+  }
+  businessUpdates?: {
+    enabled: boolean
+    repositoryUrl: string
+    checkIntervalSeconds?: number
   }
 }
 

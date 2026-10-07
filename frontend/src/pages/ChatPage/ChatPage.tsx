@@ -801,6 +801,7 @@ export default function ChatPage({
             >
               <AskQuestionCard
                 permission={pendingQuestion.permission}
+                liveEvidence={pendingQuestion.message.liveEvidence}
                 className="w-full"
                 onSubmit={(answers) =>
                   submitQuestionDecision(

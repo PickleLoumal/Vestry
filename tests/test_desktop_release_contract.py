@@ -73,7 +73,11 @@ def test_cached_runtime_assembly_removes_bytecode_without_rebuilding(
     repo = tmp_path / "repo"
     scripts = repo / "desktop/scripts"
     scripts.mkdir(parents=True)
-    for name in ("prepare-resources.sh", "prune-runtime-bytecode.sh"):
+    for name in (
+        "prepare-resources.sh",
+        "prune-runtime-bytecode.sh",
+        "audit-product-resources.mjs",
+    ):
         shutil.copy2(ROOT / "desktop/scripts" / name, scripts / name)
     # This regression exercises Python cache pruning, not Node downloads/bundling.
     # The production assembler invokes the separate composer resource builder.
@@ -83,6 +87,13 @@ def test_cached_runtime_assembly_removes_bytecode_without_rebuilding(
     (repo / "alembic.ini").write_text("[alembic]\n")
     for notice in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
         (repo / notice).write_text("test distribution notice\n")
+    config = repo / "desktop/config"
+    config.mkdir()
+    (config / "business-update-root.json").write_text("{}")
+    (repo / "VERSION").write_text("0.2.97")
+    (scripts / "business-updates.mjs").write_text(
+        "import fs from 'node:fs'; fs.writeFileSync(process.argv[6], '{}')\n"
+    )
     runtime = repo / "desktop/resources/python"
     package = runtime / "lib/python3.12/site-packages/demo"
     cache = package / "__pycache__"
@@ -197,7 +208,9 @@ def test_packaged_artifacts_exclude_maps_and_enable_apple_release_security() -> 
     )
 
     assert '"!**/*.map"' in builder
-    assert "--exclude '*.map'" in prepare
+    assert 'copy-product-frontend.sh' in prepare
+    copy_frontend = (ROOT / "desktop/scripts/copy-product-frontend.sh").read_text()
+    assert "--exclude '*.map'" in copy_frontend
     assert "identity: null" not in builder
     assert "notarize: true" in builder
     notarizer = (ROOT / "desktop/scripts/notarize-macos.mjs").read_text(
@@ -427,8 +440,8 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     assert 'PG_DYLIB_ROOT="$PG_PACKAGE_ROOT/.dylibs"' in prepare
     assert 'rsync -a "$PG_DYLIB_ROOT/" "$RESOURCES/.dylibs/"' in prepare
     assert (
-        "rsync -a --exclude '.DS_Store' --exclude '*.map' "
-        '\\\n    "$REPO_ROOT/frontend/dist/" "$RESOURCES/frontend/"' in prepare
+        'bash "$SCRIPT_DIR/copy-product-frontend.sh" '
+        '\\\n    "$REPO_ROOT/frontend/dist" "$RESOURCES/frontend"' in prepare
     )
     assert 'rm -rf "$PG_ROOT" "$PG_DYLIB_ROOT"' in prepare
     assert "pg_duckdb*.dylib" in prepare
@@ -526,12 +539,14 @@ def test_release_workflow_uses_external_content_addressed_runtime_cache() -> Non
     assert "/Volumes/*" in workflow
     assert "VESTRY_RUNTIME_CACHE_ROOT" in workflow
     assert "macOS-ARM64-${cache_key}" in workflow
-    assert "rsync -a --delete --exclude .complete" in workflow
-    assert "desktop/requirements-runtime-build.lock" in workflow
-    assert "uv.lock" in workflow
-    assert "desktop/requirements-runtime.lock" in workflow
-    assert "desktop/scripts/prepare-resources.sh" in workflow
-    assert "desktop/scripts/prune-runtime-bytecode.sh" in workflow
+    assert "node desktop/scripts/runtime-cache-key.mjs ." in workflow
+    assert "for directory in python pg .dylibs node" in workflow
+    cache_script = (ROOT / "desktop/scripts/runtime-cache-key.mjs").read_text()
+    assert "uv.lock" not in cache_script
+    assert "desktop/requirements-runtime-build.lock" in cache_script
+    assert "desktop/requirements-runtime.lock" in cache_script
+    assert "desktop/scripts/prepare-resources.sh" in cache_script
+    assert "desktop/scripts/prune-runtime-bytecode.sh" in cache_script
     assert "steps.desktop-runtime-cache.outputs.cache-hit" in workflow
     assert "--skip-python" in workflow
     assert workflow.count("spctl --assess --type execute --verbose=2") == 2
@@ -639,7 +654,8 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
         "- name: Install signed DMG for verification", 1
     )[0]
 
-    assert "npm run build --prefix desktop" in workflow
+    assert "npm test --prefix desktop" in workflow
+    assert "test -s desktop/dist/main.js" in workflow
     assert "npm run sentry:sourcemaps --prefix desktop" in workflow
     assert "npm run electron-builder --prefix desktop --" in workflow
     assert workflow.index("Build Electron and upload source maps") < workflow.index(

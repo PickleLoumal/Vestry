@@ -1,0 +1,30 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; }
+body { color: #e6e9ef; background: #090a10; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+#stage { position: fixed; inset: 0; background: radial-gradient(ellipse at 50% 45%, #11131d 0%, #0b0c13 48%, #08090e 100%); }
+canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+canvas.dragging { cursor: grabbing; }
+.controls { position: fixed; bottom: max(30px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 5px 8px; border: 1px solid #ffffff0e; border-radius: 13px; background: #141720b3; backdrop-filter: blur(20px); box-shadow: 0 12px 48px #00000026; opacity: .55; transition: opacity .25s, transform .3s; }
+.controls:hover, .controls:focus-within { opacity: 1; }
+.currencies { display: flex; gap: 2px; }
+button { width: 38px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: #818796; font: inherit; font-size: 19px; cursor: pointer; transition: color .2s, background .2s; }
+button:hover { color: #f3f5f9; background: #ffffff07; }
+button[aria-pressed="true"] { color: #f0f3f7; }
+.currencies button[aria-pressed="true"] { background: #ffffff0d; }
+button:focus-visible { outline: 1px solid #a1aec4; outline-offset: 3px; }
+.tool { width: 32px; }
+.tool svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
+.divider { width: 1px; height: 15px; background: #ffffff10; margin: 0 5px; }
+.hide { position: fixed; top: 22px; right: 24px; opacity: .3; }
+.hide:hover, .hide:focus-visible { opacity: 1; }
+.hint { position: absolute; bottom: 91px; left: 0; right: 0; margin: 0; text-align: center; color: #697080; font-size: 11px; letter-spacing: .08em; pointer-events: none; opacity: 0; animation: hint 7s ease both; }
+.hint span { padding: 0 9px; }
+.clean .controls { transform: translate(-50%, 110px); visibility: hidden; pointer-events: none; }
+.clean .hint { display: none; }
+.clean .hide { opacity: 0; }
+.clean .hide:hover, .clean .hide:focus-visible { opacity: .7; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#status.error { width: auto; height: auto; clip-path: none; left: 24px; right: 24px; top: 50%; text-align: center; font-size: 14px; color: #b5bbc7; }
+@keyframes hint { 0%, 100% { opacity: 0; } 15%, 65% { opacity: .65; } }
+@media (max-width: 480px) { .controls { bottom: 24px; gap: 2px; padding: 5px; } button { width: 31px; height: 34px; } .tool { width: 28px; } .divider { margin: 0 3px; } .hide { top: 15px; right: 15px; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

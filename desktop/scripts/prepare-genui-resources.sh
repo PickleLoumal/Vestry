@@ -22,6 +22,22 @@ case "$UNAME_M" in
     ;;
 esac
 GENUI_NODE_ARCHIVE="node-v${NODE_VERSION}-darwin-${GENUI_NODE_ARCH}.tar.gz"
+GENUI_NODE_RECEIPT="$RESOURCES/node/runtime-receipt.json"
+GENUI_NODE_CACHED=false
+if [[ -x "$RESOURCES/node/bin/node" && -f "$GENUI_NODE_RECEIPT" ]]; then
+  if node - "$GENUI_NODE_RECEIPT" "$RESOURCES/node/bin/node" "$NODE_VERSION" "$GENUI_NODE_ARCH" "$GENUI_NODE_SHA256" <<'NODE'
+const fs = require('node:fs')
+const crypto = require('node:crypto')
+try {
+  const [receipt, binary, version, arch, archiveSha] = process.argv.slice(2)
+  const cached = JSON.parse(fs.readFileSync(receipt))
+  const binarySha = crypto.createHash('sha256').update(fs.readFileSync(binary)).digest('hex')
+  if (cached.version !== version || cached.arch !== arch || cached.archiveSha !== archiveSha || cached.binarySha !== binarySha) process.exit(1)
+} catch { process.exit(1) }
+NODE
+  then GENUI_NODE_CACHED=true; fi
+fi
+if [[ "$GENUI_NODE_CACHED" != true ]]; then
 GENUI_NODE_TEMP="$(mktemp -d)"
 trap 'rm -rf "$GENUI_NODE_TEMP"' EXIT
 curl --proto '=https' --tlsv1.2 -fL \
@@ -32,6 +48,18 @@ tar -xzf "$GENUI_NODE_TEMP/node.tar.gz" -C "$GENUI_NODE_TEMP"
 mkdir -p "$RESOURCES/node/bin"
 cp "$GENUI_NODE_TEMP/node-v${NODE_VERSION}-darwin-${GENUI_NODE_ARCH}/bin/node" "$RESOURCES/node/bin/node"
 cp "$GENUI_NODE_TEMP/node-v${NODE_VERSION}-darwin-${GENUI_NODE_ARCH}/LICENSE" "$RESOURCES/node/LICENSE"
+node - "$GENUI_NODE_RECEIPT" "$RESOURCES/node/bin/node" "$NODE_VERSION" "$GENUI_NODE_ARCH" "$GENUI_NODE_SHA256" <<'NODE'
+const fs = require('node:fs')
+const crypto = require('node:crypto')
+const [receipt, binary, version, arch, archiveSha] = process.argv.slice(2)
+const binarySha = crypto.createHash('sha256').update(fs.readFileSync(binary)).digest('hex')
+fs.writeFileSync(receipt, JSON.stringify({ version, arch, archiveSha, binarySha }))
+NODE
+rm -rf "$GENUI_NODE_TEMP"
+trap - EXIT
+else
+  echo "==> reusing verified Node runtime ${NODE_VERSION} (${GENUI_NODE_ARCH})"
+fi
 "$REPO_ROOT/frontend/node_modules/.bin/esbuild" \
   "$REPO_ROOT/frontend/scripts/genui-worker.mjs" --bundle --platform=node --format=cjs \
   --target=node22 --outfile="$RESOURCES/backend/vestry/genui/worker.cjs"
@@ -39,5 +67,3 @@ mkdir -p "$RESOURCES/node/licenses"
 cp "$REPO_ROOT/frontend/node_modules/@json-render/core/LICENSE" "$RESOURCES/node/licenses/json-render-core.txt"
 cp "$REPO_ROOT/frontend/node_modules/@json-render/react/LICENSE" "$RESOURCES/node/licenses/json-render-react.txt"
 cp "$REPO_ROOT/frontend/node_modules/zod/LICENSE" "$RESOURCES/node/licenses/zod.txt"
-rm -rf "$GENUI_NODE_TEMP"
-trap - EXIT

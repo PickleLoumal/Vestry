@@ -128,6 +128,8 @@ from vestry.runtime.transcript_items import (
     ModelRolloutItem,
     ModelWebSearchCallItem,
     contextual_user_message,
+    provider_input_from_response_items,
+    provider_message_content_from_chat_input,
     response_item_from_function_call,
     response_item_from_function_call_output,
     response_item_from_message,
@@ -1523,6 +1525,9 @@ class ModelToolLoop:
         fresh_chain_fallback_models: tuple[str, ...] = (),
         extra_body: dict[str, Any] | None = None,
         pending_input_source: PendingTurnInputSource | None = None,
+        provider_input_projector: (
+            Callable[[list[dict[str, Any]]], Awaitable[list[dict[str, Any]]]] | None
+        ) = None,
         answer_evidence_bindings: AnswerEvidenceBindings | None = None,
     ) -> AsyncGenerator[RuntimeEvent, None]:
         if block_final_until_planning_complete and planning_gate_binding is None:
@@ -1687,7 +1692,12 @@ class ModelToolLoop:
                         for item in pending.input
                         if item.get("type") == "mention" and item.get("name")
                     ]
-                content = "\n".join(part.strip() for part in text_parts if part.strip())
+                content = provider_message_content_from_chat_input(
+                    pending.input,
+                    fallback_text="\n".join(
+                        part.strip() for part in text_parts if part.strip()
+                    ),
+                )
                 if not content:
                     raise ValueError(
                         "accepted steer input has no provider-visible content"
@@ -1786,10 +1796,7 @@ class ModelToolLoop:
             rollout_response_items.extend(accepted_input)
             next_input = [
                 *next_input,
-                *(
-                    {"role": item.role, "content": item.content}
-                    for item in accepted_input
-                ),
+                *provider_input_from_response_items(accepted_input),
             ]
             _record_visible_evidence(next_input)
             previous_response_id: str | None = completed.response_id
@@ -2492,6 +2499,10 @@ class ModelToolLoop:
 
             turn_queue: asyncio.Queue[tuple[str, Any]] = asyncio.Queue()
             provider_request_kwargs = dict(create_kwargs)
+            if provider_input_projector is not None:
+                provider_request_kwargs["input"] = await provider_input_projector(
+                    _provider_input_items(provider_request_kwargs["input"])
+                )
             provider_turn_number = turn_index
 
             async def _pump_provider(

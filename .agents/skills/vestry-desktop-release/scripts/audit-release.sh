@@ -355,8 +355,15 @@ fi
 asset_count="$(
   gh release view "$tag" --repo "$release_repo" --json assets --jq '.assets | length'
 )"
-[[ "$asset_count" == "3" ]] || {
-  echo "Expected exactly three release assets, found $asset_count" >&2
+source_workflow="$(git show "${source_sha}:.github/workflows/desktop-beta.yml")"
+expected_asset_count=3
+requires_blockmap=false
+if grep -Fq 'zip.blockmap' <<<"$source_workflow"; then
+  expected_asset_count=4
+  requires_blockmap=true
+fi
+[[ "$asset_count" == "$expected_asset_count" ]] || {
+  echo "Expected $expected_asset_count release assets, found $asset_count" >&2
   exit 1
 }
 failed_assets="$(
@@ -393,6 +400,9 @@ required_assets=(
   "Vestry-${version}-arm64.zip"
   "$manifest"
 )
+if [[ "$requires_blockmap" == true ]]; then
+  required_assets+=("Vestry-${version}-arm64.zip.blockmap")
+fi
 for asset_name in "${required_assets[@]}"; do
   grep -Fx "$asset_name" <<<"$assets" >/dev/null || {
     echo "Missing release asset: $asset_name" >&2

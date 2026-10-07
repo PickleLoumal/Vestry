@@ -240,7 +240,6 @@ class ProviderImageProjector(Protocol):
         owner_id: str,
         session_id: str,
         source_id: str,
-        detail: str,
         sha256: str,
         byte_length: int,
         media_type: str,
@@ -2992,37 +2991,28 @@ class AgentTurnExecutor:
                     1,
                     {"role": "system", "content": attribution.initial_evidence_catalog},
                 )
-            return replace(
-                resumed,
-                items=await self._materialize_provider_images(
-                    items,
-                    admitted.turn_context,
-                ),
-            )
+            return replace(resumed, items=items)
         if admitted.is_direct:
             current_user_message = _current_user_provider_message(
                 admitted.turn_context,
                 fallback_query=context.request.query,
             )
             return _LoopInput(
-                items=await self._materialize_provider_images(
-                    [
-                        {"role": "system", "content": admitted.system_prompt},
-                        *admitted.developer_context,
-                        *(
-                            [
-                                {
-                                    "role": "system",
-                                    "content": attribution.initial_evidence_catalog,
-                                }
-                            ]
-                            if attribution.initial_evidence_catalog
-                            else []
-                        ),
-                        *([current_user_message] if context.request.query else []),
-                    ],
-                    admitted.turn_context,
-                )
+                items=[
+                    {"role": "system", "content": admitted.system_prompt},
+                    *admitted.developer_context,
+                    *(
+                        [
+                            {
+                                "role": "system",
+                                "content": attribution.initial_evidence_catalog,
+                            }
+                        ]
+                        if attribution.initial_evidence_catalog
+                        else []
+                    ),
+                    *([current_user_message] if context.request.query else []),
+                ]
             )
         transcript_store = admitted.transcript_store or CanonicalChatTranscriptStore()
         if admitted.transcript_store is not None:
@@ -3061,12 +3051,7 @@ class AgentTurnExecutor:
                     "content": attribution.initial_evidence_catalog,
                 },
             )
-        return _LoopInput(
-            items=await self._materialize_provider_images(
-                items,
-                admitted.turn_context,
-            )
-        )
+        return _LoopInput(items=items)
 
     async def _materialize_provider_images(
         self,
@@ -3097,7 +3082,6 @@ class AgentTurnExecutor:
                         owner_id=turn_context.user_id,
                         session_id=turn_context.session_id,
                         source_id=str(part["sourceId"]),
-                        detail=detail,
                         sha256=str(part["sha256"]),
                         byte_length=int(part["byteLength"]),
                         media_type=str(part["mediaType"]),
@@ -3284,6 +3268,9 @@ class AgentTurnExecutor:
                 ),
                 parallel_tool_calls=self._parallel_tool_calls,
                 pending_input_source=context.pending_input_source,
+                provider_input_projector=lambda items: (
+                    self._materialize_provider_images(items, admitted.turn_context)
+                ),
                 answer_evidence_bindings=AnswerEvidenceBindings(
                     snapshot_provider=attribution_run.freeze,
                     internal_tool_names=tuple(

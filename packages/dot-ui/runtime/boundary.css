@@ -1,0 +1,5 @@
+/* Neutral viewport. All product descendants retain the recovered source styles. */
+html,body{margin:0;width:100%;height:100%;background:var(--color-surface);color:var(--color-text)}
+#root{position:relative;width:100%;height:100%}
+/* A standalone character has no room/header box to define its size. */
+#character-mount{position:relative;width:100%;height:100%}

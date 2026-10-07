@@ -270,7 +270,8 @@ async def consolidate(
                 if isinstance(event, RuntimeContextWindowUsage):
                     organization.model_responses += 1
             if isinstance(event, RuntimeStreamError):
-                raise RuntimeError(str(event))
+                if organization:
+                    organization.detail = "Connection interrupted; retrying"
             if isinstance(event, RuntimeTextDelta):
                 summary = event.text
         return summary
@@ -352,7 +353,8 @@ async def consolidate(
                     organization.tool_calls += 1
                     organization.detail = "Processing memory updates"
             if isinstance(event, RuntimeStreamError):
-                raise RuntimeError(str(event))
+                if organization:
+                    organization.detail = "Connection interrupted; retrying"
             if isinstance(event, RuntimeCompleted):
                 completed = True
         if not completed:

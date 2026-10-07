@@ -818,3 +818,27 @@ def test_supported_pro_preference_is_not_migrated():
     assert binding.model == "deepseek-v4-pro"
     assert binding.mode == "deepseek-v4-pro-effort-max"
     assert binding.enabled is False
+
+
+@pytest.mark.parametrize(
+    "slot", [ModelSlot.MEMORY_EXTRACTION, ModelSlot.MEMORY_CONSOLIDATION]
+)
+def test_memory_binding_does_not_depend_on_persisted_user_preferences(slot):
+    from vestry.runtime.model_routing.catalog import get_slot_definition
+
+    assert not get_slot_definition(slot).user_configurable
+    preferences = UserModelPreferences.from_payload(
+        {
+            "version": 1,
+            "slots": {
+                slot.value: {
+                    "provider": "deepseek",
+                    "model": "deepseek-flash",
+                    "mode": "deepseek-flash-effort-high",
+                }
+            },
+        }
+    )
+    with preferences_scope(None):
+        assert preferences.override_for(slot) is None
+        assert resolve(slot, prefs=preferences) == resolve(slot)

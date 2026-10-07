@@ -240,6 +240,66 @@ begin
           );
     end if;
 
+    -- The public replay is durable too. Upgrade it in the same transaction as
+    -- its source events, preserving source identities, sequence and timestamps.
+    -- Otherwise actor recovery conflicts with the v1 projection and clients
+    -- receive a v1 outcome even though chat_run_events already passed startup.
+    if to_regclass('chat_protocol_records') is not null then
+        update chat_protocol_records
+        set payload = jsonb_set(
+            payload,
+            '{params}',
+            pg_temp.vestry_upgrade_tool_outcome_v2(
+                (payload->'params') || '{"event":"tool_result"}'::jsonb
+            ) - 'event'
+        )
+        where record_kind = 'sidecar'
+          and payload->>'method' = 'vestry/tool/result'
+          and (
+              jsonb_typeof(payload #> '{params,outcome}') is distinct from 'object'
+              or payload #>> '{params,outcome,schema_version}' is distinct from '2'
+              or payload #> '{params,outcome}' ? 'publication_state'
+          );
+
+        -- A retired publication_suppressed result now owns a succeeded outcome.
+        -- Keep its adjacent canonical item completion consistent with the
+        -- upgraded sidecar without replaying the physical tool invocation.
+        update chat_protocol_records as completion
+        set payload = jsonb_set(
+            jsonb_set(
+                completion.payload,
+                '{item,status}',
+                to_jsonb(case
+                    when sidecar.payload #>> '{params,status}' = 'success'
+                        then 'completed'::text
+                    else 'failed'::text
+                end)
+            ),
+            '{item,success}',
+            to_jsonb(sidecar.payload #>> '{params,status}' = 'success')
+        )
+        from chat_protocol_records as sidecar
+        where sidecar.record_kind = 'sidecar'
+          and sidecar.payload->>'method' = 'vestry/tool/result'
+          and sidecar.source_key like 'rollout:%:emitted_event:1'
+          and completion.user_id = sidecar.user_id
+          and completion.thread_id = sidecar.thread_id
+          and completion.turn_id = sidecar.turn_id
+          and completion.source_sequence = sidecar.source_sequence
+          and completion.source_key = left(sidecar.source_key, -1) || '0'
+          and completion.record_kind = 'item_completed'
+          and completion.payload #>> '{item,type}' = 'dynamicToolCall'
+          and (
+              completion.payload #>> '{item,status}' is distinct from case
+                  when sidecar.payload #>> '{params,status}' = 'success'
+                      then 'completed'
+                  else 'failed'
+              end
+              or completion.payload #>> '{item,success}' is distinct from
+                  (sidecar.payload #>> '{params,status}' = 'success')::text
+          );
+    end if;
+
     if to_regclass('rag_intent_tool_executions') is not null then
         update rag_intent_tool_executions
         set output = pg_temp.vestry_upgrade_tool_outcome_v2(output)

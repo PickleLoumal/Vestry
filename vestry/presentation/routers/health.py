@@ -42,6 +42,7 @@ async def health() -> dict[str, Any]:
         "vestry_sidecar": True,
         "desktop_sidecar_protocol": DESKTOP_SIDECAR_PROTOCOL,
         "desktop_build_id": os.environ.get("VESTRY_DESKTOP_BUILD_ID"),
+        "business_bundle": os.environ.get("VESTRY_BUSINESS_BUNDLE_ID", "bundled"),
     }
 
 
@@ -64,4 +65,5 @@ async def readiness(request: Request, response: Response) -> dict[str, Any]:
         "vestry_sidecar": True,
         "desktop_sidecar_protocol": DESKTOP_SIDECAR_PROTOCOL,
         "desktop_build_id": os.environ.get("VESTRY_DESKTOP_BUILD_ID"),
+        "business_bundle": os.environ.get("VESTRY_BUSINESS_BUNDLE_ID", "bundled"),
     }

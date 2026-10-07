@@ -507,7 +507,13 @@ describe('ChatInput', () => {
     const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function () {
       picker = this
     })
-    renderChatInput({ sessionId: 'thread-1', input: '', handleSend, onModelChange })
+    renderChatInput({
+      sessionId: 'thread-1',
+      input: '',
+      handleSend,
+      onModelChange,
+      model: 'deepseek-flash-effort-high',
+    })
 
     fireEvent.click(screen.getByRole('button', { name: 'Add files or mentions' }))
     fireEvent.click(await screen.findByRole('option', { name: /Files and folders/ }))
@@ -516,7 +522,7 @@ describe('ChatInput', () => {
 
     expect(await screen.findByRole('img', { name: 'statement.png' })).toBeInTheDocument()
     expect(uploadChatAttachmentMock).toHaveBeenCalledWith('thread-1', expect.any(File))
-    expect(onModelChange).toHaveBeenCalledWith('deepseek-v4-flash-vision-exp-effort-low')
+    expect(onModelChange).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
     expect(handleSend).toHaveBeenCalledWith({
       query: '',
@@ -530,6 +536,25 @@ describe('ChatInput', () => {
       ],
     })
     clickSpy.mockRestore()
+  })
+
+  it('uploads more than four images without changing the selected model', async () => {
+    const props = renderChatInput({ input: '', model: 'deepseek-flash-effort-high' })
+    const files = Array.from({ length: 5 }, (_, index) =>
+      new File(['image'], `card-${index}.png`, { type: 'image/png' })
+    )
+    fireEvent.drop(document.body, {
+      dataTransfer: { types: ['Files'], files, items: [] },
+    })
+    for (const file of files) {
+      expect(await screen.findByRole('img', { name: file.name })).toBeInTheDocument()
+    }
+    expect(props.onModelChange).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    expect(props.handleSend).toHaveBeenCalledWith(
+      expect.objectContaining({ images: expect.any(Array) })
+    )
+    expect(vi.mocked(props.handleSend).mock.calls[0][0].images).toHaveLength(5)
   })
 
   it('uploads an ordinary file into the Chat workspace before sending its reference', async () => {

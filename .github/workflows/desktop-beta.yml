@@ -234,24 +234,15 @@ jobs:
         if: steps.notarization-resume.outputs.restored != 'true'
         run: |
           set -euo pipefail
-          cache_key="$(
-            shasum -a 256 \
-              desktop/requirements-runtime.lock \
-              desktop/requirements-runtime-build.lock \
-              uv.lock \
-              desktop/scripts/prepare-resources.sh \
-              desktop/scripts/prepare-genui-resources.sh \
-              desktop/scripts/install-pg-contrib.sh \
-              desktop/scripts/prune-runtime-bytecode.sh |
-              shasum -a 256 |
-              awk '{print $1}'
-          )"
+          cache_key="$(node desktop/scripts/runtime-cache-key.mjs .)"
           cache_entry="${VESTRY_RUNTIME_CACHE_ROOT}/macOS-ARM64-${cache_key}"
           echo "VESTRY_RUNTIME_CACHE_ENTRY=${cache_entry}" >> "$GITHUB_ENV"
           if [[ -f "${cache_entry}/.complete" ]]; then
             mkdir -p desktop/resources
-            rsync -a --delete --exclude .complete \
-              "${cache_entry}/" desktop/resources/
+            for directory in python pg .dylibs node; do
+              mkdir -p "desktop/resources/$directory"
+              rsync -a --delete "${cache_entry}/${directory}/" "desktop/resources/${directory}/"
+            done
             echo "cache-hit=true" >> "$GITHUB_OUTPUT"
             echo "Restored deterministic runtime from external cache"
           else
@@ -343,6 +334,7 @@ jobs:
           npm test --prefix desktop
           npm run typecheck:desktop-release --prefix frontend
           npm run test:desktop-release --prefix frontend
+          echo "VESTRY_DESKTOP_RENDERER_TYPECHECKED_SHA=${RELEASE_SOURCE_SHA}" >> "$GITHUB_ENV"
           node desktop/scripts/audit-package-lock.mjs --lock desktop/package-lock.json --omit-dev --level high
           node desktop/scripts/audit-package-lock.mjs --lock frontend/package-lock.json --omit-dev --level high
           node desktop/scripts/audit-package-lock.mjs --lock packages/runtime-contracts/package-lock.json --omit-dev --level high
@@ -437,7 +429,10 @@ jobs:
             fi
           }
           trap cleanup EXIT
-          rsync -a desktop/resources/ "$temporary_cache/"
+          for directory in python pg .dylibs node; do
+            mkdir -p "$temporary_cache/$directory"
+            rsync -a "desktop/resources/${directory}/" "$temporary_cache/${directory}/"
+          done
           touch "$temporary_cache/.complete"
           if [[ -e "$VESTRY_RUNTIME_CACHE_ENTRY" ]]; then
             echo "Runtime cache was populated concurrently; keeping the existing entry"
@@ -465,7 +460,7 @@ jobs:
           SENTRY_RELEASE: ${{ env.VITE_SENTRY_RELEASE }}
         run: |
           set -euo pipefail
-          npm run build --prefix desktop
+          test -s desktop/dist/main.js
           npm run sentry:sourcemaps --prefix desktop
 
       - name: Prepare macOS signing keychain
@@ -530,6 +525,7 @@ jobs:
           set -euo pipefail
           manifest="desktop/release/$([[ "$RELEASE_CHANNEL" == "stable" ]] && echo latest || echo beta)-mac.yml"
           test -f "$manifest"
+          test -s "desktop/release/Vestry-${RELEASE_VERSION}-arm64.zip.blockmap"
           node desktop/scripts/prepare-update-manifest.mjs \
             "$manifest" \
             "$RELEASE_VERSION" \
@@ -673,6 +669,50 @@ jobs:
           tail -n 100 "$update_log" >&2 || echo "(no updater log written)" >&2
           exit 1
 
+      - name: Initialize signed business feed for the installed runtime
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
+          TARGETS_KEY: ${{ secrets.BUSINESS_UPDATES_TARGETS_KEY }}
+          SNAPSHOT_KEY: ${{ secrets.BUSINESS_UPDATES_SNAPSHOT_KEY }}
+          TIMESTAMP_KEY: ${{ secrets.BUSINESS_UPDATES_TIMESTAMP_KEY }}
+        run: |
+          set -euo pipefail
+          contract='desktop/release/mac-arm64/Vestry.app/Contents/Resources/backend/business-update-contract.json'
+          if [[ ! -f "$contract" ]]; then
+            echo 'Legacy signed recovery has no business loader; keeping its existing release contract.'
+            exit 0
+          fi
+          tag="business-${RELEASE_CHANNEL}-${RELEASE_VERSION}"
+          existing_assets="$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null || true)"
+          if rg -Fxq 'timestamp.json' <<< "$existing_assets"; then
+            echo 'Business feed already exists; preserving its approved code and freshness state.'
+            exit 0
+          fi
+          umask 077
+          keys="$(mktemp -d)"
+          trap 'rm -rf "$keys"' EXIT
+          test -n "$TARGETS_KEY" && test -n "$SNAPSHOT_KEY" && test -n "$TIMESTAMP_KEY"
+          printf '%s' "$TARGETS_KEY" > "$keys/targets.pem"
+          printf '%s' "$SNAPSHOT_KEY" > "$keys/snapshot.pem"
+          printf '%s' "$TIMESTAMP_KEY" > "$keys/timestamp.pem"
+          output='desktop/business-update-output'
+          sequence="$((GITHUB_RUN_ID * 100 + GITHUB_RUN_ATTEMPT))"
+          node desktop/scripts/business-updates.mjs publish . "$RELEASE_SOURCE_SHA" "$RELEASE_SOURCE_SHA" "$RELEASE_VERSION" \
+            "$output" "$(dirname "$contract")/business-update-root.json" "$keys" "$sequence"
+          if ! gh release view "$tag" --repo "$RELEASE_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" --repo "$RELEASE_REPOSITORY" --prerelease --latest=false \
+              --title "Business updates ${RELEASE_CHANNEL} ${RELEASE_VERSION}" \
+              --notes 'Signed business feed for this desktop runtime. These tags are not application versions.'
+          fi
+          for file in "$output"/*; do
+            name="$(basename "$file")"
+            [[ "$name" != 'timestamp.json' ]] || continue
+            if ! rg -Fxq "$name" <<< "$existing_assets"; then
+              gh release upload "$tag" "$file" --repo "$RELEASE_REPOSITORY"
+            fi
+          done
+          gh release upload "$tag" "$output/timestamp.json" --repo "$RELEASE_REPOSITORY" --clobber
+
       - name: Publish GitHub release and updater feed
         env:
           GH_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
@@ -691,6 +731,7 @@ jobs:
           assets=(
             "desktop/release/Vestry-${RELEASE_VERSION}-arm64.dmg"
             "desktop/release/Vestry-${RELEASE_VERSION}-arm64.zip"
+            "desktop/release/Vestry-${RELEASE_VERSION}-arm64.zip.blockmap"
             "desktop/release/${manifest}"
           )
           if gh release view "$tag" --repo "$RELEASE_REPOSITORY" >/dev/null 2>&1; then

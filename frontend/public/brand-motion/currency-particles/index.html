@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Currency — 3D Particle Study</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main id="stage" aria-label="三维货币粒子预览">
+    <canvas id="particles" aria-label="可拖动旋转的三维货币符号"></canvas>
+    <p id="status" role="status" class="sr-only"></p>
+    <p class="hint">拖动旋转<span>·</span>滚轮缩放</p>
+  </main>
+  <nav class="controls" aria-label="预览控制">
+    <div class="currencies" aria-label="货币">
+      <button data-currency="₭" aria-label="基普" aria-pressed="true">₭</button>
+      <button data-currency="¥" aria-label="人民币 / 日元" aria-pressed="false">¥</button>
+      <button data-currency="$" aria-label="美元" aria-pressed="false">$</button>
+      <button data-currency="€" aria-label="欧元" aria-pressed="false">€</button>
+      <button data-currency="£" aria-label="英镑" aria-pressed="false">£</button>
+      <button data-currency="₩" aria-label="韩元" aria-pressed="false">₩</button>
+    </div>
+    <span class="divider" aria-hidden="true"></span>
+    <button id="play" class="tool" aria-label="暂停动画" title="暂停动画" aria-pressed="true">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 5v10M13 5v10"/></svg>
+    </button>
+    <button id="rotate" class="tool" aria-label="关闭自动旋转" title="自动旋转" aria-pressed="true">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M15.5 7.5A6 6 0 1 0 16 12M12 7.5h4v-4"/></svg>
+    </button>
+    <button id="reset" class="tool" aria-label="回到正面" title="回到正面">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 8V4h4M12 4h4v4M16 12v4h-4M8 16H4v-4"/></svg>
+    </button>
+  </nav>
+  <button id="hide" class="hide tool" aria-label="隐藏控制栏" title="隐藏控制栏" aria-pressed="false">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10s2.5-5 7-5 7 5 7 5-2.5 5-7 5-7-5-7-5Z"/><circle cx="10" cy="10" r="2"/></svg>
+  </button>
+  <script type="module" src="/src/previews/currency-particles/main.js"></script>
+</body>
+</html>

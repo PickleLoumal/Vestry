@@ -1,0 +1,217 @@
+"""Real PostgreSQL regressions for beta replay and proof persistence failures."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from datetime import UTC, datetime
+
+import pytest
+import pytest_asyncio
+
+from vestry.attribution.source_snapshot import (
+    ToolResultSnapshot,
+    persist_tool_result_snapshot_with_retry,
+)
+from vestry.desktop.embedded_pg import EmbeddedPostgres
+from vestry.infrastructure.runtime_store.runtime_persistence_hardcut import (
+    apply_runtime_persistence_hardcut,
+    verify_runtime_persistence_hardcut,
+)
+from vestry.infrastructure.runtime_store.store import RuntimeStore
+from vestry.ledger.tenancy import ledger_owner_scope
+from vestry.runtime.chat_protocol import ChatProtocolProjector
+from vestry.runtime.chat_run_events import ChatRunEventRecord, ChatRunEventStore
+from vestry.runtime.chat_turn_control import PostgresChatTurnControl
+from vestry.runtime.contracts import ToolResultEvent
+
+
+@pytest_asyncio.fixture
+async def persistence_store(tmp_path):
+    postgres = EmbeddedPostgres(tmp_path / "home", preferred_port=38704)
+    memory = None
+    try:
+        runtime = postgres.ensure_running()
+        postgres.ensure_database(runtime, "vestry_rag")
+        memory = RuntimeStore(dsn=runtime.dsn("vestry_rag"))
+        await memory._ensure_pool()
+        memory._table_ensured = True
+        memory._runtime_persistence_hardcut_ensured = True
+        async with memory._pool.acquire() as conn:
+            await conn.execute("""
+                CREATE TABLE chat_run_events (
+                    global_seq bigint PRIMARY KEY, run_id text, session_id text,
+                    user_id text, seq bigint, item_kind text, event jsonb,
+                    created_at timestamptz);
+                CREATE TABLE chat_turns (
+                    user_id text, session_id text, turn_id text,
+                    PRIMARY KEY (user_id, session_id, turn_id));
+                CREATE TABLE chat_protocol_records (
+                    user_id text, thread_id text, turn_id text, sequence bigint,
+                    source_key text, source_sequence bigint, record_kind text,
+                    payload jsonb, context_only boolean DEFAULT false,
+                    created_at timestamptz,
+                    PRIMARY KEY (user_id, thread_id, sequence),
+                    UNIQUE (user_id, thread_id, source_key, source_sequence));
+                CREATE TABLE chat_protocol_thread_state (
+                    user_id text, thread_id text, next_sequence bigint,
+                    updated_at timestamptz DEFAULT now(),
+                    PRIMARY KEY (user_id, thread_id));
+                CREATE TABLE rag_tool_result_snapshots (
+                    snapshot_id text PRIMARY KEY, interaction_id text,
+                    user_id text, session_id text, run_id text, call_id text,
+                    tool_name text, ledger_id text, arguments_hash text,
+                    payload_hash text, canonicalization_version text,
+                    extractor_version text, payload jsonb,
+                    captured_at timestamptz,
+                    UNIQUE (user_id, run_id, call_id));
+            """)
+        yield memory
+    finally:
+        if memory is not None:
+            await memory.close()
+        postgres.stop()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("publication_suppressed", [False, True])
+async def test_hardcut_upgrades_both_durable_tool_projections_without_replay_conflict(
+    persistence_store, publication_suppressed
+):
+    memory = persistence_store
+    control = PostgresChatTurnControl(
+        memory=memory, event_store=ChatRunEventStore(memory=memory)
+    )
+    projector = ChatProtocolProjector(control)
+    now = datetime(2026, 10, 7, tzinfo=UTC)
+    event = {
+        "event": "tool_result",
+        "run_id": "run",
+        "sequence": 1,
+        "node": "agent",
+        "call_id": "call",
+        "tool_name": "automation_query",
+        "status": "error" if publication_suppressed else "success",
+        "summary": "Loaded skills",
+        "output": {"items": []},
+        "outcome": {
+            "schema_version": 1,
+            "kind": "publication_suppressed" if publication_suppressed else "succeeded",
+            "execution_state": "completed",
+            "side_effect_state": "none",
+            "publication_state": "suppressed"
+            if publication_suppressed
+            else "published",
+            "response_action": "stop" if publication_suppressed else "continue",
+            "error_code": "suppressed" if publication_suppressed else None,
+        },
+    }
+    record = ChatRunEventRecord(
+        1, "run", "thread", "owner", 1, "emitted_event", event, now
+    )
+    async with memory._connection() as conn:
+        await conn.execute("INSERT INTO chat_turns VALUES ('owner','thread','run')")
+        await conn.execute(
+            "INSERT INTO chat_run_events VALUES "
+            "(1,'run','thread','owner',1,'emitted_event',$1::jsonb,$2)",
+            json.dumps(event),
+            now,
+        )
+    # These are the already persisted v1 protocol records on an upgraded install.
+    await projector.project(record, user_id="owner", thread_id="thread")
+    before = await control.protocol_records(user_id="owner", thread_id="thread")
+    async with memory._connection() as conn:
+        await apply_runtime_persistence_hardcut(conn)
+        upgraded = json.loads(await conn.fetchval("SELECT event FROM chat_run_events"))
+        await verify_runtime_persistence_hardcut(conn)
+    upgraded_record = ChatRunEventRecord(
+        1, "run", "thread", "owner", 1, "emitted_event", upgraded, now
+    )
+    # Actor recovery reprojects the same source. This must be an idempotent read.
+    await projector.project(upgraded_record, user_id="owner", thread_id="thread")
+    after = await control.protocol_records(user_id="owner", thread_id="thread")
+    assert [(r.sequence, r.source_key, r.created_at) for r in after] == [
+        (r.sequence, r.source_key, r.created_at) for r in before
+    ]
+    sidecar = next(r for r in after if r.record_kind == "sidecar")
+    assert sidecar.payload["params"] == {
+        k: v for k, v in upgraded.items() if k != "event"
+    }
+    ToolResultEvent.model_validate(
+        {"event": "tool_result", **sidecar.payload["params"]}
+    )
+    assert next(r for r in after if r.record_kind == "item_completed").payload["item"][
+        "success"
+    ]
+    async with memory._connection() as conn:
+        await apply_runtime_persistence_hardcut(conn)
+    assert await control.protocol_records(user_id="owner", thread_id="thread") == after
+
+
+def _proof():
+    return ToolResultSnapshot.capture(
+        interaction_id="proof-run",
+        user_id="owner",
+        session_id="proof-thread",
+        run_id="proof-run",
+        call_id="proof-call",
+        tool_name="ledger_transactions_query",
+        arguments={"start_date": "2026-09-01"},
+        payload={
+            "transactions": [{"description": "row" * 60, "amount": "12.00"}] * 800
+        },
+    )
+
+
+@pytest.mark.asyncio
+async def test_proof_persistence_allows_brief_shared_pool_contention(persistence_store):
+    memory = persistence_store
+    pool = memory._pool
+    # Saturate the same pool used by transcript writes and background tasks.
+    held = [await pool.acquire() for _ in range(5)]
+
+    async def release():
+        await asyncio.sleep(0.65)
+        await asyncio.gather(*(pool.release(conn) for conn in held))
+
+    task = asyncio.create_task(release())
+    started = time.perf_counter()
+    try:
+        with ledger_owner_scope("owner"):
+            result = await persist_tool_result_snapshot_with_retry(
+                _proof(),
+                save_snapshot=memory.save_tool_result_snapshot,
+            )
+        assert result.status == "available"
+        assert result.attempts == 1
+        assert time.perf_counter() - started < 3
+    finally:
+        await task
+
+
+@pytest.mark.asyncio
+async def test_proof_persistence_reuses_committed_identity_and_rejects_changed_result(
+    persistence_store,
+):
+    memory = persistence_store
+    proof = _proof()
+    with ledger_owner_scope("owner"):
+        saved = await memory.save_tool_result_snapshot(proof)
+        assert await memory.save_tool_result_snapshot(proof) == saved
+        changed = ToolResultSnapshot.capture(
+            interaction_id=proof.interaction_id,
+            user_id=proof.user_id,
+            session_id=proof.session_id,
+            run_id=proof.run_id,
+            call_id=proof.call_id,
+            tool_name=proof.tool_name,
+            arguments=proof.canonical_arguments,
+            payload={"transactions": []},
+        )
+        with pytest.raises(ValueError, match="different result snapshot"):
+            await memory.save_tool_result_snapshot(changed)
+    async with memory._connection() as conn:
+        assert (
+            await conn.fetchval("SELECT count(*) FROM rag_tool_result_snapshots") == 1
+        )

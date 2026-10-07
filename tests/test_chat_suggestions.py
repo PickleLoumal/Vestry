@@ -424,19 +424,146 @@ async def test_ablation_removing_a_publish_guard_admits_stale_results(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("condition", ["unchanged", "changed", "cancelled", "failed"])
-async def test_worker_skips_paid_work_or_releases_lease_on_all_exit_paths(
-    monkeypatch, condition
+async def test_background_selects_only_authenticated_online_owners():
+    from vestry.application.services.chat_suggestions import ChatSuggestionService
+
+    online = []
+    service = ChatSuggestionService(
+        None, SimpleNamespace(), online_user_ids=lambda: tuple(online)
+    )
+    service.observe = AsyncMock(return_value=("v1", {}, None, "UTC"))
+    service.generate = AsyncMock(return_value=([ITEM], {}))
+    service.store = SimpleNamespace(
+        claim=AsyncMock(return_value=uuid4()),
+        release=AsyncMock(),
+        publish=AsyncMock(),
+        get=AsyncMock(),
+    )
+    for _ in range(2):
+        assert await service.run_once() is False
+    service.observe.assert_not_awaited()
+    service.generate.assert_not_awaited()
+    online.append("logged-in-owner")
+    assert await service.run_once() is True
+    assert {call.args[0] for call in service.observe.await_args_list} == {
+        "logged-in-owner"
+    }
+    service.generate.assert_awaited_once()
+    service.store.publish.assert_awaited_once()
+    # Negative control: replacing authenticated presence with the old
+    # all-profile enumeration immediately schedules a signed-out owner.
+    online.clear()
+    service._online_user_ids = lambda: ("logged-in-owner", "signed-out-owner")
+    assert await service.run_once() is True
+    assert service.generate.await_args.args[0] == "signed-out-owner"
+
+
+@pytest.mark.asyncio
+async def test_account_switch_cancels_old_research_releases_lease_and_runs_new_owner():
+    from vestry.application.services.chat_suggestions import ChatSuggestionService
+
+    online = ["old-owner"]
+    service = ChatSuggestionService(
+        None, SimpleNamespace(), online_user_ids=lambda: tuple(online)
+    )
+    token = uuid4()
+    service.store = SimpleNamespace(
+        claim=AsyncMock(return_value=token),
+        release=AsyncMock(),
+        publish=AsyncMock(),
+        get=AsyncMock(),
+    )
+    service.observe = AsyncMock(return_value=("v1", {}, None, "UTC"))
+    started = asyncio.Event()
+
+    async def blocked_research(*_args):
+        started.set()
+        await asyncio.Event().wait()
+
+    service.generate = AsyncMock(side_effect=blocked_research)
+    old_work = asyncio.create_task(service.run_once())
+    await started.wait()
+    online[:] = ["new-owner"]
+    await service.set_online("old-owner", False)
+    assert await old_work is False
+    service.store.release.assert_awaited_once()
+    assert service.store.release.await_args.args[:2] == ("old-owner", token)
+    assert "error" not in service.store.release.await_args.kwargs
+    assert "retry_after" not in service.store.release.await_args.kwargs
+    service.store.publish.assert_not_awaited()
+    service.store.get.assert_not_awaited()
+    service.generate = AsyncMock(return_value=([ITEM], {}))
+    await service.set_online("new-owner", True)
+    assert await service.run_once() is True
+    assert service.generate.await_args.args[0] == "new-owner"
+    assert service.store.publish.await_args.args[0] == "new-owner"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("shutdown", [False, True])
+async def test_owner_disconnect_and_shutdown_release_real_postgres_lease(
+    prompt_db, shutdown
 ):
+    from vestry.application.services.chat_suggestions import (
+        ChatSuggestionService,
+        utc_now,
+    )
+
+    memory, store = prompt_db
+    online = ["alice"]
+    service = ChatSuggestionService(
+        memory, None, online_user_ids=lambda: tuple(online)
+    )
+    started = asyncio.Event()
+
+    async def observe(actor):
+        await store.observe(actor, "v1", enabled=True, now=utc_now())
+        return "v1", {}, None, "UTC"
+
+    async def generate(*_args):
+        started.set()
+        await asyncio.Event().wait()
+
+    service.observe = observe
+    service.generate = generate
+    work = asyncio.create_task(service.run_once())
+    await asyncio.wait_for(started.wait(), 3)
+    with ledger_owner_scope("alice"):
+        row = await store.get("alice")
+        token = row["lease_id"]
+        assert token is not None
+        assert row["attempts"] == 1
+    if shutdown:
+        work.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await work
+    else:
+        online.clear()
+        await service.set_online("alice", False)
+        assert await work is False
+        assert await service.run_once() is False
+    with ledger_owner_scope("alice"):
+        row = await store.get("alice")
+        assert row["lease_id"] is None
+        assert row["last_error"] is None
+        assert row["generated_at"] is None
+        assert row["due_at"] <= utc_now()
+        assert row["attempts"] == 1
+        replacement = await store.claim("alice", now=utc_now())
+        assert replacement is not None and replacement != token
+        await store.release("alice", replacement, now=utc_now())
+    assert service._tasks == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("condition", ["unchanged", "changed", "cancelled", "failed"])
+async def test_worker_skips_paid_work_or_releases_lease_on_all_exit_paths(condition):
     from types import SimpleNamespace
 
     from vestry.application.services.chat_suggestions import ChatSuggestionService
-    from vestry.application.services.profiles import ProfileService
-
-    monkeypatch.setattr(
-        ProfileService, "list_active_owner_ids", AsyncMock(return_value=["alice"])
+    service = ChatSuggestionService(
+        None, SimpleNamespace(), online_user_ids=lambda: ("alice",)
     )
-    service = ChatSuggestionService(None, SimpleNamespace())
     token = uuid4()
     service.store = SimpleNamespace(
         claim=AsyncMock(return_value=None if condition == "unchanged" else token),

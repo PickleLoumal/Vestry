@@ -27,6 +27,7 @@ export function useMemoryWiki(userId: string | null) {
 export function useMemoryEdit(userId: string | null) {
   const client = useQueryClient()
   return useMutation({
+    mutationKey: ['memory-edit', userId],
     mutationFn: (change: {
       id?: string
       data?: WikiWrite
@@ -37,7 +38,8 @@ export function useMemoryEdit(userId: string | null) {
       if (change.preferences)
         return userClient.put('/memory/knowledge/preferences', change.preferences)
       if (change.rebuild) return userClient.post<WikiOrganization>('/memory/knowledge/rebuild')
-      if (change.restore) return userClient.post<WikiPage>('/memory/knowledge-restore', change.restore)
+      if (change.restore)
+        return userClient.post<WikiPage>('/memory/knowledge-restore', change.restore)
       if (!change.data) return userClient.delete<MemoryDeletionResponse>(`/memory/knowledge/${change.id}`)
       return change.id
         ? userClient.put<WikiPage>(`/memory/knowledge/${change.id}`, change.data)

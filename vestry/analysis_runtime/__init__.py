@@ -27,20 +27,19 @@ from vestry.analysis_runtime.contracts import (
     analysis_session_scope_id,
     analysis_workspace_manifest_sha256,
 )
-from vestry.analysis_runtime.media import AnalysisImageError
 from vestry.analysis_runtime.sandbox import (
     AnalysisSandboxUnavailableError,
     ResolvedNativeSandbox,
     resolve_native_analysis_sandbox,
 )
 from vestry.analysis_runtime.service import (
-    ProcessError,
     AnalysisRuntimePreparationError,
     AnalysisServiceClosedError,
-    StdinWriteError,
     AnalysisUnknownExecutionError,
     AnalysisWorkspaceExecutor,
     AnalysisWorkspaceService,
+    ProcessError,
+    StdinWriteError,
 )
 from vestry.analysis_runtime.workspace_store import (
     AnalysisWorkspaceError,
@@ -60,14 +59,11 @@ __all__ = [
     "AnalysisExecutionPolicy",
     "AnalysisExecutionReceipt",
     "AnalysisExecutionResult",
-    "AnalysisImageError",
     "AnalysisLogSnapshot",
-    "ProcessError",
     "AnalysisRuntimePreparationError",
     "AnalysisSandboxUnavailableError",
     "AnalysisServiceClosedError",
     "AnalysisStatus",
-    "StdinWriteError",
     "AnalysisStructuredOutput",
     "AnalysisUnknownExecutionError",
     "AnalysisValue",
@@ -78,7 +74,9 @@ __all__ = [
     "AnalysisWorkspaceScope",
     "AnalysisWorkspaceService",
     "AnalysisWriteRequest",
+    "ProcessError",
     "ResolvedNativeSandbox",
+    "StdinWriteError",
     "analysis_data_manifest_sha256",
     "analysis_published_output_sha256",
     "analysis_request_hash",

@@ -1,0 +1,120 @@
+// Drive the real Electron updater. Approve its native Download/Restart dialogs
+// in the isolated test app. Requires old/new ZIPs, blockmaps and a mounted-DMG
+// installation prepared under the same external probe root.
+import fs from 'node:fs'
+import path from 'node:path'
+import http from 'node:http'
+import crypto from 'node:crypto'
+import { spawn, execFileSync } from 'node:child_process'
+import { setTimeout as delay } from 'node:timers/promises'
+
+const [appPath, artifacts, home, probe] = process.argv.slice(2)
+if (!probe || ![appPath, artifacts, home].every(value => value && path.resolve(value).startsWith(path.resolve(probe) + path.sep))) throw new Error('Expected isolated app/artifacts/home/probe paths')
+const oldVersion = '0.2.96', newVersion = '0.2.97'
+const zip = `Vestry-${newVersion}-arm64.zip`
+const oldZip = `Vestry-${oldVersion}-arm64.zip`
+fs.mkdirSync(home, { recursive: true, mode: 0o700 })
+const cert = path.join(home, 'fixture.crt'), key = path.join(home, 'fixture.key')
+execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-subj', '/CN=localhost', '-days', '1'], { stdio: 'ignore' })
+const length = fs.statSync(path.join(artifacts, zip)).size
+const sha512 = crypto.createHash('sha512').update(fs.readFileSync(path.join(artifacts, zip))).digest('base64')
+const requests = []
+const server = http.createServer(async (req, res) => {
+  const name = path.basename(new URL(req.url, 'http://localhost').pathname)
+  if (name === 'beta-mac.yml') {
+    res.end(`version: ${newVersion}\nfiles:\n  - url: ${zip}\n    sha512: ${sha512}\n    size: ${length}\npath: ${zip}\nsha512: ${sha512}\nstagingPercentage: 100\nreleaseDate: '${new Date().toISOString()}'\n`)
+    return
+  }
+  if (![zip, oldZip, `${zip}.blockmap`, `${oldZip}.blockmap`].includes(name)) { res.writeHead(404); res.end(); return }
+  const file = path.join(artifacts, name), size = fs.statSync(file).size
+  const ranges = req.headers.range?.startsWith('bytes=') ? req.headers.range.slice(6).split(',').map(part => {
+    const [start, end] = part.trim().split('-').map(Number)
+    return { start, end: Math.min(Number.isFinite(end) ? end : size - 1, size - 1) }
+  }) : []
+  requests.push({ name, at: Date.now(), range: req.headers.range ?? null, bytes: ranges.length ? ranges.reduce((sum, r) => sum + r.end - r.start + 1, 0) : size })
+  if (ranges.some(r => !Number.isSafeInteger(r.start) || r.start < 0 || r.end < r.start)) { res.writeHead(416); res.end(); return }
+  if (ranges.length > 1) {
+    const boundary = 'vestry-e2e-range'
+    const prefixes = ranges.map(r => Buffer.from(`--${boundary}\r\nContent-Type: application/octet-stream\r\nContent-Range: bytes ${r.start}-${r.end}/${size}\r\n\r\n`))
+    const suffix = Buffer.from(`--${boundary}--\r\n`)
+    const total = prefixes.reduce((n, p, i) => n + p.length + ranges[i].end - ranges[i].start + 1 + 2, 0) + suffix.length
+    res.writeHead(206, { 'Content-Type': `multipart/byteranges; boundary=${boundary}`, 'Content-Length': total, 'Accept-Ranges': 'bytes' })
+    for (let i = 0; i < ranges.length; i++) {
+      res.write(prefixes[i])
+      const stream = fs.createReadStream(file, ranges[i])
+      await new Promise((resolve, reject) => { stream.once('error', reject); stream.once('end', resolve); stream.pipe(res, { end: false }) })
+      res.write('\r\n')
+    }
+    res.end(suffix)
+  } else {
+    const range = ranges[0]
+    res.writeHead(range ? 206 : 200, { 'Content-Length': range ? range.end - range.start + 1 : size,
+      'Content-Type': 'application/octet-stream', 'Accept-Ranges': 'bytes',
+      ...(range ? { 'Content-Range': `bytes ${range.start}-${range.end}/${size}` } : {}) })
+    fs.createReadStream(file, range ?? {}).pipe(res)
+  }
+})
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+fs.writeFileSync(path.join(home, 'update-test.json'), JSON.stringify({ repositoryUrl: 'https://unused.invalid/', caFile: cert,
+  appRepositoryUrl: `http://127.0.0.1:${server.address().port}/`, visible: true }), { mode: 0o600 })
+const cache = path.join(home, 'cache/updater')
+fs.mkdirSync(cache, { recursive: true })
+fs.copyFileSync(path.join(artifacts, oldZip), path.join(cache, 'update.zip'))
+fs.copyFileSync(path.join(artifacts, `${oldZip}.blockmap`), path.join(cache, 'current.blockmap'))
+const executable = execFileSync('plutil', ['-extract', 'CFBundleExecutable', 'raw', '-o', '-', path.join(appPath, 'Contents/Info.plist')], { encoding: 'utf8' }).trim()
+const fd = fs.openSync(path.join(probe, 'full-electron.log'), 'a')
+let child = spawn(path.join(appPath, 'Contents/MacOS', executable), [], { stdio: ['ignore', fd, fd] })
+fs.closeSync(fd)
+let url
+async function ready() {
+  try {
+    url = `http://127.0.0.1:${JSON.parse(fs.readFileSync(path.join(home, 'renderer-origin.json'))).apiPort}`
+    const r = await fetch(`${url}/ready`, { signal: AbortSignal.timeout(2000) }); return r.ok ? r.json() : null
+  } catch { return null }
+}
+async function until(predicate, label, ms = 120_000) {
+  const deadline = Date.now() + ms
+  while (Date.now() < deadline) { if (await predicate()) return; await delay(300) }
+  throw new Error(`Timed out: ${label}`)
+}
+async function api(route, body) {
+  const token = fs.readFileSync(path.join(home, 'desktop_startup_token'), 'utf8').trim()
+  const r = await fetch(`${url}${route}`, { method: body ? 'POST' : 'GET', headers: { Cookie: `vestry_desktop_startup=${token}`,
+    Authorization: 'Bearer fc062aa1-2cc9-46e1-b2a2-0e420df25d9c', 'Content-Type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) })
+  if (!r.ok) throw new Error(`API ${route}: ${r.status}`)
+  return r.json()
+}
+const report = { kind: 'real native Electron updater with isolated test signing', appPath, home, checks: [] }
+const startedAt = Date.now()
+try {
+  await until(async () => (await ready())?.desktop_build_id === oldVersion, 'old installed app')
+  report.initialBootSeconds = (Date.now() - startedAt) / 1000
+  await api('/accounts/', { name: `Full updater canary ${crypto.randomUUID()}`, account_type: 'asset', currency_code: 'HKD', opening_balance: '234.56' })
+  const before = JSON.stringify(await api('/accounts/'))
+  const upload = path.join(home, 'uploads/full-update-canary.txt'); fs.mkdirSync(path.dirname(upload), { recursive: true }); fs.writeFileSync(upload, 'preserved through native app upgrade')
+  console.log(JSON.stringify({ event: 'await_native_dialogs', appVersion: oldVersion, home, appPath, cache }))
+  await until(async () => (await ready())?.desktop_build_id === newVersion, 'native update installation and restart', 900_000)
+  report.checks.push('native updater installed and launched the new app version')
+  if (JSON.stringify(await api('/accounts/')) !== before) throw new Error('Ledger changed through full update')
+  report.checks.push('authenticated ledger data preserved through full update')
+  if (fs.readFileSync(upload, 'utf8') !== 'preserved through native app upgrade') throw new Error('Upload changed through full update')
+  report.checks.push('upload bytes preserved through full update')
+  const downloaded = fs.readFileSync(path.join(cache, 'update.zip'))
+  if (crypto.createHash('sha512').update(downloaded).digest('base64') !== sha512) throw new Error('Downloaded ZIP checksum mismatch')
+  report.checks.push('real downloaded ZIP reconstructed with the expected SHA-512')
+  const rangedBytes = requests.filter(r => r.name === zip && r.range).reduce((n, r) => n + r.bytes, 0)
+  if (!rangedBytes || requests.some(r => r.name === zip && !r.range)) throw new Error('Updater did not complete a differential download')
+  report.checks.push('real updater used HTTP byte ranges without a full ZIP fallback')
+  report.download = { fullBytes: length, rangedBytes, savingsPercent: Math.round((1 - rangedBytes / length) * 1000) / 10 }
+  report.upgradeSecondsFromFirstAssetRequest = (Date.now() - requests[0].at) / 1000
+  report.status = 'passed'
+} catch (error) { report.status = 'failed'; report.error = String(error); process.exitCode = 1 }
+finally {
+  // A successful native restart is launched by Squirrel rather than this child.
+  // The caller stops that exact isolated application after examining the result.
+  if (child.exitCode === null) child.kill('SIGTERM')
+  server.closeAllConnections(); await new Promise(resolve => server.close(resolve))
+  report.requests = requests
+  fs.writeFileSync(path.join(probe, 'full-update-report.json'), JSON.stringify(report, null, 2))
+  console.log(JSON.stringify({ status: report.status, report: path.join(probe, 'full-update-report.json'), checks: report.checks, download: report.download, error: report.error }))
+}

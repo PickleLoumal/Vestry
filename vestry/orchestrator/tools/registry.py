@@ -7,8 +7,6 @@ output to canonical attribution evidence.
 
 from __future__ import annotations
 
-from vestry.orchestrator.tool_pool import ToolPoolRequest, ToolExecutionSnapshot
-
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
@@ -232,45 +230,3 @@ def create_tool_registry(
     # incoherent ToolDef fails before any provider request can be emitted.
     compile_tool_execution_snapshot(registry)
     return registry
-
-
-def create_request_tool_pool(
-    quant_agent: QuantAgent,
-    proposal_service: Any | None = None,
-    request_ctx: ToolPoolRequest | None = None,
-    *,
-    include_runtime_skill_tool: bool = True,
-    dream_consolidation_service: DreamConsolidationService | None = None,
-    automation_service: AutomationService | None = None,
-    financial_mission_service: FinancialMissionService | None = None,
-) -> ToolExecutionSnapshot:
-    registry = create_tool_registry(
-        quant_agent=quant_agent,
-        proposal_service=proposal_service,
-        include_runtime_skill_tool=include_runtime_skill_tool,
-        dream_consolidation_service=dream_consolidation_service,
-        automation_service=automation_service,
-        financial_mission_service=financial_mission_service,
-    )
-    return compile_tool_execution_snapshot(registry, request_ctx)
-
-
-def create_all_tools(
-    quant_agent: QuantAgent,
-    proposal_service: Any | None = None,
-    request_ctx: ToolPoolRequest | None = None,
-    *,
-    include_runtime_skill_tool: bool = True,
-    dream_consolidation_service: DreamConsolidationService | None = None,
-    automation_service: AutomationService | None = None,
-    financial_mission_service: FinancialMissionService | None = None,
-) -> ToolExecutionSnapshot:
-    registry = create_tool_registry(
-        quant_agent=quant_agent,
-        proposal_service=proposal_service,
-        include_runtime_skill_tool=include_runtime_skill_tool,
-        dream_consolidation_service=dream_consolidation_service,
-        automation_service=automation_service,
-        financial_mission_service=financial_mission_service,
-    )
-    return compile_tool_execution_snapshot(registry, request_ctx)

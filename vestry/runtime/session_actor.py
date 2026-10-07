@@ -464,6 +464,7 @@ class SessionActor:
         self._reconciliation_task: asyncio.Task[None] | None = None
         self._active_turn: asyncio.Task[None] | None = None
         self._active_run_id: str | None = None
+        self._handling_submission = False
         self._active_turn_finalizing = False
         self._deferred_turns: deque[_DeferredTurnStart] = deque()
         self._deferred_permission_continuations: deque[ToolPermissionOp] = deque()
@@ -896,6 +897,7 @@ class SessionActor:
             except asyncio.CancelledError:
                 break
             op = submission.op
+            self._handling_submission = True
             try:
                 if isinstance(op, TurnStartOp):
                     turn_id = await self._admit_turn_start(op)
@@ -943,6 +945,7 @@ class SessionActor:
                         )
                     )
             finally:
+                self._handling_submission = False
                 self._op_queue.task_done()
 
     async def _dispatch(
@@ -3347,6 +3350,24 @@ class SessionActor:
 
 class SessionManager:
     """Registry of resident :class:`SessionActor`s keyed by ``session_id``."""
+
+    def has_update_work(self) -> bool:
+        return any(
+            actor._handling_submission
+            or bool(actor._deferred_turns)
+            or bool(actor._deferred_permission_continuations)
+            or not actor._op_queue.empty()
+            or any(
+                task is not None and not task.done()
+                for task in (
+                    actor._active_turn,
+                    actor._reconciliation_task,
+                    actor._continuation_recovery_task,
+                    actor._realtime_flush_task,
+                )
+            )
+            for actor in self._actors.values()
+        )
 
     def __init__(
         self,

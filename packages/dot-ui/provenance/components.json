@@ -1,0 +1,985 @@
+{
+  "artifact": "source-lock.json",
+  "sourceRoot": ".codex-analysis/codex-26.928.20755-dot",
+  "scope": "Dot chat, related owning components, primitives, motion, assets and Vestry integration boundaries",
+  "components": [
+    {
+      "id": "chat",
+      "name": "聊天、输入、消息动作的完整组合",
+      "sdkEntry": "DotChat",
+      "owners": [
+        {
+          "file": "native-room-1f624f1690af.js",
+          "symbol": "sf",
+          "formattedLine": 6563
+        },
+        {
+          "file": "native-room-1f624f1690af.js",
+          "symbol": "$d",
+          "formattedLine": 6091
+        },
+        {
+          "file": "native-room-1f624f1690af.js",
+          "symbol": "Kd",
+          "formattedLine": 5867
+        },
+        {
+          "file": "native-room-1f624f1690af.js",
+          "symbol": "Gu",
+          "formattedLine": 4351
+        },
+        {
+          "file": "native-room-1f624f1690af.js",
+          "symbol": "sp",
+          "formattedLine": 7396
+        },
+        {
+          "file": "native-room-1f624f1690af.js",
+          "symbol": "cp",
+          "formattedLine": 7480
+        },
+        {
+          "file": "native-room-1f624f1690af.js",
+          "symbol": "kc",
+          "formattedLine": 1433
+        }
+      ],
+      "states": [
+        "empty",
+        "initial-entrance",
+        "loading",
+        "hover",
+        "focus-visible",
+        "typing",
+        "pending",
+        "delivered",
+        "failed",
+        "unknown",
+        "retrying",
+        "reaction-common",
+        "reaction-more",
+        "reaction-selected",
+        "reply",
+        "reply-cancel",
+        "history",
+        "overflow",
+        "active",
+        "inactive",
+        "light",
+        "dark",
+        "reduced-motion",
+        "unmount"
+      ],
+      "styles": [
+        "app-shared-b42a855b3317.css",
+        "app-initial-a3898107ddbb.css",
+        "app-primary-547a6c7b4fb3.css",
+        "native-room-d4d6b457f4a3.css",
+        "room-view-a4c4ca0a85cc.css"
+      ],
+      "sdkBrowserValidation": "pending-origin-approval",
+      "blockers": [
+        "source account/profile/voice/media services are not connected",
+        "Vestry structured answer rows need a canonical renderer strategy"
+      ]
+    },
+    {
+      "id": "character",
+      "name": "独立原引擎角色",
+      "sdkEntry": "DotCharacter / VestryDotCharacter",
+      "owners": [
+        {
+          "file": "app-initial-74096abaa6b3.js",
+          "symbol": "jUa",
+          "formattedLine": 238354
+        },
+        {
+          "file": "orbit-character-361454329b588d31/a12836782bb687ef/frame.mjs",
+          "symbol": "receive",
+          "formattedLine": 599
+        }
+      ],
+      "states": [
+        "loading",
+        "preparing",
+        "ready",
+        "failed",
+        "pointer",
+        "drag",
+        "reaction",
+        "active",
+        "inactive",
+        "reduced-motion",
+        "unmount"
+      ],
+      "styles": [
+        "app-shared-b42a855b3317.css",
+        "app-initial-a3898107ddbb.css",
+        "app-primary-547a6c7b4fb3.css",
+        "native-room-d4d6b457f4a3.css",
+        "room-view-a4c4ca0a85cc.css"
+      ],
+      "sdkBrowserValidation": "pending-origin-approval",
+      "blockers": []
+    },
+    {
+      "id": "profile",
+      "name": "资料、任务与相关服务面板",
+      "sdkEntry": null,
+      "owners": [
+        {
+          "file": "side-panel-5d7608ad82a1.js",
+          "symbol": "go",
+          "formattedLine": 2601
+        },
+        {
+          "file": "side-panel-5d7608ad82a1.js",
+          "symbol": "uo",
+          "formattedLine": 2341
+        },
+        {
+          "file": "app-initial-74096abaa6b3.js",
+          "symbol": "Dno",
+          "formattedLine": 261329
+        }
+      ],
+      "states": [
+        "open",
+        "closed",
+        "task-detail",
+        "back",
+        "working",
+        "needs-input",
+        "failed",
+        "stop",
+        "loading",
+        "error",
+        "retry"
+      ],
+      "styles": [],
+      "sdkBrowserValidation": "not-mounted",
+      "blockers": [
+        "app-shell portal/anchor",
+        "account/profile/task services"
+      ]
+    },
+    {
+      "id": "appearance",
+      "name": "外观选择器组合",
+      "sdkEntry": null,
+      "owners": [
+        {
+          "file": "aeon-appearance-picker-f89336a131ac.js",
+          "symbol": "module",
+          "formattedLine": 1
+        },
+        {
+          "file": "appearance-picker-button-5b2e6d2c2b2e.js",
+          "symbol": "module",
+          "formattedLine": 1
+        },
+        {
+          "file": "app-initial-74096abaa6b3.js",
+          "symbol": "uWa",
+          "formattedLine": 238888
+        }
+      ],
+      "states": [
+        "loading",
+        "selected",
+        "carousel-overflow",
+        "rendered-interactive",
+        "saved",
+        "pet"
+      ],
+      "styles": [],
+      "sdkBrowserValidation": "not-mounted",
+      "blockers": [
+        "appearance/account save store and original editor services"
+      ]
+    },
+    {
+      "id": "voice",
+      "name": "通话与听写组合",
+      "sdkEntry": null,
+      "owners": [
+        {
+          "file": "side-panel-5d7608ad82a1.js",
+          "symbol": "go",
+          "formattedLine": 2601
+        },
+        {
+          "file": "panel-679f7fa9875e.js",
+          "symbol": "module",
+          "formattedLine": 1
+        },
+        {
+          "file": "native-room-1f624f1690af.js",
+          "symbol": "cp",
+          "formattedLine": 7480
+        }
+      ],
+      "states": [
+        "call-panel",
+        "dictation",
+        "busy",
+        "finish-and-send",
+        "paused"
+      ],
+      "styles": [],
+      "sdkBrowserValidation": "not-mounted",
+      "blockers": [
+        "device permissions",
+        "voice host and call/dictation service"
+      ]
+    },
+    {
+      "id": "computer",
+      "name": "电脑授权组合",
+      "sdkEntry": null,
+      "owners": [
+        {
+          "file": "side-panel-5d7608ad82a1.js",
+          "symbol": "Ma",
+          "formattedLine": 1456
+        }
+      ],
+      "states": [
+        "confirm",
+        "pending",
+        "failed",
+        "connected",
+        "revoke"
+      ],
+      "styles": [],
+      "sdkBrowserValidation": "not-mounted",
+      "blockers": [
+        "computer authorization host service"
+      ]
+    },
+    {
+      "id": "schedule",
+      "name": "计划组合",
+      "sdkEntry": null,
+      "owners": [
+        {
+          "file": "side-panel-5d7608ad82a1.js",
+          "symbol": "Ua",
+          "formattedLine": 1954
+        }
+      ],
+      "states": [
+        "loading",
+        "error",
+        "retry",
+        "paused",
+        "monitoring"
+      ],
+      "styles": [],
+      "sdkBrowserValidation": "not-mounted",
+      "blockers": [
+        "schedule/account services"
+      ]
+    },
+    {
+      "id": "notifications",
+      "name": "通知组合",
+      "sdkEntry": null,
+      "owners": [
+        {
+          "file": "side-panel-5d7608ad82a1.js",
+          "symbol": "ro",
+          "formattedLine": 2218
+        }
+      ],
+      "states": [
+        "enable",
+        "dismiss",
+        "pending",
+        "error"
+      ],
+      "styles": [],
+      "sdkBrowserValidation": "not-mounted",
+      "blockers": [
+        "notification host service"
+      ]
+    },
+    {
+      "id": "onboarding",
+      "name": "Dot 创建与头像交接组合",
+      "sdkEntry": null,
+      "owners": [
+        {
+          "file": "room-view-eed2cf4d9c5c.js",
+          "symbol": "br",
+          "formattedLine": 895
+        },
+        {
+          "file": "dot-onboarding-flight-c09757761bbd.js",
+          "symbol": "O",
+          "formattedLine": 5
+        },
+        {
+          "file": "dot-onboarding-ring-9f4fcae118bb.js",
+          "symbol": "p",
+          "formattedLine": 42
+        }
+      ],
+      "states": [
+        "draft",
+        "creating",
+        "interrupted",
+        "ready",
+        "failed",
+        "outcome-unknown",
+        "flying",
+        "finish",
+        "reduced-motion"
+      ],
+      "styles": [],
+      "sdkBrowserValidation": "not-mounted",
+      "blockers": [
+        "creation lifecycle",
+        "handoff store and source/destination painted bounds"
+      ]
+    },
+    {
+      "id": "plugins-files",
+      "name": "插件与文件/聊天选择入口",
+      "sdkEntry": null,
+      "owners": [
+        {
+          "file": "native-room-1f624f1690af.js",
+          "symbol": "cp",
+          "formattedLine": 7480
+        }
+      ],
+      "states": [
+        "open",
+        "loading",
+        "search",
+        "selection",
+        "error"
+      ],
+      "styles": [],
+      "sdkBrowserValidation": "not-mounted",
+      "blockers": [
+        "authenticated plugin/file/chat services"
+      ]
+    },
+    {
+      "id": "attachments",
+      "name": "消息附件组合",
+      "sdkEntry": null,
+      "owners": [
+        {
+          "file": "native-room-1f624f1690af.js",
+          "symbol": "pl",
+          "formattedLine": 2158
+        },
+        {
+          "file": "native-room-1f624f1690af.js",
+          "symbol": "cc",
+          "formattedLine": 193
+        }
+      ],
+      "states": [
+        "file-input",
+        "paste",
+        "drag-drop",
+        "queued",
+        "uploading",
+        "progress",
+        "failed",
+        "remove",
+        "preview"
+      ],
+      "styles": [],
+      "sdkBrowserValidation": "not-mounted",
+      "blockers": [
+        "media upload/preview/download services",
+        "Vestry attachment/mention policy mapping"
+      ]
+    }
+  ],
+  "motion": [
+    {
+      "name": "发送飞入",
+      "parameters": [
+        "600 ms；X/Y squish 18/4 px；overshoot 3 px；回执延后 200 ms；scale 的 offset 为 0、1/3、0.9、1。"
+      ],
+      "easing": [
+        "平移由 stiffness=140 的 spring 生成，damping 根据移动距离和 overshoot 计算；压缩 cubic-bezier(.65,0,.35,1)，回弹 cubic-bezier(.19,0,.48,1)。"
+      ],
+      "sourceReferences": [
+        [
+          "native-room-1f624f1690af.js:6897",
+          ""
+        ],
+        [
+          "native-room-1f624f1690af.js:6785",
+          ""
+        ],
+        [
+          "native-room-1f624f1690af.js:7545",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "发送背景/文本拉伸",
+      "parameters": [
+        "190/600 × durationMs；默认 190 ms。"
+      ],
+      "easing": [
+        "cubic-bezier(.73,.42,.54,1)"
+      ],
+      "sourceReferences": [
+        [
+          "native-room-1f624f1690af.js:6849",
+          ""
+        ],
+        [
+          "native-room-1f624f1690af.js:6890",
+          ""
+        ],
+        [
+          "native-room-d4d6b457f4a3.css:286",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "无 typing 时接收",
+      "parameters": [
+        "默认 300 ms；上移 min(50%,96px)，并计入布局前后位置差。"
+      ],
+      "easing": [
+        "cubic-bezier(.32,.72,0,1)"
+      ],
+      "sourceReferences": [
+        [
+          "native-room-1f624f1690af.js:5714",
+          ""
+        ],
+        [
+          "native-room-1f624f1690af.js:5758",
+          ""
+        ],
+        [
+          "native-room-1f624f1690af.js:5860",
+          ""
+        ],
+        [
+          "native-room-1f624f1690af.js:5867",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "typing 到消息过渡",
+      "parameters": [
+        "typing 占位固定 400 ms；typing opacity 在 175/400 offset 到 0；消息淡入 250 ms。"
+      ],
+      "easing": [
+        "linear；测量短气泡的行高/内边距，位置差容差 16 px。"
+      ],
+      "sourceReferences": [
+        [
+          "native-room-1f624f1690af.js:5758",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "首批欢迎消息节奏",
+      "parameters": [
+        "首条等待 1500 ms；后续 600 ms；handoff 400 ms。"
+      ],
+      "easing": [
+        "等待 timer 与接收动画分别拥有。"
+      ],
+      "sourceReferences": [
+        [
+          "native-room-1f624f1690af.js:6091",
+          ""
+        ],
+        [
+          "native-room-1f624f1690af.js:6505",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "三个 typing dots",
+      "parameters": [
+        "8 s，steps(160,end)，无限；点 8×8 px、gap 4 px；phase offsets 0/.25/.5。"
+      ],
+      "easing": [
+        "CSS @property --messaging-typing-phase；mod/cos 计算 opacity，保留原公式。"
+      ],
+      "sourceReferences": [
+        [
+          "native-room-1f624f1690af.js:5005",
+          ""
+        ],
+        [
+          "native-room-d4d6b457f4a3.css:1569",
+          ""
+        ],
+        [
+          "native-room-d4d6b457f4a3.css:1646",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "typing 显隐/占位",
+      "parameters": [
+        "气泡隐藏态 transition 100 ms，显示态 180 ms；scale .85→1；外层 height/padding 180 ms。"
+      ],
+      "easing": [
+        "opacity ease-out；scale cubic-bezier(.2,.8,.2,1)；外层 cubic-bezier(.32,.72,0,1)。"
+      ],
+      "sourceReferences": [
+        [
+          "native-room-d4d6b457f4a3.css:1574",
+          ""
+        ],
+        [
+          "native-room-d4d6b457f4a3.css:1524",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "typing 文字 shimmer",
+      "parameters": [
+        "2 s 无限。"
+      ],
+      "easing": [
+        "背景位置 -100%→200%。"
+      ],
+      "sourceReferences": [
+        [
+          "native-room-d4d6b457f4a3.css:1561",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "姓名/活动背景尺寸",
+      "parameters": [
+        "宽高 300 ms；活动文字淡入淡出 150 ms；clip radius 14 px。"
+      ],
+      "easing": [
+        "tween；shared.Zw=[.23,1,.32,1]。"
+      ],
+      "sourceReferences": [
+        [
+          "room-view-eed2cf4d9c5c.js:265",
+          ""
+        ],
+        [
+          "room-view-eed2cf4d9c5c.js:372",
+          ""
+        ],
+        [
+          "app-shared-5d8e744d1fa1.js:235170",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "资料开关时头像/标题",
+      "parameters": [
+        "150 ms；opacity 1↔0，scale 1↔.92。"
+      ],
+      "easing": [
+        "tween；cubic-bezier(.23,1,.32,1)"
+      ],
+      "sourceReferences": [
+        [
+          "room-view-eed2cf4d9c5c.js:411",
+          ""
+        ],
+        [
+          "room-view-eed2cf4d9c5c.js:550",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "聊天头部占位",
+      "parameters": [
+        "header inset=calc(var(--spacing)*28*progress)；使用 initial.tPn=fS 的 spring duration .5 s / bounce .1。"
+      ],
+      "easing": [
+        "spring；由 source motion runtime 实现。"
+      ],
+      "sourceReferences": [
+        [
+          "room-view-eed2cf4d9c5c.js:895",
+          ""
+        ],
+        [
+          "app-initial-74096abaa6b3.js:47633",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "资料面板开闭与布局",
+      "parameters": [
+        "floating spring 300 ms / bounce .01；隐藏态 translateX=100%、scale=.8、opacity=0。"
+      ],
+      "easing": [
+        "spring；显示态 translateX=0、scale=1、opacity=1。"
+      ],
+      "sourceReferences": [
+        [
+          "side-panel-5d7608ad82a1.js:2601",
+          ""
+        ],
+        [
+          "app-initial-74096abaa6b3.js:261329",
+          ""
+        ],
+        [
+          "app-initial-74096abaa6b3.js:261709",
+          ""
+        ],
+        [
+          "room-view-eed2cf4d9c5c.js:411",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "回复面板/目标高亮",
+      "parameters": [
+        "reply-chain transform 200 ms；reply highlight 1200 ms。"
+      ],
+      "easing": [
+        "面板 cubic-bezier(.32,.72,0,1)；高亮 ease-out。"
+      ],
+      "sourceReferences": [
+        [
+          "native-room-d4d6b457f4a3.css:1409",
+          ""
+        ],
+        [
+          "native-room-d4d6b457f4a3.css:783",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "附件加载/拖入",
+      "parameters": [
+        "spinner 800 ms 无限；拖入 overlay opacity/visibility 120 ms。"
+      ],
+      "easing": [
+        "spinner linear。"
+      ],
+      "sourceReferences": [
+        [
+          "native-room-d4d6b457f4a3.css:727",
+          ""
+        ],
+        [
+          "native-room-d4d6b457f4a3.css:1372",
+          ""
+        ],
+        [
+          "native-room-1f624f1690af.js:2158",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "电脑授权状态",
+      "parameters": [
+        "状态淡变 150 ms；pending 分段 delay 步长 2 s；连接态等待闪烁周期 2 s。"
+      ],
+      "easing": [
+        "来源 easing He；按连接/撤销方向排列 5 段。"
+      ],
+      "sourceReferences": [
+        [
+          "side-panel-5d7608ad82a1.js:1456",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "Dot 到聊天头像的飞行",
+      "parameters": [
+        "650 ms；无 destination 的结束 timer 为 1050+800 ms。"
+      ],
+      "easing": [
+        "cubic-bezier(.77,0,.175,1)；同时改变位移、scale 与颜色。"
+      ],
+      "sourceReferences": [
+        [
+          "dot-onboarding-flight-c09757761bbd.js:5",
+          ""
+        ],
+        [
+          "dot-onboarding-ring-9f4fcae118bb.js:42",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "Onboarding 共用参数",
+      "parameters": [
+        "grow 650；hole 400 / delay 250；welcome exit 240；step exit 280；flight delay 80；long flight 1050；birth delay 140；reveal 800 / stagger 100 ms。"
+      ],
+      "easing": [
+        "easeEnter [.23,1,.32,1]；easeMove [.65,0,.35,1]；fade [.37,0,.63,1]；settle [.22,1,.36,1]。"
+      ],
+      "sourceReferences": [
+        [
+          "dot-onboarding-ring-9f4fcae118bb.js:42",
+          ""
+        ],
+        [
+          "dot-onboarding-ring-9f4fcae118bb.js:3",
+          ""
+        ],
+        [
+          "app-shared-5d8e744d1fa1.js:235170",
+          ""
+        ]
+      ]
+    },
+    {
+      "name": "头像指针平滑恢复",
+      "parameters": [
+        "恢复前 300 ms 等待；200 ms 从中心插值到 clamped pointer。"
+      ],
+      "easing": [
+        "smoothstep：p*p*(3-2*p)。"
+      ],
+      "sourceReferences": [
+        [
+          "",
+          "orbit-character-361454329b588d31/a12836782bb687ef/frame.mjs:213"
+        ]
+      ]
+    },
+    {
+      "name": "发送 spring 的计算",
+      "parameters": [],
+      "easing": [],
+      "sourceReferences": []
+    }
+  ],
+  "sidecars": [
+    {
+      "path": "assets/orbit-character-361454329b588d31/a12836782bb687ef/frame.html",
+      "bytes": 604,
+      "sha256": "245901b6e101a09f80232d97b542c6a839c3a1cc1c6ad0ec67402325961cf38a"
+    },
+    {
+      "path": "assets/orbit-character-361454329b588d31/a12836782bb687ef/frame.css",
+      "bytes": 325,
+      "sha256": "e58a7881c95974334c8394c7c9510d20a264c17b82def4c09fffc7858599444d"
+    },
+    {
+      "path": "assets/orbit-character-361454329b588d31/a12836782bb687ef/frame.mjs",
+      "bytes": 45667,
+      "sha256": "63a1fc1fe62850576b0411279ca920c5dab857f0b2d5f42f8a2467f369343c97"
+    },
+    {
+      "path": "assets/orbit-character-361454329b588d31/a12836782bb687ef/activity.mjs",
+      "bytes": 2076,
+      "sha256": "30e36b94b8ddac04b5c7c42bd8933790dc09241cbbc0ad3eee0c727304390dbf"
+    },
+    {
+      "path": "assets/orbit-character-361454329b588d31/a12836782bb687ef/preset-previews.mjs",
+      "bytes": 12079,
+      "sha256": "9234f6eb438e8392b00f5579216e5d83456da380aaa4db20a493bdb05b0248ec"
+    },
+    {
+      "path": "assets/orbit-character-361454329b588d31/runtime/orbit-characters.mjs",
+      "bytes": 240509,
+      "sha256": "5b27a9470668603b119f46be52634ecb626bd7b11a404876d0369262e1c5206a"
+    },
+    {
+      "path": "assets/orbit-character-361454329b588d31/runtime/orbit-characters.wasm",
+      "bytes": 6815967,
+      "sha256": "811db0b85828bafd8da1801f6ea3aa129e77cd0d564c62d369870f1aa192c5d3"
+    },
+    {
+      "path": "assets/orbit-character-361454329b588d31/runtime/orbit-characters.data",
+      "bytes": 3691552,
+      "sha256": "5bfa47035315294c5575ccd12d80d0ef58935317ba6becfb6e088ba9d6fe8584"
+    },
+    {
+      "path": "assets/orbit-character-361454329b588d31/runtime/orbit-enums.mjs",
+      "bytes": 1731,
+      "sha256": "8ac48c6a46a9da8f6f48f067278ed049739df5934a3bee42719f67d69c1ddc73"
+    },
+    {
+      "path": "assets/orbit-character-361454329b588d31/runtime/bundle.json",
+      "bytes": 114988,
+      "sha256": "c2fea81ee09c24884dfdd3f69ac935e50617ab2dd6518ae3163ff16d749094d5"
+    },
+    {
+      "path": "assets/orbit-character-361454329b588d31/runtime/THIRD_PARTY_NOTICES.txt",
+      "bytes": 80955,
+      "sha256": "7041b81fbd8ac488accc7b81be626f78fd251ba267474bfc40120dd1b7f090fd"
+    }
+  ],
+  "indexedModules": [
+    {
+      "path": "formatted/webview/assets/orbit-conversation-route-a6c4bce9a551.js",
+      "sha256": "c650af4fcf52338e402fa11de52e9858277f1a48b03c04e91d53da04a711782b",
+      "lines": 23
+    },
+    {
+      "path": "formatted/webview/assets/local-conversation-page-572712d3b8cf.js",
+      "sha256": "8799a4f8177490f229a9b2325f0e47edd5acfd4ae24e964f0c3355ea8824694a",
+      "lines": 5
+    },
+    {
+      "path": "formatted/webview/assets/local-conversation-page-2fa11d02c634.js",
+      "sha256": "45ea1e7c52ec90584408a2121b6c1e951a97c571b8d438f7b4bf0804d969903c",
+      "lines": 2260
+    },
+    {
+      "path": "formatted/webview/assets/local-conversation-thread-b33b65c9da1e.js",
+      "sha256": "5d717144aedcdb00cea1f7395e4a807aaeeb7d520b2fd42b15cc320498ddbced",
+      "lines": 14522
+    },
+    {
+      "path": "formatted/webview/assets/lazy-room-view-f3a60bd71efa.js",
+      "sha256": "802c0956eef363dc1d3decf12e1288a36d15438bc8202ec9e042ae968cd984fc",
+      "lines": 5
+    },
+    {
+      "path": "formatted/webview/assets/lazy-room-view-cb07c7e04ad6.js",
+      "sha256": "a2fb8fe52bb0f19acd89d369264203a6ce13681f268e22400c7651d31e4aaa6e",
+      "lines": 30
+    },
+    {
+      "path": "formatted/webview/assets/room-view-eed2cf4d9c5c.js",
+      "sha256": "d28023808744e60d9c2ee81b03785666dafaff2cffb9e4d36aee98e4f6559937",
+      "lines": 1308
+    },
+    {
+      "path": "formatted/webview/assets/native-room-1f624f1690af.js",
+      "sha256": "d01c780668e585d7c0a6c73bb41883cf230b7bf0a709c28e30ec76dc4bc21747",
+      "lines": 10856
+    },
+    {
+      "path": "formatted/webview/assets/native-room-d4d6b457f4a3.css",
+      "sha256": "f30c85b25f803bcae3529c4f3da9a3d59b7cd4aced9379b3e72237f8d15f3733",
+      "lines": 1967
+    },
+    {
+      "path": "formatted/webview/assets/room-view-a4c4ca0a85cc.css",
+      "sha256": "3676a2975bebc3f775631517c3a2aae5e0d0de999a9598703bcda4eccb2678d0",
+      "lines": 15
+    },
+    {
+      "path": "formatted/webview/assets/side-panel-5d7608ad82a1.js",
+      "sha256": "2565100f5f4bc4df80052cd603d9ea4e3611a64eab462cae8b7b988f80858ab8",
+      "lines": 2647
+    },
+    {
+      "path": "formatted/webview/assets/panel-679f7fa9875e.js",
+      "sha256": "cc56e53dce709c409ee53aa1c6b1184c056adebad5639f854afb4d13378bc037",
+      "lines": 384
+    },
+    {
+      "path": "formatted/webview/assets/appearance-picker-button-5b2e6d2c2b2e.js",
+      "sha256": "cb9f1b5384731d9099d2622a4e69981c961815421a6bbc1df33b252e1a5206e0",
+      "lines": 301
+    },
+    {
+      "path": "formatted/webview/assets/aeon-appearance-picker-f89336a131ac.js",
+      "sha256": "cd782d5e77554998f9cd286e0427430de753f1629964498a9f6ffb12c1ce4110",
+      "lines": 542
+    },
+    {
+      "path": "formatted/webview/assets/aeon-appearance-colors-99f07e7a5842.js",
+      "sha256": "1d7d14c22a15e10129ff9832c932e3a4a0cf985f89b21e06941692906b49292e",
+      "lines": 132
+    },
+    {
+      "path": "formatted/webview/assets/mini-orbit-artwork-dcc4bf841b6a.js",
+      "sha256": "3f78fb26313485ac162462afdfe37a908f90d43e4d56fc2e0cac137cd96eeecb",
+      "lines": 101
+    },
+    {
+      "path": "formatted/webview/assets/dot-onboarding-flight-c09757761bbd.js",
+      "sha256": "41079f11d9ffed6dbf078c8d5bd87db66ae70da296cefb38ba67f0510da90f9f",
+      "lines": 95
+    },
+    {
+      "path": "formatted/webview/assets/dot-onboarding-ring-9f4fcae118bb.js",
+      "sha256": "3c2408ed435fc3222d93a5e44dd9a16b1536779419bdf65a555176f95d6932a0",
+      "lines": 113
+    },
+    {
+      "path": "formatted/webview/assets/dot-onboarding-handoff-state-d35a7114402f.js",
+      "sha256": "2df2d9ded93320aa9396cc32e15631db5f8bcd7b16f181d68cbecf6c0e6d0c11",
+      "lines": 16
+    },
+    {
+      "path": "formatted/webview/assets/creation-startup-817250634c11.js",
+      "sha256": "5c244985e5b4e5964f9c72ca83d2cdd931a98a6db5591939fce7ba49271418ef",
+      "lines": 45
+    },
+    {
+      "path": "formatted/webview/assets/creation-placeholder-394ed290e039.js",
+      "sha256": "4f8c4455bc5de7ba15bb45cb260838094b2149dbad4c5dfa2b18c16ddab9c4a1",
+      "lines": 184
+    },
+    {
+      "path": "formatted/webview/assets/transcript-state-a6f6c58c80ac.js",
+      "sha256": "638e0a606ac245ee6398d67e7c37be3fda7d4d96463a4075cc955f32ba5516cb",
+      "lines": 11
+    },
+    {
+      "path": "formatted/webview/assets/card-carousel-scroll-c3fe585752da.js",
+      "sha256": "91e52638de81d43ecd5526d33ae44ff694330c86e0d018edf9646b1b31740b79",
+      "lines": 47
+    },
+    {
+      "path": "formatted/webview/assets/chooser-state-759fe6410d2d.js",
+      "sha256": "7b105d744a575ad043054daeadd14105bde38c21e8601c371ad996461eafde7c",
+      "lines": 43
+    },
+    {
+      "path": "formatted/webview/assets/use-avatar-options-411067bf8aac.js",
+      "sha256": "898d7a06ca9add261e6bc631f0f3172ee9d7ec9161a0a479307cbf298bfec09d",
+      "lines": 48
+    },
+    {
+      "path": "formatted/webview/assets/observe-layout-motion-9016ecb3be5d.js",
+      "sha256": "9599d71f3b91d6637b8eab54076abf46f77165320ec5dbb9ac4d7a890f476b8a",
+      "lines": 26
+    },
+    {
+      "path": "formatted/webview/assets/inline-height-de22080375ee.js",
+      "sha256": "f5a9a4c63210c6ca7009ba7907c924a2720d6b36f3ccc5d8637d4ba181e21f53",
+      "lines": 17
+    },
+    {
+      "path": "formatted/webview/assets/app-shared-5d8e744d1fa1.js",
+      "sha256": "a181cde5c30e9f9736011c0bb737d76a393a648b8ae511c63387c827ee0a2dcc",
+      "lines": 297462
+    },
+    {
+      "path": "formatted/webview/assets/app-initial-74096abaa6b3.js",
+      "sha256": "adff59a0d28f74cd0d14ebc5a165a0d782e8a6375856a457fa21b5ceca63fdb2",
+      "lines": 432605
+    }
+  ],
+  "reactBoundary": "Original runtime runs only in iframe; never pass host ReactNode into source tree",
+  "unavailableBehavior": "No privileged success fixture in SDK; examples use explicit local demonstration transport only"
+}

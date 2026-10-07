@@ -117,8 +117,16 @@ class AutomationUpdateBus:
         self._presence_listener: Callable[[str, bool], Awaitable[None]] | None = None
         self._presence_lock = asyncio.Lock()
 
+    def authenticated_user_ids(self) -> tuple[str, ...]:
+        """Owners of authenticated App connections, including offline clients."""
+        return tuple(self._subscribers)
+
     def online_user_ids(self) -> tuple[str, ...]:
         """Reuse authenticated App connections as the background-work boundary."""
+        from vestry.desktop.business_updates import admission
+
+        if admission.draining:
+            return ()
         return tuple(
             owner
             for owner, queues in self._subscribers.items()

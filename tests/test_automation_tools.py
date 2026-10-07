@@ -539,6 +539,36 @@ async def test_query_list_is_bounded_and_preserves_full_detail_lookup() -> None:
 
 
 @pytest.mark.asyncio
+async def test_query_skills_reads_real_manifests_and_preserves_pagination() -> None:
+    from vestry.runtime.skills.registry import get_skill_registry
+
+    manifests = get_skill_registry().manifests_in_listing_order()
+    assert len(manifests) > 1
+    query, _manage, _memory = _defs(AsyncMock())
+    handler = query.custom_handler
+    assert handler is not None
+
+    with set_runtime_identity(user_id="user-1", session_id="chat-1"):
+        first = await handler({"action": "skills", "limit": 1})
+        second = await handler(
+            {"action": "skills", "limit": 1, "cursor": first["next_cursor"]}
+        )
+        filtered = await handler(
+            {"action": "skills", "query": manifests[0].display_name}
+        )
+
+    assert first["items"] == [{
+        "id": manifests[0].id,
+        "name": manifests[0].display_name,
+        "description": manifests[0].description,
+    }]
+    assert second["items"][0]["id"] == manifests[1].id
+    assert first["total"] == len(manifests)
+    assert first["has_more"] is True
+    assert manifests[0].id in {item["id"] for item in filtered["items"]}
+
+
+@pytest.mark.asyncio
 async def test_query_memory_pages_preserve_the_complete_document() -> None:
     content = "".join(str(index % 10) for index in range(13_001))
     service = AsyncMock()

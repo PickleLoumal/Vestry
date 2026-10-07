@@ -17,6 +17,47 @@ def market_data_provider(monkeypatch):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("supabase_url", [None, "https://project.supabase.co"])
+async def test_local_recurring_jobs_only_use_authenticated_accounts(
+    monkeypatch, supabase_url
+):
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from vestry.presentation.dependencies import providers
+
+    authenticated = ["signed-in-owner"]
+
+    class Profiles:
+        async def list_active_ledger_owner_ids(self):
+            raise AssertionError("local jobs must not scan all active profiles")
+
+        async def get_timezone(self, _owner):
+            return "Asia/Hong_Kong"
+
+    monkeypatch.setattr(app_module.settings, "runtime_mode", "local_app")
+    monkeypatch.setattr(app_module.settings, "supabase_url", supabase_url)
+    monkeypatch.setattr(app_module, "ProfileService", Profiles)
+    monkeypatch.setattr(
+        providers,
+        "get_automation_update_bus",
+        lambda: SimpleNamespace(
+            authenticated_user_ids=lambda: tuple(authenticated),
+            online_user_ids=lambda: (),
+        ),
+    )
+    post = AsyncMock(return_value={"posted_count": 0, "failure_count": 0})
+    monkeypatch.setattr(app_module, "_run_recurring_auto_post_for_owner", post)
+    result = await app_module._run_recurring_auto_post_once()
+    assert result["owners_processed"] == 1
+    post.assert_awaited_once_with(owner_user_id="signed-in-owner")
+    authenticated.clear()
+    result = await app_module._run_recurring_auto_post_once()
+    assert result["owners_processed"] == 0
+    assert post.await_count == 1
+
+
+@pytest.mark.asyncio
 async def test_recurring_auto_post_handles_no_active_cloud_users(
     monkeypatch,
 ) -> None:

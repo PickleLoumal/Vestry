@@ -28,6 +28,11 @@
   "updates": {
     "enabled": true,
     "channel": "beta",
-    "checkIntervalHours": 4
+    "checkIntervalMinutes": 10
+  },
+  "businessUpdates": {
+    "enabled": true,
+    "repositoryUrl": "https://github.com/PickleLoumal/Vestry-Releases/releases/download/business-beta-X.Y.Z/",
+    "checkIntervalSeconds": 60
   }
 }

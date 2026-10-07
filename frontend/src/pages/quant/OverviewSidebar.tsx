@@ -58,6 +58,7 @@ export { subscriptionPaymentDateLabel } from '@/components/subscriptions/Subscri
 
 interface UpcomingPaymentsCalendarProps {
   payments: OverviewPayment[]
+  accounts: AccountOption[]
   selectedDateKey: string | null
   onSelectDate: (dateKey: string) => void
   visibleMonth: Date
@@ -66,6 +67,7 @@ interface UpcomingPaymentsCalendarProps {
 
 function UpcomingPaymentsCalendar({
   payments,
+  accounts,
   selectedDateKey,
   onSelectDate,
   visibleMonth,
@@ -90,14 +92,17 @@ function UpcomingPaymentsCalendar({
           {
             id: payment.installment.id,
             name: payment.installment.name,
-            installments_total: payment.installment.installments_total,
             paymentNumber: payment.paymentNumber,
+            account: accountById(accounts, payment.installment.account_id) ?? {
+              id: payment.installment.account_id,
+              name: '',
+            },
           },
         ])
       }
     }
     return { subscriptionsByDate, installmentsByDate }
-  }, [payments])
+  }, [payments, accounts])
   const selectedDate = useMemo(() => {
     if (!selectedDateKey) return undefined
     const [year, month, day] = selectedDateKey.split('-').map(Number)
@@ -158,6 +163,7 @@ function UpcomingPaymentsLoading({ stacked = false }: { stacked?: boolean }) {
       <div className={layoutClasses.calendar}>
         <UpcomingPaymentsCalendar
           payments={[]}
+          accounts={[]}
           selectedDateKey={null}
           onSelectDate={() => {}}
           visibleMonth={new Date()}
@@ -297,6 +303,7 @@ export function OverviewSidebar({
                 ) : null}
                 <UpcomingPaymentsCalendar
                   payments={calendarPayments}
+                  accounts={accounts}
                   selectedDateKey={selectedPaymentDateKey}
                   onSelectDate={setSelectedPaymentDateKey}
                   visibleMonth={visibleMonth}
@@ -331,6 +338,10 @@ export function OverviewSidebar({
                       <InstallmentPaymentRow
                         key={`installment:${payment.paymentDate}:${payment.installment.id}:${payment.paymentNumber}`}
                         {...payment}
+                        account={accountById(accounts, payment.installment.account_id) ?? {
+                          id: payment.installment.account_id,
+                          name: '',
+                        }}
                         baseCurrency={baseCurrency}
                         fxRates={fxRates}
                         onSelect={(plan) => setPreviewInstallmentId(plan.id)}

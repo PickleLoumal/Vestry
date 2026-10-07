@@ -368,7 +368,7 @@ async def test_organization_returns_accepted_and_shutdown_cancels_owned_work(
     assert response.status_code == 202
     assert response.json() == service.organization("alice").model_dump()
     assert response.json()["stage"] == "queued"
-    assert response.json()["progress"] == 0
+    assert response.json()["progress"] is None
     assert response.json()["model_responses"] == 0
     assert response.json()["started_at"] is None
     assert repeated.json()["id"] == response.json()["id"]

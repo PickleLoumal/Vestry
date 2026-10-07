@@ -42,7 +42,6 @@ from vestry.analysis_runtime.contracts import (
     analysis_workspace_manifest_sha256,
     sha256_hex,
 )
-from vestry.analysis_runtime.media import provider_image_data_url
 from vestry.analysis_runtime.sandbox import (
     ResolvedNativeSandbox,
     SandboxCommand,
@@ -449,7 +448,6 @@ class AnalysisWorkspaceService:
         owner_id: str,
         session_id: str,
         source_id: str,
-        detail: str,
         sha256: str,
         byte_length: int,
         media_type: str,
@@ -468,11 +466,7 @@ class AnalysisWorkspaceService:
             or data_file.media_type != media_type
         ):
             raise AnalysisWorkspaceError("Chat image attachment identity changed")
-        return await asyncio.to_thread(
-            provider_image_data_url,
-            data_file,
-            detail=detail,
-        )
+        return f"data:{data_file.media_type};base64,{data_file.content_base64}"
 
     async def cancel_session(self, *, owner_id: str, session_id: str) -> None:
         self._require_initialized()

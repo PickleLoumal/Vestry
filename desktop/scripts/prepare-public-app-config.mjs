@@ -21,7 +21,7 @@ const PUBLIC_POLICY = Object.freeze({
   },
   updates: {
     enabled: true,
-    checkIntervalHours: 4,
+    checkIntervalMinutes: 10,
   },
 })
 
@@ -102,6 +102,11 @@ export function buildPublicAppConfig(environment) {
       ...PUBLIC_POLICY.updates,
       channel: releaseChannel,
     },
+    businessUpdates: environment.RELEASE_VERSION ? {
+      enabled: true,
+      repositoryUrl: `https://github.com/PickleLoumal/Vestry-Releases/releases/download/business-${releaseChannel}-${environment.RELEASE_VERSION}/`,
+      checkIntervalSeconds: 60,
+    } : { enabled: false },
   }
 }
 

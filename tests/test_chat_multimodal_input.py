@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import base64
 from io import BytesIO
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image
@@ -9,10 +9,12 @@ from PIL import Image
 from vestry.analysis_runtime import (
     AnalysisDataBinding,
     AnalysisDataFile,
-    AnalysisImageError,
 )
-from vestry.analysis_runtime.media import provider_image_data_url
-from vestry.presentation.routers.agents import _canonical_chat_input_items
+from vestry.presentation.routers.agents import (
+    _canonical_chat_input_items,
+    _execute_ws_request,
+    _WsRequestError,
+)
 from vestry.presentation.schemas.ws import CLIENT_MESSAGE_ADAPTER
 from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.loop.execution import AgentTurnExecutor
@@ -86,6 +88,88 @@ class _AttachmentWorkspace:
         return next(
             (item for item in self.installed if item.source_id == source_id),
             None,
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["turn/start", "turn/steer"])
+@pytest.mark.parametrize("image_count", [1, 5])
+async def test_image_turn_reaches_actor_without_a_model_name_gate(
+    method: str, image_count: int
+) -> None:
+    thread_id = "b9dc7e61-2d1c-4d02-9dc4-a0c909c91478"
+    image = AnalysisDataFile.from_bytes(
+        source_id="attachment:image",
+        relative_path="attachments/statement.png",
+        media_type="image/png",
+        content=_png_bytes(),
+        metadata={"kind": "chat_file", "name": "statement.png"},
+    )
+    workspace = _AttachmentWorkspace()
+    workspace.installed = (image,)
+    params = {"threadId": thread_id, "input": [_image_wire_input(image)] * image_count}
+    if method == "turn/start":
+        params.update(model="deepseek-flash", effort="high")
+    else:
+        params["expectedTurnId"] = "turn-1"
+    request = CLIENT_MESSAGE_ADAPTER.validate_python(
+        {"id": "request-image", "method": method, "params": params}
+    )
+
+    class _Actor:
+        async def submit(self, op):
+            self.op = op
+            return SimpleNamespace(error=None, result={"accepted": True})
+
+    actor = _Actor()
+    await _execute_ws_request(
+        actor,
+        request,
+        actor="user-1",
+        thread_id=thread_id,
+        workspace_service=workspace,
+    )
+
+    assert actor.op.input_items[0]["sourceId"] == image.source_id
+    if method == "turn/start":
+        assert actor.op.provider_model == "deepseek-flash"
+        assert actor.op.provider_options == {
+            "thinking": True,
+            "reasoning_effort": "high",
+        }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("input_type", ["image", "file"])
+async def test_attachment_admission_rejects_changed_immutable_identity(input_type):
+    image = AnalysisDataFile.from_bytes(
+        source_id="attachment:image",
+        relative_path="attachments/statement.png",
+        media_type="image/png",
+        content=_png_bytes(),
+        metadata={"kind": "chat_file", "name": "statement.png"},
+    )
+    wire = _image_wire_input(image)
+    wire["type"] = input_type
+    wire["sha256"] = "0" * 64
+    if input_type == "file":
+        wire.pop("detail")
+    request = CLIENT_MESSAGE_ADAPTER.validate_python(
+        {
+            "id": "tampered",
+            "method": "turn/start",
+            "params": {"threadId": "thread-1", "input": [wire]},
+        }
+    )
+    workspace = _AttachmentWorkspace()
+    workspace.installed = (image,)
+    with pytest.raises(_WsRequestError, match="no longer resolves"):
+        await _canonical_chat_input_items(
+            request.params.input,
+            (),
+            actor="user-1",
+            session_id="thread-1",
+            workspace_service=workspace,
         )
 
 
@@ -175,18 +259,6 @@ async def test_image_input_without_detail_uses_the_provider_default() -> None:
         input_items=canonical,
     )
     assert context.input_items[0]["detail"] == "high"
-
-
-@pytest.mark.asyncio
-async def test_provider_projection_rejects_declared_media_type_mismatch() -> None:
-    image = AnalysisDataFile.from_bytes(
-        source_id="attachment:image",
-        relative_path="attachments/statement.jpg",
-        media_type="image/jpeg",
-        content=_png_bytes(),
-    )
-    with pytest.raises(AnalysisImageError, match="declared media type"):
-        provider_image_data_url(image, detail="high")
 
 
 @pytest.mark.asyncio
@@ -301,20 +373,6 @@ def test_multimodal_input_survives_resume_and_transcript_projection() -> None:
     ]
 
 
-def test_provider_image_projection_decodes_and_resizes_like_codex_local_media() -> None:
-    image = AnalysisDataFile.from_bytes(
-        source_id="attachment:large-image",
-        relative_path="attachments/large.png",
-        media_type="image/png",
-        content=_png_bytes(size=(4096, 1024)),
-    )
-
-    data_url = provider_image_data_url(image, detail="high")
-    encoded = data_url.partition(",")[2]
-    with Image.open(BytesIO(base64.b64decode(encoded))) as resized:
-        assert resized.size == (2048, 512)
-
-
 @pytest.mark.asyncio
 async def test_image_bytes_are_materialized_only_at_the_provider_boundary() -> None:
     image = AnalysisDataFile.from_bytes(
@@ -376,7 +434,6 @@ async def test_image_bytes_are_materialized_only_at_the_provider_boundary() -> N
             "owner_id": "user-1",
             "session_id": "thread-1",
             "source_id": image.source_id,
-            "detail": "high",
             "sha256": image.sha256,
             "byte_length": image.byte_length,
             "media_type": image.media_type,

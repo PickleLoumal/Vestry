@@ -1,0 +1,14 @@
+{
+  "extends": "../../frontend/tsconfig.app.json",
+  "compilerOptions": {
+    "incremental": false,
+    "baseUrl": ".",
+    "types": [],
+    "paths": {
+      "react": ["../../frontend/node_modules/@types/react/index.d.ts"],
+      "react/*": ["../../frontend/node_modules/@types/react/*"]
+    }
+  },
+  "include": ["../../frontend/src/components/codex/VestryDotCharacter.tsx"],
+  "exclude": []
+}

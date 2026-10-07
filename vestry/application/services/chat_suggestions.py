@@ -10,6 +10,7 @@ import asyncio
 import contextlib
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import asdict
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
@@ -175,12 +176,17 @@ def authoring_context(
 
 
 class ChatSuggestionService:
-    def __init__(self, memory: Any, memories: Any) -> None:
+    def __init__(
+        self, memory: Any, memories: Any,
+        *, online_user_ids: Callable[[], tuple[str, ...]] | None = None,
+    ) -> None:
         self.memory = memory
         self.memories = memories
         self.store = ChatSuggestionStore(memory)
         self._wake = asyncio.Event()
         self._cursor = 0
+        self._online_user_ids = online_user_ids
+        self._tasks: dict[str, asyncio.Task[bool]] = {}
 
     def wake(self) -> None:
         self._wake.set()
@@ -559,92 +565,118 @@ class ChatSuggestionService:
                     )
                     raise
 
-    async def run_once(self) -> bool:
-        from vestry.application.services.profiles import ProfileService
+    async def set_online(self, actor: str, online: bool) -> None:
+        if not online:
+            task = self._tasks.get(actor)
+            if task is not None:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        self.wake()
 
-        owners = await ProfileService().list_active_owner_ids()
+    async def run_once(self) -> bool:
+        owners = list(self._online_user_ids() if self._online_user_ids else ())
         if not owners:
             return False
-        # Round robin prevents one rapidly changing owner starving others.
         start = self._cursor % len(owners)
-        owners = owners[start:] + owners[:start]
-        for actor in owners:
-            with ledger_owner_scope(actor), sentry_sdk.isolation_scope() as scope:
-                token = None
-                stage = "observe"
-                scope.set_tag("user_id", actor)
-                try:
-                    digest, inputs, prefs, tz = await self.observe(actor)
-                    stage = "claim"
-                    token = await self.store.claim(actor, now=utc_now())
-                    if token is None:
-                        continue
-                    scope.set_tag("job_id", str(token))
-                    stage = "generate"
-                    with_timeout = asyncio.timeout(480)
-                    async with with_timeout:
-                        items, research = await self.generate(actor, inputs, prefs, tz)
-                    # Re-read both stores: a mutation, deletion, preference
-                    # change or local midnight during research invalidates it.
-                    stage = "revalidate"
-                    current, _, _, _ = await self.observe(actor)
-                    if current == digest:
-                        stage = "publish"
-                        await self.store.publish(
-                            actor,
-                            token,
-                            digest,
-                            items=items,
-                            research=research,
-                            now=utc_now(),
-                            expires_at=next_local_day(utc_now(), tz),
-                        )
-                    stage = "release"
-                    await self.store.release(actor, token, now=utc_now())
+        for actor in owners[start:] + owners[:start]:
+            if actor not in self._online_user_ids():
+                continue
+            task = asyncio.create_task(
+                self._refresh(actor), name=f"chat-suggestions:{actor}"
+            )
+            self._tasks[actor] = task
+            try:
+                if await task:
                     self._cursor += 1
                     return True
-                except asyncio.CancelledError:
-                    if token is not None:
-                        await self.store.release(actor, token, now=utc_now())
+            except asyncio.CancelledError:
+                # Disconnect cancels only this owner's work; shutdown still
+                # cancels the worker and releases the canonical store lease.
+                if asyncio.current_task().cancelling() or not task.cancelling():
                     raise
-                except Exception as exc:
-                    logger.warning(
-                        "chat_suggestions_failed",
-                        user_id=actor,
-                        error_type=type(exc).__name__,
-                        error=exception_summary(exc),
-                        stage=stage,
-                        job_id=str(token) if token is not None else None,
-                        failures=[
-                            {
-                                "path": path,
-                                "type": type(error).__name__,
-                                "message": str(error),
-                                "notes": getattr(error, "__notes__", []),
-                                "diagnostics": getattr(error, "diagnostics", {}),
-                            }
-                            for path, error in exception_tree(exc)
-                        ],
+            finally:
+                self._tasks.pop(actor, None)
+        return False
+
+    async def _refresh(self, actor: str) -> bool:
+        with ledger_owner_scope(actor), sentry_sdk.isolation_scope() as scope:
+            token = None
+            stage = "observe"
+            scope.set_tag("user_id", actor)
+            try:
+                digest, inputs, prefs, tz = await self.observe(actor)
+                stage = "claim"
+                token = await self.store.claim(actor, now=utc_now())
+                if token is None:
+                    return False
+                scope.set_tag("job_id", str(token))
+                stage = "generate"
+                with_timeout = asyncio.timeout(480)
+                async with with_timeout:
+                    items, research = await self.generate(actor, inputs, prefs, tz)
+                # Re-read both stores: a mutation, deletion, preference
+                # change or local midnight during research invalidates it.
+                stage = "revalidate"
+                current, _, _, _ = await self.observe(actor)
+                if current == digest:
+                    stage = "publish"
+                    await self.store.publish(
+                        actor,
+                        token,
+                        digest,
+                        items=items,
+                        research=research,
+                        now=utc_now(),
+                        expires_at=next_local_day(utc_now(), tz),
                     )
-                    if token is not None:
-                        row = await self.store.get(actor)
-                        attempts = int(row["attempts"]) if row else 1
-                        await self.store.release(
-                            actor,
-                            token,
-                            now=utc_now(),
-                            error=exception_summary(exc),
-                            retry_after=timedelta(
-                                minutes=min(360, 5 * 2 ** min(attempts - 1, 7))
-                            ),
-                        )
+                stage = "release"
+                await self.store.release(actor, token, now=utc_now())
+                return True
+            except asyncio.CancelledError:
+                if token is not None:
+                    await self.store.release(actor, token, now=utc_now())
+                raise
+            except Exception as exc:
+                logger.warning(
+                    "chat_suggestions_failed",
+                    user_id=actor,
+                    error_type=type(exc).__name__,
+                    error=exception_summary(exc),
+                    stage=stage,
+                    job_id=str(token) if token is not None else None,
+                    failures=[
+                        {
+                            "path": path,
+                            "type": type(error).__name__,
+                            "message": str(error),
+                            "notes": getattr(error, "__notes__", []),
+                            "diagnostics": getattr(error, "diagnostics", {}),
+                        }
+                        for path, error in exception_tree(exc)
+                    ],
+                )
+                if token is not None:
+                    row = await self.store.get(actor)
+                    attempts = int(row["attempts"]) if row else 1
+                    await self.store.release(
+                        actor,
+                        token,
+                        now=utc_now(),
+                        error=exception_summary(exc),
+                        retry_after=timedelta(
+                            minutes=min(360, 5 * 2 ** min(attempts - 1, 7))
+                        ),
+                    )
         return False
 
     async def run_forever(self) -> None:
+        from vestry.desktop.business_updates import admission
+
         while True:
             self._wake.clear()
             try:
-                worked = await self.run_once()
+                with admission.background_activity() as admitted:
+                    worked = await self.run_once() if admitted else False
             except asyncio.CancelledError:
                 raise
             except Exception as exc:

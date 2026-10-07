@@ -1,5 +1,5 @@
-import { toastIcons } from '@/components/ui/toast-icons'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import { Shimmer } from '@/components/ai-elements/shimmer'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
 import { Button } from '@/components/ui/Button'
 import {
@@ -10,11 +10,9 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useMemoryEdit, useMemoryWiki } from '@/hooks/useMemoryFiles'
-import type { WikiOrganization } from '@/shared/api/generated/model'
 import { Book03Icon, Loading03Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useState } from 'react'
-import { toast } from 'sonner'
 
 const stageLabels = {
   queued: 'Waiting',
@@ -39,11 +37,10 @@ export function MemorySettingsPage() {
   const preferences = wiki.data
   const status = preferences?.state
   const organization = preferences?.organization
-  const [organizationId, setOrganizationId] = useState<string | null>(null)
   const [now, setNow] = useState(() => Date.now() / 1000)
   const starting = edit.isPending && Boolean(edit.variables?.rebuild)
   const organizing = starting || status === 'updating'
-  const progress = starting ? 0 : organization?.progress
+  const progress = starting ? undefined : (organization?.progress ?? undefined)
   const stage = starting ? 'queued' : (organization?.stage ?? 'organizing')
   const elapsed =
     !starting && organization?.started_at
@@ -70,26 +67,6 @@ export function MemorySettingsPage() {
     const timer = window.setInterval(() => setNow(Date.now() / 1000), 1000)
     return () => window.clearInterval(timer)
   }, [organizing])
-
-  useEffect(() => {
-    if (starting) return
-    if (organization && status === 'updating' && organization.id !== organizationId) {
-      setOrganizationId(organization.id)
-      return
-    }
-    if (!organization || organization.id !== organizationId) return
-    if (organization.stage === 'completed') {
-      setOrganizationId(null)
-      toast.success('Memory organized', { icon: toastIcons.organize })
-    } else if (organization.stage === 'failed' || organization.stage === 'cancelled') {
-      setOrganizationId(null)
-      toast.error(
-        organization.stage === 'failed'
-          ? 'Could not organize memory'
-          : 'Memory organization stopped'
-      )
-    }
-  }, [organization, organizationId, starting, status])
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-white">
@@ -177,31 +154,17 @@ export function MemorySettingsPage() {
                       disabled={edit.isPending || organizing}
                       aria-label="Organize memory"
                       aria-busy={organizing}
-                      onClick={() =>
-                        edit.mutate(
-                          { rebuild: true },
-                          {
-                            onSuccess: (result) => {
-                              setOrganizationId((result as WikiOrganization).id)
-                              if (!navigator.onLine) {
-                                toast.info('Memory organization queued', {
-                                  icon: toastIcons.queue,
-                                  description: 'It will continue when Vestry is open and online.',
-                                })
-                              }
-                            },
-                            onError: () => toast.error('Could not start memory organization'),
-                          }
-                        )
-                      }
+                      onClick={() => edit.mutate({ rebuild: true })}
                     >
                       {organizing ? (
                         <>
-                          <span
-                            aria-hidden
-                            className="absolute inset-y-0 left-0 bg-zinc-100 transition-[width]"
-                            style={{ width: `${progress ?? 0}%` }}
-                          />
+                          {progress !== undefined ? (
+                            <span
+                              aria-hidden
+                              className="absolute inset-y-0 left-0 bg-zinc-100 transition-[width]"
+                              style={{ width: `${progress}%` }}
+                            />
+                          ) : null}
                           <progress
                             aria-label="Memory organization"
                             aria-valuemin={0}
@@ -210,7 +173,7 @@ export function MemorySettingsPage() {
                             aria-valuetext={
                               progress === undefined
                                 ? stageLabels[stage]
-                                : `${stageLabels[stage]}, ${progress}% of stages completed`
+                                : `${stageLabels[stage]}, ${progress}% completed`
                             }
                             max={100}
                             value={progress}
@@ -228,7 +191,13 @@ export function MemorySettingsPage() {
                             aria-hidden
                           />
                         ) : null}
-                        Organize memory
+                        {organizing && progress === undefined ? (
+                          <Shimmer as="span" cadenced textSwapOnChange={false}>
+                            Organize memory
+                          </Shimmer>
+                        ) : (
+                          'Organize memory'
+                        )}
                       </span>
                     </Button>
                   </div>

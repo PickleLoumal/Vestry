@@ -5917,4 +5917,63 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ],
   ),
+  release(
+    '0.2.97',
+    'October 7, 2026',
+    ['Memory', 'Chat', 'Accounts', 'Desktop'],
+    'Reliable Memory and faster desktop updates',
+    'Memory now uses the credentials configured for your account, while background work follows the account you are actually using. Chat keeps attachments and evidence consistent through follow-ups and restored conversations. This release also prepares compatible business fixes to arrive separately from full application updates.',
+    [
+      group('Highlights', [
+        item(
+          'Memory generation with your configured provider',
+          'Automatic extraction and Organize use the same account credentials as Chat. Temporary connection interruptions can recover through the existing retry flow, and a result is published only after the task completes.'
+        ),
+        item(
+          'Signed business updates',
+          'After this application upgrade, compatible business-code fixes can be downloaded and applied when current work finishes. Updates verify their signature and compatibility, retain verified code for offline startup, and restore the previous code if startup fails. Runtime dependencies and database changes continue to use full application releases.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Honest Memory status across pages',
+          'Organize shows its actual stage without inventing a percentage. A notification follows the task across pages and reports completion for the current account.'
+        ),
+        item(
+          'Attachments through the complete conversation',
+          'Images retain their original content and attachment identity through new messages, history, and inputs added during a running task. Choosing an image preserves your selected model.'
+        ),
+        item(
+          'Evidence in questions and tool results',
+          'Question labels, options, descriptions, and tool tables can display supported formatting and open the evidence associated with the message.'
+        ),
+        item(
+          'Complete upcoming payments',
+          'The account overview retains the complete upcoming payment schedule. Installment rows show the associated account card alongside their payment and period information.'
+        ),
+        item(
+          'Smaller full-update downloads',
+          'Full application updates provide differential download resources so compatible installations can reuse unchanged archive data. Download and restart remain under your control.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Background work follows account presence',
+          'Suggestions stop when their account goes offline or signs out. Local recurring payments use authenticated accounts and release cancelled work without retaining an old account task.'
+        ),
+        item(
+          'Restored tool results and evidence',
+          'Historical tool results migrate to the current replay contract while preserving call identity and order. Tool evidence uses the same transaction as the owning operation.'
+        ),
+        item(
+          'No empty gap after work collapses',
+          'Automatically collapsed work releases its reserved space after an answer completes. Manually collapsing work preserves your reading position.'
+        ),
+        item(
+          'Readable automation skill names',
+          'The available-skills list uses each skill’s official display name.'
+        ),
+      ]),
+    ],
+  ),
 ]

@@ -1,0 +1,6 @@
+html,body{margin:0;width:100%;height:100%;background:#fff;font:12px/1.4 system-ui;color:#242424}
+body{display:flex;flex-direction:column}main{flex:1;min-height:0}
+footer{min-height:40px;display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;border-top:1px solid #e6e6e6;padding:4px 12px;box-sizing:border-box}
+footer button{font:inherit;border:0;background:none;cursor:pointer;padding:4px;color:inherit}button:disabled{opacity:.4}
+#status{color:#777}dialog{border:1px solid #ddd;border-radius:12px;padding:12px}dialog::backdrop{background:#0003}
+#character-mount{width:240px;height:240px}

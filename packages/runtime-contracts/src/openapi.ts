@@ -14913,21 +14913,31 @@ export interface components {
             id: string;
             /**
              * Progress
-             * @default 0
+             * @description Measured completion percentage; null when total work is unknown.
+             * @default null
              */
-            progress: number;
+            progress: number | null;
             /**
              * Stage
              * @default queued
              * @enum {string}
              */
             stage: "queued" | "preparing" | "organizing" | "reviewing" | "publishing" | "completed" | "failed" | "cancelled";
-            /** Detail */
-            detail?: string | null;
-            /** Started At */
-            started_at?: number | null;
-            /** Updated At */
-            updated_at?: number | null;
+            /**
+             * Detail
+             * @default null
+             */
+            detail: string | null;
+            /**
+             * Started At
+             * @default null
+             */
+            started_at: number | null;
+            /**
+             * Updated At
+             * @default null
+             */
+            updated_at: number | null;
             /**
              * Model Responses
              * @default 0

@@ -30,6 +30,10 @@ from vestry.orchestrator.runtime_context import set_runtime_identity
 from vestry.runtime.loop.model_loop import _response_terminal_disposition
 from vestry.runtime.model_routing.catalog import ModelSlot
 from vestry.runtime.model_routing.clients import resolve_provider_client
+from vestry.runtime.provider_credentials import (
+    load_actor_provider_credentials,
+    provider_credentials_scope,
+)
 from vestry.runtime.providers.contracts import ProviderName
 
 from . import wiki
@@ -100,6 +104,9 @@ class Memories:
 
     def is_online(self, user_id: str) -> bool:
         return self._online_user_ids is None or user_id in self._online_user_ids()
+
+    def has_update_work(self) -> bool:
+        return any(not task.done() for task in self._tasks.values())
 
     async def set_online(self, user_id: str, online: bool) -> None:
         if online:
@@ -311,80 +318,77 @@ class Memories:
             scope.set_tag("thread_id", thread_id)
             result, completion = "", None
             try:
-                prefs = await self.runtime.get_user_model_preferences(user_id)
-                from vestry.runtime.model_routing.preferences import (
-                    UserModelPreferences,
-                )
-
-                prefs = UserModelPreferences.from_payload(prefs)
-                client, binding = resolve_provider_client(
-                    ModelSlot.MEMORY_EXTRACTION,
-                    provider_registry=self.providers,
-                    prefs=prefs,
-                )
-                diagnostics.update(provider=binding.provider, model=binding.model)
-                resolved = self.providers.resolve(
-                    provider=ProviderName(binding.provider),
-                    provider_model=binding.model,
-                )
-                info = resolved.model_info
-                budget = token_limit(
-                    info.resolved_context_window() if info else None,
-                    info.effective_context_window_percent if info else 95,
-                )
-                items = await self.history(user_id).export(thread_id)
-                contents = serialize_tiered_input(items, budget)
-                stream = await client.create(
-                    model=binding.model,
-                    instructions=render("stage_one_system.md"),
-                    input=extraction_input(
-                        rollout_path=row["rollout_path"],
-                        cwd=row["cwd"],
-                        git_branch=row["git_branch"],
-                        contents=contents,
-                    ),
-                    reasoning={"effort": "low"},
-                    max_output_tokens=None,
-                    stream=True,
-                    text={
-                        "format": {
-                            "type": "json_schema",
-                            "name": "memory_extraction",
-                            "strict": True,
-                            "schema": EXTRACTION_OUTPUT_SCHEMA,
-                        }
-                    },
-                )
-                async for event in stream:
-                    if isinstance(event, ResponseAssistantMessageDelta):
-                        diagnostics["delta_count"] += 1
-                        diagnostics["deltas"].append(asdict(event))
-                        result += event.text
-                    elif isinstance(event, ResponseAssistantMessageDone):
-                        diagnostics["done_count"] += 1
-                        diagnostics["done_messages"].append(asdict(event))
-                        if not result:
-                            result = event.text
-                    elif isinstance(event, ResponseCompleted):
-                        completion = event
-                        break
-                if (
-                    completion is None
-                    or _response_terminal_disposition(completion) != "completed"
+                with provider_credentials_scope(
+                    await load_actor_provider_credentials(user_id)
                 ):
-                    raise RuntimeError("memory extraction did not complete")
-                output = ExtractionOutput.model_validate_json(result)
-                summary = truncate_text(
-                    redact_secrets(output.rollout_summary), ROLLOUT_SUMMARY_MAX_BYTES
-                )
-                await asyncio.to_thread(
-                    store.finish_stage1,
-                    thread_id,
-                    token,
-                    row["source_updated_at"],
-                    summary=summary,
-                    slug=redact_secrets(output.rollout_slug),
-                )
+                    client, binding = resolve_provider_client(
+                        ModelSlot.MEMORY_EXTRACTION,
+                        provider_registry=self.providers,
+                    )
+                    diagnostics.update(provider=binding.provider, model=binding.model)
+                    resolved = self.providers.resolve(
+                        provider=ProviderName(binding.provider),
+                        provider_model=binding.model,
+                    )
+                    info = resolved.model_info
+                    budget = token_limit(
+                        info.resolved_context_window() if info else None,
+                        info.effective_context_window_percent if info else 95,
+                    )
+                    items = await self.history(user_id).export(thread_id)
+                    contents = serialize_tiered_input(items, budget)
+                    stream = await client.create(
+                        model=binding.model,
+                        instructions=render("stage_one_system.md"),
+                        input=extraction_input(
+                            rollout_path=row["rollout_path"],
+                            cwd=row["cwd"],
+                            git_branch=row["git_branch"],
+                            contents=contents,
+                        ),
+                        reasoning={"effort": "low"},
+                        max_output_tokens=None,
+                        stream=True,
+                        text={
+                            "format": {
+                                "type": "json_schema",
+                                "name": "memory_extraction",
+                                "strict": True,
+                                "schema": EXTRACTION_OUTPUT_SCHEMA,
+                            }
+                        },
+                    )
+                    async for event in stream:
+                        if isinstance(event, ResponseAssistantMessageDelta):
+                            diagnostics["delta_count"] += 1
+                            diagnostics["deltas"].append(asdict(event))
+                            result += event.text
+                        elif isinstance(event, ResponseAssistantMessageDone):
+                            diagnostics["done_count"] += 1
+                            diagnostics["done_messages"].append(asdict(event))
+                            if not result:
+                                result = event.text
+                        elif isinstance(event, ResponseCompleted):
+                            completion = event
+                            break
+                    if (
+                        completion is None
+                        or _response_terminal_disposition(completion) != "completed"
+                    ):
+                        raise RuntimeError("memory extraction did not complete")
+                    output = ExtractionOutput.model_validate_json(result)
+                    summary = truncate_text(
+                        redact_secrets(output.rollout_summary),
+                        ROLLOUT_SUMMARY_MAX_BYTES,
+                    )
+                    await asyncio.to_thread(
+                        store.finish_stage1,
+                        thread_id,
+                        token,
+                        row["source_updated_at"],
+                        summary=summary,
+                        slug=redact_secrets(output.rollout_slug),
+                    )
             except asyncio.CancelledError:
                 store.release_job(STAGE1, thread_id, token)
                 raise
@@ -520,7 +524,7 @@ class Memories:
             if organization is None:
                 organization = wiki.WikiOrganization(id=run_id)
                 self._organizations[user_id] = organization
-            organization.progress = 0
+            organization.progress = None
             organization.model_responses = 0
             organization.tool_calls = 0
             organization.started_at = organization.updated_at = time.time()
@@ -575,126 +579,138 @@ class Memories:
                 except (OSError, UnicodeError):
                     valid = False
                 if changes or not valid:
-                    diagnostics["stage"] = "memory_generation"
-                    if organization:
-                        organization.progress = 25
-                        organization.stage = "organizing"
-                        organization.detail = "Generating and updating topics"
-                        organization.updated_at = time.time()
-                    await _workspace_io(write_workspace_diff, root, changes, diff)
-                    client, binding = resolve_provider_client(
-                        ModelSlot.MEMORY_CONSOLIDATION, provider_registry=self.providers
-                    )
-                    diagnostics.update(
-                        provider=binding.provider,
-                        model=binding.model,
-                        changes=changes,
-                        workspace_diff=diff,
-                    )
-                    model_info = self.providers.resolve(
-                        provider=ProviderName(binding.provider),
-                        provider_model=binding.model,
-                    ).model_info
-
-                    async def renew():
-                        while True:
-                            if not await asyncio.to_thread(
-                                store.heartbeat_phase2, token
-                            ):
-                                raise RuntimeError(
-                                    "memory consolidation lease was lost"
-                                )
-                            await asyncio.sleep(JOB_HEARTBEAT_SECONDS)
-
-                    heartbeat = asyncio.create_task(renew())
-                    prompt = consolidation_prompt(root)
-                    for attempt in range(2):
-                        worker = asyncio.create_task(
-                            consolidate(
-                                root=root,
-                                client=client,
-                                model=binding.model,
-                                prompt=prompt,
-                                parent_policy=self.parent_policy,
-                                model_info=model_info,
-                                organization=organization,
-                            )
-                        )
-                        try:
-                            done, _ = await asyncio.wait(
-                                (worker, heartbeat), return_when=asyncio.FIRST_COMPLETED
-                            )
-                            for task in done:
-                                await task
-                        finally:
-                            worker.cancel()
-                            await asyncio.gather(worker, return_exceptions=True)
-                        for relative, content in protected.items():
-                            path = root / relative
-                            if not path.is_file() or path.read_bytes() != content:
-                                raise ValueError(
-                                    "memory generator modified source evidence"
-                                )
-                        diagnostics["stage"] = "memory_verification"
+                    with provider_credentials_scope(
+                        await load_actor_provider_credentials(user_id)
+                    ):
+                        diagnostics["stage"] = "memory_generation"
                         if organization:
-                            organization.progress = 50
-                            organization.stage = "reviewing"
-                            organization.detail = (
-                                "Checking topic structure and source references"
-                            )
+                            organization.progress = None
+                            organization.stage = "organizing"
+                            organization.detail = "Generating and updating topics"
                             organization.updated_at = time.time()
-                        await _workspace_io(wiki.enforce_controls, root, controls)
-                        await _workspace_io(wiki.rebuild_index, root)
-                        await _workspace_io(validate_artifacts, root)
-                        try:
-                            changed_pages = [
-                                p
-                                for p in wiki.pages(root)
-                                if previous.get(p.id)
-                                != (p.title, p.summary, p.aliases, p.sources, p.body)
-                            ]
-                            organization.detail = (
-                                f"Reviewing sources for {len(changed_pages)} "
-                                "updated topics"
+                        await _workspace_io(write_workspace_diff, root, changes, diff)
+                        client, binding = resolve_provider_client(
+                            ModelSlot.MEMORY_CONSOLIDATION,
+                            provider_registry=self.providers,
+                        )
+                        diagnostics.update(
+                            provider=binding.provider,
+                            model=binding.model,
+                            changes=changes,
+                            workspace_diff=diff,
+                        )
+                        model_info = self.providers.resolve(
+                            provider=ProviderName(binding.provider),
+                            provider_model=binding.model,
+                        ).model_info
+
+                        async def renew():
+                            while True:
+                                if not await asyncio.to_thread(
+                                    store.heartbeat_phase2, token
+                                ):
+                                    raise RuntimeError(
+                                        "memory consolidation lease was lost"
+                                    )
+                                await asyncio.sleep(JOB_HEARTBEAT_SECONDS)
+
+                        heartbeat = asyncio.create_task(renew())
+                        prompt = consolidation_prompt(root)
+                        for attempt in range(2):
+                            worker = asyncio.create_task(
+                                consolidate(
+                                    root=root,
+                                    client=client,
+                                    model=binding.model,
+                                    prompt=prompt,
+                                    parent_policy=self.parent_policy,
+                                    model_info=model_info,
+                                    organization=organization,
+                                )
                             )
-                            organization.updated_at = time.time()
-                            await verify_knowledge(
-                                root=root,
-                                pages=changed_pages,
-                                client=client,
-                                model=binding.model,
-                                organization=organization,
-                            )
-                            break
-                        except ValueError as exc:
-                            if attempt == 1:
-                                raise
+                            try:
+                                done, _ = await asyncio.wait(
+                                    (worker, heartbeat),
+                                    return_when=asyncio.FIRST_COMPLETED,
+                                )
+                                for task in done:
+                                    await task
+                            finally:
+                                worker.cancel()
+                                await asyncio.gather(worker, return_exceptions=True)
+                            for relative, content in protected.items():
+                                path = root / relative
+                                if not path.is_file() or path.read_bytes() != content:
+                                    raise ValueError(
+                                        "memory generator modified source evidence"
+                                    )
+                            diagnostics["stage"] = "memory_verification"
                             if organization:
-                                organization.stage = "organizing"
+                                organization.progress = None
+                                organization.stage = "reviewing"
                                 organization.detail = (
-                                    "Revising topics after source review"
+                                    "Checking topic structure and source references"
                                 )
                                 organization.updated_at = time.time()
-                            prompt = consolidation_prompt(root) + (
-                                "\nSource review found these defects in the "
-                                "candidate wiki:\n"
-                                + str(exc)
-                                + "\nFix those pages in place against "
-                                "their original sources. "
-                                "Remove unsupported claims. Retain "
-                                "independently supported "
-                                "knowledge; do not restart the entire wiki."
+                            await _workspace_io(wiki.enforce_controls, root, controls)
+                            await _workspace_io(wiki.rebuild_index, root)
+                            await _workspace_io(validate_artifacts, root)
+                            try:
+                                changed_pages = [
+                                    p
+                                    for p in wiki.pages(root)
+                                    if previous.get(p.id)
+                                    != (
+                                        p.title,
+                                        p.summary,
+                                        p.aliases,
+                                        p.sources,
+                                        p.body,
+                                    )
+                                ]
+                                organization.detail = (
+                                    f"Reviewing sources for {len(changed_pages)} "
+                                    "updated topics"
+                                )
+                                organization.updated_at = time.time()
+                                await verify_knowledge(
+                                    root=root,
+                                    pages=changed_pages,
+                                    client=client,
+                                    model=binding.model,
+                                    organization=organization,
+                                )
+                                break
+                            except ValueError as exc:
+                                if attempt == 1:
+                                    raise
+                                if organization:
+                                    organization.stage = "organizing"
+                                    organization.detail = (
+                                        "Revising topics after source review"
+                                    )
+                                    organization.updated_at = time.time()
+                                prompt = consolidation_prompt(root) + (
+                                    "\nSource review found these defects in the "
+                                    "candidate wiki:\n"
+                                    + str(exc)
+                                    + "\nFix those pages in place against "
+                                    "their original sources. "
+                                    "Remove unsupported claims. Retain "
+                                    "independently supported "
+                                    "knowledge; do not restart the entire wiki."
+                                )
+                        if not await asyncio.to_thread(store.heartbeat_phase2, token):
+                            raise RuntimeError(
+                                "memory consolidation lease was lost "
+                                "before baseline reset"
                             )
-                    if not await asyncio.to_thread(store.heartbeat_phase2, token):
-                        raise RuntimeError(
-                            "memory consolidation lease was lost before baseline reset"
-                        )
-                    await _workspace_io(reset_baseline, root)
+                        await _workspace_io(reset_baseline, root)
                 # No await between publishing files and committing the lease.
                 # Existing readers keep their path; the summary is published last.
                 diagnostics["stage"] = "memory_publication"
                 if organization:
-                    organization.progress = 75
+                    organization.progress = None
                     organization.stage = "publishing"
                     organization.detail = "Saving reviewed topics"
                     organization.updated_at = time.time()
