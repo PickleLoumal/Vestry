@@ -8,25 +8,13 @@ import remarkGfm from 'remark-gfm'
 import { ConversationSourceLink } from './ConversationSourceLink'
 import { MemoryContent } from './MemoryContent'
 
-export function MemoryTopicHeading({
-  title,
-  summary,
-  updatedAt,
-}: { title: string; summary?: string; updatedAt?: string }) {
+export function MemoryTopicHeading({ title, updatedAt }: { title: string; updatedAt?: string }) {
   return (
     <div className="min-w-0">
       <h1 className="text-2xl font-medium tracking-[-0.03em]">{title}</h1>
-      {(summary || updatedAt) && (
+      {updatedAt && (
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          {summary}
-          {summary && updatedAt && (
-            <span aria-hidden className="mx-2">
-              ·
-            </span>
-          )}
-          {updatedAt && (
-            <time dateTime={updatedAt}>Updated {new Date(updatedAt).toLocaleDateString()}</time>
-          )}
+          <time dateTime={updatedAt}>Updated {new Date(updatedAt).toLocaleDateString()}</time>
         </p>
       )}
     </div>
@@ -39,27 +27,37 @@ export function MemoryTopicBody({
   onOpenTopic,
   onOpenSource,
 }: {
-  page: Pick<WikiPage, 'body' | 'sources'>
+  page: Pick<WikiPage, 'body' | 'sources'> & Partial<Pick<WikiPage, 'title'>>
   pages: Pick<WikiPage, 'id' | 'title'>[]
   onOpenTopic: (id: string) => void
   onOpenSource: (source: WikiSource) => void
 }) {
-  const body = page.body
+  // Older pages repeated their title. Preserve all actual content headings.
+  const lines = page.body.split('\n')
+  if (page.title && lines[0]?.replace(/^#\s+/, '').trim() === page.title.trim()) {
+    lines.shift()
+  }
+  const body = lines
+    .join('\n')
     .replace(
       /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g,
-      (_, id, label) =>
-        `[${label ?? pages.find((p) => p.id === id)?.title ?? id}](#topic=${encodeURIComponent(id)})`
+      (_, id, label) => {
+        const target = pages.find((p) => p.id === id)
+        return target
+          ? `[${label ?? target.title}](#topic=${encodeURIComponent(id)})`
+          : label ?? id
+      }
     )
     .replace(/\[cite:(\d+)\]/g, (_, n) => `[${n}](#evidence=${Number(n) - 1})`)
   return (
     <article
       aria-label="Memory content"
-      className="prose prose-zinc max-w-none text-[15px] leading-7 prose-headings:font-medium prose-headings:tracking-tight prose-a:text-foreground prose-a:underline-offset-4"
+      className="prose prose-zinc w-full max-w-[45rem] text-[15px] leading-7 prose-headings:font-medium prose-headings:tracking-tight prose-a:text-foreground prose-a:underline-offset-4"
     >
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
-          h1: () => null,
+          h1: ({ children }) => <h2>{children}</h2>,
           a: ({ href, children }) =>
             href?.startsWith('#topic=') ? (
               <button
