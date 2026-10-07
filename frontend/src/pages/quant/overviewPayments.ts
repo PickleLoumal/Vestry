@@ -56,7 +56,7 @@ export function upcomingOverviewPayments(
       currency: period?.currency ?? installment.currency,
     })
   }
-  return sortPayments(payments).slice(0, 6)
+  return sortPayments(payments)
 }
 
 /** Calendar facts come from the ledger occurrence projection, never a local schedule. */

@@ -1,23 +1,25 @@
+import { AccountCardThumbnail } from '@/components/accounts/AccountCardThumbnail'
 import { VestryCalendarMonthHeader } from '@/components/ui/VestryCalendarMonthHeader'
-import { InstallmentProgressRing } from '@/components/installments/InstallmentProgressRing'
 import {
   Calendar,
   CalendarDayButton,
   calendarEnlargedClassName,
   calendarEnlargedClassNames,
 } from '@/components/ui/calendar'
-import type { InstallmentResponse, SubscriptionResponse } from '@/shared/api/generated/model'
+import type {
+  AccountResponse,
+  InstallmentResponse,
+  SubscriptionResponse,
+} from '@/shared/api/generated/model'
 import { type ComponentProps, type ReactNode, useCallback, useMemo } from 'react'
 import type { MonthCaptionProps } from 'react-day-picker'
 import { SubscriptionBrandMark } from './SubscriptionBrandMark'
 import { dateKeysToLocalDates, toCalendarDateKey } from './subscriptionCalendarUtils'
 import './subscription-calendar.css'
 
-export type InstallmentCalendarEntry = Pick<
-  InstallmentResponse,
-  'id' | 'name' | 'installments_total'
-> & {
+export type InstallmentCalendarEntry = Pick<InstallmentResponse, 'id' | 'name'> & {
   paymentNumber: number | null
+  account: Pick<AccountResponse, 'id' | 'name' | 'card_network'>
 }
 
 /** Shared date tiles and navigation; each workspace owns its occurrence data and selection. */
@@ -95,15 +97,9 @@ export function SubscriptionCalendar({
                 <span
                   key={`installment:${installment.id}:${installment.paymentNumber}`}
                   title={installment.name}
-                  className="flex size-5 shrink-0 items-center justify-center"
+                  className="subscription-calendar-brand flex size-5 shrink-0 items-center justify-center"
                 >
-                  <InstallmentProgressRing
-                    current={installment.paymentNumber ?? 0}
-                    total={installment.installments_total}
-                    size={20}
-                    radius={8}
-                    strokeWidth={2.5}
-                  />
+                  <AccountCardThumbnail account={installment.account} width={20} />
                 </span>
               ))}
               {count > 2 ? (

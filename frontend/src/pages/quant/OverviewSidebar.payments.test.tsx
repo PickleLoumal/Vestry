@@ -1,3 +1,5 @@
+import { setAccountCardArt } from '@/components/accounts/accountCardArt'
+import { CARD_ARTWORK } from '@/components/accounts/card-art/catalogue'
 import { useInstallments } from '@/components/installments/api'
 import { useSubscriptions } from '@/components/subscriptions/api'
 import { buildSubscriptionFixture } from '@/components/subscriptions/testFixtures'
@@ -112,7 +114,7 @@ function setOccurrences(items: LedgerPaymentOccurrenceItem[], isError = false) {
 }
 
 describe('overview payment projection', () => {
-  it('merges before limiting to six, keeps date order, and uses the final remainder', () => {
+  it('returns every upcoming payment in date order and uses the final remainder', () => {
     const subscriptions = Array.from({ length: 6 }, (_, index) =>
       buildSubscriptionFixture({
         id: `sub_${index}`,
@@ -120,7 +122,7 @@ describe('overview payment projection', () => {
       })
     )
     const payments = upcomingOverviewPayments(subscriptions, [INSTALLMENT])
-    expect(payments).toHaveLength(6)
+    expect(payments).toHaveLength(7)
     expect(payments[0]).toMatchObject({ kind: 'installment', paymentNumber: 6, amount: 502.24 })
     expect(payments.map((item) => item.paymentDate)).toEqual([
       '2026-10-06',
@@ -129,6 +131,7 @@ describe('overview payment projection', () => {
       '2026-10-12',
       '2026-10-13',
       '2026-10-14',
+      '2026-10-15',
     ])
   })
 
@@ -193,6 +196,7 @@ describe('overview payment projection', () => {
 
 describe('overview subscription and installment calendar', () => {
   beforeEach(() => {
+    setAccountCardArt(INSTALLMENT.account_id, CARD_ARTWORK[0].id)
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-10-06T04:00:00Z'))
     vi.mocked(useSubscriptions).mockReturnValue({
@@ -203,7 +207,38 @@ describe('overview subscription and installment calendar', () => {
     setInstallments()
     setOccurrences([SUBSCRIPTION_OCCURRENCE, INSTALLMENT_OCCURRENCE])
   })
-  afterEach(() => vi.useRealTimers())
+  afterEach(() => {
+    vi.useRealTimers()
+    setAccountCardArt(INSTALLMENT.account_id, null)
+  })
+
+  it('restores all payments beyond six when clicking outside the calendar', () => {
+    const subscriptions = Array.from({ length: 7 }, (_, index) =>
+      buildSubscriptionFixture({
+        id: `sub_${index}`,
+        name: `Service ${index}`,
+        next_due_date: `2026-10-${20 + index}`,
+      })
+    )
+    vi.mocked(useSubscriptions).mockReturnValue({
+      data: { items: subscriptions, total: subscriptions.length },
+      isLoading: false,
+      isError: false,
+    } as ReturnType<typeof useSubscriptions>)
+    setOccurrences([INSTALLMENT_OCCURRENCE])
+    render(<OverviewSidebar baseCurrency="HKD" stacked />)
+    const region = screen.getByRole('region', { name: 'Upcoming payments' })
+
+    fireEvent.click(screen.getByRole('button', { name: /6 Oct, 1 charge/ }))
+    expect(within(region).getAllByRole('listitem')).toHaveLength(1)
+    fireEvent.pointerDown(within(region).getByRole('grid'))
+    expect(within(region).getAllByRole('listitem')).toHaveLength(1)
+
+    fireEvent.pointerDown(document.body)
+    expect(within(region).getAllByRole('listitem')).toHaveLength(8)
+    expect(screen.getByRole('button', { name: 'Preview Laptop installment' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Preview Service 6 subscription' })).toBeInTheDocument()
+  })
 
   it('shows both types on a date and opens the existing installment detail', () => {
     render(<OverviewSidebar baseCurrency="HKD" stacked />)
@@ -211,9 +246,15 @@ describe('overview subscription and installment calendar', () => {
     expect(within(region).getAllByRole('listitem')[0]).toHaveTextContent('Laptop')
     const day = screen.getByRole('button', { name: /6 Oct, 2 charges/ })
     expect(day.querySelector('[data-calendar-icons="2"]')).not.toBeNull()
+    expect(day.querySelector('[data-card-thumbnail]')).toHaveAttribute(
+      'data-card-art', CARD_ARTWORK[0].id
+    )
     fireEvent.click(day)
     const installment = screen.getByRole('button', { name: 'Preview Laptop installment' })
     expect(installment).toHaveTextContent('6/6')
+    expect(installment.querySelector('[data-card-thumbnail]')).toHaveAttribute(
+      'data-card-art', CARD_ARTWORK[0].id
+    )
     expect(within(installment).getByLabelText('Installment progress: 6 of 6')).toBeInTheDocument()
     expect(within(installment).getByLabelText('502.24 HKD')).toBeInTheDocument()
     const subscription = screen.getByRole('button', { name: 'Preview Spotify subscription' })
@@ -251,7 +292,7 @@ describe('overview subscription and installment calendar', () => {
     expect(screen.queryByText('No payments on this date.')).not.toBeInTheDocument()
   })
 
-  it('marks a November-start installment only in its scheduled months with the correct period ring', () => {
+  it('marks a November-start installment only in its scheduled months with its account card', () => {
     setInstallments([
       {
         ...INSTALLMENT,
@@ -292,9 +333,9 @@ describe('overview subscription and installment calendar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Next month' }))
     const novemberDay = screen.getByRole('button', { name: /, 6 Nov, 1 charge/ })
     const mark = within(novemberDay).getByTitle('Laptop')
-    const indicator = mark.querySelector('circle[stroke-dashoffset]')
-    const circumference = Number(indicator?.getAttribute('stroke-dasharray'))
-    expect(Number(indicator?.getAttribute('stroke-dashoffset')) / circumference).toBeCloseTo(5 / 6)
+    expect(mark.querySelector('[data-card-thumbnail]')).toHaveAttribute(
+      'data-card-art', CARD_ARTWORK[0].id
+    )
     fireEvent.click(novemberDay)
     expect(screen.getByRole('button', { name: 'Preview Laptop installment' })).toHaveTextContent(
       '1/6'
