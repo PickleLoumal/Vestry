@@ -63,16 +63,18 @@ class SearchArguments(MemoryArguments):
 class ExtractionOutput(MemoryArguments):
     rollout_summary: str
     rollout_slug: str
+    commentary: str = ""
 
 
-# codex-rs/memories/write/src/phase1_output.rs::output_schema(MemoryVersion::V2)
+# V2 extraction fields plus transient model commentary, which is not cached.
 EXTRACTION_OUTPUT_SCHEMA = {
     "type": "object",
     "properties": {
+        "commentary": {"type": "string"},
         "rollout_summary": {"type": "string"},
         "rollout_slug": {"type": "string"},
     },
-    "required": ["rollout_summary", "rollout_slug"],
+    "required": ["commentary", "rollout_summary", "rollout_slug"],
     "additionalProperties": False,
 }
 

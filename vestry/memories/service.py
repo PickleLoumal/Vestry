@@ -477,6 +477,11 @@ class Memories:
                     ):
                         raise RuntimeError("memory extraction did not complete")
                     output = ExtractionOutput.model_validate_json(result)
+                    if organization and output.commentary.strip():
+                        organization.commentary = redact_secrets(
+                            output.commentary.strip()
+                        )
+                        organization.updated_at = time.time()
                     summary = truncate_text(
                         redact_secrets(output.rollout_summary),
                         ROLLOUT_SUMMARY_MAX_BYTES,
@@ -817,7 +822,6 @@ class Memories:
                             if organization:
                                 organization.progress = None
                                 organization.stage = "reviewing"
-                                organization.commentary = None
                                 organization.detail = (
                                     "Checking topic structure and source references"
                                 )
@@ -964,7 +968,6 @@ class Memories:
                 if organization:
                     organization.progress = None
                     organization.stage = "publishing"
-                    organization.commentary = None
                     organization.detail = "Saving reviewed topics"
                     organization.updated_at = time.time()
                 watermark = max(

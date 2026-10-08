@@ -1,4 +1,5 @@
 import { Shimmer } from '@/components/ai-elements/shimmer'
+import { SidebarTitle } from '@/components/layout/SidebarTitle'
 import { toastIcons } from '@/components/ui/toast-icons'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useMemoryWiki } from '@/hooks/useMemoryFiles'
@@ -42,25 +43,16 @@ export function MemoryOrganizationToast() {
           : (organization?.detail ?? 'Organizing memory')
       toast.loading(
         <>
-          {!starting && organization?.commentary && (
-            <span className="mb-1 block max-w-sm text-sm font-normal text-foreground">
-              {organization.commentary}
-            </span>
-          )}
-          {progress === undefined ? (
-            <Shimmer as="span" cadenced textSwapOnChange={false}>
-              {label}
-            </Shimmer>
-          ) : (
-            <>
-              <span
-                aria-hidden
-                className="pointer-events-none absolute inset-y-0 left-0 -z-10 bg-zinc-100 transition-[width]"
-                style={{ width: `${progress}%` }}
-              />
-              <span>{label}</span>
-            </>
-          )}
+          <SidebarTitle
+            className="max-w-sm font-normal"
+            renderText={(text) => (
+              <Shimmer as="span" cadenced textSwapOnChange={false}>
+                {text}
+              </Shimmer>
+            )}
+          >
+            {(!starting && organization?.commentary?.trim()) || label}
+          </SidebarTitle>
           <progress
             aria-label="Memory organization"
             max={100}
@@ -72,6 +64,7 @@ export function MemoryOrganizationToast() {
           id: toastId,
           icon: undefined,
           className: 'isolate overflow-hidden',
+          classNames: { content: 'min-w-0' },
           duration: Number.POSITIVE_INFINITY,
           description: undefined,
         }
@@ -84,6 +77,7 @@ export function MemoryOrganizationToast() {
       id: toastId,
       icon: undefined,
       className: undefined,
+      classNames: undefined,
       description: undefined,
       duration: 3_000,
     }

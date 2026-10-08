@@ -258,6 +258,8 @@ async def consolidate(
     )
     completed = False
     commentary_item: str | None = None
+    commentary_text = ""
+    displayed_commentary_item: str | None = None
 
     async def summarize(messages):
         if organization:
@@ -360,25 +362,32 @@ async def consolidate(
                     and event.phase == "commentary"
                 ):
                     commentary_item = event.item_id
-                    organization.commentary = None
+                    commentary_text = ""
                 elif (
                     isinstance(event, RuntimeAssistantMessageDelta)
                     and event.phase == "commentary"
                 ):
                     if event.item_id != commentary_item:
                         commentary_item = event.item_id
-                        organization.commentary = None
-                    organization.commentary = (
-                        organization.commentary or ""
-                    ) + event.text
+                        commentary_text = ""
+                    commentary_text += event.text
+                    if commentary_text.strip():
+                        displayed_commentary_item = event.item_id
+                        organization.commentary = commentary_text
                 elif (
                     isinstance(event, RuntimeAssistantMessage)
                     and event.phase == "commentary"
                 ):
-                    if event.status == "completed":
+                    if event.status == "completed" and event.text.strip():
                         commentary_item = event.item_id
-                        organization.commentary = event.text.strip() or None
-                    elif event.item_id == commentary_item:
+                        commentary_text = event.text.strip()
+                        displayed_commentary_item = event.item_id
+                        organization.commentary = commentary_text
+                    elif (
+                        event.status == "retracted"
+                        and event.item_id == displayed_commentary_item
+                    ):
+                        displayed_commentary_item = None
                         organization.commentary = None
                 if isinstance(event, RuntimeContextWindowUsage):
                     organization.model_responses += 1

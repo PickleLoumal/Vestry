@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils'
-import type { CSSProperties } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { useLayoutEffect, useRef, useState } from 'react'
 
 /** Read overflowing titles once on hover; retain one complete accessible text node. */
@@ -8,11 +8,13 @@ export function SidebarTitle({
   className,
   animate = true,
   onOverflowChange,
+  renderText,
 }: {
   children: string
   className?: string
   animate?: boolean
   onOverflowChange?: (overflowing: boolean) => void
+  renderText?: (text: string) => ReactNode
 }) {
   const ref = useRef<HTMLSpanElement>(null)
   const trackRef = useRef<HTMLSpanElement>(null)
@@ -58,7 +60,7 @@ export function SidebarTitle({
       }
     >
       <span key={children} ref={trackRef} className="sidebar-title-track">
-        {children}
+        {renderText ? renderText(children) : children}
       </span>
     </span>
   )

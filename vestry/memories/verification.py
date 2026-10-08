@@ -13,6 +13,7 @@ from vestry.infrastructure.clients.responses_types import (
 from vestry.runtime.loop.model_loop import _response_terminal_disposition
 
 from .local import LocalMemories
+from .rollout import redact_secrets
 from .wiki import WikiOrganization, WikiPage
 
 
@@ -97,7 +98,11 @@ async def verify_knowledge(
             "Assess the claims made, not whether every source fact is repeated. "
             "An omitted example is not a contradiction unless the page explicitly "
             "claims the list is exhaustive. Writing style and preferred topic "
-            "coverage are not factual-support failures."
+            "coverage are not factual-support failures. "
+            "Also return commentary: one short public sentence in the page's "
+            "language naming the subject and the review finding. Do not expose "
+            "raw records, private reasoning, paths or implementation details. "
+            "Do not claim publication; the application has not saved the page yet."
         ),
         input=[
             {
@@ -129,10 +134,11 @@ async def verify_knowledge(
                 "schema": {
                     "type": "object",
                     "properties": {
+                        "commentary": {"type": "string"},
                         "supported": {"type": "boolean"},
                         "issues": {"type": "array", "items": {"type": "string"}},
                     },
-                    "required": ["supported", "issues"],
+                    "required": ["commentary", "supported", "issues"],
                     "additionalProperties": False,
                 },
             }
@@ -154,5 +160,9 @@ async def verify_knowledge(
     if completion is None or _response_terminal_disposition(completion) != "completed":
         raise RuntimeError("knowledge source review did not finish")
     review = json.loads(result)
+    commentary = review.get("commentary")
+    if organization and isinstance(commentary, str) and commentary.strip():
+        organization.commentary = redact_secrets(commentary.strip())
+        organization.updated_at = time.time()
     if review["supported"] is not True or review["issues"]:
         raise ValueError("knowledge source review: " + "; ".join(review["issues"]))

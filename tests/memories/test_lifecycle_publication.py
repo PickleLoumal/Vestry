@@ -164,6 +164,7 @@ async def test_manual_extraction_retries_invalid_output_and_only_marks_real_succ
                     {
                         "rollout_summary": "The user prefers concise prose.",
                         "rollout_slug": "writing",
+                        "commentary": "已识别简洁撰写的偏好。",
                     }
                 )
             )
@@ -215,6 +216,7 @@ async def test_manual_extraction_retries_invalid_output_and_only_marks_real_succ
     )
     assert job["status"] == "done"
     assert job["last_success_watermark"] == 1.5
+    assert organization.commentary == "已识别简洁撰写的偏好。"
     assert await memory.extract_changes(USER, rows, organization=organization) == []
     assert len(calls) == 2
 
@@ -383,12 +385,18 @@ async def test_background_organization_reports_activity_through_the_catalog(
 
     entered, finish = asyncio.Event(), asyncio.Event()
 
-    async def worker(*, root, **_kwargs):
+    async def worker(*, root, organization, **_kwargs):
         write_summary(root, "Corrected memory")
+        organization.commentary = "正在整理写作偏好。"
         entered.set()
         await finish.wait()
 
+    async def review(*, organization, **_kwargs):
+        assert organization.commentary == "正在整理写作偏好。"
+        organization.commentary = "写作偏好已与来源核对。"
+
     monkeypatch.setattr(module, "consolidate", worker)
+    monkeypatch.setattr(module, "verify_knowledge", review)
     monkeypatch.setattr(providers, "get_memories", lambda: memory)
     app = FastAPI()
     app.include_router(router)
@@ -405,6 +413,7 @@ async def test_background_organization_reports_activity_through_the_catalog(
             assert active["organization"]["progress"] is None
             assert active["organization"]["detail"] == "Generating and updating topics"
             assert active["organization"]["started_at"] is not None
+            assert active["organization"]["commentary"] == "正在整理写作偏好。"
             finish.set()
             assert await asyncio.wait_for(operation, 5) == "succeeded"
             completed = (await client.get("/memory/knowledge")).json()
@@ -412,6 +421,7 @@ async def test_background_organization_reports_activity_through_the_catalog(
             assert completed["organization"]["id"] == active["organization"]["id"]
             assert completed["organization"]["progress"] == 100
             assert completed["organization"]["stage"] == "completed"
+            assert completed["organization"]["commentary"] == "写作偏好已与来源核对。"
     finally:
         finish.set()
         await asyncio.gather(operation, return_exceptions=True)

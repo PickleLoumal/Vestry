@@ -37,7 +37,12 @@ async def test_model_activity_is_visible_before_consolidation_finishes(
         RuntimeToolStart,
     )
 
-    organization = WikiOrganization(id="activity-test", stage="organizing", progress=25)
+    organization = WikiOrganization(
+        id="activity-test",
+        stage="organizing",
+        progress=25,
+        commentary="已识别礼物相关偏好。",
+    )
     outcome = ToolOutcome(
         tool_name="exec_command",
         kind=ToolOutcomeKind.SUCCEEDED,
@@ -62,6 +67,7 @@ async def test_model_activity_is_visible_before_consolidation_finishes(
                 }
             ]
             yield RuntimeAssistantMessageStart("progress-a", "commentary", 0)
+            assert organization.commentary == "已识别礼物相关偏好。"
             yield RuntimeAssistantMessageDelta(
                 "progress-a", "commentary", "正在合并", 0
             )
@@ -99,7 +105,11 @@ async def test_model_activity_is_visible_before_consolidation_finishes(
             assert organization.updated_at is not None
             assert organization.progress == 25
             yield RuntimeAssistantMessageStart("progress-b", "commentary", 0)
-            assert organization.commentary is None
+            assert organization.commentary == "正在合并重复的礼物偏好。"
+            yield RuntimeAssistantMessage(
+                "progress-b", "commentary", "", status="retracted"
+            )
+            assert organization.commentary == "正在合并重复的礼物偏好。"
             yield RuntimeAssistantMessageDelta(
                 "progress-b", "commentary", "正在核对人物关系来源。", 0
             )
