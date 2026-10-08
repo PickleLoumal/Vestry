@@ -100,6 +100,14 @@ test -f "$RESOURCES/pg/share/postgresql/extension/pgcrypto.control" || {
   echo "required pgcrypto extension control file is missing" >&2
   exit 1
 }
+test -f "$RESOURCES/pg/lib/postgresql/vector.dylib" || {
+  echo "legacy database backup requires the pgvector extension library" >&2
+  exit 1
+}
+test -f "$RESOURCES/pg/share/postgresql/extension/vector.control" || {
+  echo "legacy database restore requires the pgvector extension control file" >&2
+  exit 1
+}
 dev_only_packages=(
   setuptools
   wheel
@@ -181,6 +189,7 @@ VESTRY_PG_SMOKE_HOME="$SMOKE_HOME" \
 import os
 from pathlib import Path
 
+from vestry.desktop.backups import create_snapshot, restore_snapshot
 from vestry.desktop.embedded_pg import EmbeddedPostgres
 
 postgres = EmbeddedPostgres(Path(os.environ["VESTRY_PG_SMOKE_HOME"]))
@@ -205,6 +214,49 @@ try:
     )
     if digest != "25a25f4373dd971bb919fe13707a09a5dd1ae3c12844f148a0af0affba50e451":
         raise RuntimeError("the packaged pgcrypto digest function is unavailable")
+
+    # Exercise the upgrade order on synthetic legacy data, including restoration
+    # of the pre-migration snapshot. A fresh-database smoke misses missing vector.
+    postgres.ensure_database(runtime, "vestry_ledger")
+    postgres.ensure_database(runtime, "vestry_rag")
+    if not postgres.ensure_extension(runtime, "vestry_rag", "vector"):
+        raise RuntimeError("legacy Memory backups require packaged pgvector")
+    postgres.execute_sql(runtime, "vestry_ledger", """
+        CREATE TABLE upgrade_smoke (amount numeric NOT NULL);
+        INSERT INTO upgrade_smoke VALUES (123.45);
+    """)
+    postgres.execute_sql(runtime, "vestry_rag", """
+        CREATE TABLE rag_session_meta (session_id text PRIMARY KEY);
+        INSERT INTO rag_session_meta VALUES ('legacy-smoke');
+        CREATE TABLE rag_conversations (content text, embedding vector(3));
+        INSERT INTO rag_conversations VALUES ('preserve history', '[1,2,3]');
+        CREATE INDEX ON rag_conversations USING hnsw (embedding vector_l2_ops);
+    """)
+    snapshot = create_snapshot(
+        postgres.home, runtime, reason="legacy-vector-smoke", app_version="development"
+    )
+    migration = (
+        Path(os.environ["PYTHONPATH"]) / "supabase/migrations"
+        / "20260930010000_memory_v2_hardcut.sql"
+    ).read_text(encoding="utf-8")
+    postgres.execute_sql(runtime, "vestry_rag", migration)
+    if postgres.execute_sql(runtime, "vestry_rag", """
+        SELECT count(*) FROM pg_extension WHERE extname = 'vector'
+    """) != "0":
+        raise RuntimeError("Memory migration did not retire the vector extension")
+    if postgres.execute_sql(runtime, "vestry_rag", """
+        SELECT content FROM rag_conversations
+    """) != "preserve history":
+        raise RuntimeError("Memory migration did not preserve conversation content")
+    restore_snapshot(postgres.home, postgres, runtime, snapshot)
+    if postgres.execute_sql(runtime, "vestry_rag", """
+        SELECT content || ':' || embedding::text FROM rag_conversations
+    """) != "preserve history:[1,2,3]":
+        raise RuntimeError("legacy Memory snapshot did not restore vector data")
+    if postgres.execute_sql(runtime, "vestry_ledger", """
+        SELECT amount FROM upgrade_smoke
+    """) != "123.45":
+        raise RuntimeError("legacy snapshot did not preserve Ledger data")
 finally:
     postgres.stop()
 PY

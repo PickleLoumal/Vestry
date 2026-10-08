@@ -155,26 +155,22 @@ if [ "$SKIP_PYTHON" = false ]; then
   echo "==> installing pg_trgm and pgcrypto into embedded PostgreSQL"
   bash "$SCRIPT_DIR/install-pg-contrib.sh" "$RESOURCES/pg/bin/pg_config" pg_trgm pgcrypto
 
-  # Vestry's embedded databases use pg_trgm and pgcrypto. pgembed
-  # also ships large search/analytics extensions plus PostgreSQL build headers
-  # and static libraries. None are loaded by the application, but they add
-  # ~125 MB to the notarization upload and extra native files to the signing
-  # queue.
+  # Current databases use pg_trgm and pgcrypto. Keep pgvector's library,
+  # control file and versioned SQL: legacy Memory databases must be dumped
+  # before migration removes vector, and those snapshots must remain restorable.
+  # The other bundled search/analytics extensions and build files are unused.
   echo "==> pruning unused PostgreSQL extensions and development files"
   find "$RESOURCES/pg/lib/postgresql" -maxdepth 1 -type f \
     \( -name 'pg_duckdb*.dylib' \
        -o -name 'pg_search*.dylib' \
        -o -name 'pg_textsearch*.dylib' \
-       -o -name 'vectorscale*.dylib' \
-       -o -name 'vector.dylib' \) \
+       -o -name 'vectorscale*.dylib' \) \
     -delete
   find "$RESOURCES/pg/share/postgresql/extension" -maxdepth 1 -type f \
     \( -name 'pg_duckdb*' \
        -o -name 'pg_search*' \
        -o -name 'pg_textsearch*' \
-       -o -name 'vectorscale*' \
-       -o -name 'vector.control' \
-       -o -name 'vector--*' \) \
+       -o -name 'vectorscale*' \) \
     -delete
   rm -rf \
     "$RESOURCES/pg/include" \
