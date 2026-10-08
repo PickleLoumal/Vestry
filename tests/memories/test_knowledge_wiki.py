@@ -298,7 +298,8 @@ async def test_semantic_review_rejects_unsupported_changed_knowledge(tmp_path):
                 yield ResponseAssistantMessageDelta(
                     "review",
                     "final_answer",
-                    '{"supported":false,"issues":["A claim contradicts its source"]}',
+                    '{"commentary":"发现主题中有一处表述与来源不一致。",'
+                    '"supported":false,"issues":["A claim contradicts its source"]}',
                     0,
                 )
                 yield ResponseCompleted("review", {})
@@ -316,6 +317,7 @@ async def test_semantic_review_rejects_unsupported_changed_knowledge(tmp_path):
     assert organization.model_responses == 1
     assert organization.updated_at is not None
     assert organization.progress == 50
+    assert organization.commentary == "发现主题中有一处表述与来源不一致。"
 
 
 def test_memory_git_preserves_revisions_instead_of_resetting_history(tmp_path):

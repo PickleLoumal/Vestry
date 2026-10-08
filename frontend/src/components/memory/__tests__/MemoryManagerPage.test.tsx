@@ -194,25 +194,21 @@ describe('MemoryManagerPage', () => {
         ).toBe('organizing')
       )
       await waitFor(() =>
-        expect(within(notification).getByText('Reading and updating memory files')).toHaveClass(
+        expect(within(notification).getByText('正在合并礼物规划中重复的偏好。')).toHaveClass(
           'bg-clip-text'
         )
       )
       expect(document.querySelectorAll('[data-sonner-toast]')).toHaveLength(1)
       expect(success).not.toHaveBeenCalled()
       expect(within(notification).getByText('正在合并礼物规划中重复的偏好。')).toBeVisible()
-      expect(
-        within(notification)
-          .getByText('正在合并礼物规划中重复的偏好。')
-          .compareDocumentPosition(within(notification).getByText('Reading and updating memory files')) &
-          Node.DOCUMENT_POSITION_FOLLOWING
-      ).toBeTruthy()
+      expect(within(notification).queryByText('Reading and updating memory files')).toBeNull()
 
       organization = {
         id: 'organization-run',
         progress: null,
         stage: 'reviewing',
         detail: 'Reviewing sources for 3 updated topics',
+        commentary: '已核对礼物偏好的来源，正在整理人物关系。',
       }
       await waitFor(
         () =>
@@ -223,9 +219,10 @@ describe('MemoryManagerPage', () => {
       )
       await waitFor(() =>
         expect(
-          within(notification).getByText('Reviewing sources for 3 updated topics')
+          within(notification).getByText('已核对礼物偏好的来源，正在整理人物关系。')
         ).toHaveClass('bg-clip-text')
       )
+      expect(within(notification).queryByText('Reviewing sources for 3 updated topics')).toBeNull()
       expect(within(notification).getByRole('progressbar')).not.toHaveAttribute('value')
       expect(notification.querySelector('span[aria-hidden="true"]')).toBeNull()
       expect(notification).toHaveAttribute('data-type', 'loading')

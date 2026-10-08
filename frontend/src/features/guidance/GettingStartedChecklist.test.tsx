@@ -90,6 +90,53 @@ describe('GettingStartedChecklist', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('starts goal creation in a fresh chat and persists the goal step', () => {
+    const { unmount } = renderChecklist(<CurrentLocation />)
+
+    fireEvent.mouseEnter(screen.getByRole('button', { name: 'Create your first goal' }))
+    const promptLink = screen.getByRole('link', { name: 'Create a goal' })
+    const destination = new URL(promptLink.getAttribute('href') as string, 'http://localhost')
+    expect(destination.pathname).toBe('/chat')
+    expect(destination.searchParams.get('new')).toBe('1')
+    expect(destination.searchParams.get('prefill')).toContain('create my first financial goal')
+    expect(destination.searchParams.get('prefill')).toContain('goal proposal for my approval')
+
+    fireEvent.click(promptLink)
+    expect(screen.getByRole('status', { name: 'Current location' })).toHaveTextContent(
+      '/chat?new=1&prefill='
+    )
+    unmount()
+    renderChecklist()
+
+    expect(screen.getByText('1/4 steps completed')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Create your first goal' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+  })
+
+  it('preserves other completed steps without counting the replaced analysis step as a goal', () => {
+    window.localStorage.setItem(
+      'vestry_getting_started_v2:test-user',
+      JSON.stringify({
+        completedItems: ['Set your first budget', 'Get your first analysis'],
+        dismissed: false,
+      })
+    )
+
+    renderChecklist()
+
+    expect(screen.getByText('1/4 steps completed')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Set your first budget' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(screen.getByRole('button', { name: 'Create your first goal' })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    )
+  })
+
   it('persists Skip and dismisses the checklist', () => {
     renderChecklist()
 
@@ -117,15 +164,15 @@ describe('GettingStartedChecklist', () => {
 
   it('closes the final task preview when Skip is hovered', () => {
     renderChecklist()
-    fireEvent.mouseEnter(screen.getByRole('button', { name: 'Get your first analysis' }))
+    fireEvent.mouseEnter(screen.getByRole('button', { name: 'Create your first goal' }))
     expect(
-      screen.getByRole('complementary', { name: 'Get your first analysis preview' })
+      screen.getByRole('complementary', { name: 'Create your first goal preview' })
     ).toBeInTheDocument()
 
     fireEvent.mouseEnter(screen.getByRole('button', { name: 'Skip' }))
 
     expect(
-      screen.queryByRole('complementary', { name: 'Get your first analysis preview' })
+      screen.queryByRole('complementary', { name: 'Create your first goal preview' })
     ).not.toBeInTheDocument()
   })
 })

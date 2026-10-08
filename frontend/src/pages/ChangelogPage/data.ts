@@ -6023,4 +6023,35 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ],
   ),
+  release(
+    '0.2.99',
+    'October 8, 2026',
+    ['Memory', 'Goals', 'Chat', 'Desktop'],
+    'Clearer guidance, from Memory to your first goal',
+    'Memory explains the subjects it is organizing throughout extraction and review. Getting Started now leads into creating your first financial goal, while early financial advice uses the information you confirmed during setup. Desktop upgrades also preserve the resources needed to back up and restore older Memory databases.',
+    [
+      group('Highlights', [
+        item(
+          'Continuous Memory explanations',
+          'The organization notification shows a short explanation in your language during extraction, organization, and source review. It keeps the last useful explanation while the next one is being prepared, and longer text can be read on hover.'
+        ),
+        item(
+          'Create your first goal',
+          'The last Getting Started step opens a fresh conversation to clarify your financial goal, assess a realistic plan, and prepare a proposal for your approval. Its preview and icon now match the goal-creation journey.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Financial advice starts with your confirmed context',
+          'First financial analyses use the income, expenses, and surplus you confirmed during setup alongside current balances and known obligations. Missing transaction history no longer substitutes empty historical averages for that planning baseline.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Backup and restore for older Memory databases',
+          'Desktop upgrades retain the legacy database extension resources required to create a pre-migration backup and restore it when needed, while the current Memory system continues to use its existing storage.'
+        ),
+      ]),
+    ],
+  ),
 ]

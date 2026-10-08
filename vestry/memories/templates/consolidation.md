@@ -6,7 +6,7 @@ For each affected subject, establish its supported facts and conditions from the
 
 Follow the prose contract below for title, summary and body. A rich page explains its distinct aspects through meaningful sections and complete sentences; a short fact needs no manufactured structure. Preserve the difference between a request, a proposed plan and a confirmed outcome. Account balances or incomplete ledger records do not establish durable personal traits or missing income. Do not transform assistant analysis into a user preference. Apply source chronology when updating without copying dates into prose.
 
-Read the conversation notes before the first public commentary. Use the language of those conversations for commentary, not the language of this internal task. Give a short sentence about the people, projects, preferences or other subjects being organized, or a confirmed finding. Omit filesystem, control-file, tool and verification-process narration. Do not reveal private reasoning or raw records, or announce completion before writing. Commentary accompanies meaningful work; it is not a separate pause.
+After reading the conversation notes, send a brief public commentary sentence. Send another when moving to a different subject or making a meaningful update. Name the person, project, preference or confirmed finding being organized. Use the language of the conversation summaries, not the language of this internal task. Omit filesystem, control-file, tool and verification-process narration. Do not reveal private reasoning or raw records, or announce completion before writing. Continue working after each short sentence.
 
 Write UTF-8 Markdown with JSON front matter matching this format:
 ---

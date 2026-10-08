@@ -448,6 +448,9 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     assert "pg_search*.dylib" in prepare
     assert "pg_textsearch*.dylib" in prepare
     assert "vectorscale*.dylib" in prepare
+    assert "-name 'vector.dylib'" not in prepare
+    assert "-name 'vector.control'" not in prepare
+    assert "-name 'vector--*'" not in prepare
     assert '"$RESOURCES/pg/include"' in prepare
     assert "-name '*.a' -delete" in prepare
     assert '"$RESOURCES/pg/bin/initdb" --version' in prepare
@@ -506,7 +509,11 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     ):
         assert tool in runtime_verifier
     assert "postgres.ensure_running()" in runtime_verifier
-    assert '"vector"' not in runtime_verifier
+    assert '"vector"' in runtime_verifier
+    assert "create_snapshot(" in runtime_verifier
+    assert "restore_snapshot(" in runtime_verifier
+    assert "20260930010000_memory_v2_hardcut.sql" in runtime_verifier
+    assert "embedding::text" in runtime_verifier
     assert '"pg_trgm"' in runtime_verifier
     assert '"pgcrypto"' in runtime_verifier
     assert "similarity('vestry', 'vestry')" in runtime_verifier

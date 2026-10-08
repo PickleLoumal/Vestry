@@ -70,11 +70,14 @@
 .sidebar-title[data-overflowing="true"] {
   mask-image: linear-gradient(to right, black calc(100% - 16px), transparent);
 }
+[data-sonner-toast] .sidebar-title[data-overflowing="true"] {
+  mask-image: linear-gradient(to right, transparent, black 12px, black calc(100% - 16px), transparent);
+}
 .sidebar-title-track {
   display: inline-block;
   width: max-content;
 }
-.sidebar-row:is(:hover, :focus-within)
+:is(.sidebar-row, [data-sonner-toast]):is(:hover, :focus-within)
   .sidebar-title[data-overflowing="true"][data-marquee-enabled="true"]
   .sidebar-title-track {
   animation: sidebar-title-scroll var(--sidebar-title-duration) linear 350ms 1 forwards;
