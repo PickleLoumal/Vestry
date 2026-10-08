@@ -8,10 +8,10 @@ import {
   scopedUserStorageKey,
 } from '@/shared/userStorage'
 import {
-  BubbleChatIcon,
+  Calendar03Icon,
   CircleIcon,
   DashboardSpeed01Icon,
-  Calendar03Icon,
+  Target02Icon,
   Tick02Icon,
   TransactionIcon,
 } from '@hugeicons/core-free-icons'
@@ -63,13 +63,13 @@ const CHECKLIST_ITEMS: readonly ChecklistItem[] = [
     previewIcon: TransactionIcon,
   },
   {
-    title: 'Get your first analysis',
-    description: 'Ask Vestry a question using your real financial context.',
+    title: 'Create your first goal',
+    description: 'Turn a financial priority into a goal and track your progress.',
     href: chatPromptHref(
-      'Review my current financial picture and tell me the most important thing I should focus on first. Explain why and suggest a practical next step.'
+      'Help me create my first financial goal in Vestry. Ask what I want to achieve and clarify any timing, target amount, currency, or funding details needed. Use the financial information I confirmed during onboarding and my current finances to assess a realistic plan, then prepare a goal proposal for my approval.'
     ),
-    action: 'Analyze my finances',
-    previewIcon: BubbleChatIcon,
+    action: 'Create a goal',
+    previewIcon: Target02Icon,
   },
 ]
 
