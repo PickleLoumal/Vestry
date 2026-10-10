@@ -3,8 +3,10 @@ import { Button } from '@/components/ui/Button'
 import type { AccountResponse } from '@/shared/api'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { AccountBalancePrivacy } from './AccountBalancePrivacy'
 import { AccountCardDialog, type AccountCardSelection } from './AccountCardDialog'
-import { AccountCardFace } from './AccountCardFace'
+import { AccountCardInteractive } from './AccountCardInteractive'
+import { AccountCardNumberCharacters } from './AccountCardNumberCharacters'
 import { resolveCardNetwork } from './cardNetwork'
 import '@/components/ui/horizontal-scroll-fade.css'
 
@@ -41,7 +43,7 @@ export function MostUsedCardsCarousel({ accounts }: { accounts: AccountResponse[
     setSelection({
       account,
       width: face?.getBoundingClientRect().width || 371,
-      trigger: face?.querySelector('button') ?? null,
+      trigger: face?.closest('li')?.querySelector('button') ?? null,
     })
   }
 
@@ -138,27 +140,38 @@ export function MostUsedCardsCarousel({ accounts }: { accounts: AccountResponse[
           >
             {cards.map((account) => (
               <li key={account.id} className="w-[350px] min-w-0 shrink-0 snap-start">
-                <AccountCardFace
-                  account={account}
-                  surface="vestry"
-                  faceRef={(element) => {
+                <div
+                  ref={(element) => {
                     if (element) faces.current.set(account.id, element)
                     else faces.current.delete(account.id)
                   }}
-                  onOpenDetails={() => openDetails(account)}
-                  detailsAction={
+                >
+                  <AccountCardInteractive
+                    account={account}
+                    expanded={false}
+                    onExpandedChange={() => openDetails(account)}
+                    onOpenDetails={() => openDetails(account)}
+                    artworkOnly
+                  />
+                </div>
+                <div className="mt-3 space-y-2 px-1 text-foreground [container-type:inline-size]">
+                  <div className="flex min-w-0 items-baseline justify-between gap-3">
                     <button
                       type="button"
                       aria-label={`Open card ${account.name}`}
                       aria-haspopup="dialog"
                       aria-expanded={selection?.account.id === account.id}
                       onClick={() => openDetails(account)}
-                      className="account-card-face-title vestry-type-normal truncate text-left focus-visible:outline-2 focus-visible:outline-offset-4"
+                      className="vestry-type-normal min-w-0 truncate text-left focus-visible:outline-2 focus-visible:outline-offset-4"
                     >
                       {account.name}
                     </button>
-                  }
-                />
+                    <span className="vestry-type-small shrink-0 whitespace-nowrap text-muted-foreground">
+                      <AccountCardNumberCharacters value={`•••• ${account.card_last4 || '••••'}`} />
+                    </span>
+                  </div>
+                  <AccountBalancePrivacy account={account} typography="kpi" />
+                </div>
               </li>
             ))}
           </ul>

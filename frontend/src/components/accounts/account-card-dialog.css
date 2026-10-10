@@ -7,15 +7,15 @@
   background: transparent;
   padding: 0;
   box-shadow: none;
-  color: #0d0d0d;
+  color: var(--foreground);
 }
 
 .account-card-dialog-panel {
   max-height: calc(100dvh - 84px);
   overflow-y: auto;
-  border: 1px solid rgb(255 255 255 / 70%);
+  border: 1px solid var(--border-soft);
   border-radius: inherit;
-  background: #f2f2f2;
+  background: var(--muted);
 }
 
 /* Animate the account dialog only; keep the shared dialog's positioning intact. */
@@ -58,19 +58,6 @@
   container-type: inline-size;
 }
 
-/* The real button owns the small swatch and a 32px hit target, without a tile. */
-.account-card-color-choice {
-  border: 8px solid transparent;
-  background-clip: padding-box;
-  cursor: pointer;
-}
-
-.account-card-color-choice[aria-pressed="true"],
-.account-card-color-choice:focus-visible {
-  outline: 1px solid rgb(13 13 13 / 50%);
-  outline-offset: -5px;
-}
-
 .account-card-drawer-header {
   display: flex;
   align-items: center;
@@ -83,7 +70,6 @@
   position: relative;
   width: 100%;
   aspect-ratio: 1.586;
-  min-height: 220px;
   perspective: 1200px;
 }
 
@@ -116,13 +102,13 @@
 .account-card-drawer-controls {
   border-radius: 20px;
   padding: 4px 24px;
-  background: white;
+  background: var(--background);
   box-shadow: none;
 }
 
 .account-card-drawer-controls {
-  background: rgb(0 0 0 / 3%);
-  border: 1px solid rgb(0 0 0 / 8%);
+  background: var(--surface-soft);
+  border: 1px solid var(--border-soft);
 }
 
 .account-card-drawer-row {
@@ -134,15 +120,15 @@
 }
 
 .account-card-drawer-row + .account-card-drawer-row {
-  border-top: 1px solid rgb(0 0 0 / 7%);
+  border-top: 1px solid var(--border-soft);
 }
 .account-card-drawer-panel .account-card-drawer-row > span:first-child {
-  color: rgb(13 13 13 / 50%);
+  color: var(--muted-foreground);
 }
 
 .account-card-drawer-heading {
   margin: 0 24px 12px;
-  color: rgb(13 13 13 / 50%);
+  color: var(--muted-foreground);
   font-weight: var(--font-weight-medium);
 }
 

@@ -7,10 +7,14 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AccountCardArtPicker, AccountCardDesignControl } from './AccountCardArtPicker'
 import { AccountCardFace } from './AccountCardFace'
+import { AccountCardPresetPicker } from './AccountCardPresetPicker'
 import { AccountCardThumbnail } from './AccountCardThumbnail'
 import { readAccountCardArt, setAccountCardArt } from './accountCardArt'
 import {
   CARD_ARTWORK,
+  DEFAULT_CARD_ARTWORK,
+  PAYMENT_CARD_ARTWORK,
+  VESTRY_CARD_ARTWORK,
   cardArtworkUrl,
   filterCardArtwork,
   findCardArtwork,
@@ -27,11 +31,14 @@ const account: AccountResponse = {
   card_network: 'visa',
   card_last4: '1234',
 }
-const first = CARD_ARTWORK[0]
+const first = CARD_ARTWORK.find((art) => art.id.startsWith('cardentify:'))!
 const uploadedImage = 'data:image/webp;base64,UklGRg=='
 
 function mockImageDecoding(automatic = true) {
-  const images: { onload: (() => void) | null; onerror: (() => void) | null }[] = []
+  const images: {
+    onload: (() => void) | null
+    onerror: (() => void) | null
+  }[] = []
   vi.stubGlobal(
     'Image',
     class {
@@ -57,7 +64,11 @@ beforeEach(() => {
   localStorage.clear()
   vi.stubGlobal(
     'matchMedia',
-    vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+    vi.fn(() => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }))
   )
 })
 afterEach(() => vi.unstubAllGlobals())
@@ -71,9 +82,15 @@ describe('Packaged Cardentify catalogue', () => {
       (card: { id: number; images: { asset_id: number }[] }) =>
         card.images.map((image) => `cardentify:${card.id}:${image.asset_id}`)
     )
-    expect(CARD_ARTWORK.map((art) => art.id).sort()).toEqual(expected.sort())
-    expect(new Set(expected).size).toBe(CARD_ARTWORK.length)
-    for (const art of CARD_ARTWORK) {
+    expect(
+      CARD_ARTWORK.filter((art) => art.id.startsWith('cardentify:'))
+        .map((art) => art.id)
+        .sort()
+    ).toEqual(expected.sort())
+    expect(new Set(expected).size).toBe(
+      CARD_ARTWORK.filter((art) => art.id.startsWith('cardentify:')).length
+    )
+    for (const art of CARD_ARTWORK.filter((art) => art.id.startsWith('cardentify:'))) {
       expect(existsSync(resolve('public/card-art/cardentify', art.file)), art.id).toBe(true)
       expect(cardArtworkUrl(art)).toMatch(/^\/card-art\/cardentify\//)
     }
@@ -91,6 +108,203 @@ describe('Packaged Cardentify catalogue', () => {
 })
 
 describe('Account card artwork', () => {
+  it.each(['front', 'back'] as const)(
+    'keeps %s effects mounted when switching between artwork-only and account details',
+    (side) => {
+      const view = (artworkOnly: boolean, frozen: boolean) => (
+        <AccountCardFace
+          account={account}
+          surface="vestry"
+          side={side}
+          artworkOnly={artworkOnly}
+          frozen={frozen}
+          overlay={<div data-testid="card-reflection" />}
+        />
+      )
+      const { container, rerender } = render(view(false, false))
+      const reflection = screen.getByTestId('card-reflection')
+      const frost = container.querySelector('[data-card-frozen]')
+      const artwork = container.querySelector('.account-card-art-image')
+      expect(frost).toHaveAttribute('data-card-frozen', 'false')
+
+      rerender(view(true, true))
+      expect(screen.getByTestId('card-reflection')).toBe(reflection)
+      expect(container.querySelector('[data-card-frozen]')).toBe(frost)
+      expect(frost).toHaveAttribute('data-card-frozen', 'true')
+      expect(container.querySelector('.account-card-art-image')).toBe(artwork)
+      expect(container.querySelector('.account-card-art-shade')).toBeNull()
+      expect(container.textContent).not.toContain('1234')
+      if (side === 'back') {
+        expect(container.querySelector('.account-card-back-stripe')).not.toBeNull()
+      }
+
+      rerender(view(false, false))
+      expect(screen.getByTestId('card-reflection')).toBe(reflection)
+      expect(container.querySelector('[data-card-frozen]')).toBe(frost)
+      expect(frost).toHaveAttribute('data-card-frozen', 'false')
+      expect(container.textContent).toContain('1234')
+    }
+  )
+
+  it.each(PAYMENT_CARD_ARTWORK)(
+    'finds and saves $name from the permanent wallet gallery',
+    async (art) => {
+      expect(filterCardArtwork(art.name, 'CN')).toContainEqual(art)
+      expect(filterCardArtwork(art.issuerEnglish)).toContainEqual(art)
+      expect(existsSync(resolve('public/card-art/wallets', art.file))).toBe(true)
+      expect(cardArtworkUrl(art)).toBe(`/card-art/wallets/${art.file}`)
+      const user = userEvent.setup()
+      const result = render(<AccountCardDesignControl accountId={account.id} />)
+      await user.click(screen.getByRole('button', { name: 'Change card face' }))
+      await user.type(screen.getByRole('searchbox'), art.issuerEnglish)
+      await user.click(
+        screen.getByRole('button', {
+          name: `${art.name} · Custom design · CN`,
+        })
+      )
+      expect(readAccountCardArt(account.id)).toBe(art.id)
+      result.unmount()
+      render(<AccountCardDesignControl accountId={account.id} />)
+      await user.click(screen.getByRole('button', { name: 'Change card face' }))
+      expect(
+        screen.getByRole('button', {
+          name: `${art.name} · Custom design · CN`,
+        })
+      ).toHaveAttribute('aria-pressed', 'true')
+    }
+  )
+
+  it('uses Facets without a saved face, ignores retired colors, and restores it after Remove', async () => {
+    localStorage.setItem(`vestry:account-card-color:${account.id}`, 'pine')
+    const user = userEvent.setup()
+    const { container } = render(
+      <MemoryRouter>
+        <AccountCardPresetPicker accountId={account.id} />
+        <AccountCardDesignControl accountId={account.id} />
+        <AccountCardFace account={account} surface="vestry" artworkOnly />
+        <AccountCardFace account={account} />
+        <AccountCardThumbnail account={account} />
+      </MemoryRouter>
+    )
+    expect(screen.getByRole('button', { name: 'Facets card face' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(container.querySelector('[data-card-surface="vestry"]')).toHaveAttribute(
+      'data-card-art',
+      DEFAULT_CARD_ARTWORK.id
+    )
+    expect(
+      container.querySelectorAll(`img[src="${cardArtworkUrl(DEFAULT_CARD_ARTWORK)}"]`)
+    ).toHaveLength(4)
+    expect(readAccountCardArt(account.id)).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Cotton card face' }))
+    await user.click(screen.getByRole('button', { name: 'Change card face' }))
+    await user.click(screen.getByRole('button', { name: 'Remove' }))
+    expect(screen.getByRole('button', { name: 'Facets card face' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(container.querySelector('[data-card-surface="vestry"]')).toHaveAttribute(
+      'data-card-art',
+      DEFAULT_CARD_ARTWORK.id
+    )
+    expect(readAccountCardArt(account.id)).toBeNull()
+  })
+
+  it.each(['vestry:mist', 'vestry:letterhead'])('falls back for retired design %s', (id) => {
+    localStorage.setItem(`vestry:account-card-art:${account.id}`, id)
+    expect(readAccountCardArt(account.id)).toBeNull()
+    expect(CARD_ARTWORK.some((art) => art.id === id)).toBe(false)
+    const { container } = render(
+      <>
+        <AccountCardPresetPicker accountId={account.id} value={id} />
+        <AccountCardThumbnail account={account} artId={id} />
+      </>
+    )
+    expect(screen.getByRole('button', { name: 'Facets card face' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(container.querySelector('[data-card-thumbnail="vestry:facets"]')).toBeInTheDocument()
+    act(() => setAccountCardArt(account.id, id))
+    expect(localStorage.getItem(`vestry:account-card-art:${account.id}`)).toBeNull()
+  })
+
+  it('always includes all three Vestry designs in the gallery and searchable catalogue', async () => {
+    expect(filterCardArtwork('Vestry')).toEqual(VESTRY_CARD_ARTWORK)
+    expect(filterCardArtwork('').slice(0, 3)).toEqual(VESTRY_CARD_ARTWORK)
+    expect(new Set(CARD_ARTWORK.map((art) => art.id)).size).toBe(CARD_ARTWORK.length)
+    const user = userEvent.setup()
+    render(<AccountCardArtPicker value={null} onChange={vi.fn()} />)
+    await user.click(screen.getByRole('button', { name: 'Change card face' }))
+    for (const art of VESTRY_CARD_ARTWORK) {
+      const choice = screen.getByRole('button', {
+        name: `${art.name} · Vestry ·`,
+      })
+      expect(choice).toHaveAttribute('aria-pressed', String(art.id === DEFAULT_CARD_ARTWORK.id))
+    }
+  })
+
+  it('selects all three packaged Vestry faces, synchronizes consumers and persists by account', async () => {
+    const user = userEvent.setup()
+    const view = () => (
+      <MemoryRouter>
+        <AccountCardPresetPicker accountId={account.id} />
+        <AccountCardFace account={account} surface="vestry" artworkOnly />
+        <AccountCardThumbnail account={account} />
+      </MemoryRouter>
+    )
+    const result = render(view())
+    for (const art of VESTRY_CARD_ARTWORK) {
+      const asset = readFileSync(resolve('public/card-art/vestry', art.file))
+      expect(asset.subarray(1, 4).toString()).toBe('PNG')
+      expect(asset[25]).toBe(6) // RGBA, retaining the transparent card corners.
+      await user.click(screen.getByRole('button', { name: `${art.name} card face` }))
+      expect(readAccountCardArt(account.id)).toBe(art.id)
+      expect(readAccountCardArt('another-account')).toBeNull()
+      expect(result.container.querySelector('[data-card-surface="vestry"]')).toHaveAttribute(
+        'data-card-art',
+        art.id
+      )
+      expect(result.container.querySelectorAll(`[data-card-thumbnail="${art.id}"]`)).toHaveLength(2)
+      expect(
+        screen
+          .getAllByRole('button')
+          .filter((button) => button.getAttribute('aria-pressed') === 'true')
+      ).toHaveLength(1)
+      expect(filterCardArtwork('', '', '', art.id)).toContainEqual(art)
+    }
+    result.unmount()
+    render(view())
+    expect(screen.getByRole('button', { name: 'Facets card face' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    act(() => setAccountCardArt(account.id, first.id))
+    expect(
+      screen
+        .getAllByRole('button')
+        .every((button) => button.getAttribute('aria-pressed') === 'false')
+    ).toBe(true)
+  })
+
+  it('keeps the saved preset selected and reports a failed storage write', async () => {
+    const user = userEvent.setup()
+    setAccountCardArt(account.id, 'vestry:cotton')
+    render(<AccountCardPresetPicker accountId={account.id} />)
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('Full', 'QuotaExceededError')
+    })
+    await user.click(screen.getByRole('button', { name: 'Umber card face' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Unable to save your card design')
+    expect(readAccountCardArt(account.id)).toBe('vestry:cotton')
+    expect(screen.getByRole('button', { name: 'Cotton card face' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+  })
+
   it('shows file drag feedback without flickering across children and resets when dragging leaves', async () => {
     const user = userEvent.setup()
     render(<AccountCardDesignControl accountId={account.id} />)
@@ -155,7 +369,10 @@ describe('Account card artwork', () => {
     )
     await user.click(screen.getByRole('button', { name: 'Remove' }))
     expect(readAccountCardArt(account.id)).toBeNull()
-    expect(remount.container.querySelector('[data-card-art]')).toBeNull()
+    expect(remount.container.querySelector('[data-card-art]')).toHaveAttribute(
+      'data-card-art',
+      DEFAULT_CARD_ARTWORK.id
+    )
   })
 
   it('preserves the current face when a selected file is unsupported or storage is full', async () => {
@@ -286,7 +503,10 @@ describe('Account card artwork', () => {
     const remount = render(view())
     expect(remount.container.querySelector('[data-card-art]')).toBeTruthy()
     act(() => setAccountCardArt(account.id, null))
-    expect(remount.container.querySelector('[data-card-art]')).toBeNull()
+    expect(remount.container.querySelector('[data-card-art]')).toHaveAttribute(
+      'data-card-art',
+      DEFAULT_CARD_ARTWORK.id
+    )
     expect(localStorage.getItem(`vestry:account-card-art:${account.id}`)).toBeNull()
   })
 
@@ -299,7 +519,14 @@ describe('Account card artwork', () => {
     const image = container.querySelector('img.account-card-art-image')
     expect(image).toBeTruthy()
     fireEvent.error(image as Element)
-    expect(container.querySelector('[data-card-art]')).toBeNull()
+    expect(container.querySelector('[data-card-art]')).toHaveAttribute(
+      'data-card-art',
+      DEFAULT_CARD_ARTWORK.id
+    )
+    const fallback = container.querySelector('img.account-card-art-image')
+    expect(fallback).toHaveAttribute('src', cardArtworkUrl(DEFAULT_CARD_ARTWORK))
+    fireEvent.error(fallback as Element)
+    expect(container.querySelector('img.account-card-art-image')).toBeNull()
     expect(screen.getByText('My card')).toBeVisible()
     expect(screen.getByLabelText('-100.00 HKD')).toBeVisible()
   })
@@ -311,7 +538,10 @@ describe('Account card artwork', () => {
       localStorage.clear()
       window.dispatchEvent(new StorageEvent('storage', { key: null }))
     })
-    expect(container.querySelector('[data-card-art]')).toBeNull()
+    expect(container.querySelector('[data-card-art]')).toHaveAttribute(
+      'data-card-art',
+      DEFAULT_CARD_ARTWORK.id
+    )
   })
 
   it('paginates the complete catalogue, searches, selects and resets through the picker', async () => {
@@ -324,7 +554,9 @@ describe('Account card artwork', () => {
     await user.type(screen.getByRole('searchbox'), first.name)
     expect(screen.getByLabelText('Page')).toHaveTextContent('Page 1 of')
     await user.click(
-      screen.getByRole('button', { name: `${first.name} · ${first.source} · ${first.country}` })
+      screen.getByRole('button', {
+        name: `${first.name} · ${first.source} · ${first.country}`,
+      })
     )
     expect(readAccountCardArt(account.id)).toBe(first.id)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()

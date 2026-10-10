@@ -1,3 +1,4 @@
+import { UploadCardIllustration } from '@/components/ui/UploadCardIllustration'
 import { Button } from '@/components/ui/Button'
 import { PaginationPill } from '@/components/ui/PaginationPill'
 import { VestryLightDialogContent } from '@/components/ui/VestryLightDialog'
@@ -20,7 +21,9 @@ import { useEffect, useRef, useState } from 'react'
 import { setAccountCardArt, useAccountCardArt } from './accountCardArt'
 import {
   CARD_ARTWORK,
+  resolveCardArtwork,
   type CardArtwork,
+  cardArtworkImageStyle,
   cardArtworkRegion,
   cardArtworkUrl,
   filterCardArtwork,
@@ -56,7 +59,10 @@ function CardFaceSourceTabs({ value }: { value: string }) {
         initial={false}
         animate={{ x: value === 'upload' ? '100%' : '0%' }}
         className="pointer-events-none absolute -bottom-px left-0 z-10 w-1/2 px-2.5"
-        transition={{ duration: reducedMotion ? 0 : 0.16, ease: [0.22, 1, 0.36, 1] }}
+        transition={{
+          duration: reducedMotion ? 0 : 0.16,
+          ease: [0.22, 1, 0.36, 1],
+        }}
       >
         <span className="block h-0.5 bg-primary" />
       </motion.span>
@@ -86,12 +92,13 @@ function ArtworkChoice({
         selected && 'bg-muted'
       )}
     >
-      <div className="flex aspect-[1.586] items-center justify-center overflow-hidden rounded-lg bg-zinc-100">
+      <div className="relative flex aspect-[1.586] items-center justify-center overflow-hidden rounded-lg bg-muted">
         {failed ? (
           <span className="text-xs text-muted-foreground">Image unavailable</span>
         ) : (
           <img
             src={cardArtworkUrl(art)}
+            style={cardArtworkImageStyle(art)}
             alt=""
             loading="lazy"
             decoding="async"
@@ -111,46 +118,6 @@ function ArtworkChoice({
   )
 }
 
-function CardArtworkUploadIllustration({ expanded }: { expanded: boolean }) {
-  const reducedMotion = useReducedMotion()
-  return (
-    <span
-      aria-hidden
-      data-card-upload-stack
-      data-expanded={expanded}
-      className="pointer-events-none relative block h-32 w-56"
-    >
-      {[-1, 1, 0].map((side) => (
-        <motion.span
-          key={side}
-          initial={false}
-          animate={{
-            x: side * (expanded ? 44 : 28),
-            y: side === 0 ? 14 : side === -1 ? (expanded ? -12 : -8) : expanded ? -20 : -16,
-            rotate: side === 0 ? -3 : side === -1 ? (expanded ? -20 : -12) : expanded ? 14 : 8,
-            scale: side === 0 ? 1 : 0.94,
-          }}
-          transition={
-            reducedMotion ? { duration: 0 } : { type: 'spring', stiffness: 260, damping: 24 }
-          }
-          style={{ transformOrigin: '50% 50%', zIndex: side === 0 ? 3 : side === -1 ? 1 : 2 }}
-          className="absolute top-1/2 left-1/2 -mt-10 -ml-16 aspect-[1.586] w-32 overflow-hidden rounded-[10px] border border-zinc-200/80 bg-gradient-to-br from-white to-zinc-100 shadow-[0_2px_4px_rgba(15,23,42,0.04),0_8px_16px_rgba(15,23,42,0.06)]"
-        >
-          <span className="absolute top-4 left-4 h-3 w-4 rounded-[3px] border border-zinc-300/50 bg-gradient-to-br from-zinc-100 to-zinc-200/60">
-            <span className="absolute inset-x-0 top-1/2 h-px bg-zinc-300/50" />
-            <span className="absolute inset-y-0 left-1/2 w-px bg-zinc-300/50" />
-          </span>
-          <span className="absolute top-4 right-4 h-1 w-5 rounded-full bg-zinc-200/80" />
-          <span className="absolute bottom-4 left-4 flex gap-1.5">
-            {[0, 1, 2, 3].map((segment) => (
-              <span key={segment} className="h-0.5 w-3.5 rounded-full bg-zinc-300/70" />
-            ))}
-          </span>
-        </motion.span>
-      ))}
-    </span>
-  )
-}
 
 function CardArtworkUploadPanel({
   uploading,
@@ -234,8 +201,8 @@ function CardArtworkUploadPanel({
             opacity: dragging ? 1 : 0,
           }}
         />
-        <CardArtworkUploadIllustration expanded={dragging} />
-        <span className="mt-3 text-sm font-medium text-zinc-700" aria-live="polite">
+        <UploadCardIllustration expanded={dragging} />
+        <span className="mt-3 text-sm font-medium text-strong" aria-live="polite">
           {uploading ? 'Uploading…' : dragging ? 'Drop image here' : 'Upload card face'}
         </span>
         <span className="mt-3 text-center text-[13px] leading-5 text-subtle">
@@ -329,7 +296,12 @@ export function AccountCardArtPicker({
       }}
     >
       <DialogTrigger asChild>
-        <Button type="button" variant="ghost" size="sm" className="max-w-full text-zinc-500">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="max-w-full text-muted-foreground"
+        >
           Change card face
         </Button>
       </DialogTrigger>
@@ -455,7 +427,10 @@ export function AccountCardArtPicker({
                                   value: code,
                                   label: cardArtworkRegion(code),
                                 }))
-                              : networks.map((name) => ({ value: name, label: name }))),
+                              : networks.map((name) => ({
+                                  value: name,
+                                  label: name,
+                                }))),
                           ].map((option) => (
                             <VestrySelectionMenuOption
                               key={option.value}
@@ -488,7 +463,7 @@ export function AccountCardArtPicker({
                       <ArtworkChoice
                         key={art.id}
                         art={art}
-                        selected={art.id === value}
+                        selected={art.id === resolveCardArtwork(value).id}
                         onSelect={() => choose(art.id)}
                       />
                     ))}
