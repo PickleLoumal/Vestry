@@ -200,6 +200,13 @@ async def test_historical_rate_miss_never_uses_or_persists_a_live_quote(
     service = LedgerFxService(market_data_provider=market_data)
     load_snapshot = AsyncMock(return_value={})
     monkeypatch.setattr(service, "_load_snapshot", load_snapshot)
+    monkeypatch.setattr(
+        service,
+        "_load_dated_snapshots",
+        AsyncMock(
+            side_effect=lambda _session, _ledger, dates: {day: {} for day in dates}
+        ),
+    )
 
     ledger_id = uuid4()
     as_of = datetime(2025, 5, 14, tzinfo=UTC)
@@ -213,7 +220,7 @@ async def test_historical_rate_miss_never_uses_or_persists_a_live_quote(
             as_of=as_of,
         )
 
-    assert load_snapshot.await_count == 2
+    assert load_snapshot.await_count == 1
     assert all(
         call.kwargs["max_age_days"] == 7 for call in load_snapshot.await_args_list
     )
@@ -250,6 +257,13 @@ async def test_historical_rate_fetch_persists_a_dated_close(monkeypatch) -> None
 
     service = LedgerFxService(market_data_provider=_MarketData())
     monkeypatch.setattr(service, "_load_snapshot", AsyncMock(return_value={}))
+    monkeypatch.setattr(
+        service,
+        "_load_dated_snapshots",
+        AsyncMock(
+            side_effect=lambda _session, _ledger, dates: {day: {} for day in dates}
+        ),
+    )
 
     rate = await service._get_rate_with_session(
         session=_Session(),
@@ -290,3 +304,43 @@ async def test_get_rate_raises_structured_missing_fx_when_provider_has_no_rate(
         )
 
     assert exc.value.missing_fx_rates == [{"from": "THB", "to": "HKD"}]
+
+
+@pytest.mark.asyncio
+async def test_dated_snapshots_batch_keeps_cutoff_and_seven_day_policy():
+    from types import SimpleNamespace
+
+    rows = [
+        SimpleNamespace(
+            base_currency="USD",
+            quote_currency="HKD",
+            as_of=datetime(2026, 9, 10, tzinfo=UTC),
+            rate=Decimal("8.1"),
+        ),
+        SimpleNamespace(
+            base_currency="USD",
+            quote_currency="HKD",
+            as_of=datetime(2026, 9, 2, tzinfo=UTC),
+            rate=Decimal("7.8"),
+        ),
+    ]
+    session = SimpleNamespace(
+        execute=AsyncMock(
+            return_value=SimpleNamespace(
+                scalars=lambda: SimpleNamespace(all=lambda: rows)
+            )
+        )
+    )
+    service = LedgerFxService(market_data_provider=AsyncMock())
+    snapshots = await service._load_dated_snapshots(
+        session,
+        uuid4(),
+        {date(2026, 9, 1), date(2026, 9, 2), date(2026, 9, 9), date(2026, 9, 10)},
+    )
+    assert snapshots[date(2026, 9, 1)] == {}  # no future rate
+    assert snapshots[date(2026, 9, 2)][("USD", "HKD")] == Decimal("7.8")
+    assert (
+        snapshots[date(2026, 9, 9)] == {}
+    )  # midnight close is older than seven days at EOD
+    assert snapshots[date(2026, 9, 10)][("USD", "HKD")] == Decimal("8.1")
+    session.execute.assert_awaited_once()

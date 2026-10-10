@@ -28,8 +28,8 @@ function EmptyTrendIllustration() {
       icon={EmptyTrendChartIcon}
       size={20}
       strokeWidth={1.6}
-      primaryColor="#3F3F46"
-      secondaryColor="#D4D4D8"
+      primaryColor="var(--strong)"
+      secondaryColor="var(--border-strong)"
       disableSecondaryOpacity
       aria-hidden
     />
@@ -361,7 +361,7 @@ export function NetWorthTrendChart({
           value: netWorth != null ? moneyDisplayString(netWorth, baseCurrency, moneyOptions) : '—',
         },
         {
-          color: 'var(--chart-foreground-muted, #a1a1aa)',
+          color: 'var(--chart-foreground-muted, var(--muted-foreground))',
           label: baselineTooltipLabel,
           value: moneyDisplayString(delta, baseCurrency, moneyOptions, delta >= 0 ? '+' : '-'),
         },

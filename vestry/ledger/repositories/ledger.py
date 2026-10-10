@@ -101,10 +101,16 @@ class LedgerRepository(LedgerRepositoryBase):
                 return None
             if row is None:
                 return None
+            if reporting_currency is not None:
+                # Plan and legacy budget writers acquire this same row lock.
+                # Refresh after locking: the owner lookup may predate a writer.
+                row = await session.get(
+                    LedgerModel, row.id, with_for_update=True, populate_existing=True
+                )
+                target = normalize_currency_code(reporting_currency)
+                row.reporting_currency = target
             if name is not None:
                 row.name = name
-            if reporting_currency is not None:
-                row.reporting_currency = normalize_currency_code(reporting_currency)
             await session.flush()
             return self._to_dict(row)
 

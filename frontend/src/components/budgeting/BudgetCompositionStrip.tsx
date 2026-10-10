@@ -23,7 +23,7 @@ export const BUDGET_COMPOSITION_PALETTE = [
   '#A5AD91CC',
 ] as const
 
-export const BUDGET_COMPOSITION_BUFFER_COLOR = '#e4e4e7'
+export const BUDGET_COMPOSITION_BUFFER_COLOR = 'var(--progress-track)'
 
 export function createBudgetCompositionColorMap(
   segments: Pick<BudgetCompositionSegment, 'key' | 'amount'>[]

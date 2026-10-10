@@ -59,3 +59,14 @@ describe('useLocalDateKey', () => {
     expect(result.current).toBe('2026-07-04')
   })
 })
+
+
+it('keeps formatter caches separate across zones, DST and midnight', () => {
+  const before = new Date('2026-03-08T06:59:59Z')
+  const after = new Date('2026-03-08T07:00:01Z')
+  expect(getLocalDateKey(before, 'America/New_York')).toBe('2026-03-08')
+  expect(getLocalDateKey(after, 'America/New_York')).toBe('2026-03-08')
+  expect(getLocalDateKey(new Date('2026-03-08T04:59:59Z'), 'America/New_York')).toBe('2026-03-07')
+  expect(getLocalDateKey(new Date('2026-03-08T04:59:59Z'), 'Asia/Hong_Kong')).toBe('2026-03-08')
+  expect(msUntilNextLocalDate(new Date('2026-03-08T05:00:00Z'), 'America/New_York')).toBe(23 * 3_600_000)
+})

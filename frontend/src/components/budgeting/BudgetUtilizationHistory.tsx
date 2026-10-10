@@ -29,8 +29,8 @@ const MONEY_OPTS = { minimumFractionDigits: 2 } as const
 /** Match Overview KPI sparkline favorable / liability colors. */
 const BAR_UNDER_FILL = '#2F7D45'
 const BAR_OVER_FILL = '#B45A66'
-const BAR_EMPTY_FILL = '#e4e4e7'
-const AVG_LINE_STROKE = '#a1a1aa'
+const BAR_EMPTY_FILL = 'var(--border)'
+const AVG_LINE_STROKE = 'var(--muted-foreground)'
 
 function formatOneDecimalPercent(value: number): string {
   if (!Number.isFinite(value)) return '0.0%'
@@ -216,22 +216,22 @@ function UtilizationChart({
     >
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={rows} margin={{ top: 16, right: 4, bottom: 4, left: -18 }}>
-          <CartesianGrid vertical={false} stroke="#f1f1f3" />
+          <CartesianGrid vertical={false} stroke="var(--chart-grid)" />
           <XAxis
             dataKey="label"
             axisLine={false}
             tickLine={false}
             minTickGap={16}
-            tick={{ fill: '#a1a1aa', fontSize: 11 }}
+            tick={{ fill: 'var(--muted-foreground)', fontSize: 11 }}
           />
           <YAxis
             axisLine={false}
             tickLine={false}
             domain={[0, yMax]}
             tickFormatter={compactMoney}
-            tick={{ fill: '#a1a1aa', fontSize: 11 }}
+            tick={{ fill: 'var(--muted-foreground)', fontSize: 11 }}
           />
-          <Tooltip cursor={{ fill: '#f7f7f8' }} content={<HistoryTooltip />} />
+          <Tooltip cursor={{ fill: 'var(--muted)' }} content={<HistoryTooltip />} />
           {averageSpent != null ? (
             <ReferenceLine
               y={averageSpent}
@@ -242,7 +242,7 @@ function UtilizationChart({
               label={{
                 value: `Avg ${compactMoney(averageSpent)}${currency ? ` ${currency}` : ''}`,
                 position: 'insideTopRight',
-                fill: '#a1a1aa',
+                fill: 'var(--muted-foreground)',
                 fontSize: 10,
               }}
             />

@@ -153,77 +153,69 @@ class QuantAgent:
                 )
                 return default, source
 
-        (
-            cash_flow,
-            expenses,
-            incomes,
-            expense_1m,
-            expense_mtd,
-            income_1m,
-            income_mtd,
-            fixed_cash_flow,
-            daily_cash_flow,
-            resilience_floor_read,
-        ) = await asyncio.gather(
-            repo.get_monthly_cashflow(
-                window=cash_flow_window,
-                tag=tag_filter,
-            ),
-            repo.get_category_breakdown(
-                "Expense",
-                scope=analysis_scope,
-                tag=tag_filter,
-            ),
-            repo.get_category_breakdown(
-                "Revenue",
-                scope=analysis_scope,
-                tag=tag_filter,
-            ),
-            repo.get_expense_daily_windows_1m(
-                tag_filter,
-                anchor_date=overview_anchor,
-                range_start=overview_start,
-            ),
-            repo.get_expense_mtd_vs_prior_mtd(
-                tag_filter,
-                as_of=analysis_date,
-            ),
-            repo.get_income_daily_windows_1m(
-                tag_filter,
-                anchor_date=overview_anchor,
-                range_start=overview_start,
-            ),
-            repo.get_income_mtd_vs_prior_mtd(
-                tag_filter,
-                as_of=analysis_date,
-            ),
-            repo.get_monthly_cashflow(
-                window=cash_flow_window,
-                tag="Fixed Expenses",
-            ),
-            repo.get_monthly_cashflow(
-                window=cash_flow_window,
-                tag="Daily Expenses",
-            ),
-            optional(
-                repo.get_resilience_floor_inputs(
-                    as_of=analysis_date,
-                    horizon_days=30,
+        reads = [
+            asyncio.create_task(read)
+            for read in (
+                repo.get_cashflow_breakdowns(scope=analysis_scope, tag=tag_filter),
+                repo.get_expense_daily_windows_1m(
+                    tag_filter,
+                    anchor_date=overview_anchor,
+                    range_start=overview_start,
                 ),
-                {},
-                source="resilience_floor_inputs",
-            ),
+                repo.get_expense_mtd_vs_prior_mtd(
+                    tag_filter,
+                    as_of=analysis_date,
+                ),
+                repo.get_income_daily_windows_1m(
+                    tag_filter,
+                    anchor_date=overview_anchor,
+                    range_start=overview_start,
+                ),
+                repo.get_income_mtd_vs_prior_mtd(
+                    tag_filter,
+                    as_of=analysis_date,
+                ),
+                optional(
+                    repo.get_resilience_floor_inputs(
+                        as_of=analysis_date,
+                        horizon_days=30,
+                    ),
+                    {},
+                    source="resilience_floor_inputs",
+                ),
+            )
+        ]
+        try:
+            (
+                cashflow_breakdowns,
+                expense_1m,
+                expense_mtd,
+                income_1m,
+                income_mtd,
+                resilience_floor_read,
+            ) = await asyncio.gather(*reads)
+        except BaseException:
+            # Failed/cancelled reports must not leave sibling reads using the pool.
+            for read in reads:
+                if not read.done():
+                    read.cancel()
+            await asyncio.gather(*reads, return_exceptions=True)
+            raise
+        cash_flow, expenses, incomes, fixed_cash_flow, daily_cash_flow = (
+            cashflow_breakdowns
         )
         resilience_floor_inputs, resilience_floor_failed_source = resilience_floor_read
 
         count = len(cash_flow)
         average_income = (
             sum(Decimal(str(row["income"])) for row in cash_flow) / count
-            if count else Decimal(0)
+            if count
+            else Decimal(0)
         )
         average_expense = (
             sum(Decimal(str(row["expense"])) for row in cash_flow) / count
-            if count else Decimal(0)
+            if count
+            else Decimal(0)
         )
 
         net_worth = await repo.get_net_worth(
@@ -241,12 +233,15 @@ class QuantAgent:
         necessary_by_period: dict[str, Decimal] = {}
         for row in (*fixed_cash_flow, *daily_cash_flow):
             period = str(row["period"])
-            necessary_by_period[period] = necessary_by_period.get(period, Decimal(0)) + Decimal(
-                str(row["expense"])
-            )
+            necessary_by_period[period] = necessary_by_period.get(
+                period, Decimal(0)
+            ) + Decimal(str(row["expense"]))
         cash_flow_periods = [str(row["period"]) for row in cash_flow]
         necessary_monthly_expense = (
-            sum(necessary_by_period.get(period, Decimal(0)) for period in cash_flow_periods)
+            sum(
+                necessary_by_period.get(period, Decimal(0))
+                for period in cash_flow_periods
+            )
             / len(cash_flow_periods)
             if cash_flow_periods
             else Decimal(0)

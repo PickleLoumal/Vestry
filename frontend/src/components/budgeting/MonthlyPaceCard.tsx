@@ -19,7 +19,7 @@ export function setMonthlyBudgetChatHref(): string {
 }
 
 const PACE_TICK_FALLBACK_COUNT = 240
-const PACE_TICK_EMPTY_FILL = 'rgba(228, 228, 231, 0.7)'
+const PACE_TICK_EMPTY_FILL = 'color-mix(in srgb, var(--progress-track) 70%, transparent)'
 const PACE_TICK_MARKER_FILL = '#f2b705'
 const PACE_TICK_PROJECTED_FILL = '#8b7cf0'
 const PACE_TICK_CRITICAL_FILL = '#dc2626'
@@ -185,7 +185,7 @@ function PaceStripMarkerHotspot({
         </TooltipTrigger>
         <TooltipContent
           side="top"
-          className="rounded-lg border border-zinc-200/80 bg-white px-2.5 py-1.5 text-[12px] font-normal leading-relaxed whitespace-normal text-zinc-700 shadow-[0_6px_18px_-10px_rgba(0,0,0,0.24),0_1px_5px_-3px_rgba(0,0,0,0.16)]"
+          className="rounded-lg border border-border/80 bg-background px-2.5 py-1.5 text-[12px] font-normal leading-relaxed whitespace-normal text-strong shadow-[0_6px_18px_-10px_rgba(0,0,0,calc(0.24*var(--shadow-strength))),0_1px_5px_-3px_rgba(0,0,0,calc(0.16*var(--shadow-strength)))]"
         >
           {description}
         </TooltipContent>

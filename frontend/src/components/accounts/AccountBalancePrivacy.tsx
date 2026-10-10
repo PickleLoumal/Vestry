@@ -1,6 +1,8 @@
 import { AnimatedAmountCharacters } from '@/components/common/AnimatedAmountCharacters'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import type { MoneyPrivacyMode } from '@/components/common/MoneyPrivacy'
+import { OVERVIEW_KPI_TYPOGRAPHY_CLASS_NAME } from '@/components/ui/OverviewKpiCard'
+import { cn } from '@/lib/utils'
 import type { AccountResponse } from '@/shared/api'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { ViewIcon, ViewOffIcon } from '@hugeicons/core-free-icons'
@@ -11,7 +13,8 @@ import { useEffect, useRef, useState } from 'react'
 export function AccountBalancePrivacy({
   account,
   animated = false,
-}: { account: AccountResponse; animated?: boolean }) {
+  typography = 'card',
+}: { account: AccountResponse; animated?: boolean; typography?: 'card' | 'kpi' }) {
   const [hidden, setHidden] = useState(false)
   const [hovered, setHovered] = useState(false)
   const [focused, setFocused] = useState(false)
@@ -70,8 +73,11 @@ export function AccountBalancePrivacy({
       <div className="vestry-type-small opacity-80">Balance</div>
       <div className="relative mt-1 flex items-center gap-4">
         <div
-          className="vestry-type-money leading-tight"
-          style={{ fontSize: 'clamp(16px, 7cqi, 24px)' }}
+          className={cn(
+            'vestry-type-money',
+            typography === 'kpi' ? OVERVIEW_KPI_TYPOGRAPHY_CLASS_NAME : 'leading-tight'
+          )}
+          style={typography === 'card' ? { fontSize: 'clamp(16px, 7cqi, 24px)' } : undefined}
         >
           {animated && !hidden ? (
             <span
@@ -103,6 +109,8 @@ export function AccountBalancePrivacy({
               currency={account.currency_code}
               options={currencyMoneyOptions(account.currency_code)}
               privacyMode={mode}
+              className={typography === 'kpi' ? 'tabular-nums' : undefined}
+              minorClassName={typography === 'kpi' ? 'opacity-50' : undefined}
             />
           )}
         </div>

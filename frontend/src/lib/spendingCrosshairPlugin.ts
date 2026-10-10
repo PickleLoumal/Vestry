@@ -65,7 +65,7 @@ export const spendingCrosshairPlugin: Plugin<'line' | 'bar'> = {
     const R_IN = 2.5
 
     ctx.beginPath()
-    ctx.fillStyle = '#ffffff'
+    ctx.fillStyle = getComputedStyle(chart.canvas).getPropertyValue('--card').trim() || '#ffffff'
     ctx.arc(x, y, R_OUT, 0, Math.PI * 2)
     ctx.fill()
 

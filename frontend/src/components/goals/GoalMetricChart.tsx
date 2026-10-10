@@ -77,7 +77,7 @@ export function GoalMetricTrendLine({
       {baseline === null ? null : (
         <ReferenceLine
           y={baseline}
-          stroke={baselineLabel ? '#a1a1aa' : '#d4d4d8'}
+          stroke={baselineLabel ? 'var(--muted-foreground)' : 'var(--border-strong)'}
           strokeDasharray={baselineLabel ? '4 4' : '2 3'}
           ifOverflow="extendDomain"
           label={
@@ -85,7 +85,7 @@ export function GoalMetricTrendLine({
               ? {
                   value: baselineLabel,
                   position: 'insideTopRight',
-                  fill: '#71717a',
+                  fill: 'var(--muted-foreground)',
                   fontSize: 11,
                 }
               : undefined
@@ -206,21 +206,21 @@ export function GoalMetricChart({
     <figure className="h-72" aria-label={`${title} over time chart`}>
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={points} margin={{ top: 8, right: 20, bottom: 4, left: 0 }}>
-          <CartesianGrid vertical={false} stroke="#e4e4e7" strokeDasharray="3 4" />
+          <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 4" />
           <XAxis
             dataKey="label"
             axisLine={false}
             tickLine={false}
             tickMargin={8}
             fontSize={11}
-            stroke="#71717a"
+            stroke="var(--muted-foreground)"
           />
           <YAxis
             axisLine={false}
             tickLine={false}
             width={goalYAxisWidth(points, baseline, unit)}
             fontSize={11}
-            stroke="#71717a"
+            stroke="var(--muted-foreground)"
             domain={['auto', 'auto']}
             niceTicks="snap125"
             tickCount={5}
@@ -228,7 +228,7 @@ export function GoalMetricChart({
           />
           <Tooltip
             content={<GoalMetricTooltip label={title} unit={unit} color={color} />}
-            cursor={{ stroke: 'rgba(24, 24, 27, 0.1)', strokeWidth: 1 }}
+            cursor={{ stroke: 'var(--border)', strokeWidth: 1 }}
             animationDuration={0}
             isAnimationActive={false}
             offset={6}
@@ -241,7 +241,7 @@ export function GoalMetricChart({
             activeDot={{
               r: 4,
               fill: color,
-              stroke: '#ffffff',
+              stroke: 'var(--background)',
               strokeWidth: 2,
             }}
             baselineLabel={baselineLabel}

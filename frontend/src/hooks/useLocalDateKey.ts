@@ -1,12 +1,20 @@
 import { useEffect, useState } from 'react'
 
+// Formatters are immutable; constructing ICU data for every cell/rollover probe is costly.
+const dateKeyFormatters = new Map<string, Intl.DateTimeFormat>()
+
 function partsInTimeZone(date: Date, timeZone: string) {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(date)
+  let formatter = dateKeyFormatters.get(timeZone)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    })
+    dateKeyFormatters.set(timeZone, formatter)
+  }
+  const parts = formatter.formatToParts(date)
   const year = parts.find((part) => part.type === 'year')?.value ?? '1970'
   const month = parts.find((part) => part.type === 'month')?.value ?? '01'
   const day = parts.find((part) => part.type === 'day')?.value ?? '01'
