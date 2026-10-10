@@ -143,11 +143,11 @@ describe('ToolPermissionCard.statementControl', () => {
   beforeEach(setupToolPermissionCardMocks)
 
   it.each([
-    ['reminders', false, 'Disable statement reminders', 'Stop reminders'],
-    ['reminders', true, 'Enable statement reminders', 'Resume reminders'],
-    ['carry_forward', false, 'Disable carry forward', 'Exclude this unpaid balance'],
-    ['carry_forward', true, 'Restore carry forward', 'Include this unpaid balance'],
-  ] as const)('renders %s=%s as an approval, without payment fields', async (control, enabled, action, effect) => {
+    ['reminders', false, 'Disable statement reminders'],
+    ['reminders', true, 'Enable statement reminders'],
+    ['carry_forward', false, 'Disable carry forward'],
+    ['carry_forward', true, 'Restore carry forward'],
+  ] as const)('renders %s=%s as an approval, without payment fields', async (control, enabled, action) => {
     const group = paymentGroup()
     group.kind = 'credit_card_statement_control'
     group.title = action
@@ -161,7 +161,10 @@ describe('ToolPermissionCard.statementControl', () => {
     render(<ToolPermissionCard proposalGroup={group} messageId={42} canAct
       onApproveProposalGroup={approve} onRejectProposalGroup={vi.fn()} />)
     expect(screen.getByRole('region', { name: 'Statement control' })).toHaveTextContent(action)
-    expect(screen.getByText(new RegExp(effect))).toHaveTextContent('does not record a payment')
+    expect(screen.getByRole('region', { name: 'Statement control' })).toHaveTextContent(
+      'Statement 2026-10-06 · Due 2026-11-02'
+    )
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: /HSBC Pulse/ })).toBeInTheDocument()
     expect(screen.queryByText('Memo')).not.toBeInTheDocument()
     expect(screen.queryByText('Payment type')).not.toBeInTheDocument()
