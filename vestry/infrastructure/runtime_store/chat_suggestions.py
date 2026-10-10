@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS memory.chat_suggestions (
     lease_id UUID,
     lease_expires_at TIMESTAMPTZ,
     attempts INTEGER NOT NULL DEFAULT 0,
+    last_started_at TIMESTAMPTZ,
     items JSONB NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(items) = 'array'),
     used_prompts JSONB NOT NULL DEFAULT '[]'::jsonb
         CHECK (jsonb_typeof(used_prompts) = 'array'),
@@ -32,6 +33,8 @@ CREATE TABLE IF NOT EXISTS memory.chat_suggestions (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CHECK ((lease_id IS NULL) = (lease_expires_at IS NULL))
 );
+ALTER TABLE memory.chat_suggestions
+    ADD COLUMN IF NOT EXISTS last_started_at TIMESTAMPTZ;
 ALTER TABLE memory.chat_suggestions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE memory.chat_suggestions FORCE ROW LEVEL SECURITY;
 DO $$ BEGIN
@@ -91,6 +94,8 @@ class ChatSuggestionStore:
                 result[key] = json.loads(result[key])
         return result
 
+    # Coalesce changing sources until quiet. Admit at most one paid generation
+    # every 24 hours, including retries, consumption and process restarts.
     async def observe(
         self, actor: str, fingerprint: str, *, enabled: bool, now: datetime
     ) -> None:
@@ -106,7 +111,12 @@ class ChatSuggestionStore:
                                      THEN 0 ELSE chat_suggestions.attempts END,
                      due_at = CASE WHEN chat_suggestions.desired_fingerprint <> $2
                        OR chat_suggestions.enabled IS DISTINCT FROM $3
-                       THEN LEAST(chat_suggestions.due_at, $4 + interval '45 seconds')
+                       THEN GREATEST(
+                         $4 + interval '45 seconds',
+                         COALESCE(chat_suggestions.last_started_at,
+                                  chat_suggestions.generated_at) + interval '24 hours',
+                         CASE WHEN chat_suggestions.last_error IS NOT NULL
+                              THEN chat_suggestions.due_at ELSE $4 END)
                        ELSE chat_suggestions.due_at END,
                      updated_at = $4
                    WHERE chat_suggestions.desired_fingerprint <> $2
@@ -123,8 +133,11 @@ class ChatSuggestionStore:
             claimed = await conn.fetchval(
                 """UPDATE memory.chat_suggestions SET lease_id = $2,
                      lease_expires_at = $3 + interval '10 minutes',
-                     attempts = attempts + 1
+                     attempts = attempts + 1, last_started_at = $3
                    WHERE user_id = $1 AND enabled AND due_at <= $3
+                     AND (COALESCE(last_started_at, generated_at) IS NULL
+                          OR COALESCE(last_started_at, generated_at)
+                             <= $3 - interval '24 hours')
                      AND (lease_id IS NULL OR lease_expires_at <= $3)
                      AND (desired_fingerprint <> published_fingerprint
                           OR expires_at <= $3 OR generated_at IS NULL)
@@ -182,7 +195,10 @@ class ChatSuggestionStore:
         async with self.memory._connection() as conn, conn.transaction():
             released = await conn.fetchval(
                 """UPDATE memory.chat_suggestions SET lease_id = NULL,
-                     lease_expires_at = NULL, due_at = $3, last_error = $4
+                     lease_expires_at = NULL,
+                     due_at = GREATEST($3, COALESCE(last_started_at, generated_at)
+                                      + interval '24 hours'),
+                     last_error = $4
                    WHERE user_id = $1 AND lease_id = $2 RETURNING user_id""",
                 actor,
                 token,
@@ -212,7 +228,9 @@ class ChatSuggestionStore:
             used.append({**selected, "sent_at": now.isoformat()})
             await conn.execute(
                 """UPDATE memory.chat_suggestions SET used_prompts = $2::jsonb,
-                     items = $3::jsonb, desired_fingerprint = '', due_at = $4
+                     items = $3::jsonb, desired_fingerprint = '',
+                     due_at = GREATEST($4, COALESCE(last_started_at, generated_at)
+                                      + interval '24 hours')
                    WHERE user_id = $1""",
                 actor,
                 json.dumps(used[-40:], ensure_ascii=False),

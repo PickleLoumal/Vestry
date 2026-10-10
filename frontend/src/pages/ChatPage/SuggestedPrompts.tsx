@@ -47,9 +47,10 @@ export function SuggestedPrompts({
       return
     }
     // Keep the last successful batch through refreshes and transport failures.
-    // Adopt new results when idle, without moving a question during selection.
+    // A successful empty batch also supersedes stale suggestions. Adopt it
+    // when idle, without moving a question during selection.
     if (
-      query.data.items?.length &&
+      (query.data.items?.length || query.data.status === 'ready') &&
       !paused &&
       !hovered &&
       !focused &&

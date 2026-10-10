@@ -120,6 +120,18 @@ describe('Suggested prompts availability and ownership', () => {
       expect(screen.queryByText(FALLBACK_SUGGESTED_PROMPTS[0].title)).not.toBeInTheDocument()
     }
   )
+  it('replaces stale personalized topics after a successful empty research batch', async () => {
+    mocks.fetch.mockResolvedValue(ready())
+    const { client } = setup()
+    expect(await screen.findByText('Personal question 0')).toBeInTheDocument()
+    mocks.fetch.mockResolvedValue({ ...ready(), items: [], status: 'ready' })
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ['chat-suggestions', 'alice'] })
+    })
+    expect(await screen.findByText(FALLBACK_SUGGESTED_PROMPTS[0].title)).toBeInTheDocument()
+    expect(screen.queryByText('Personal question 0')).not.toBeInTheDocument()
+  })
+
   it('reads the database before choosing generic prompts on a first visit', async () => {
     let resolve: (value: ChatSuggestionsResponse) => void = () => undefined
     mocks.fetch.mockReturnValue(
