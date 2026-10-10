@@ -6073,6 +6073,7 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       group('Changed', [
         item('Accounts', 'Refined card artwork, account selection, and repayment proposals.'),
         item('CSV imports', 'Reuse completed classification and improve large-table scrolling and editing.'),
+        item('Transaction tags', 'Budget tags are optional for transactions.'),
         item('Chat attachments', 'Refined drag and drop, with removal controls shown on hover.'),
         item('Chat answers', 'Improved tables, task lists, formulas, account mentions, and source display.'),
         item('Memory', 'Improved Markdown display and organization progress.'),
@@ -6082,7 +6083,7 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
         item('Feedback', 'Unified feedback delivery and diagnostic attribution.'),
       ]),
       group('Fixed', [
-        item('Transaction approvals', 'Fixed sibling category interference, missing expense tags on income and transfers, and FX failures blocking bookkeeping.'),
+        item('Transaction approvals', 'Fixed sibling category interference and FX failures blocking bookkeeping.'),
         item('Import recovery', 'Fixed repeated processing of completed imports and lost selections after CSV saves.'),
         item('Pending proposals', 'Removed automatic expiry while awaiting approval and corrected historical proposal cards.'),
         item('Reports and balances', 'Fixed stale currency values and missing backdated transactions after zero-balance snapshots.'),
