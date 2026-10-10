@@ -106,7 +106,7 @@ If enabled, Vestry sends technical diagnostic information to Sentry in Germany w
 
 When you contact or request support from the Vestry team:
 
-- **Purpose:** Feedback is voluntary and is not a condition of retaining invited access. **Send feedback** submits the entered report to Vestry's hosted feedback endpoint. When **Include diagnostics** is selected and crash reporting is enabled, a copy of the feedback body and related session/tool identifiers also goes to Sentry. Closing an answer-feedback form does not undo a thumbs vote already saved locally.
+- **Purpose:** Feedback is voluntary and is not a condition of retaining invited access. **Send feedback** sends the entered report, category, and account identity directly to Sentry, independently of the automatic crash-reporting preference. Related session/tool identifiers and diagnostics are included only when **Include diagnostics** is selected. The local feedback outbox holds at most 20 items and expires them after seven days. Closing an answer-feedback form does not undo a thumbs vote already saved locally.
 - **Protecting your information:** Do not send passwords, verification codes, private API keys, payment-card numbers, or unredacted financial records through a communication channel. If an investigation requires data, Vestry will explain the necessary scope and use redacted material.
 - **Public disclosure:** Vestry will not publish your name, financial screenshots, or quoted comments without your express consent.
 
@@ -129,7 +129,7 @@ The following parties may process data for the stated purpose:
 | **External profile-image hosts** | Displaying a profile photo supplied as an HTTPS URL | Determined by the host |
 | **Vercel Analytics** | Documentation website analytics, separate from desktop consent | Determined by the website deployment and service |
 | **Yahoo Finance and market-data or search services** | Requested market data or web information | Determined by the location of the source that fulfills the request |
-| **Sentry** | Enabled desktop analytics, crash diagnostics, and conditionally a feedback copy | European Union (Germany) |
+| **Sentry** | Submitted feedback and optional desktop analytics and crash diagnostics | European Union (Germany) |
 | **Support and communication services** | Support or feedback that you initiate | Determined by the infrastructure of the selected communication service |
 | **GitHub Releases (CDN)** | Checking and downloading signed macOS updates | Determined by the GitHub distribution node that serves the request |
 
@@ -145,7 +145,7 @@ Vestry retains data only for as long as necessary to fulfill the purpose for whi
 - **API keys:** Remain encrypted locally until you remove them in Settings or clear the app's stored data.
 - **Account-verification data:** Remains while your invited account is active. After receiving a request to close the account, Vestry deletes the data in accordance with applicable requirements and within the backup-rotation period.
 - **Diagnostic data:** Retention is governed by the Sentry project and service configuration in effect for the deployment. This policy does not guarantee a fixed 30-day deletion period. Remote diagnostics, local runtime logs, and model-provider request records have separate retention rules.
-- **Support records:** Feedback submitted to the hosted service is retained for no more than **12 months after receipt**. Other support communications follow the retention applicable to the communication service and any necessary follow-up.
+- **Support records:** Submitted feedback is stored in Sentry and is retained for no more than **12 months after receipt**. Other support communications follow the retention applicable to the communication service and any necessary follow-up.
 
 ## Your privacy rights and choices
 

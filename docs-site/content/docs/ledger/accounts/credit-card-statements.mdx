@@ -18,7 +18,7 @@ Several card amounts can be valid at the same time:
 | --- | --- | --- |
 | Current exposure | The card's current amount owed, including supported installment exposure | Yes |
 | Open-cycle forecast | What the active cycle would currently produce as its next statement | Yes |
-| Statement balance | The amount established for a finalized billing cycle | No, except an explicit reconciliation |
+| Statement balance | Signed balance at the closing date | Derived amounts refresh with historical corrections; bank-confirmed amounts remain fixed |
 | Remaining due | The part of a finalized statement not yet settled by attributed payments | Yes |
 | Minimum due | The unpaid portion of the configured minimum-payment target | Yes |
 | Credit balance | An overpayment or other value in your favor | Yes |
@@ -34,17 +34,17 @@ Select a statement amount to open its persistent breakdown. The dialog separates
 
 ## How Vestry forms a statement
 
-Vestry uses the card's statement day, payment-due day, opening amount, card activity, and earlier cycle remainder to build a sequence of billing cycles.
+Vestry groups dated card postings using the statement and payment-due days. Statement balances use the same dated ledger balance as the card account, including its opening snapshot rules.
 
-At a conceptual level:
+For a cycle without a snapshot adjustment or unresolved bank difference:
 
 ```text
-cycle amount before credits = previous balance + new charges
-statement balance = cycle amount before credits − statement credits
-cycle remainder = statement balance − cash payments
+closing balance = previous balance + new charges
+                  − payments during the cycle − credits − balance corrections
+remaining due = max(closing balance − settlement after closing, 0)
 ```
 
-The displayed statement balance does not fall below zero. A signed excess can instead continue as a credit into the next cycle when carry-forward remains enabled.
+A negative closing balance represents card credit and continues into later cycles. The breakdown separately identifies opening-snapshot adjustments and any difference between a bank-confirmed amount and the ledger. Payments already included in the closing balance are never subtracted again as payments after closing.
 
 ### Previous balance
 
@@ -70,7 +70,8 @@ Read every statement on two separate axes.
 
 - **Open** — activity can still change the cycle forecast.
 - **Naturally closed** — the configured closing boundary has passed.
-- **Manually closed** — a manual-close disposition changes state/reminder treatment; it does not reassign transactions to another cycle.
+
+Manual close is a separate reminder disposition. It does not change whether a cycle is open or naturally closed.
 
 ### Payment state
 
@@ -97,7 +98,7 @@ You can make an early payment against the current open balance. Vestry labels th
 
 ### Finalized statement
 
-Once a cycle closes, Vestry preserves the derived statement as a historical snapshot. Later activity does not normally rewrite that closed statement. A statement supplied from an issuer during card setup is kept as a confirmed source, and a statement explicitly reconciled through the payment workflow is also protected from later derived refreshes.
+A closed, derived statement reflects the ledger at its closing date. Activity dated after closing affects settlement or a later cycle; corrections to earlier postings refresh the derived amount. Bank-confirmed statement amounts and dates remain authoritative. Vestry shows their difference from the ledger separately, rather than inventing transactions to make the two agree.
 
 Before relying on a finalized statement, compare its closing date, due date, statement balance, and minimum due with the issuer record.
 
@@ -107,7 +108,9 @@ The statement day creates the cycle boundary. The payment-due day creates the fi
 
 When a configured day does not exist in a month, Vestry uses the last valid day of that month. A due date must be later than its closing date.
 
-Changing a card's schedule is forward-looking. Existing confirmed, reconciled, and already-closed statement history is retained rather than reinterpreted under the new calendar.
+Correcting a card's schedule recalculates unconfirmed cycles, while retaining statement identities, payment links, and manual-close history. Bank-confirmed dates and amounts are retained.
+
+Each cycle starts at the previous cycle's closing date, including a shortened or extended transition cycle. Carry-forward choices and their restore history remain attached to the same statement when its unconfirmed date changes.
 
 ## Add an issuer statement during setup
 
@@ -120,7 +123,7 @@ Enter one coherent set of values:
 - closing date;
 - due date.
 
-The values must come from the same issuer statement. The balance and minimum cannot be negative, the minimum cannot exceed the statement balance, and the due date must follow the closing date.
+The values must come from the same issuer statement. A credit balance can be negative. The minimum must be non-negative and cannot exceed the positive amount owed; a credit-balance statement has a zero minimum. The due date must follow the closing date.
 
 If the source is uncertain, omit it. Letting Vestry form an open-cycle forecast is safer than presenting an estimated historical amount as an issuer-confirmed obligation.
 
@@ -131,7 +134,9 @@ Vestry supports a fixed minimum-payment amount. The payable minimum is limited t
 - the part of that minimum not already satisfied; and
 - the statement amount that actually remains.
 
-For example, if the configured minimum is 500 and 200 has already been attributed to the statement, **Minimum due** selects 300. If 500 or more has already been attributed, the minimum is satisfied even when part of the full statement balance remains.
+For example, if the configured minimum is 500 and 200 in cash payments has been posted after closing, **Minimum due** selects 300. If 500 or more in cash payments has been posted after closing, the minimum is satisfied even when part of the full statement balance remains.
+
+Refunds and positive balance corrections can reduce the remaining debt, but do not count as cash toward the minimum. The same rule applies to the statement, cash-flow forecast, and payment proposals. A later charge or debit correction belongs to the later balance; it does not undo a genuine earlier payment. Correcting or voiding the payment itself does update settlement.
 
 When no supported minimum rule or issuer minimum is known, the Minimum option is unavailable. Remaining balance is an independent choice, not an inferred bank minimum. Check the issuer statement or use a real Custom amount.
 
@@ -142,9 +147,9 @@ Vestry preserves two useful views of payment:
 - **cycle audit view** — which cycle owns a cash movement by its date;
 - **settlement view** — which older obligation that cash effectively pays.
 
-A payment made after a statement's normal cycle window can be date-owned by a later cycle while still settling older carried debt. Vestry applies later eligible cash to carried statements in order so an older obligation is not recommended twice.
+A payment after a statement closes appears as activity in its own dated cycle and as settlement of older carried debt. Paid progress is capped at the selected statement amount. Upcoming-payment totals exclude debt already represented by an earlier obligation.
 
-This distinction explains why a timeline's **paid** figure and the amount Vestry uses to decide whether another payment reminder is allowed can reflect different attribution views. It does not mean the payment was duplicated.
+The timeline's **paid** figure represents settlement after that statement closed. A payment shown in the current cycle's activity is already included in its balance; it can also settle a prior statement without being counted twice.
 
 ### Avoid double counting carried debt
 
@@ -166,13 +171,15 @@ Open the credit-card account, find the relevant timeline item, and select:
 
 Before continuing, verify the cycle, due date, remaining amount, and whether you are acting on a finalized obligation or a forecast.
 
+In the account-page repayment panel, **Record payment** previews and then posts the transfer directly. Its completion screen confirms the recorded payment; this panel does not create a Chat proposal or require proposal-group approval.
+
 ### Plan a payment with Vestry Intelligence
 
 For a finalized unpaid statement or the accruing open cycle, you can ask Vestry Intelligence to compare eligible funding accounts and prepare a credit-card payment proposal. The workflow reads the current statement and payment options first. An open-cycle payment is a mid-cycle prepayment against the live forecast, not settlement of an already-issued statement. A settled statement, unsupported funding account, or stale snapshot can block the action. Because an open cycle keeps accruing, approve promptly or refresh the options if its amount changes.
 
-There are two separate decisions:
+Chat prepares a proposal for your approval:
 
-1. the tool-permission card allows Vestry to prepare the proposal from the displayed statement and funding options;
+1. if a tool-permission prompt appears, it allows Vestry to prepare the proposal from the displayed statement and funding options;
 2. the proposal-group approval authorizes the ledger transfer after Vestry rechecks the statement, remaining balance, funding account, currency, and snapshot.
 
 No payment transaction is created at the first step, and typing approval text in Chat does not replace the proposal decision. If the statement or funding state changed after the proposal was prepared, Vestry keeps the conflict visible and requires a refreshed proposal instead of silently substituting new amounts.
@@ -229,15 +236,19 @@ If the recorded position is wrong, investigate transactions and use [reconciliat
 
 ## Carry-forward
 
-Carry-forward controls whether the signed remainder enters the next cycle as previous balance. Enabled carry-forward can retain unpaid debt or card credit; disabling it removes that carry into the next cycle without recording payment, waiver, or deletion.
+Debt and card credit always remain in the accounting balance. Disabling carry-forward excludes the selected older unpaid amount from later payment plans only. The breakdown shows this exclusion and the planned amount separately. Previous balance, statement balance, remaining due, paid amounts, and the card's balance do not change. Restoring carry-forward restores the plan amount without recording a payment.
+
+In the card's statement timeline, select the statement amount to open its breakdown. For a finalized statement, choose **Disable carry forward** or **Restore carry forward**. Restoring carry-forward reverses the payment-plan exclusion; it is separate from **Reopen statement**.
 
 Carry-forward does not itself suppress reminders. Use manual-close state to understand suppressed recommendations and keep the two controls separate.
 
 ## Manual close
 
-Manual close changes reminder/state treatment for the selected statement. It does not rebuild the configured cycle calendar or move later charges and payments into a new cycle. The unpaid obligation remains unpaid.
+Manual close suppresses reminders for the selected statement. It does not rebuild the configured cycle calendar or move later charges and payments into a new cycle. The unpaid obligation remains unpaid.
 
-Review the selected cycle and date before confirming and keep a note explaining the disposition. Reopening removes that manual-close suppression. Carry-forward remains a separate accounting choice.
+Review the selected cycle and date before confirming and keep a note explaining the disposition. Reopening removes that manual-close suppression. Carry-forward remains a separate payment-planning choice.
+
+Open the statement breakdown and select **Close statement** to suppress its reminders, or **Reopen statement** to restore them. You can also ask Chat to close or reopen a statement, or disable or restore its carry-forward setting. Chat reads the exact statement and presents a proposal; only approval applies the change. A changed control or statement calendar requires a new proposal. Manually closed statements remain visible in Chat history reads but are excluded from payment proposals until reopened. Closing a statement after preparing a payment also blocks approval of that stale payment proposal.
 
 ## Reminders and upcoming payments
 
@@ -279,7 +290,7 @@ When the timeline and issuer statement disagree, compare one cycle at a time. Ch
 | Paid amount appears in a later cycle | Check whether the payment was date-owned later but effectively applied to older carried debt |
 | Vestry still recommends a payment | Inspect the finalized statement's settlement remainder, due date, and reminder disposition |
 | Vestry no longer recommends an unpaid statement | Check manual-close state and reminder eligibility; carry-forward alone does not suppress recommendations |
-| New forecast includes an older amount | Verify whether carry-forward is enabled and avoid adding the older obligation twice |
+| New forecast includes an older amount | Earlier unpaid debt remains part of the card balance; do not add the older obligation a second time |
 | Due date looks wrong | Check statement day, payment-due day, closing date, and short-month adjustment |
 | Payment is rejected | Check positive actual amount, funding identity, option availability, and settlement precision |
 | Cross-currency payment is rejected | Enter a valid source amount and received card amount using each currency's precision |

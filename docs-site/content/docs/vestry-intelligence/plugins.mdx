@@ -1,32 +1,25 @@
 ---
-title: Plugins
-description: Discover Vestry's built-in Goal and Budget capabilities and start a focused conversation.
+title: Goal and Budget in Chat
+description: Use Goal and Budget mentions to focus a conversation, then review records in their dedicated workspaces.
 ---
 
-Open **Plugins** from the primary navigation. The current catalog contains Vestry's built-in **Goal** and **Budget** entries.
+Open **New chat** from the sidebar. Type **@** in the composer and choose **Goal** or **Budget** to add a capability mention, then describe what you want to accomplish.
 
-| Plugin | Use it to | Dedicated workspace |
+| Mention | Use it to | Dedicated workspace |
 | --- | --- | --- |
 | Goal | Plan an objective, define measurable conditions, and discuss funding or progress | [Goals](/docs/ledger/goals) |
 | Budget | Build a monthly plan, review spending against it, and adjust category targets | [Budgeting](/docs/ledger/budgeting) |
 
-## Start from the catalog
+Include the period, constraints, and desired outcome before sending. Inspect the resulting analysis or proposal, then open the dedicated workspace to check any applied change. A mention supplies context; it does not approve ledger changes.
 
-1. Open a plugin to read its overview, capabilities, and example prompts.
-2. Select an example prompt to open a new Chat with the request and the plugin mention filled in.
-3. Edit the period, constraints, and desired outcome before sending.
-4. Inspect the resulting analysis or proposal, then open the dedicated workspace to check any applied change.
+## Where to start
 
-The typed plugin mention identifies the intended capability. You can also select a plugin through the Chat mention menu. A mention is context for the request, not permission to write to the ledger.
+There is no separate Plugins catalog in the current navigation. Older `/plugins` and plugin-detail links redirect to Chat. Use the Chat mention menu or open **Goals** or **Budgeting** directly.
 
-## Plugins, Skills, and Automations
+These built-in capabilities do not connect a bank or third-party service. Supply your financial records through supported ledger entry or [CSV import](/docs/ledger/csv-imports) workflows.
 
-Plugins organize a financial capability and its entry points. [Skills](/docs/vestry-intelligence/skills) provide detailed methods that the runtime can load when needed. [Automations](/docs/automations) save instructions, access, and triggers for repeated execution.
+## Skills and Automations
 
-The built-in catalog does not establish a connection to a bank or a third-party service. Use CSV import or supported ledger entry workflows to supply your financial records.
+[Skills](/docs/vestry-intelligence/skills) provide methods the runtime can load when needed. Review them in **Settings → Skills**. A Goal or Budget mention does not prove that a skill was loaded or that its work completed; inspect the run and its result.
 
-## Skill requests and the current switch
-
-A Goal or Budget mention requests the corresponding goal-building or budget-reallocation method. Inspect the run to confirm it actually loaded and completed.
-
-The Skills switch in a plugin detail currently changes local presentation only and resets when the component remounts. It does not disable the runtime method. Use the actual Automation assignment and capability controls for repeated work.
+[Automations](/docs/automations) save instructions, access, and triggers for repeated work. Use their controls to configure recurring execution.
