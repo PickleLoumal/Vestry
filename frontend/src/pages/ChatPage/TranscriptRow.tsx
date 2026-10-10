@@ -256,7 +256,7 @@ function UserMessageImage({
       disableOpenAnimation={imageCount > 1}
       triggerContent={
         <div
-          className="size-20 cursor-pointer rounded-[10px] border border-[rgba(24,24,27,0.12)] focus:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
+          className="size-20 cursor-pointer rounded-[10px] border border-foreground/[0.12] focus:outline-none focus-visible:ring-1 focus-visible:ring-subtle"
           // biome-ignore lint/a11y/useSemanticElements: recovered Codex image trigger is a focusable role=button div
           role="button"
           tabIndex={0}

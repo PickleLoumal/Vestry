@@ -9,7 +9,7 @@ import {
 import { normalizeToolDisplay } from '@/shared/api/streaming'
 import type { NormalizedToolDisplay } from '@/shared/api/streaming'
 import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
-import { Fragment, useId, useLayoutEffect, useState } from 'react'
+import { Fragment, memo, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useChatScrollLayoutChange, useCoordinatedDisclosure } from './ChatScrollLayoutContext'
 import { CommentaryDisclosure, DeferredCommentaryHeader } from './CommentaryDisclosure'
@@ -26,6 +26,7 @@ export type RunTimelineRenderContext = {
   /** Whether the owning run is still live, independent of foreground item changes. */
   timelineActive: boolean
   leadingVisual?: ReactNode
+  matchingTool?: ToolTimelineItem
 }
 type ToolCapability = NormalizedToolDisplay['capability_kind'] | 'unknown'
 type CapabilitySummaryPart = {
@@ -142,17 +143,37 @@ const capabilitySummaryPart = (
     count === 1 ? singular : pluralForm
   switch (capability) {
     case 'skill':
-      return { verb: active ? 'Learning' : 'Learned', count, unit: plural('skill') }
+      return {
+        verb: active ? 'Learning' : 'Learned',
+        count,
+        unit: plural('skill'),
+      }
     case 'read':
       return { verb: active ? 'Reading' : 'Read', count, unit: plural('book') }
     case 'search':
-      return { verb: active ? 'Searching' : 'Searched', count, unit: plural('source') }
+      return {
+        verb: active ? 'Searching' : 'Searched',
+        count,
+        unit: plural('source'),
+      }
     case 'command':
-      return { verb: active ? 'Running' : 'Ran', count, unit: plural('command') }
+      return {
+        verb: active ? 'Running' : 'Ran',
+        count,
+        unit: plural('command'),
+      }
     case 'action':
-      return { verb: active ? 'Running' : 'Completed', count, unit: plural('action') }
+      return {
+        verb: active ? 'Running' : 'Completed',
+        count,
+        unit: plural('action'),
+      }
     case 'analysis':
-      return { verb: active ? 'Loading' : 'Loaded', count, unit: plural('tool') }
+      return {
+        verb: active ? 'Loading' : 'Loaded',
+        count,
+        unit: plural('tool'),
+      }
     case 'unknown':
       return { verb: active ? 'Running' : 'Ran', count, unit: plural('tool') }
   }
@@ -286,9 +307,7 @@ const ToolGroupSummaryText = ({
               </Shimmer>
             ) : (
               <span
-                className={
-                  index > 0 ? 'ml-1 font-normal text-zinc-400' : 'font-normal text-zinc-400'
-                }
+                className={index > 0 ? 'ml-1 font-normal text-subtle' : 'font-normal text-subtle'}
                 {...(index === 0 ? { 'data-tool-group-summary-verb': '' } : {})}
               >
                 {part.verb}
@@ -675,19 +694,21 @@ const WorkActivityGroup = ({
   )
 }
 
-const TimelineItemView = ({
+const TimelineItemView = memo(function TimelineItemView({
   item,
   segmentActive,
   timelineActive,
   renderItem,
   liveEvidence,
+  matchingTool,
 }: {
   item: RunTimelineItem
   segmentActive: boolean
   timelineActive: boolean
   renderItem: (item: NonCommentaryTimelineItem, context: RunTimelineRenderContext) => ReactNode
   liveEvidence: MaterializedToolEvidence[]
-}) => {
+  matchingTool?: ToolTimelineItem
+}) {
   if (item.kind === 'commentary') {
     return (
       <div data-run-timeline-item="commentary">
@@ -704,6 +725,7 @@ const TimelineItemView = ({
     const renderedTool = renderItem(item, {
       isActive: segmentActive,
       timelineActive,
+      matchingTool,
       leadingVisual: <ToolCapabilityIcon capability={resolveToolCapability(item)} marker="child" />,
     })
     if (renderedTool == null) return null
@@ -714,6 +736,7 @@ const TimelineItemView = ({
     const renderedPermission = renderItem(item, {
       isActive: segmentActive,
       timelineActive,
+      matchingTool,
       leadingVisual: <ToolCapabilityIcon capability="action" marker="child" />,
     })
     if (renderedPermission == null) return null
@@ -724,35 +747,39 @@ const TimelineItemView = ({
     const renderedSearch = renderItem(item, {
       isActive: segmentActive,
       timelineActive,
+      matchingTool,
       leadingVisual: <CommentarySearchIcon className="vcw-activity-icon" />,
     })
     if (renderedSearch == null) return null
     return <div data-run-timeline-item="work_activity">{renderedSearch}</div>
   }
 
-  const renderedItem = renderItem(item, { isActive: segmentActive, timelineActive })
+  const renderedItem = renderItem(item, {
+    isActive: segmentActive,
+    timelineActive,
+    matchingTool,
+  })
   if (renderedItem == null) return null
   return <div data-run-timeline-item={item.kind}>{renderedItem}</div>
-}
+})
 
-const TimelineSegmentView = ({
+const TimelineSegmentView = memo(function TimelineSegmentView({
   segment,
-  segmentIndex,
+  segmentActive,
   hasLaterSegment,
-  activeSegmentIndex,
   timelineActive,
   renderItem,
   liveEvidence,
+  matchingTool,
 }: {
   segment: TimelineSegment
-  segmentIndex: number
+  segmentActive: boolean
   hasLaterSegment: boolean
-  activeSegmentIndex: number
   timelineActive: boolean
   renderItem: (item: NonCommentaryTimelineItem, context: RunTimelineRenderContext) => ReactNode
   liveEvidence: MaterializedToolEvidence[]
-}) => {
-  const segmentActive = segmentIndex === activeSegmentIndex
+  matchingTool?: ToolTimelineItem
+}) {
   if (segment.kind === 'work_activity_group') {
     const settled =
       !segment.items.some((item) => item.status === 'started') &&
@@ -793,16 +820,39 @@ const TimelineSegmentView = ({
       timelineActive={timelineActive}
       renderItem={renderItem}
       liveEvidence={liveEvidence}
+      matchingTool={matchingTool}
     />
+  )
+})
+
+const sameItems = <T,>(left: T[], right: T[]): boolean =>
+  left.length === right.length && left.every((item, index) => item === right[index])
+
+const segmentKey = (segment: TimelineSegment): string =>
+  segment.kind === 'item' ? timelineItemKey(segment.item) : segment.stableKey
+
+const sameSegment = (left: TimelineSegment, right: TimelineSegment): boolean => {
+  if (left.kind === 'item' && right.kind === 'item') return left.item === right.item
+  if (left.kind === 'work_activity_group' && right.kind === 'work_activity_group')
+    return sameItems(left.items, right.items)
+  return (
+    left.kind === 'tool_group' &&
+    right.kind === 'tool_group' &&
+    left.mode === right.mode &&
+    left.groupId === right.groupId &&
+    left.size === right.size &&
+    sameItems(left.tools, right.tools)
   )
 }
 
-export const RunActivityTimeline = ({
+const EMPTY_EVIDENCE: MaterializedToolEvidence[] = []
+
+export const RunActivityTimeline = memo(function RunActivityTimeline({
   items,
   messageScopeId,
   renderItem,
   active = false,
-  liveEvidence = [],
+  liveEvidence = EMPTY_EVIDENCE,
 }: {
   items: RunTimelineItem[]
   messageScopeId: string
@@ -810,14 +860,31 @@ export const RunActivityTimeline = ({
   active?: boolean
   /** Run-local evidence used to resolve commentary value/citation markers. */
   liveEvidence?: MaterializedToolEvidence[]
-}) => {
-  const renderableItems = items.filter((item) => isRenderableRunTimelineItem(item, active))
-  if (renderableItems.length === 0) {
-    return null
-  }
-
-  const segments = buildTimelineSegments(renderableItems, active)
+}) {
+  const previousSegments = useRef<TimelineSegment[]>([])
+  const segments = useMemo(() => {
+    const previous = new Map(
+      previousSegments.current.map((segment) => [segmentKey(segment), segment])
+    )
+    const next = buildTimelineSegments(
+      items.filter((item) => isRenderableRunTimelineItem(item, active)),
+      active
+    ).map((segment) => {
+      const existing = previous.get(segmentKey(segment))
+      return existing && sameSegment(existing, segment) ? existing : segment
+    })
+    previousSegments.current = next
+    return next
+  }, [items, active])
+  const toolsByCallId = useMemo(
+    () =>
+      new Map(
+        items.flatMap((item) => (item.kind === 'tool' ? [[item.callId, item] as const] : []))
+      ),
+    [items]
+  )
   const activeSegmentIndex = activeTimelineSegmentIndex(segments, active)
+  if (segments.length === 0) return null
 
   return (
     <div
@@ -829,14 +896,18 @@ export const RunActivityTimeline = ({
         <TimelineSegmentView
           key={segment.kind === 'item' ? timelineItemKey(segment.item) : segment.stableKey}
           segment={segment}
-          segmentIndex={segmentIndex}
+          segmentActive={segmentIndex === activeSegmentIndex}
           hasLaterSegment={segmentIndex < segments.length - 1}
-          activeSegmentIndex={activeSegmentIndex}
           timelineActive={active}
           renderItem={renderItem}
           liveEvidence={liveEvidence}
+          matchingTool={
+            segment.kind === 'item' && 'callId' in segment.item
+              ? toolsByCallId.get(segment.item.callId)
+              : undefined
+          }
         />
       ))}
     </div>
   )
-}
+})

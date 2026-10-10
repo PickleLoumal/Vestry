@@ -206,6 +206,8 @@ export default function ChatPage({
     activeRunId,
     turnQueueSnapshot,
     isSessionHistoryLoading,
+    sessionHistoryError,
+    retrySessionHistory,
     isEmptySession,
     isEditingMessage,
     composerFocusKey,
@@ -897,6 +899,7 @@ export default function ChatPage({
             setMentions={setMentions}
             isProcessing={isProcessing}
             handleSend={handleComposerSend}
+            sendDisabled={Boolean(sessionHistoryError)}
             onStopGeneration={abortActiveStream}
             turnQueue={turnQueueSnapshot}
             onSteerQueuedTurn={handleSteerQueuedTurn}
@@ -951,6 +954,14 @@ export default function ChatPage({
             {isSessionHistoryLoading ? (
               <div className="pointer-events-none absolute inset-0 z-[2] flex items-center justify-center">
                 <RunningSpinner className="size-4" />
+              </div>
+            ) : null}
+            {sessionHistoryError ? (
+              <div role="alert" className="mx-auto flex items-center gap-3 px-5 py-3 text-sm text-muted-foreground">
+                <span>{sessionHistoryError}</span>
+                <button type="button" className="text-foreground underline underline-offset-4" onClick={retrySessionHistory}>
+                  Try again
+                </button>
               </div>
             ) : null}
             {isEmptySession ? (

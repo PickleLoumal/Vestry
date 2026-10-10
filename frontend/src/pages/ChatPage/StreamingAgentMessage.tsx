@@ -1,3 +1,5 @@
+import { answerMarkdownParser, answerMarkdownPlugins } from '@/components/widgets/answerMarkdown'
+import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import {
   LiveEvidenceInline,
   prepareEvidencePreview,
@@ -16,7 +18,7 @@ import {
   useState,
 } from 'react'
 import ReactMarkdown, { type Components, defaultUrlTransform } from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import rehypeKatex from 'rehype-katex'
 
 type MarkdownAstNode = {
   type: string
@@ -72,7 +74,7 @@ const remarkLiveEvidence = () => (tree: MarkdownAstNode) => {
   visit(tree)
 }
 
-const MARKDOWN_PLUGINS = [remarkGfm, remarkLiveEvidence]
+const MARKDOWN_PLUGINS = [...answerMarkdownPlugins, remarkLiveEvidence]
 
 type MarkdownAnimationState = {
   active: boolean
@@ -182,6 +184,16 @@ const MARKDOWN_COMPONENTS: Components = {
       <AnimatedChildren nodeKey={markdownNodeKey('h4', node)}>{children}</AnimatedChildren>
     </h4>
   ),
+  h5: ({ children, node }) => (
+    <h5 className={answerPresentation.heading4}>
+      <AnimatedChildren nodeKey={markdownNodeKey('h5', node)}>{children}</AnimatedChildren>
+    </h5>
+  ),
+  h6: ({ children, node }) => (
+    <h6 className={answerPresentation.heading4}>
+      <AnimatedChildren nodeKey={markdownNodeKey('h6', node)}>{children}</AnimatedChildren>
+    </h6>
+  ),
   a: ({ children, href, node }) => {
     const liveEvidence = useContext(LiveEvidenceContext)
     const chunkKey = useContext(MarkdownChunkKeyContext)
@@ -244,11 +256,11 @@ const MARKDOWN_COMPONENTS: Components = {
   ),
   table: ({ children }) => (
     <div className={answerPresentation.tableViewport}>
-      <table className={answerPresentation.table}>{children}</table>
+      <VestryDataTable stickyChatHeader className={answerPresentation.table}>{children}</VestryDataTable>
     </div>
   ),
-  thead: ({ children }) => <thead className="[&_tr]:border-zinc-300">{children}</thead>,
-  tr: ({ children }) => <tr className={answerPresentation.tableBodyRow}>{children}</tr>,
+  thead: ({ children }) => <thead>{children}</thead>,
+  tr: ({ children }) => <tr>{children}</tr>,
   th: ({ children, style }) => (
     <th className={answerPresentation.tableHeadCell} style={style}>
       {children}
@@ -265,6 +277,7 @@ const MarkdownChunk = memo(({ markdown, chunkKey }: { markdown: string; chunkKey
   <MarkdownChunkKeyContext.Provider value={chunkKey}>
     <ReactMarkdown
       remarkPlugins={MARKDOWN_PLUGINS}
+      rehypePlugins={[rehypeKatex]}
       components={MARKDOWN_COMPONENTS}
       skipHtml
       urlTransform={(url) =>
@@ -279,25 +292,6 @@ const MarkdownChunk = memo(({ markdown, chunkKey }: { markdown: string; chunkKey
 ))
 
 MarkdownChunk.displayName = 'MarkdownChunk'
-
-const listKind = (markdown: string): 'ordered' | 'unordered' | null => {
-  const firstLine = markdown.trimStart().split('\n', 1)[0] ?? ''
-  if (/^\d+[.)]\s/.test(firstLine)) return 'ordered'
-  if (/^[-+*]\s/.test(firstLine)) return 'unordered'
-  return null
-}
-
-const appendBlock = (blocks: string[], block: string): void => {
-  const normalized = block.trim()
-  if (!normalized) return
-  const previous = blocks.at(-1)
-  const kind = listKind(normalized)
-  if (previous && kind !== null && listKind(previous) === kind) {
-    blocks[blocks.length - 1] = `${previous}\n\n${normalized}`
-    return
-  }
-  blocks.push(normalized)
-}
 
 const STREAM_REVEAL_FRAME_MS = 16
 const STREAM_REVEAL_MIN_CHARS = 12
@@ -348,42 +342,16 @@ const useSmoothStreamingText = (
   return { markdown, isComplete: markdown === target }
 }
 
-const nextFenceState = (line: string, current: '`' | '~' | null): '`' | '~' | null => {
-  const marker = /^(?<fence>`{3,}|~{3,})/.exec(line.trimStart())?.groups?.fence?.[0]
-  if (marker !== '`' && marker !== '~') return current
-  if (current === null) return marker
-  return current === marker ? null : current
-}
 
-/**
- * Split only at completed top-level Markdown blocks. Fenced code and loose
- * lists remain intact. Stable blocks are memoized, so provider deltas only
- * reparse the unfinished tail instead of the full answer accumulated so far.
- */
-export const splitStreamingMarkdown = (
-  markdown: string
-): { completed: string[]; pending: string | null } => {
-  const completed: string[] = []
-  let pending = ''
-  let fence: '`' | '~' | null = null
-
-  for (const line of markdown.split('\n')) {
-    fence = nextFenceState(line, fence)
-
-    if (line.trim() === '' && fence === null) {
-      appendBlock(completed, pending)
-      pending = ''
-      continue
-    }
-    pending = pending ? `${pending}\n${line}` : line
+/** Let CommonMark determine block boundaries, including nested lists and fences.
+ * Reference definitions have document scope, so those documents stay together. */
+export const splitStreamingMarkdown = (markdown: string): { completed: string[]; pending: string | null } => {
+  const tree = answerMarkdownParser.parse(markdown)
+  if (tree.children.some((node) => node.type === 'definition' || node.type === 'footnoteDefinition')) {
+    return { completed: [], pending: markdown || null }
   }
-
-  const streamEndsAtBoundary = /\n\s*\n$/.test(markdown) && fence === null
-  if (streamEndsAtBoundary) {
-    appendBlock(completed, pending)
-    pending = ''
-  }
-  return { completed, pending: pending.trim() || null }
+  const blocks = tree.children.map((node) => markdown.slice(node.position?.start.offset, node.position?.end.offset))
+  return { completed: blocks.slice(0, -1), pending: blocks.at(-1) || null }
 }
 
 export const StreamingAgentMessage = memo(

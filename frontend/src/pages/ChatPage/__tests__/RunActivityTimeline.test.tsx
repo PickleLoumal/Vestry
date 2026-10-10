@@ -14,6 +14,67 @@ import { ToolActivityRow, webSearchActivityAction } from '../ThinkingBlock'
 import { ThinkingTimelineRow } from '../ThinkingTimelineRow'
 import type { RunTimelineItem, WorkActivityItem } from '../types'
 
+it('does not rerender an unchanged timeline when its parent clock ticks', () => {
+  const items: RunTimelineItem[] = [
+    {
+      kind: 'thinking',
+      itemId: 'reason-1',
+      text: 'Reasoning',
+      completedAtMs: null,
+    },
+  ]
+  const renderItem = vi.fn(() => <span>Reasoning</span>)
+  const { rerender } = render(
+    <RunActivityTimeline items={items} active messageScopeId="clock" renderItem={renderItem} />
+  )
+  renderItem.mockClear()
+  for (let tick = 0; tick < 10; tick++) {
+    rerender(
+      <RunActivityTimeline items={items} active messageScopeId="clock" renderItem={renderItem} />
+    )
+  }
+  expect(renderItem).not.toHaveBeenCalled()
+  rerender(
+    <RunActivityTimeline
+      items={[{ ...items[0], text: 'New reasoning' } as RunTimelineItem]}
+      active
+      messageScopeId="clock"
+      renderItem={renderItem}
+    />
+  )
+  expect(renderItem).toHaveBeenCalledTimes(1)
+})
+
+it('rerenders only the changed tail of a long active timeline', () => {
+  const history: RunTimelineItem[] = Array.from({ length: 100 }, (_, index) => ({
+    kind: 'thinking',
+    itemId: `past-${index}`,
+    text: `Past reasoning ${index}`,
+    completedAtMs: 1,
+  }))
+  const renderItem = vi.fn((item: RunTimelineItem) => (
+    <span>{item.kind === 'thinking' ? item.text : ''}</span>
+  ))
+  const timeline = (text: string) => (
+    <RunActivityTimeline
+      items={[...history, { kind: 'thinking', itemId: 'tail', text, completedAtMs: null }]}
+      active
+      messageScopeId="long"
+      renderItem={renderItem}
+    />
+  )
+  const { rerender } = render(timeline('First'))
+  renderItem.mockClear()
+  for (let index = 0; index < 20; index++) rerender(timeline(`Tail ${index}`))
+  expect(renderItem).toHaveBeenCalledTimes(20)
+  expect(
+    renderItem.mock.calls.every(([item]) => item.kind === 'thinking' && item.itemId === 'tail')
+  ).toBe(true)
+  expect(screen.getByText('Past reasoning 0')).toBeInTheDocument()
+  expect(screen.getByText('Past reasoning 99')).toBeInTheDocument()
+  expect(screen.getByText('Tail 19')).toBeInTheDocument()
+})
+
 type ToolItem = Extract<RunTimelineItem, { kind: 'tool' }>
 
 const tool = ({
@@ -208,8 +269,16 @@ describe('RunActivityTimeline tool groups', () => {
         messageScopeId="message-native-searches"
         renderItem={renderWebSearchItem}
         items={[
-          webSearch({ itemId: 'search-1', status: 'started', query: 'market outlook' }),
-          webSearch({ itemId: 'search-2', status: 'started', query: 'Hang Seng outlook' }),
+          webSearch({
+            itemId: 'search-1',
+            status: 'started',
+            query: 'market outlook',
+          }),
+          webSearch({
+            itemId: 'search-2',
+            status: 'started',
+            query: 'Hang Seng outlook',
+          }),
         ]}
       />
     )
@@ -491,7 +560,9 @@ describe('RunActivityTimeline tool groups', () => {
       />
     )
 
-    const toggle = screen.getByRole('button', { name: /Ran 2 commands, read 1 book/i })
+    const toggle = screen.getByRole('button', {
+      name: /Ran 2 commands, read 1 book/i,
+    })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     const group = screen.getByTestId('consecutive-tool-group-command-1')
     expect(group).toHaveAttribute('data-run-timeline-item', 'tool_group')
@@ -592,8 +663,16 @@ describe('RunActivityTimeline tool groups', () => {
           messageScopeId="message-tool-group-layout-change"
           renderItem={renderTimelineItem}
           items={[
-            tool({ callId: 'layout-1', label: 'Read accounts', collapseKind: 'read' }),
-            tool({ callId: 'layout-2', label: 'Read transactions', collapseKind: 'read' }),
+            tool({
+              callId: 'layout-1',
+              label: 'Read accounts',
+              collapseKind: 'read',
+            }),
+            tool({
+              callId: 'layout-2',
+              label: 'Read transactions',
+              collapseKind: 'read',
+            }),
           ]}
         />
       </ChatScrollLayoutProvider>
@@ -681,7 +760,9 @@ describe('RunActivityTimeline tool groups', () => {
     )
 
     expect(
-      screen.getByRole('button', { name: /Read 1 book, searched 1 source, ran 1 command/i })
+      screen.getByRole('button', {
+        name: /Read 1 book, searched 1 source, ran 1 command/i,
+      })
     ).toHaveAttribute('aria-expanded', 'false')
   })
 
@@ -1031,7 +1112,12 @@ describe('RunActivityTimeline tool groups', () => {
             capabilityKind: 'skill',
             toolName: 'Skill',
             userFacingName: 'finance-manager',
-            executionGroup: { id: 'parallel-skill-command', mode: 'parallel', index: 0, size: 2 },
+            executionGroup: {
+              id: 'parallel-skill-command',
+              mode: 'parallel',
+              index: 0,
+              size: 2,
+            },
           }),
           tool({
             callId: 'command-1',
@@ -1040,13 +1126,20 @@ describe('RunActivityTimeline tool groups', () => {
             capabilityKind: 'command',
             toolName: 'Bash',
             userFacingName: 'Terminal command',
-            executionGroup: { id: 'parallel-skill-command', mode: 'parallel', index: 1, size: 2 },
+            executionGroup: {
+              id: 'parallel-skill-command',
+              mode: 'parallel',
+              index: 1,
+              size: 2,
+            },
           }),
         ]}
       />
     )
 
-    const toggle = screen.getByRole('button', { name: /Learned 1 skill, ran 1 command/i })
+    const toggle = screen.getByRole('button', {
+      name: /Learned 1 skill, ran 1 command/i,
+    })
     expect(toggle).not.toHaveTextContent(/Ran 2 tools/i)
     expect(toggle.querySelector('[data-tool-group-summary]')).toBeInTheDocument()
     expect(toggle.querySelector('[data-tool-group-summary-icon]')).toBeInTheDocument()
@@ -1064,14 +1157,24 @@ describe('RunActivityTimeline tool groups', () => {
             label: 'Searched accounts',
             collapseKind: 'search',
             capabilityKind: 'search',
-            executionGroup: { id: 'parallel-1', mode: 'parallel', index: 0, size: 2 },
+            executionGroup: {
+              id: 'parallel-1',
+              mode: 'parallel',
+              index: 0,
+              size: 2,
+            },
           }),
           tool({
             callId: 'call-2',
             label: 'Searched transactions',
             collapseKind: 'search',
             capabilityKind: 'search',
-            executionGroup: { id: 'parallel-1', mode: 'parallel', index: 1, size: 2 },
+            executionGroup: {
+              id: 'parallel-1',
+              mode: 'parallel',
+              index: 1,
+              size: 2,
+            },
           }),
         ]}
       />
@@ -1116,7 +1219,12 @@ describe('RunActivityTimeline tool groups', () => {
         capabilityKind: 'read',
         state: 'running',
         userFacingName: 'Ledger',
-        executionGroup: { id: 'parallel-mixed', mode: 'parallel', index: 0, size: 2 },
+        executionGroup: {
+          id: 'parallel-mixed',
+          mode: 'parallel',
+          index: 0,
+          size: 2,
+        },
       }),
       tool({
         callId: 'search-1',
@@ -1124,7 +1232,12 @@ describe('RunActivityTimeline tool groups', () => {
         collapseKind: 'search',
         capabilityKind: 'search',
         state: 'success',
-        executionGroup: { id: 'parallel-mixed', mode: 'parallel', index: 1, size: 2 },
+        executionGroup: {
+          id: 'parallel-mixed',
+          mode: 'parallel',
+          index: 1,
+          size: 2,
+        },
       }),
     ]
     const { rerender } = render(
@@ -1158,14 +1271,24 @@ describe('RunActivityTimeline tool groups', () => {
             label: 'Read ledger',
             collapseKind: 'read',
             capabilityKind: 'read',
-            executionGroup: { id: 'parallel-mixed', mode: 'parallel', index: 0, size: 2 },
+            executionGroup: {
+              id: 'parallel-mixed',
+              mode: 'parallel',
+              index: 0,
+              size: 2,
+            },
           }),
           tool({
             callId: 'search-1',
             label: 'Searched market',
             collapseKind: 'search',
             capabilityKind: 'search',
-            executionGroup: { id: 'parallel-mixed', mode: 'parallel', index: 1, size: 2 },
+            executionGroup: {
+              id: 'parallel-mixed',
+              mode: 'parallel',
+              index: 1,
+              size: 2,
+            },
           }),
         ]}
       />
@@ -1185,7 +1308,12 @@ describe('RunActivityTimeline tool groups', () => {
       capabilityKind: 'search',
       state: 'running',
       userFacingName: 'Account Search',
-      executionGroup: { id: 'parallel-auto', mode: 'parallel', index: 0, size: 2 },
+      executionGroup: {
+        id: 'parallel-auto',
+        mode: 'parallel',
+        index: 0,
+        size: 2,
+      },
     })
     const { rerender } = render(
       <RunActivityTimeline
@@ -1209,14 +1337,24 @@ describe('RunActivityTimeline tool groups', () => {
             label: 'Searched accounts',
             collapseKind: 'search',
             capabilityKind: 'search',
-            executionGroup: { id: 'parallel-auto', mode: 'parallel', index: 0, size: 2 },
+            executionGroup: {
+              id: 'parallel-auto',
+              mode: 'parallel',
+              index: 0,
+              size: 2,
+            },
           }),
           tool({
             callId: 'call-2',
             label: 'Searched transactions',
             collapseKind: 'search',
             capabilityKind: 'search',
-            executionGroup: { id: 'parallel-auto', mode: 'parallel', index: 1, size: 2 },
+            executionGroup: {
+              id: 'parallel-auto',
+              mode: 'parallel',
+              index: 1,
+              size: 2,
+            },
           }),
         ]}
       />
@@ -1235,7 +1373,12 @@ describe('RunActivityTimeline tool groups', () => {
         label: `Searched ${callId}`,
         collapseKind: 'search',
         capabilityKind: 'search',
-        executionGroup: { id: 'parallel-boundary', mode: 'parallel', index, size: 2 },
+        executionGroup: {
+          id: 'parallel-boundary',
+          mode: 'parallel',
+          index,
+          size: 2,
+        },
       })
     const { container, rerender } = render(
       <RunActivityTimeline
@@ -1264,12 +1407,21 @@ describe('RunActivityTimeline tool groups', () => {
         messageScopeId="message-1"
         renderItem={renderTimelineItem}
         items={[
-          tool({ callId: 'legacy-1', label: 'Legacy one', collapseKind: 'default' }),
+          tool({
+            callId: 'legacy-1',
+            label: 'Legacy one',
+            collapseKind: 'default',
+          }),
           tool({
             callId: 'sequential-1',
             label: 'Sequential one',
             collapseKind: 'default',
-            executionGroup: { id: 'sequential', mode: 'sequential', index: 0, size: 2 },
+            executionGroup: {
+              id: 'sequential',
+              mode: 'sequential',
+              index: 0,
+              size: 2,
+            },
           }),
         ]}
       />
@@ -1380,7 +1532,12 @@ describe('RunActivityTimeline tool groups', () => {
             collapseKind: 'read',
             capabilityKind: 'analysis',
             toolName: 'ledger_recent_spending_read',
-            executionGroup: { id: 'semantic-mix', mode: 'parallel', index: 0, size: 2 },
+            executionGroup: {
+              id: 'semantic-mix',
+              mode: 'parallel',
+              index: 0,
+              size: 2,
+            },
           }),
           tool({
             callId: 'read-1',
@@ -1388,13 +1545,20 @@ describe('RunActivityTimeline tool groups', () => {
             collapseKind: 'default',
             capabilityKind: 'read',
             toolName: 'quant_get_expenses',
-            executionGroup: { id: 'semantic-mix', mode: 'parallel', index: 1, size: 2 },
+            executionGroup: {
+              id: 'semantic-mix',
+              mode: 'parallel',
+              index: 1,
+              size: 2,
+            },
           }),
         ]}
       />
     )
 
-    const toggle = screen.getByRole('button', { name: /Loaded 1 tool, read 1 book/i })
+    const toggle = screen.getByRole('button', {
+      name: /Loaded 1 tool, read 1 book/i,
+    })
     expect(toggle.querySelector('[data-tool-group-summary]')).toBeInTheDocument()
     expect(toggle.querySelector('[data-tool-group-summary-verb]')).toHaveTextContent('Loaded')
     expect(toggle.querySelector('[data-tool-group-summary-icon]')).toBeInTheDocument()

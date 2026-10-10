@@ -123,6 +123,25 @@ async def _start(
 
 
 @pytest.mark.asyncio
+async def test_background_admission_uses_owner_active_turns_across_threads() -> None:
+    control = _control()
+    assert not await control.has_active_turns(user_id="user-1")
+    await _start(control, "turn-1", thread_id="thread-1")
+    await _start(control, "turn-2", thread_id="thread-2")
+    assert await control.has_active_turns(user_id="user-1")
+    assert not await control.has_active_turns(user_id="user-2")
+    for turn_id, thread_id in (("turn-1", "thread-1"), ("turn-2", "thread-2")):
+        await control.commit_terminal(
+            user_id="user-1",
+            thread_id=thread_id,
+            turn_id=turn_id,
+            items=(),
+            terminal=_completed(turn_id, thread_id=thread_id),
+        )
+        assert await control.has_active_turns(user_id="user-1") == (turn_id == "turn-1")
+
+
+@pytest.mark.asyncio
 async def test_start_commits_each_user_item_without_client_id_deduplication() -> None:
     event_store = _EventStore()
     control = _control(event_store)

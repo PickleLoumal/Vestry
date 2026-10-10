@@ -106,7 +106,6 @@ from vestry.runtime.durable_intent import (
     IntentFrontierCompaction,
     IntentFrontierState,
 )
-from vestry.runtime.json_types import thaw_json_value
 from vestry.runtime.loop.compaction import estimate_provider_input_budget
 from vestry.runtime.loop.evidence_catalog import (
     evidence_ids_referenced_by_provider_input,
@@ -2014,7 +2013,14 @@ class ModelToolLoop:
                 instructions if current_previous_response_id is None else None
             )
 
-            resolved_tools = [] if answer_draft else self._resolved_tools()
+            resolved_tools = self._resolved_tools()
+            if answer_draft is not None:
+                # Evidence completion uses the same source-bound calculation
+                # owner as normal analysis. It cannot perform ledger actions.
+                resolved_tools = [
+                    tool for tool in resolved_tools or []
+                    if tool.get("name") == "analysis_exec"
+                ]
             caller_disabled_tools = (
                 isinstance(tool_choice, str) and tool_choice.strip().lower() == "none"
             )
@@ -2099,9 +2105,7 @@ class ModelToolLoop:
                 create_kwargs["text"] = text
             if current_continuation_state is not None:
                 create_kwargs["continuation_state"] = current_continuation_state
-            wire_tool_schemas = [
-                thaw_json_value(tool) for tool in self._execution_snapshot.wire_tools
-            ]
+            wire_tool_schemas = resolved_tools or []
             tool_schema_count = len(wire_tool_schemas)
             tool_schema_chars = len(
                 json.dumps(
@@ -2146,6 +2150,7 @@ class ModelToolLoop:
             pending_tool_outputs: list[dict[str, Any]] = []
             pending_permission_requests: list[dict[str, Any]] = []
             buffered_tool_calls: list[BufferedToolCall] = []
+            binding_protocol_error = False
             turn_result: ScheduledTurnResult | None = None
             completed_turn_results: list[ScheduledTurnResult] = []
             # One state object owns each provider assistant item. Explicit
@@ -2518,7 +2523,6 @@ class ModelToolLoop:
                 attempt = 1
                 retry_of_attempt_id: int | None = None
                 provider_event_observed = False
-                provider_tool_observed = False
                 fallback_candidates = (
                     tuple(
                         candidate
@@ -2536,6 +2540,7 @@ class ModelToolLoop:
                         attempt_id: int | None = None
                         provider_span: Span | None = None
                         completed_receipt: ResponseCompleted | None = None
+                        provider_tool_observed = False
                         try:
                             candidate_model = candidate_models[candidate_index]
                             request_kwargs["model"] = candidate_model
@@ -2677,7 +2682,7 @@ class ModelToolLoop:
                                 )
                             delay = (
                                 None
-                                if provider_tool_observed
+                                if provider_tool_observed and not staged_incomplete
                                 else self._provider_retry_policy.delay_seconds(
                                     attempt,
                                     exc,
@@ -2804,6 +2809,8 @@ class ModelToolLoop:
                             ),
                         )
                         assistant_items.clear()
+                        buffered_tool_calls.clear()
+                        binding_protocol_error = False
                         active_web_searches.clear()
                         terminal_web_searches.clear()
                         selected_final_item = None
@@ -2854,6 +2861,14 @@ class ModelToolLoop:
                         raise queue_payload
                     item = queue_payload
                     if isinstance(item, ResponseWebSearchActivity):
+                        if answer_draft is not None:
+                            binding_protocol_error = True
+                            logger.warning(
+                                "answer_binding_tool_rejected",
+                                tool_name="web_search",
+                                provider_turn=turn_index,
+                            )
+                            continue
                         if not execution_allowed or not advertised_native_web_search:
                             error = (
                                 "Provider emitted native web search activity while "
@@ -3088,6 +3103,22 @@ class ModelToolLoop:
                         continue
 
                     if isinstance(item, ResponseToolCall):
+                        if answer_draft is not None and (
+                            item.tool_name != "analysis_exec"
+                            or not execution_allowed
+                            or not advertised_function_or_custom
+                        ):
+                            # Binding is optional attribution enrichment, not a new
+                            # action frontier. Drain the receipt for accounting,
+                            # discard this attempt, and finalize the original.
+                            binding_protocol_error = True
+                            logger.warning(
+                                "answer_binding_tool_rejected",
+                                tool_name=item.tool_name,
+                                call_id=item.call_id,
+                                provider_turn=turn_index,
+                            )
+                            continue
                         if not execution_allowed or not advertised_function_or_custom:
                             error = (
                                 "Provider emitted a tool call while tool execution "
@@ -3216,6 +3247,11 @@ class ModelToolLoop:
                     terminal_web_searches[activity.item_id] = failed_activity
                     yield _runtime_web_search(failed_activity)
                 active_web_searches.clear()
+
+            if binding_protocol_error:
+                buffered_tool_calls.clear()
+                assistant_items.clear()
+                selected_final_item = None
 
             for state in assistant_items.values():
                 if (
@@ -3973,8 +4009,9 @@ class ModelToolLoop:
                 final_text = selected_final_item.text
             if answer_evidence_bindings is not None:
                 if answer_draft is not None:
-                    # Bind once to the durable original. A partial/invalid reply
-                    # leaves the original claims for the final verifier to report.
+                    # Apply independently valid selections once. Conflicting or
+                    # missing references remain claim-local verifier issues;
+                    # never restart model reasoning to force a citation.
                     if selected_final_item is not None:
                         final_text = answer_evidence_bindings.apply(
                             str(answer_draft.content), selected_final_item.text

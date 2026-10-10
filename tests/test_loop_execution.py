@@ -862,3 +862,44 @@ async def test_personal_wiki_admission_respects_temporary_conversations(
     assert bool(admitted.developer_context) is not ephemeral
     names = {tool.get("name") for tool in admitted.tool_registry.provider_tools()}
     assert ("memories_search" in names) is not ephemeral
+
+
+@pytest.mark.asyncio
+async def test_followup_receives_current_approval_summary():
+    from unittest.mock import AsyncMock
+
+    from vestry.runtime.loop.execution import AgentTurnExecutor
+
+    service = SimpleNamespace(
+        get_session_summary=AsyncMock(
+            return_value=[
+                {
+                    "group_id": "approved-group",
+                    "kind": "account_change",
+                    "status": "approved",
+                    "items": 1,
+                    "approved": 1,
+                }
+            ]
+        )
+    )
+    executor = AgentTurnExecutor(
+        tool_registry=_empty_tool_snapshot(),
+        system_prompt_builder=lambda **_: "system",
+        proposal_service=service,
+    )
+    context = _execution_context(query="好了", route=TurnRoute.AGENTIC)
+    admitted = await executor._prepare_admitted_turn(
+        context=context,
+        turn_context=TurnContextSnapshot.from_turn_request(context.request),
+    )
+    service.get_session_summary.assert_awaited_once_with(
+        "session-loop-execution", actor="user-1"
+    )
+    assert admitted.is_direct is False
+    assert admitted.transcript_store is not None
+    assert '"status": "approved"' in admitted.developer_context[-1]["content"]
+    assert (
+        "after account setup, ask continue/later"
+        in admitted.developer_context[-1]["content"]
+    )

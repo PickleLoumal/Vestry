@@ -2580,14 +2580,11 @@ class SessionActor:
             await task
 
     async def _deliver_records(self, records: list[ChatRunEventRecord]) -> None:
-        projected: list[tuple[ChatRunEventRecord, tuple[Any, ...]]] = []
-        for record in records:
-            canonical = await self._chat_protocol.project(
-                record,
-                user_id=self.owner_user_id,
-                thread_id=self.session_id,
-            )
-            projected.append((record, canonical))
+        projected = await self._chat_protocol.project_batch(
+            records,
+            user_id=self.owner_user_id,
+            thread_id=self.session_id,
+        )
 
         for record, canonical_records in projected:
             _record_persisted_latency_milestone(record)
@@ -2718,42 +2715,19 @@ class SessionActor:
         if self._closed:
             return
         try:
-            # A terminal is committed to the event log and turn row before its
-            # canonical notification records are delivered. Re-run the one
-            # canonical projector idempotently on actor resume so a crash in
-            # that narrow window cannot leave the client replaying forever as
-            # inProgress while turn control correctly reports no active turn.
-            visible_turn_ids = await self._turn_control.thread_turn_ids(
+            # Repair only the raw events whose atomic canonical append did not
+            # finish. This includes committed terminals, not just active turns.
+            # Existing history retains its original projection and semantics.
+            pending_records = await self._turn_control.unprojected_events(
                 user_id=self.owner_user_id,
                 thread_id=self.session_id,
             )
-            for turn_id in visible_turn_ids:
-                persisted_records = await self._store.list_events(
-                    run_id=turn_id,
-                    session_id=self.session_id,
+            if pending_records:
+                await self._chat_protocol.project_batch(
+                    pending_records,
                     user_id=self.owner_user_id,
+                    thread_id=self.session_id,
                 )
-                for record in persisted_records:
-                    try:
-                        await self._chat_protocol.project(
-                            record,
-                            user_id=self.owner_user_id,
-                            thread_id=self.session_id,
-                        )
-                    except ChatTurnControlError as exc:
-                        if exc.code != "PROTOCOL_RECORD_CONFLICT":
-                            raise
-                        # The source identity is already durable, so replacing
-                        # it during startup would make replay non-deterministic.
-                        # Preserve the canonical row and continue reconciling
-                        # intents instead of retrying the whole session on every
-                        # process start.
-                        logger.warning(
-                            "session_actor_protocol_projection_conflict_preserved",
-                            session_id=self.session_id,
-                            run_id=record.run_id,
-                            source=exc.data,
-                        )
             list_states = getattr(
                 self._coordinator,
                 "list_tool_continuation_states",
@@ -2794,7 +2768,7 @@ class SessionActor:
                 session_id=self.session_id,
                 error=str(exc),
             )
-            return
+            raise
         with ledger_owner_scope(self.owner_user_id):
             # The turn already owns the durable Stop decision. Honor it before
             # any permission/intent recovery, including a crash before its

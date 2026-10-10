@@ -329,24 +329,61 @@ async def test_posthoc_sidecar_failure_fails_turn_history() -> None:
     )
 
     class Memory:
-        async def retrieve_interactions(
+        async def retrieve_turn_sidecars(
             self,
             interaction_ids: list[str],
             *,
             user_id: str | None,
-        ) -> list[Interaction]:
+        ) -> list[dict[str, Any]]:
             assert interaction_ids == ["turn-1"]
             assert user_id == "user-1"
-            return [interaction]
+            return [
+                {
+                    "id": interaction.interaction_id,
+                    "session_id": interaction.session_id,
+                    "feedback_vote": None,
+                    "proposal_groups": [],
+                }
+            ]
 
         async def get_posthoc_verifications(self, **_kwargs: Any) -> dict[str, Any]:
             raise RuntimeError("posthoc store unavailable")
 
-    with pytest.raises(SessionHistoryUnavailable, match="turn history unavailable"):
-        await RuntimeSessionHistoryBackend(Memory()).get_turn_history(  # type: ignore[arg-type]
+    with pytest.raises(SessionHistoryUnavailable, match="turn sidecars unavailable"):
+        await RuntimeSessionHistoryBackend(Memory()).get_turn_sidecars(  # type: ignore[arg-type]
             ["turn-1"],
             user_id="user-1",
         )
+
+
+@pytest.mark.asyncio
+async def test_turn_sidecars_still_require_current_proposal_state() -> None:
+    class Memory:
+        async def retrieve_turn_sidecars(self, _ids, *, user_id):
+            assert user_id == "user-1"
+            return [
+                {
+                    "id": "turn-1",
+                    "session_id": "source-thread",
+                    "feedback_vote": 1,
+                    "proposal_groups": [{"group_id": "group-1", "status": "pending"}],
+                }
+            ]
+
+        async def get_posthoc_verifications(self, **kwargs):
+            assert kwargs["session_id"] == "source-thread"
+            assert kwargs["interaction_ids"] == ["turn-1"]
+            return {}
+
+    proposal = SimpleNamespace(
+        get_group_document=AsyncMock(
+            side_effect=RuntimeError("proposal store unavailable")
+        )
+    )
+    service = AnalysisService(RuntimeSessionHistoryBackend(Memory()), proposal)
+    with pytest.raises(RuntimeError, match="proposal store unavailable"):
+        await service.get_turn_sidecars(["turn-1"], user_id="user-1")
+    proposal.get_group_document.assert_awaited_once_with("group-1", actor="user-1")
 
 
 @pytest.mark.asyncio

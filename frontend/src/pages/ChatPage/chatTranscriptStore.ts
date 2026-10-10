@@ -38,6 +38,7 @@ import {
   materializedEvidenceFromToolOutput,
   parseAttributedAnswer,
 } from '@vestry/runtime-contracts'
+import { TranscriptSequences, type TranscriptSequenceRanges } from './transcriptSequences'
 import { type ChatPageAction, chatPageActions, chatPageReducer } from './chatPageReducer'
 import {
   THROTTLE_INTERVAL_MS,
@@ -74,6 +75,8 @@ export interface ChatSessionSnapshot {
   isProcessing: boolean
   /** True once the canonical event transcript is rebuilt or confirmed empty. */
   historyReady: boolean
+  /** Terminal bootstrap failure; cached history may still be available. */
+  historyError: string | null
   hydrationSource: TranscriptHydrationSource
   /** run_id of the in-flight turn (bound on `run_started`), else null. */
   activeRunId: string | null
@@ -88,6 +91,7 @@ export const EMPTY_SESSION_SNAPSHOT: ChatSessionSnapshot = {
   contextWindowUsage: null,
   isProcessing: false,
   historyReady: false,
+  historyError: null,
   hydrationSource: 'pending',
   activeRunId: null,
   lastRunOutcome: null,
@@ -110,14 +114,19 @@ interface ActiveTurn {
   submittedMentions?: ChatMention[]
   submittedImages?: ChatImageAttachment[]
   submittedFiles?: ChatFileAttachment[]
-  thinkingThrottle: { add: (chunk: ThinkingTimelineEvent) => void; flush: () => void }
+  thinkingThrottle: {
+    add: (chunk: ThinkingTimelineEvent) => void
+    flush: () => void
+  }
   timelineThrottle: { add: (item: RunTimelineItem) => void; flush: () => void }
+  answerThrottle: { add: (action: ChatPageAction) => void; flush: () => void }
 }
 
 /** Drain every coalescing sink so the transcript matches the events applied. */
 const flushTurnThrottles = (turn: ActiveTurn | null | undefined): void => {
   turn?.thinkingThrottle.flush()
   turn?.timelineThrottle.flush()
+  turn?.answerThrottle.flush()
 }
 
 interface PendingSessionState {
@@ -139,15 +148,32 @@ export interface ChatSessionStateMessage {
 }
 
 export type ChatTranscriptFrame =
-  | { kind: 'canonical'; notification: CanonicalChatNotification; globalSeq: number }
+  | {
+      kind: 'canonical'
+      notification: CanonicalChatNotification
+      globalSeq: number
+    }
   | { kind: 'sidecar'; envelope: RuntimeEnvelope }
-  | { kind: 'protocol-failure'; runId: string | null; message: string; globalSeq: number }
+  | {
+      kind: 'protocol-failure'
+      runId: string | null
+      message: string
+      globalSeq: number
+    }
 
 export interface ChatTranscriptReplica {
   historyReady: boolean
   replaySeq: number
-  frames: ChatTranscriptFrame[]
-  sessionState: ChatSessionStateMessage | null
+  snapshot: ChatSessionSnapshot
+  runtime: {
+    nextMessageId: number
+    seenFrameKeys: TranscriptSequenceRanges
+    seenThreadItemIds: Set<string>
+    protocolFailedRunIds: Set<string>
+    sessionState: ChatSessionStateMessage | null
+    pendingSessionState: PendingSessionState | null
+    activeRun: Omit<ActiveTurn, 'thinkingThrottle' | 'timelineThrottle' | 'answerThrottle'> | null
+  }
 }
 
 interface SessionRuntime {
@@ -155,8 +181,7 @@ interface SessionRuntime {
   replaying: boolean
   replayFrames: ChatTranscriptFrame[]
   replayFrameKeys: Set<string>
-  seenFrameKeys: Set<string>
-  journal: ChatTranscriptFrame[]
+  seenFrameKeys: TranscriptSequences
   replaySeq: number
   sessionState: ChatSessionStateMessage | null
   seenThreadItemIds: Set<string>
@@ -225,11 +250,21 @@ const RUN_TIMELINE_THROTTLE_MS = 32
 const cloneThreadItem = (item: ChatThreadItem): ChatThreadItem => {
   switch (item.type) {
     case 'userMessage':
-      return { ...item, content: item.content.map((content) => ({ ...content })) }
+      return {
+        ...item,
+        content: item.content.map((content) => ({ ...content })),
+      }
     case 'reasoning':
-      return { ...item, summary: [...item.summary], content: [...item.content] }
+      return {
+        ...item,
+        summary: [...item.summary],
+        content: [...item.content],
+      }
     case 'fileChange':
-      return { ...item, changes: item.changes.map((change) => ({ ...change })) }
+      return {
+        ...item,
+        changes: item.changes.map((change) => ({ ...change })),
+      }
     default:
       return { ...item }
   }
@@ -245,22 +280,10 @@ const canonicalToolDetailStatus = (
  * replacement, so only the last of a consecutive same-key run is observable.
  * Every other kind (tools especially) accumulates across updates and is kept.
  */
-const collapseStreamedThinking = (items: RunTimelineItem[]): RunTimelineItem[] => {
-  const collapsed: RunTimelineItem[] = []
-  for (const item of items) {
-    const previous = collapsed.at(-1)
-    if (
-      previous?.kind === 'thinking' &&
-      item.kind === 'thinking' &&
-      runTimelineItemKey(previous) === runTimelineItemKey(item)
-    ) {
-      collapsed[collapsed.length - 1] = item
-      continue
-    }
-    collapsed.push(item)
-  }
-  return collapsed
-}
+const replacesPendingThinking = (previous: RunTimelineItem, next: RunTimelineItem): boolean =>
+  previous.kind === 'thinking' &&
+  next.kind === 'thinking' &&
+  runTimelineItemKey(previous) === runTimelineItemKey(next)
 
 export class ChatTranscriptStore {
   private snapshots = new Map<string, ChatSessionSnapshot>()
@@ -322,8 +345,7 @@ export class ChatTranscriptStore {
         replaying: false,
         replayFrames: [],
         replayFrameKeys: new Set(),
-        seenFrameKeys: new Set(),
-        journal: [],
+        seenFrameKeys: new TranscriptSequences(),
         replaySeq: 0,
         sessionState: null,
         seenThreadItemIds: new Set(),
@@ -409,12 +431,39 @@ export class ChatTranscriptStore {
   }
 
   private makeTimelineThrottle(sessionId: string, loadingMessageId: number) {
-    return createBatchedThrottle<RunTimelineItem>((items) => {
-      this.dispatch(
-        sessionId,
-        chatPageActions.upsertRunTimelineItems(loadingMessageId, collapseStreamedThinking(items))
-      )
-    }, RUN_TIMELINE_THROTTLE_MS)
+    return createBatchedThrottle<RunTimelineItem>(
+      (items) => {
+        // Publish the legacy reasoning field with the timeline, not per token.
+        // Otherwise useSyncExternalStore observes a new message for every delta
+        // even though the visible timeline is nominally coalesced.
+        const latestThinking = items.findLast((item) => item.kind === 'thinking')
+        if (latestThinking?.kind === 'thinking') {
+          this.dispatchSilent(
+            sessionId,
+            chatPageActions.setReasoningText(loadingMessageId, latestThinking.text)
+          )
+        }
+        this.dispatch(sessionId, chatPageActions.upsertRunTimelineItems(loadingMessageId, items))
+      },
+      RUN_TIMELINE_THROTTLE_MS,
+      replacesPendingThinking
+    )
+  }
+
+  private makeAnswerThrottle(sessionId: string) {
+    // At most one subsequent target per display-sized interval. The leading
+    // text and lifecycle boundaries are immediate; reveal animation is unchanged.
+    return createBatchedThrottle<ChatPageAction>(
+      (actions) => {
+        for (const action of actions) this.dispatchSilent(sessionId, action)
+        this.emit()
+      },
+      16,
+      (previous, next) =>
+        previous.type === 'set_canonical_assistant_item' &&
+        next.type === 'set_canonical_assistant_item' &&
+        previous.itemId === next.itemId
+    )
   }
 
   // ── Turn lifecycle ───────────────────────────────────────────────────────
@@ -466,6 +515,7 @@ export class ChatTranscriptStore {
       submittedFiles: input.files,
       thinkingThrottle: this.makeThrottle(sessionId, loadingMessageId),
       timelineThrottle: this.makeTimelineThrottle(sessionId, loadingMessageId),
+      answerThrottle: this.makeAnswerThrottle(sessionId),
     }
     this.patch(sessionId, { isProcessing: true, lastRunOutcome: null })
     this.emit()
@@ -781,7 +831,16 @@ export class ChatTranscriptStore {
     runtime.replayFrames = []
     runtime.replayFrameKeys.clear()
     runtime.seenThreadItemIds.clear()
-    this.patch(sessionId, { historyReady: false, hydrationSource: 'pending' })
+    this.patch(sessionId, { historyReady: false, historyError: null, hydrationSource: 'pending' })
+    this.emit()
+  }
+
+  failReplay(sessionId: string, message: string): void {
+    const runtime = this.ensure(sessionId)
+    runtime.replaying = false
+    runtime.replayFrames = []
+    runtime.replayFrameKeys.clear()
+    this.patch(sessionId, { historyError: message })
     this.emit()
   }
 
@@ -792,6 +851,10 @@ export class ChatTranscriptStore {
       // Warm reconnect (no `beginReplay`): any missed events were ingested live
       // onto the existing transcript — there is nothing to rebuild, and we must
       // NOT reset `messages` (that would wipe an optimistic in-flight turn).
+      if (this.getSnapshot(sessionId).historyError) {
+        this.patch(sessionId, { historyError: null })
+        this.emit()
+      }
       return
     }
     runtime.replaying = false
@@ -800,8 +863,8 @@ export class ChatTranscriptStore {
     )
     runtime.replayFrames = []
     runtime.replayFrameKeys.clear()
-    runtime.seenFrameKeys = new Set(frames.map(transcriptFrameKey))
-    runtime.journal = frames.map((frame) => structuredClone(frame))
+    runtime.seenFrameKeys = new TranscriptSequences()
+    for (const frame of frames) runtime.seenFrameKeys.add(transcriptFrameKey(frame))
     runtime.replaySeq = seq
     const replayAttentionSeq = frames.reduce((latest, frame) => {
       if (frame.kind === 'sidecar') {
@@ -864,6 +927,7 @@ export class ChatTranscriptStore {
     }
     this.patch(sessionId, {
       historyReady: true,
+      historyError: null,
       isProcessing: replayedRuntime.activeRun !== null,
       activeRunId: replayedRuntime.activeRun?.runId ?? null,
     })
@@ -880,7 +944,6 @@ export class ChatTranscriptStore {
     runtime.replayFrames = []
     runtime.replayFrameKeys.clear()
     runtime.seenFrameKeys.clear()
-    runtime.journal = []
     runtime.replaySeq = 0
     runtime.sessionState = null
     runtime.seenThreadItemIds.clear()
@@ -892,6 +955,7 @@ export class ChatTranscriptStore {
       contextWindowUsage: null,
       isProcessing: false,
       historyReady: true,
+      historyError: null,
       hydrationSource: 'events',
       activeRunId: null,
       lastRunOutcome: null,
@@ -1000,11 +1064,6 @@ export class ChatTranscriptStore {
     runtime.seenFrameKeys.add(frameKey)
     runtime.replaySeq = Math.max(runtime.replaySeq, globalSeq)
     if (runtime.protocolFailedRunIds.has(canonicalNotificationRunId(notification))) return
-    runtime.journal.push({
-      kind: 'canonical',
-      notification: structuredClone(notification),
-      globalSeq,
-    })
     if (
       notification.type === 'turn/completed' &&
       isChatTerminalAttentionStatus(notification.turn.status)
@@ -1014,50 +1073,88 @@ export class ChatTranscriptStore {
         this.patch(sessionId, { latestAttentionGlobalSeq: globalSeq })
       }
     }
+    const before = this.getSnapshot(sessionId)
     this.applyCanonicalSilent(sessionId, runtime, notification)
-    this.emit()
+    if (this.getSnapshot(sessionId) !== before) this.emit()
   }
 
   exportReplica(sessionId: string): ChatTranscriptReplica {
     const runtime = this.ensure(sessionId)
+    // A replica is a materialized checkpoint, not a second event archive.
+    // Drain pending UI projections so its cursor never runs ahead of its data.
+    flushTurnThrottles(runtime.activeRun)
     const snapshot = this.getSnapshot(sessionId)
-    return {
+    let activeRun: ChatTranscriptReplica['runtime']['activeRun'] = null
+    if (runtime.activeRun) {
+      const {
+        thinkingThrottle: _thinking,
+        timelineThrottle: _timeline,
+        answerThrottle: _answer,
+        ...state
+      } = runtime.activeRun
+      activeRun = state
+    }
+    return structuredClone({
       historyReady: snapshot.historyReady,
       replaySeq: runtime.replaySeq,
-      frames: runtime.journal.map((frame) => structuredClone(frame)),
-      sessionState: runtime.sessionState ? structuredClone(runtime.sessionState) : null,
-    }
+      snapshot,
+      runtime: {
+        nextMessageId: runtime.nextMessageId,
+        seenFrameKeys: runtime.seenFrameKeys.ranges,
+        seenThreadItemIds: runtime.seenThreadItemIds,
+        protocolFailedRunIds: runtime.protocolFailedRunIds,
+        sessionState: runtime.sessionState,
+        pendingSessionState: runtime.pendingSessionState,
+        activeRun,
+      },
+    })
   }
 
   importReplica(sessionId: string, replica: ChatTranscriptReplica): void {
-    if (!replica.historyReady) return
+    if (!replica.historyReady && !replica.snapshot.historyError) return
     const runtime = this.ensure(sessionId)
     const snapshot = this.getSnapshot(sessionId)
-    const alreadyRepresented = replica.frames.every((frame) =>
-      runtime.seenFrameKeys.has(transcriptFrameKey(frame))
-    )
+    if (replica.snapshot.historyError && snapshot.historyReady) {
+      this.failReplay(sessionId, replica.snapshot.historyError)
+      return
+    }
+    if (snapshot.historyReady && replica.replaySeq < runtime.replaySeq) return
+    const alreadyRepresented = runtime.seenFrameKeys.includes(replica.runtime.seenFrameKeys)
     if (snapshot.historyReady && alreadyRepresented) {
-      if (replica.sessionState) {
-        this.applySessionState(sessionId, structuredClone(replica.sessionState))
+      this.patch(sessionId, { historyError: null })
+      if (replica.runtime.sessionState) {
+        this.applySessionState(sessionId, structuredClone(replica.runtime.sessionState))
       }
       return
     }
-    this.beginReplay(sessionId)
-    for (const frame of replica.frames) {
-      if (frame.kind === 'canonical') {
-        this.ingestCanonical(sessionId, structuredClone(frame.notification), frame.globalSeq)
-      } else if (frame.kind === 'sidecar') {
-        this.ingestSidecarEnvelope(sessionId, structuredClone(frame.envelope))
-      } else {
-        this.reportProtocolViolation(sessionId, frame.runId, frame.message, frame.globalSeq)
-      }
-    }
-    // Match the server WebSocket ordering: authoritative session state belongs
-    // inside the replay transaction so completeReplay can reconcile the
-    // replay-built active row instead of clearing and recreating it.
-    if (replica.sessionState)
-      this.applySessionState(sessionId, structuredClone(replica.sessionState))
-    this.completeReplay(sessionId, replica.replaySeq)
+    flushTurnThrottles(runtime.activeRun)
+    const checkpoint = structuredClone(replica)
+    Object.assign(runtime, checkpoint.runtime, {
+      seenFrameKeys: new TranscriptSequences(checkpoint.runtime.seenFrameKeys),
+      replaying: false,
+      replayFrames: [],
+      replayFrameKeys: new Set<string>(),
+      replaySeq: checkpoint.replaySeq,
+      activeRun: checkpoint.runtime.activeRun
+        ? {
+            ...checkpoint.runtime.activeRun,
+            thinkingThrottle: this.makeThrottle(
+              sessionId,
+              checkpoint.runtime.activeRun.loadingMessageId
+            ),
+            timelineThrottle: this.makeTimelineThrottle(
+              sessionId,
+              checkpoint.runtime.activeRun.loadingMessageId
+            ),
+            answerThrottle: this.makeAnswerThrottle(sessionId),
+          }
+        : null,
+    })
+    checkpoint.snapshot.messages = checkpoint.snapshot.messages.map((message) =>
+      message.answerRevealOrigin ? { ...message, answerRevealOrigin: 'immediate' } : message
+    )
+    this.snapshots.set(sessionId, checkpoint.snapshot)
+    this.emit()
   }
 
   private applyCanonicalSilent(
@@ -1194,13 +1291,18 @@ export class ChatTranscriptStore {
       hasStartedThinking: false,
       thinkingThrottle: this.makeThrottle(sessionId, rows.loadingMessageId),
       timelineThrottle: this.makeTimelineThrottle(sessionId, rows.loadingMessageId),
+      answerThrottle: this.makeAnswerThrottle(sessionId),
     }
     runtime.activeRun = activeRun
     this.dispatchSilent(
       sessionId,
       chatPageActions.setMessageInteractionId(rows.loadingMessageId, turnId)
     )
-    this.patch(sessionId, { isProcessing: true, activeRunId: turnId, lastRunOutcome: null })
+    this.patch(sessionId, {
+      isProcessing: true,
+      activeRunId: turnId,
+      lastRunOutcome: null,
+    })
     return activeRun
   }
 
@@ -1257,13 +1359,24 @@ export class ChatTranscriptStore {
     switch (item.type) {
       case 'reasoning': {
         const text = [...item.summary, ...item.content].filter(Boolean).join('\n\n')
-        this.dispatchSilent(sessionId, chatPageActions.setReasoningText(run.loadingMessageId, text))
-        run.timelineThrottle.add({
+        const thinking: RunTimelineItem = {
           kind: 'thinking',
           itemId: item.id,
           text,
           completedAtMs,
-        })
+        }
+        if (text.length === 0 && completedAtMs === null) {
+          // Keep the empty Thinking row without spending the first text paint.
+          run.timelineThrottle.flush()
+          this.dispatchSilent(sessionId, chatPageActions.setReasoningText(run.loadingMessageId, ''))
+          this.dispatchSilent(
+            sessionId,
+            chatPageActions.upsertRunTimelineItems(run.loadingMessageId, [thinking])
+          )
+        } else {
+          run.timelineThrottle.add(thinking)
+          if (completedAtMs !== null) run.timelineThrottle.flush()
+        }
         return
       }
       case 'contextCompaction':
@@ -1295,6 +1408,7 @@ export class ChatTranscriptStore {
           return
         }
         if (item.status === 'retracted') {
+          run.answerThrottle.flush()
           // The reducer owns the single canonical answer identity and ignores
           // retractions for older attempts.
           this.dispatchSilent(
@@ -1303,15 +1417,20 @@ export class ChatTranscriptStore {
           )
           return
         }
-        this.dispatchSilent(
-          sessionId,
-          chatPageActions.setCanonicalAssistantItem(
-            run.loadingMessageId,
-            item.id,
-            item.text,
-            answerRevealOrigin
-          )
+        const action = chatPageActions.setCanonicalAssistantItem(
+          run.loadingMessageId,
+          item.id,
+          item.text,
+          answerRevealOrigin
         )
+        if (isEmptyStart) {
+          run.answerThrottle.flush()
+          this.dispatchSilent(sessionId, action)
+        } else {
+          run.answerThrottle.add(action)
+          if (completedAtMs !== null || answerRevealOrigin === 'immediate')
+            run.answerThrottle.flush()
+        }
         return
       }
       case 'commandExecution':
@@ -1539,7 +1658,12 @@ export class ChatTranscriptStore {
     globalSeq: number
   ): void {
     const runtime = this.ensure(sessionId)
-    const frame = { kind: 'protocol-failure' as const, runId, message, globalSeq }
+    const frame = {
+      kind: 'protocol-failure' as const,
+      runId,
+      message,
+      globalSeq,
+    }
     const frameKey = transcriptFrameKey(frame)
     if (runtime.replaying) {
       if (runtime.replayFrameKeys.has(frameKey)) return
@@ -1550,7 +1674,6 @@ export class ChatTranscriptStore {
     if (runtime.seenFrameKeys.has(frameKey)) return
     runtime.seenFrameKeys.add(frameKey)
     runtime.replaySeq = Math.max(runtime.replaySeq, globalSeq)
-    runtime.journal.push(frame)
     this.applyProtocolFailureSilent(sessionId, runtime, runId, message)
     this.emit()
   }
@@ -1609,7 +1732,6 @@ export class ChatTranscriptStore {
     if (runtime.seenFrameKeys.has(frameKey)) return
     runtime.seenFrameKeys.add(frameKey)
     runtime.replaySeq = Math.max(runtime.replaySeq, envelope.globalSeq)
-    runtime.journal.push({ kind: 'sidecar', envelope: structuredClone(envelope) })
 
     const { globalSeq, event } = envelope
     if (runtime.protocolFailedRunIds.has(event.run_id)) return
@@ -1737,6 +1859,7 @@ export class ChatTranscriptStore {
         return
       }
       case 'answer_document': {
+        run.answerThrottle.flush()
         const itemId = event.final_response_identity.item_id
         const startedItem = run.canonicalItems.get(itemId)
         const currentMessage = this.getSnapshot(sessionId).messages.find(
@@ -1778,7 +1901,9 @@ export class ChatTranscriptStore {
     }
   }
 
-  private appendRemoteTurnRows(sessionId: string): { loadingMessageId: number } {
+  private appendRemoteTurnRows(sessionId: string): {
+    loadingMessageId: number
+  } {
     const loadingMessageId = this.allocateMessageId(sessionId)
     const thinkingStartTime = Date.now()
     this.dispatchSilent(
@@ -1813,7 +1938,11 @@ export class ChatTranscriptStore {
     }
     this.dispatchSilent(sessionId, chatPageActions.markStreamComplete(run.loadingMessageId))
     runtime.activeRun = null
-    this.patch(sessionId, { isProcessing: false, activeRunId: null, lastRunOutcome: outcome })
+    this.patch(sessionId, {
+      isProcessing: false,
+      activeRunId: null,
+      lastRunOutcome: outcome,
+    })
     if (emit) this.emit()
   }
 }

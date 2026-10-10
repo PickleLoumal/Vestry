@@ -38,7 +38,7 @@ _PROVIDER_METADATA_KEYS = frozenset(
         "provider_model",
     }
 )
-_AUTOMATION_WEB_TOOL_NAMES = ("web_search",)
+_AUTOMATION_WEB_TOOL_NAMES = ("web_search", "web_fetch")
 TURN_RESUME_SCHEMA_VERSION = 2
 
 

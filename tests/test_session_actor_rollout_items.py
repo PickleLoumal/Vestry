@@ -20,6 +20,7 @@ from vestry.orchestrator.tool_pool import (
 )
 from vestry.runtime.chat_run_events import ChatRunEventRecord
 from vestry.runtime.chat_turn_control import (
+    ChatProtocolRecordWrite,
     ChatTurnControlError,
     InMemoryChatTurnControl,
 )
@@ -1450,8 +1451,7 @@ async def test_session_actor_persists_structured_only_turn_for_model_replay() ->
     ]
     assert store.response_items[0]["content"] == "消费记账, 打车 66.8"
     assert store.response_items[1]["phase"] == "final_answer"
-    assert "proposal_ref" in store.response_items[1]["content"]
-    assert "grp-bookkeeping" in store.response_items[1]["content"]
+    assert store.response_items[1]["content"] == "[proposal:grp-bookkeeping]"
     delivered_methods: list[str] = []
     while not subscriber.queue.empty():
         message = subscriber.queue.get_nowait()
@@ -2456,15 +2456,38 @@ async def test_reconcile_continues_after_existing_protocol_record_conflict() -> 
         event_store=store,  # type: ignore[arg-type]
     )
     await _admit_control_turn(actor, run_id=run_id, query="Continue recovery.")
-    actor._chat_protocol.project = AsyncMock(
-        side_effect=[
-            ChatTurnControlError(
+    turn = await actor._turn_control.get_turn(
+        user_id="dev-token", thread_id=actor.session_id, turn_id=run_id
+    )
+    await actor._turn_control.append_protocol_records(
+        user_id="dev-token",
+        thread_id=actor.session_id,
+        turn_id=run_id,
+        records=[
+            ChatProtocolRecordWrite(
+                source_key=f"rollout:{run_id}:emitted_event:0",
+                source_sequence=1,
+                record_kind="turn_started",
+                payload={
+                    "turn": {
+                        **turn.wire(items=(), items_view="notLoaded"),
+                        "legacyField": True,
+                    }
+                },
+            )
+        ],
+    )
+    original_project = actor._chat_protocol.project
+
+    async def project(record, **_kwargs):
+        if record.event.get("event") == "run_started":
+            raise ChatTurnControlError(
                 "PROTOCOL_RECORD_CONFLICT",
                 "protocol record source already owns different content",
-            ),
-            (),
-        ]
-    )
+            )
+        return await original_project(record, **_kwargs)
+
+    actor._chat_protocol.project = AsyncMock(side_effect=project)
 
     await actor._reconcile_running_turns()
 
@@ -2548,6 +2571,76 @@ async def test_reconcile_repairs_terminal_after_commit_delivery_gap() -> None:
         "turn_completed",
         "context_marker",
     ]
+
+
+@pytest.mark.asyncio
+async def test_reconcile_does_not_reproject_durable_history() -> None:
+    store = _FakeStore()
+    actor = SessionActor(
+        "session-already-projected",
+        owner_user_id="dev-token",
+        coordinator=_FakeCoordinator(),
+        event_store=store,
+    )
+    await _admit_control_turn(actor, run_id="run-history", query="History")
+    await store.append_batch(
+        run_id="run-history",
+        session_id=actor.session_id,
+        user_id="dev-token",
+        events=[
+            RunStartedEvent(
+                run_id="run-history",
+                sequence=0,
+                input="History",
+                thread_id=actor.session_id,
+            )
+        ],
+    )
+    await actor._turn_control.commit_terminal(
+        user_id="dev-token",
+        thread_id=actor.session_id,
+        turn_id="run-history",
+        items=(),
+        terminal=RunFailedEvent(
+            run_id="run-history",
+            sequence=1,
+            error=RunError(code="FAILED", message="Failed", retryable=False),
+        ),
+    )
+    records = await store.list_events(run_id="run-history")
+    await actor._chat_protocol.project_batch(
+        records, user_id="dev-token", thread_id=actor.session_id
+    )
+    actor._chat_protocol.project_batch = AsyncMock(
+        wraps=actor._chat_protocol.project_batch
+    )
+
+    await actor._reconcile_running_turns()
+
+    actor._chat_protocol.project_batch.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_failed_reconciliation_is_retried_on_the_next_start(monkeypatch) -> None:
+    actor = SessionActor(
+        "session-recovery-retry",
+        owner_user_id="dev-token",
+        coordinator=_FakeCoordinator(),
+        event_store=_FakeStore(),
+    )
+    pending = AsyncMock(
+        side_effect=[TimeoutError("temporary"), []]
+    )
+    monkeypatch.setattr(type(actor._turn_control), "unprojected_events", pending)
+    try:
+        with pytest.raises(TimeoutError):
+            await actor.ensure_started()
+        assert not actor._reconciled
+        await actor.ensure_started()
+        assert actor._reconciled
+        assert pending.await_count == 2
+    finally:
+        await actor.close()
 
 
 @pytest.mark.asyncio
@@ -3346,3 +3439,120 @@ async def test_old_interrupted_terminal_does_not_cancel_new_active_run_workspace
     actor._active_run_id = "new-run"
     await actor._emit_aborted("old-run", reason="interrupted")
     assert workspace.cancelled == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fail_once", [False, True])
+async def test_protocol_delta_batch_preserves_replay_and_completion(
+    monkeypatch, fail_once
+):
+    from vestry.runtime.contracts import (
+        ReasoningWindowStartedEvent,
+        ReasoningWindowCompletedEvent,
+    )
+
+    actor = SessionActor(
+        "batch-protocol",
+        owner_user_id="dev-token",
+        coordinator=_FakeCoordinator(),
+        event_store=_FakeStore(),
+    )
+    run_id = "batch-protocol-run"
+    await _admit_control_turn(actor, run_id=run_id, query="batch")
+    subscriber = actor.attach(actor="dev-token")
+    # Production raw appends use ON CONFLICT and return stable source cursors.
+    # The general _FakeStore does not implement that durability contract.
+    raw_append = actor._store.append_batch
+    stored_raw = None
+
+    async def append_raw(**kwargs):
+        nonlocal stored_raw
+        if stored_raw is None:
+            stored_raw = await raw_append(**kwargs)
+        return stored_raw
+
+    monkeypatch.setattr(actor._store, "append_batch", append_raw)
+    original = actor._turn_control.append_protocol_records
+    sizes = []
+    failed = False
+
+    async def append(_self, **kwargs):
+        nonlocal failed
+        sizes.append(len(kwargs["records"]))
+        if fail_once and not failed and len(kwargs["records"]) == 100:
+            failed = True
+            raise RuntimeError("temporary write failure")
+        return await original(**kwargs)
+
+    monkeypatch.setattr(type(actor._turn_control), "append_protocol_records", append)
+    try:
+        await actor._enqueue_event(
+            ReasoningWindowStartedEvent(
+                run_id=run_id, sequence=0, window_id="window", provider_turn=0
+            )
+        )
+        for i in range(100):
+            await actor._enqueue_event(
+                ReasoningDeltaEvent(
+                    run_id=run_id,
+                    sequence=i + 1,
+                    window_id="window",
+                    delta=f"{i},",
+                    provider_turn=0,
+                    chunk_seq=i,
+                )
+            )
+        await actor._enqueue_event(
+            ReasoningWindowCompletedEvent(
+                run_id=run_id,
+                sequence=101,
+                window_id="window",
+                provider_turn=0,
+                status="completed",
+                duration_ms=100,
+                reasoning_tokens=100,
+            )
+        )
+        if fail_once:
+            with pytest.raises(RuntimeError, match="temporary write failure"):
+                await actor._flush(run_id)
+            assert subscriber.queue.empty()
+        await actor._flush(run_id)
+        assert sizes[-3:] == [1, 100, 1]
+        records = await actor._turn_control.protocol_records(
+            user_id=actor.owner_user_id, thread_id=actor.session_id
+        )
+        deltas = [r for r in records if r.record_kind == "item_delta"]
+        assert len(deltas) == 100
+        completed = [
+            r
+            for r in records
+            if r.record_kind == "item_completed"
+            and r.payload.get("item", {}).get("type") == "reasoning"
+        ]
+        expected = "".join(f"{i}," for i in range(100))
+        assert completed[0].payload["item"]["content"] == [expected]
+        before = tuple(records)
+        raw = await actor._store.list_events(
+            run_id=run_id, session_id=actor.session_id, user_id=actor.owner_user_id
+        )
+        await actor._chat_protocol.project_batch(
+            list(raw), user_id=actor.owner_user_id, thread_id=actor.session_id
+        )
+        assert (
+            await actor._turn_control.protocol_records(
+                user_id=actor.owner_user_id, thread_id=actor.session_id
+            )
+            == before
+        )
+        wire = []
+        while not subscriber.queue.empty():
+            wire.append(subscriber.queue.get_nowait())
+        wire_deltas = [
+            m["data"]["params"]["delta"]
+            for m in wire
+            if m.get("data", {}).get("method") == "item/reasoning/textDelta"
+        ]
+        assert "".join(wire_deltas) == expected
+    finally:
+        await actor.close()

@@ -303,6 +303,20 @@ export class ArtifactIntegrityError extends Error {
   }
 }
 
+/** Binary responses reuse the same authentication and HTTP error handling as JSON. */
+export async function customFetchBinary<TResponse = Blob>(
+  url: string,
+  options: FetcherOptions = {},
+  signal?: AbortSignal
+): Promise<TResponse> {
+  const response = await customFetch<Response>(
+    url,
+    { ...options, responseType: 'response' },
+    signal
+  )
+  return (await response.blob()) as TResponse
+}
+
 /** Fetch an authenticated binary response without routing it through JSON parsing. */
 export async function customFetchBlob(
   url: string,

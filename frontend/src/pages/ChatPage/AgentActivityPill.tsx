@@ -1,5 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { type OrbState, ThinkingOrb } from 'thinking-orbs'
+import { useTheme } from 'next-themes'
 
 export type AgentActivityState = 'searching' | 'thinking' | 'solving'
 
@@ -11,6 +12,7 @@ const AGENT_ACTIVITY_CONTENT: Record<AgentActivityState, { orbState: OrbState; l
 
 export function AgentActivityPill({ state }: { state: AgentActivityState | null }) {
   const prefersReducedMotion = useReducedMotion()
+  const { resolvedTheme } = useTheme()
   const content = state ? AGENT_ACTIVITY_CONTENT[state] : null
 
   return (
@@ -25,7 +27,7 @@ export function AgentActivityPill({ state }: { state: AgentActivityState | null 
           aria-live="polite"
           className="thinking-orbs-light-pill inline-flex h-8 cursor-default items-center gap-1.5 rounded-full bg-(--pill-fill) pr-3 pl-1.5 font-inherit text-[11px] leading-[13px] text-(--pill-fg) shadow-(--pill-stroke)"
         >
-          <ThinkingOrb state={content.orbState} size={20} theme="light" />
+          <ThinkingOrb state={content.orbState} size={20} theme={resolvedTheme === 'dark' ? 'dark' : 'light'} />
           <span className="t-shimmer" data-text={content.label}>
             {content.label}
           </span>

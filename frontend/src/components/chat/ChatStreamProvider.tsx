@@ -319,6 +319,8 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
 
   const waitForOwnerReplay = useCallback(async (sessionId: string): Promise<void> => {
     await ownerReplayGatesRef.current.get(sessionId)?.promise
+    const error = storeRef.current?.getSnapshot(sessionId).historyError
+    if (error) throw new ChatWsRequestError('CHAT_BOOTSTRAP_FAILED', error)
   }, [])
 
   windowCoordinatorRef.current.setIntentHandler((sessionId, intent) =>
@@ -552,6 +554,17 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
             runId,
             message: error.message,
             globalSeq,
+          } satisfies ChatThreadFrame)
+        },
+        onBootstrapError: (_error, retryable) => {
+          if (retryable || !windowCoordinatorRef.current.isOwner(sessionId)) return
+          const activeStore = storeRef.current
+          if (!activeStore) return
+          activeStore.failReplay(sessionId, 'Unable to load this conversation. Please try again.')
+          replayingSessionIdsRef.current.delete(sessionId)
+          completeOwnerReplay(sessionId)
+          windowCoordinatorRef.current.publishThreadFrame(sessionId, {
+            kind: 'replica', replica: activeStore.exportReplica(sessionId),
           } satisfies ChatThreadFrame)
         },
         onStatusChange: (nextStatus) => {

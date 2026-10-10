@@ -9,6 +9,7 @@ import {
   isPendingAnswerItemId,
   pendingAnswerItemId,
 } from '@/components/widgets'
+import { cn } from '@/lib/utils'
 import { postHocVerificationWaveDurationMs } from '@/lib/postHocVerificationAnimation'
 import { hasPostHocVerifiableNumericEvidence } from '@/lib/postHocVerificationCoverage'
 import { customFetch } from '@/shared/api/fetcher'
@@ -690,7 +691,7 @@ function MessageFooterIconTooltip({
       <TooltipTrigger asChild>{children}</TooltipTrigger>
       <TooltipContent
         side="top"
-        className="mb-0.5 rounded-lg border border-zinc-200/80 bg-white px-2.5 py-1.5 text-[12px] font-normal leading-none text-zinc-900 shadow-[0_6px_18px_-10px_rgba(0,0,0,0.24),0_1px_5px_-3px_rgba(0,0,0,0.16)]"
+        className="mb-0.5 rounded-lg border border-border/80 bg-background px-2.5 py-1.5 text-[12px] font-normal leading-none text-foreground shadow-[0_6px_18px_-10px_rgba(0,0,0,calc(0.24*var(--shadow-strength))),0_1px_5px_-3px_rgba(0,0,0,calc(0.16*var(--shadow-strength)))]"
       >
         {label}
       </TooltipContent>
@@ -769,7 +770,10 @@ const MessageFooterToolbar = ({
 
   const textToCopy = useMemo(() => {
     return msg.document && msg.attribution
-      ? attributedAnswerDisplayText({ document: msg.document, attribution: msg.attribution }).trim()
+      ? attributedAnswerDisplayText({
+          document: msg.document,
+          attribution: msg.attribution,
+        }).trim()
       : msg.content.trim()
   }, [msg.content, msg.document, msg.attribution])
 
@@ -798,7 +802,9 @@ const MessageFooterToolbar = ({
       }, 2000)
       toast.success('Copied', { icon: toastIcons.copy })
     } catch {
-      toast.error('Could not copy', { description: 'Clipboard permission may be blocked.' })
+      toast.error('Could not copy', {
+        description: 'Clipboard permission may be blocked.',
+      })
     }
   }, [textToCopy])
 
@@ -1111,7 +1117,11 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
           {cards}
         </VestryCard>
       ) : (
-        <div className={proposalGroup.kind === 'goal_definition' ? 'mb-4 max-w-3xl' : 'max-w-3xl'}>
+        <div className={cn(
+          'max-w-3xl',
+          proposalGroup.kind === 'goal_definition' && 'mb-4',
+          ['credit_card_payment', 'credit_card_statement_control'].includes(proposalGroup.kind) && 'mb-3'
+        )}>
           {cards}
         </div>
       )
@@ -1259,13 +1269,9 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
           // The completed dynamic tool call owns the modern result surface
           // (`Completed Clarification`). Keep this permission row only as a
           // fallback for older persisted sessions that have no tool result.
-          const hasCanonicalToolResult = runTimeline.some(
-            (candidate) =>
-              candidate.kind === 'tool' &&
-              candidate.callId === permission.callId &&
-              candidate.display?.interaction_kind === 'question' &&
-              candidate.display.result_surface === 'interaction'
-          )
+          const hasCanonicalToolResult =
+            context?.matchingTool?.display?.interaction_kind === 'question' &&
+            context.matchingTool.display.result_surface === 'interaction'
           if (hasCanonicalToolResult) return null
 
           const action =
@@ -1293,9 +1299,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
 
         case 'permission': {
           const permission = latestPermission(item)
-          const matchingTool = runTimeline.find(
-            (candidate) => candidate.kind === 'tool' && candidate.callId === permission.callId
-          )
+          const matchingTool = context?.matchingTool
           const toolDisplay = matchingTool?.kind === 'tool' ? matchingTool.display : null
           const fallbackName = permission.toolName
             .split(/[.@]/, 1)[0]
@@ -1373,7 +1377,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
           )
       }
     },
-    [displayedProposalGroups, dockedToolPermissionCallId, latestPermission, runTimeline]
+    [displayedProposalGroups, dockedToolPermissionCallId, latestPermission, msg.liveEvidence]
   )
 
   const terminalTimeline = useMemo(

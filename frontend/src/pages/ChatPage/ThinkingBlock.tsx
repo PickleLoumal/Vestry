@@ -1299,25 +1299,18 @@ const standardToolTablesFromMetadata = (
           { key: 'statement', label: 'Statement', align: 'right' },
           { key: 'remaining', label: 'Remaining', align: 'right' },
         ],
-        rows: cards.map((card, index) => {
-          const forecast = asRecord(card.forecast)
-          const pending = asRecord(card.pending_statement)
-          const cycleStart = toStringValue(forecast?.cycle_start)
-          const cycleEnd = toStringValue(forecast?.cycle_end)
-          return {
-            key: toStringValue(card.account_id) ?? `card-${index}`,
+        rows: cards.flatMap((card, cardIndex) =>
+          toRecordArray(card.statements).map((statement, statementIndex) => ({
+            key: toStringValue(statement.id) ?? `statement-${cardIndex}-${statementIndex}`,
             cells: {
               account: textCell(card.account_name),
-              cycle: textCell(cycleStart && cycleEnd ? `${cycleStart} to ${cycleEnd}` : cycleEnd),
-              due: textCell(pending?.due_date ?? forecast?.due_date),
-              statement: money(
-                pending?.statement_balance ?? forecast?.statement_amount,
-                card.currency
-              ),
-              remaining: money(pending?.remaining_due, card.currency),
+              cycle: textCell(`${statement.cycle_start_date} to ${statement.closing_date}`),
+              due: textCell(statement.due_date),
+              statement: money(statement.statement_balance, card.currency),
+              remaining: money(statement.remaining_due, card.currency),
             },
-          }
-        }),
+          }))
+        ),
       },
     ]
   }

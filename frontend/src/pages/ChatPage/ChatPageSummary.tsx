@@ -114,7 +114,7 @@ function TodayCategoryAvatarStack({
           <Avatar
             key={`${item.category_path ?? item.category}-${i}`}
             className={cn(
-              'relative size-4 shrink-0 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.06),0_2px_8px_rgba(0,0,0,0.08)]',
+              'relative size-4 shrink-0 bg-background shadow-[0_1px_2px_rgba(0,0,0,calc(0.06*var(--shadow-strength))),0_2px_8px_rgba(0,0,0,calc(0.08*var(--shadow-strength)))]',
               i > 0 && '-ml-1'
             )}
             style={{ zIndex: slice.length - i }}
@@ -214,8 +214,8 @@ function TodaySpentBreakdownAnchor({
         side="top"
         sideOffset={6}
         className={cn(
-          'w-64 max-h-56 overflow-y-auto rounded-md bg-white p-0 text-zinc-900',
-          'shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_rgba(0,0,0,0.08)]',
+          'w-64 max-h-56 overflow-y-auto rounded-md bg-background p-0 text-foreground',
+          'shadow-[0_1px_2px_rgba(0,0,0,calc(0.04*var(--shadow-strength))),0_8px_24px_rgba(0,0,0,calc(0.08*var(--shadow-strength)))]',
           'data-[state=closed]:zoom-out-100 data-[state=open]:zoom-in-100',
           'data-[state=open]:duration-100 data-[state=closed]:duration-0'
         )}
@@ -223,9 +223,9 @@ function TodaySpentBreakdownAnchor({
         onPointerLeave={scheduleClose}
       >
         <div className="flex flex-col px-3 py-2.5">
-          <div className="flex flex-row items-baseline justify-between gap-3 pb-2 shadow-[inset_0_-1px_0_0_rgba(0,0,0,0.06)]">
-            <span className="text-[11px] font-medium text-zinc-500">Today</span>
-            <span className="text-[11px] tabular-nums text-zinc-500">
+          <div className="flex flex-row items-baseline justify-between gap-3 pb-2 shadow-[inset_0_-1px_0_0_rgb(var(--surface-edge-rgb)/0.06)]">
+            <span className="text-[11px] font-medium text-muted-foreground">Today</span>
+            <span className="text-[11px] tabular-nums text-muted-foreground">
               {formatLocalDateShort(getLocalIsoDate(new Date(), profileTimezone))}
             </span>
           </div>
@@ -244,7 +244,7 @@ function TodaySpentBreakdownAnchor({
               )
             })}
           </ul>
-          <div className="flex flex-row items-baseline justify-between gap-3 pt-2 text-[12px] font-medium text-zinc-900 shadow-[inset_0_1px_0_0_rgba(0,0,0,0.06)]">
+          <div className="flex flex-row items-baseline justify-between gap-3 pt-2 text-[12px] font-medium text-foreground shadow-[inset_0_1px_0_0_rgb(var(--surface-edge-rgb)/0.06)]">
             <span>Total</span>
             <span className="tabular-nums">{formatMoney(todaySpent, currency)}</span>
           </div>
@@ -302,7 +302,7 @@ function BudgetUtilRing({ utilizationPct }: { utilizationPct: number }) {
       width={size}
       height={size}
       viewBox={`0 0 ${size} ${size}`}
-      className="shrink-0 text-zinc-200"
+      className="shrink-0 text-progress-track"
       aria-hidden
     >
       <circle cx={cx} cy={cy} r={r} fill="none" className="stroke-current" strokeWidth={stroke} />

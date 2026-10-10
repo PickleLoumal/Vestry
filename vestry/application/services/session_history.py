@@ -45,7 +45,7 @@ class SessionHistoryBackend(Protocol):
         user_id: str | None = None,
     ) -> list[dict[str, Any]]: ...
 
-    async def get_turn_history(
+    async def get_turn_sidecars(
         self,
         turn_ids: list[str],
         *,
@@ -248,7 +248,7 @@ class RuntimeSessionHistoryBackend:
             )
             raise SessionHistoryUnavailable("session history unavailable") from exc
 
-    async def get_turn_history(
+    async def get_turn_sidecars(
         self,
         turn_ids: list[str],
         *,
@@ -259,14 +259,39 @@ class RuntimeSessionHistoryBackend:
         if self._memory is None:
             raise SessionHistoryUnavailable("memory service unavailable")
         try:
-            interactions = await self._memory.retrieve_interactions(
+            rows = await self._memory.retrieve_turn_sidecars(
                 turn_ids,
                 user_id=user_id,
             )
-            return await self._history_rows(interactions, user_id=user_id)
+            by_session: dict[str, list[str]] = {}
+            for row in rows:
+                by_session.setdefault(row["session_id"], []).append(row["id"])
+            verifications: dict[str, Any] = {}
+            for source_session_id, interaction_ids in by_session.items():
+                verifications.update(
+                    await self._memory.get_posthoc_verifications(
+                        session_id=source_session_id,
+                        interaction_ids=interaction_ids,
+                        user_id=user_id,
+                        algorithm_version=POSTHOC_ALGORITHM_VERSION,
+                    )
+                )
+            return [
+                {
+                    "id": row["id"],
+                    "feedback_vote": row["feedback_vote"],
+                    "proposal_groups": row["proposal_groups"],
+                    "posthoc_verification": (
+                        verification.model_dump(mode="json")
+                        if (verification := verifications.get(row["id"])) is not None
+                        else None
+                    ),
+                }
+                for row in rows
+            ]
         except Exception as exc:
-            logger.warning("turn_history_failed", error=str(exc))
-            raise SessionHistoryUnavailable("turn history unavailable") from exc
+            logger.warning("turn_sidecars_failed", error=str(exc))
+            raise SessionHistoryUnavailable("turn sidecars unavailable") from exc
 
     async def _history_rows(
         self,

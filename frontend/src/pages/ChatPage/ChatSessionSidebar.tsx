@@ -166,6 +166,11 @@ export const CHAT_SESSION_TAG_FILTERS = [
     label: 'Card payment',
     kinds: ['credit_card_payment'],
   },
+  {
+    value: 'credit-card-statement',
+    label: 'Card statement',
+    kinds: ['credit_card_statement_control'],
+  },
 ] as const
 
 const PROPOSAL_KIND_LABELS = new Map<string, string>(
@@ -354,7 +359,7 @@ function SessionMetadataHoverContent({ session }: { session: SessionInfo }) {
       side="right"
       align="start"
       sideOffset={8}
-      className="pointer-events-none w-64 rounded-[12px] border-transparent bg-white p-3 text-zinc-900 shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_1px_2px_-1px_rgba(0,0,0,0.06),0_8px_24px_rgba(0,0,0,0.08)] dark:shadow-[0_0_0_1px_rgba(255,255,255,0.08)]"
+      className="pointer-events-none w-64 rounded-[12px] border-transparent bg-background p-3 text-foreground shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.06),0_1px_2px_-1px_rgba(0,0,0,calc(0.06*var(--shadow-strength))),0_8px_24px_rgba(0,0,0,calc(0.08*var(--shadow-strength)))] dark:shadow-[0_0_0_1px_rgba(255,255,255,0.08)]"
       onOpenAutoFocus={(event) => event.preventDefault()}
       onCloseAutoFocus={(event) => event.preventDefault()}
     >

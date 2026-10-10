@@ -282,8 +282,9 @@ async def test_disabled_classifier_fails_closed_without_provider_request(
 
 
 @pytest.mark.asyncio
-async def test_direct_route_discards_classifier_skills(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("query", ["好了", "done", "okay", "Just checking in with you"])
+async def test_context_dependent_small_talk_retains_agentic_history(
+    monkeypatch: pytest.MonkeyPatch, query: str,
 ) -> None:
     client = _FakeClassifierClient(
         {"route": "direct", "skills": ["budget-reallocation"]}
@@ -295,13 +296,13 @@ async def test_direct_route_discards_classifier_skills(
     )
 
     prefetch = TurnPrefetch.start(
-        request=_request("Just checking in with you"),
+        request=_request(query),
         provider_registry=object(),
     )
     plan = await prefetch.collect()
     await prefetch.close()
 
-    assert plan.route is TurnRoute.DIRECT
+    assert plan.route is TurnRoute.AGENTIC
     assert plan.recommended_skill_ids == ()
     assert len(client.calls) == 1
 

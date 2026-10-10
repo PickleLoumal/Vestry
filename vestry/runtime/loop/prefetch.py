@@ -39,10 +39,13 @@ _DIRECT_GREETING_RE = re.compile(
 _PREFETCH_PROMPT = """You are the admission router for Vestry, a personal-finance agent.
 Return one compact JSON object: {{"skills":["skill-id"],"route":"agentic"}}.
 
-Use route "direct" only for a greeting, thanks, acknowledgment, farewell, or
-casual small talk that needs no user facts, ledger data, calculation, research,
+Use route "direct" only for a standalone greeting, thanks, or farewell that
+needs no user facts, ledger data, calculation, research,
 advice, explanation, recommendation, or action. Use "agentic" for every finance,
 data, memory, planning, comparison, write, or ambiguous request.
+An acknowledgment such as "done", "okay", or "好了" may resume an earlier
+workflow. You do not have conversation history: route it to "agentic" so the
+executor can read that history and current approval state.
 
 Choose the smallest non-overlapping set of methods needed for the requested
 outcome, at most {limit} skill ids. Prefer the most specific skill over broader
@@ -289,7 +292,13 @@ class TurnPrefetch:
                 valid_ids={manifest.id for manifest in manifests},
             )
             return TurnPlan(
-                route=plan.route,
+                # The classifier sees only this utterance, never the thread.
+                # It cannot prove that a short reply is context independent.
+                route=(
+                    plan.route
+                    if _certain_direct_route(request.query)
+                    else TurnRoute.AGENTIC
+                ),
                 execution_kind=plan.execution_kind,
                 recommended_skill_ids=plan.recommended_skill_ids,
                 classifier_used=True,
