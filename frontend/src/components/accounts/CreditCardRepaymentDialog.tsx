@@ -17,6 +17,7 @@ import {
   PaymentAmountEditor,
   PaymentCompletion,
   PaymentFundingAccount,
+  type PaymentFundingAccountOption,
   PaymentMoney,
   PaymentPanel,
   PaymentPreset,
@@ -48,7 +49,7 @@ export type CreditCardRepaymentResult = { remainingAmount: number }
 type CreditCardRepaymentDialogProps = {
   open: boolean
   cardAccount: AccountOption
-  fundingAccounts: AccountOption[]
+  fundingAccounts: PaymentFundingAccountOption[]
   defaultFundingAccountId?: string | null
   cycleStartDate: string
   closingDate: string
@@ -223,7 +224,7 @@ export function CreditCardRepaymentDialog({
               if (pending) event.preventDefault()
             }}
           >
-            <div className="flex min-h-0 flex-col overflow-y-auto rounded-[18px] bg-[#f5f5f5] p-2.5 shadow-[0_24px_80px_rgba(15,23,42,0.2)] supports-[corner-shape:squircle]:rounded-[32.4px] supports-[corner-shape:squircle]:[corner-shape:squircle]">
+            <div className="flex min-h-0 flex-col overflow-y-auto rounded-[18px] bg-surface-soft p-2.5 shadow-[0_24px_80px_rgba(15,23,42,calc(0.2*var(--shadow-strength)))] supports-[corner-shape:squircle]:rounded-[32.4px] supports-[corner-shape:squircle]:[corner-shape:squircle]">
               <button
                 type="button"
                 disabled={pending}

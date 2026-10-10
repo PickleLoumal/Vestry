@@ -23,8 +23,8 @@ import * as React from 'react'
 const FONT_FAMILY = 'var(--font-family-sans)'
 const formatCurrency = (amount: number, currency: string) =>
   moneyDisplayString(amount, currency, currencyMoneyOptions(currency))
-const INK = '#0D0D0D'
-const MUTED = 'rgba(13, 13, 13, 0.5)'
+const INK = 'var(--foreground)'
+const MUTED = 'var(--muted-foreground)'
 const PANEL_SPRING = {
   type: 'spring',
   stiffness: 560,
@@ -212,7 +212,7 @@ export function PaymentPreset({
         borderRadius: 10,
         cursor: r ? 'default' : 'pointer',
         opacity: r ? 0.4 : 1,
-        background: a && !r ? 'rgba(13,13,13,0.035)' : 'transparent',
+        background: a && !r ? 'var(--surface-soft)' : 'transparent',
         transition: 'background 0.15s ease, opacity 0.2s ease',
       }}
     >
@@ -233,7 +233,7 @@ export function PaymentPreset({
             fontSize: 'var(--vestry-type-small-size)',
             fontWeight: 'var(--vestry-type-small-weight)',
             lineHeight: 'var(--vestry-type-small-line-height)',
-            color: 'rgba(13,13,13,0.45)',
+            color: 'var(--muted-foreground)',
             marginTop: 3,
           }}
         >

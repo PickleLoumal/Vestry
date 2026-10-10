@@ -53,6 +53,7 @@ import { AccountChangeProposal } from './accountChange'
 import type { BudgetPlanScope } from './budgetPlan'
 import { BudgetPlanCarousel } from './budgetPlan/BudgetPlanCarousel'
 import { CreditCardPaymentProposal } from './creditCardPayment'
+import { StatementControlProposal } from './statementControl'
 import { renderGoalCard } from './goal'
 import { renderInstallmentCard } from './installment'
 import { itemRequiresBudgetTag, normalizedTagValues } from './shared/businessTags'
@@ -164,6 +165,7 @@ export function useProposalGroupController({
   const isTransactionGroup =
     proposalGroup.kind === 'transaction_batch' || proposalGroup.kind === 'transaction_change'
   const isCreditCardPaymentGroup = proposalGroup.kind === 'credit_card_payment'
+  const isStatementControlGroup = proposalGroup.kind === 'credit_card_statement_control'
   const isAccountReconciliationGroup = proposalGroup.kind === 'account_reconciliation'
   const isAccountChangeGroup = proposalGroup.kind === 'account_change'
   const hasPendingItems = items.some((item) => item.status === 'pending')
@@ -593,7 +595,9 @@ export function useProposalGroupController({
   const hasMissingRequiredTags = missingRequiredTagItems.length > 0
   const showProposalFooter =
     hasMissingRequiredTags ||
-    (!isTransactionGroup && (Boolean(proposalGroup.summary) || !isBudgetPlanGroup))
+    (!isTransactionGroup &&
+      !isCreditCardPaymentGroup && !isStatementControlGroup &&
+      (Boolean(proposalGroup.summary) || !isBudgetPlanGroup))
   const editingItemMissingRequiredTag = useMemo(() => {
     if (!ledgerLookupActive || !editingItem) {
       return false
@@ -707,6 +711,7 @@ export function useProposalGroupController({
     isSubscriptionGroup,
     isTransactionGroup,
     isCreditCardPaymentGroup,
+    isStatementControlGroup,
     isAccountReconciliationGroup,
     isAccountChangeGroup,
     decisionOutcome,
@@ -789,6 +794,7 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
     isSubscriptionGroup,
     isTransactionGroup,
     isCreditCardPaymentGroup,
+    isStatementControlGroup,
     isAccountReconciliationGroup,
     isAccountChangeGroup,
     decisionOutcome,
@@ -816,9 +822,12 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
     proposalLedgerDraftCtx,
   } = controller
 
+  const StatementProposal = isStatementControlGroup ? StatementControlProposal : CreditCardPaymentProposal
   const isCategoryGroup = proposalGroup.kind === 'category_change'
   const hasProposalHeader = !(
-    props.summaryOnly ||
+    props.attachmentOnly ||
+    isCreditCardPaymentGroup ||
+    isStatementControlGroup ||
     isBudgetPlanGroup ||
     isInstallmentGroup ||
     isGoalGroup ||
@@ -854,7 +863,7 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
                   ? BalanceScaleIcon
                   : isGoalGroup
                     ? Target02Icon
-                    : isInstallmentGroup || isCreditCardPaymentGroup
+                    : isInstallmentGroup || isCreditCardPaymentGroup || isStatementControlGroup
                       ? CreditCardChangeIcon
                       : TransactionIcon
             }
@@ -1193,10 +1202,11 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
           <div
             className={cn(
               'overflow-x-auto pb-5',
-              compactTransactionTable ? 'px-4 md:px-5' : 'px-6'
+              compactTransactionTable ? 'px-4 md:px-5' : 'px-6',
+              (isCreditCardPaymentGroup || isStatementControlGroup) && 'pt-6'
             )}
           >
-            {isCreditCardPaymentGroup ? (
+            {isCreditCardPaymentGroup || isStatementControlGroup ? (
               <div className="flex flex-col gap-4">
                 {items.map((item) => (
                   <CreditCardPaymentProposal key={item.item_id} item={item} />
@@ -1264,7 +1274,7 @@ const ProposalGroupCardContent = (props: ProposalCardProps & { summaryOnly?: boo
   return (
     <>
       {renderDetails()}
-      {!isPendingGroup && !isCategoryGroup && !isAccountChangeGroup && !isGoalGroup && !hasProposalHeader ? (
+      {!props.attachmentOnly && !isPendingGroup && !isCategoryGroup && !isAccountChangeGroup && !isGoalGroup && !isCreditCardPaymentGroup && !isStatementControlGroup && !hasProposalHeader ? (
         <output
           className="mt-2 block text-xs text-muted-foreground"
           aria-label={proposalStatusLabel(proposalGroup.status)}

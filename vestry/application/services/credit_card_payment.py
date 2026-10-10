@@ -32,10 +32,10 @@ from vestry.ledger.repositories.credit_card_statement import (
     CreditCardStatementRepository,
 )
 from vestry.ledger.repositories.fx import LedgerFxService
+from vestry.ledger.services.account_balance import compute_account_balances
 from vestry.ledger.services.account_balance_view import compute_account_balance_views
 from vestry.ledger.services.account_write_lock import lock_ledger_accounts_for_write
 from vestry.ledger.services.credit_card_statements import (
-    remaining_statement_due,
     resolve_payment_amount,
 )
 from vestry.market.tools import MarketDataProvider
@@ -78,9 +78,11 @@ def is_credit_card_statement_payment_eligible(row: dict[str, Any]) -> bool:
     """
 
     return (
-        row.get("cycle_state") in {"open", "naturally_closed", "manually_closed"}
+        row.get("cycle_state") in {"open", "naturally_closed"}
         and row.get("obligation_state") in {"forecast", "unpaid", "partially_paid"}
-        and Decimal(str(row.get("settlement_remaining_due") or 0)) > 0
+        and not row.get("manually_closed", False)
+        and row.get("reminder_state") != "suppressed"
+        and Decimal(str(row.get("remaining_due") or 0)) > 0
     )
 
 
@@ -93,7 +95,8 @@ def credit_card_payment_snapshot_fingerprint(
     currency: str,
     statement_balance: Decimal,
     minimum_payment_due: Decimal,
-    effective_paid_amount: Decimal,
+    paid_amount: Decimal,
+    cash_paid_amount: Decimal,
     remaining_due: Decimal,
 ) -> str:
     """Hash the exact statement values from which an approved amount is derived."""
@@ -120,7 +123,8 @@ def credit_card_payment_snapshot_fingerprint(
         "currency": normalized_currency,
         "statement_balance": money(statement_balance),
         "minimum_payment_due": money(minimum_payment_due),
-        "effective_paid_amount": money(effective_paid_amount),
+        "paid_amount": money(paid_amount),
+        "cash_paid_amount": money(cash_paid_amount),
         "remaining_due": money(remaining_due),
     }
     encoded = json.dumps(
@@ -214,10 +218,10 @@ class CreditCardPaymentService(LedgerRepositoryBase):
             amount = resolve_payment_amount(
                 mode=mode,
                 custom_amount=custom_amount,
-                minimum_due=statement.minimum_payment_due,
-                statement_balance=statement.statement_balance,
-                paid_amount=statement.paid_amount,
-                minimum_paid_amount=statement.cash_paid_amount,
+                minimum_due=row["minimum_payment_due"],
+                statement_balance=row["statement_balance"],
+                paid_amount=row["paid_amount"],
+                minimum_paid_amount=row["cash_paid_amount"],
                 currency=account.currency,
             )
             if amount <= 0:
@@ -229,6 +233,13 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                 funding_currency=funding.currency,
             )
             remainder = row["remaining_due"] - amount
+            card_balances = await compute_account_balances(
+                session=session,
+                ledger_id=account.ledger_id,
+                accounts=[account],
+                as_of=ledger_business_date(),
+            )
+            card_credit = max(card_balances[account.id] + amount, Decimal(0))
             return {
                 "payment_amount": format(
                     self._money(amount, currency=account.currency), "f"
@@ -243,20 +254,19 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                     "f",
                 ),
                 "card_credit": format(
-                    self._money(
-                        max(-remainder, Decimal("0")), currency=account.currency
-                    ),
+                    self._money(card_credit, currency=account.currency),
                     "f",
                 ),
                 "snapshot_fingerprint": credit_card_payment_snapshot_fingerprint(
                     account_id=account_id,
                     statement_id=statement_id,
-                    closing_date=statement.closing_date,
-                    due_date=statement.due_date,
+                    closing_date=date.fromisoformat(row["closing_date"]),
+                    due_date=date.fromisoformat(row["due_date"]),
                     currency=account.currency,
-                    statement_balance=statement.statement_balance,
-                    minimum_payment_due=statement.minimum_payment_due,
-                    effective_paid_amount=statement.paid_amount,
+                    statement_balance=row["statement_balance"],
+                    minimum_payment_due=row["minimum_payment_due"],
+                    paid_amount=row["paid_amount"],
+                    cash_paid_amount=row["cash_paid_amount"],
                     remaining_due=row["remaining_due"],
                 ),
             }
@@ -424,21 +434,26 @@ class CreditCardPaymentService(LedgerRepositoryBase):
             # Use the canonical settlement projection, rebuilt under the same
             # account lock as the transfer. No second payment accumulator.
             with ledger_unit_of_work_scope(session):
-                await CreditCardStatementRepository(
+                rows = await CreditCardStatementRepository(
                     owner_user_id=self._owner_user_id
                 ).list_statements(account_id)
+            row = next(row for row in rows if row["id"] == statement_id)
+            if (
+                expected_options_scope is not None
+                and not is_credit_card_statement_payment_eligible(row)
+            ):
+                raise CreditCardPaymentSnapshotConflictError(
+                    "Statement is no longer available for a Chat payment; "
+                    "refresh its status first"
+                )
             existing_paid_amount = self._money(
-                statement.paid_amount, currency=account.currency
+                row["paid_amount"], currency=account.currency
             )
             original_statement_balance = self._money(
-                statement.statement_balance,
+                row["statement_balance"],
                 currency=account.currency,
             )
-            remaining_due = remaining_statement_due(
-                statement_balance=statement.statement_balance,
-                paid_amount=existing_paid_amount,
-                currency=account.currency,
-            )
+            remaining_due = row["remaining_due"]
             # Recording an actual transfer is independent of our debt estimate.
             # A settled statement has no automatic payment amount, but a user
             # may still record a positive custom payment that really occurred.
@@ -448,10 +463,10 @@ class CreditCardPaymentService(LedgerRepositoryBase):
             amount = resolve_payment_amount(
                 mode=mode,
                 custom_amount=custom_amount,
-                minimum_due=statement.minimum_payment_due,
-                statement_balance=statement.statement_balance,
+                minimum_due=row["minimum_payment_due"],
+                statement_balance=row["statement_balance"],
                 paid_amount=existing_paid_amount,
-                minimum_paid_amount=statement.cash_paid_amount,
+                minimum_paid_amount=row["cash_paid_amount"],
                 currency=account.currency,
             )
             if amount <= Decimal("0.00"):
@@ -462,16 +477,17 @@ class CreditCardPaymentService(LedgerRepositoryBase):
             current_snapshot_fingerprint = credit_card_payment_snapshot_fingerprint(
                 account_id=str(account.id),
                 statement_id=str(statement.id),
-                closing_date=statement.closing_date,
-                due_date=statement.due_date,
+                closing_date=date.fromisoformat(row["closing_date"]),
+                due_date=date.fromisoformat(row["due_date"]),
                 currency=account.currency,
                 statement_balance=original_statement_balance,
                 minimum_payment_due=self._money(
-                    statement.minimum_payment_due,
+                    row["minimum_payment_due"],
                     currency=account.currency,
                 ),
-                effective_paid_amount=existing_paid_amount,
+                paid_amount=existing_paid_amount,
                 remaining_due=remaining_due,
+                cash_paid_amount=row["cash_paid_amount"],
             )
             validate_credit_card_payment_approval_snapshot(
                 current_snapshot_fingerprint=current_snapshot_fingerprint,
@@ -498,10 +514,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                 ledger_id=str(account.ledger_id),
                 market_data_provider=self._market_data_provider,
             )
-            description = (
-                f"Payment for {account.name} statement "
-                f"{statement.closing_date.isoformat()}"
-            )
+            description = f"Payment for {account.name} statement {row['closing_date']}"
             effective_payment_date = payment_date or business_date
             payment_payload: dict[str, Any] = {
                 "type": "transfer",
