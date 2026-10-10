@@ -479,15 +479,13 @@ describe('CsvOnboardingFlow', () => {
     const activeThumbnail = screen
       .getByRole('button', { name: 'Edit Main account' })
       .querySelector('[data-card-thumbnail]')!
-    await user.click(screen.getByRole('button', { name: 'Graphite' }))
-    expect((activeThumbnail as HTMLElement).style.getPropertyValue('--card-face-color')).toBe(
-      '#414247'
-    )
+    await user.click(screen.getByRole('button', { name: 'Cotton card face' }))
+    expect(activeThumbnail).toHaveAttribute('data-card-art', 'vestry:cotton')
     await user.click(screen.getByRole('button', { name: 'Change card face' }))
     const art = CARD_ARTWORK[0]
     await user.click(
       screen.getByRole('button', {
-        name: `${art.name} · ${art.source || 'Card artwork'} · ${art.country}`,
+        name: `${art.name} · ${art.source || 'Card artwork'} · ${art.country}`.trim(),
       })
     )
     expect(activeThumbnail).toHaveAttribute('data-card-art', art.id)
@@ -506,7 +504,7 @@ describe('CsvOnboardingFlow', () => {
       'manual-account',
       expect.objectContaining({
         accounts: [
-          expect.objectContaining({ ...accounts[0], cardColor: 'graphite', cardArtId: art.id }),
+          expect.objectContaining({ ...accounts[0], cardArtId: art.id }),
           accounts[1],
         ],
         accountDrafts: [
@@ -538,7 +536,6 @@ describe('CsvOnboardingFlow', () => {
       expect.objectContaining({
         name: 'Main account',
         openingBalance: 200,
-        cardColor: 'graphite',
         cardArtId: art.id,
       }),
       accounts[1],

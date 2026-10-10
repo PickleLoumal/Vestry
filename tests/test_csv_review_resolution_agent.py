@@ -134,7 +134,7 @@ async def test_uncertain_jev_decision_never_creates_writable_action(
     assert result.items[0].required_input is not None
 
 
-async def test_jev_selects_leaf_category_from_full_path():
+async def test_jev_selects_category_from_full_path():
     client = JevFixture()
     row = _row(
         1, category={}, issues=({"code": "missing_category", "field": "category"},)
@@ -284,7 +284,7 @@ async def test_native_type_safe_http_contract_and_usage_scope(monkeypatch):
     result = await _resolve(rows=(row,), runtime=runtime(client))
     assert result.row_statuses[str(row.id)] == "ready"
     assert usage_calls[0]["provider"] == "typesafe"
-    assert usage_calls[0]["metadata"]["scenario"] == "csv_import"
+    assert usage_calls[0]["metadata"]["usage_scenario"] == "csv_import"
     assert usage_calls[0]["usage"] == {"input_tokens": 73, "output_tokens": 19}
 
 
@@ -624,3 +624,21 @@ async def test_same_import_transaction_identity_owns_fingerprint_collisions(
         assert len(result.items) == 1
         assert result.items[0].action.decision == "not_duplicate"
         assert "Distinct source IDs" in result.items[0].evidence
+
+
+async def test_independent_rows_share_request_but_unknown_is_local():
+    rows = tuple(
+        _row(
+            number,
+            category={},
+            issues=({"code": "missing_category", "field": "category"},),
+        )
+        for number in range(1, 7)
+    )
+    client = JevFixture(
+        lambda key, options: "unknown" if key.startswith("r0:") else next(iter(options))
+    )
+    result = await _resolve(rows=rows, runtime=runtime(client))
+    assert len(client.calls) == 1
+    assert result.row_statuses[str(rows[0].id)] == "needs_user"
+    assert all(result.row_statuses[str(row.id)] == "ready" for row in rows[1:])

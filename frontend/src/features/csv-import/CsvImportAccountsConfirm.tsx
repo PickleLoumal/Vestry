@@ -199,20 +199,20 @@ const EDITABLE_SURFACE =
  * (48rem − 1rem gap) / 2 = 23.5rem. Do not stretch with the wider page.
  */
 const ACCOUNT_CARD_SURFACE =
-  'w-[23.5rem] shrink-0 rounded-2xl bg-white p-5 ' +
-  'shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_0_rgba(0,0,0,0.04)] ' +
+  'w-[23.5rem] shrink-0 rounded-2xl bg-background p-5 ' +
+  'shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.06),0_1px_2px_-1px_rgba(0,0,0,calc(0.06*var(--shadow-strength))),0_2px_4px_0_rgba(0,0,0,calc(0.04*var(--shadow-strength)))] ' +
   'transition-[box-shadow,opacity] duration-150 ease-out'
 
 const ACCOUNT_CARD_SURFACE_HOVER =
-  'hover:shadow-[0_0_0_1px_rgba(0,0,0,0.07),0_6px_16px_-8px_rgba(0,0,0,0.14),0_14px_28px_-14px_rgba(0,0,0,0.1)]'
+  'hover:shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.07),0_6px_16px_-8px_rgba(0,0,0,calc(0.14*var(--shadow-strength))),0_14px_28px_-14px_rgba(0,0,0,calc(0.1*var(--shadow-strength)))]'
 
 /** Selected elevation via shadow only — lift (y) is driven by motion so it
  *  doesn't fight framer's transform on merge exit / pulse. */
 const ACCOUNT_CARD_SELECTED =
-  'shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_8px_24px_-10px_rgba(0,0,0,0.18),0_18px_40px_-18px_rgba(0,0,0,0.14)]'
+  'shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.06),0_8px_24px_-10px_rgba(0,0,0,calc(0.18*var(--shadow-strength))),0_18px_40px_-18px_rgba(0,0,0,calc(0.14*var(--shadow-strength)))]'
 
 const ACCOUNT_CARD_SELECTED_HOVER =
-  'hover:shadow-[0_0_0_1px_rgba(0,0,0,0.07),0_10px_28px_-10px_rgba(0,0,0,0.2),0_20px_44px_-18px_rgba(0,0,0,0.16)]'
+  'hover:shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.07),0_10px_28px_-10px_rgba(0,0,0,calc(0.2*var(--shadow-strength))),0_20px_44px_-18px_rgba(0,0,0,calc(0.16*var(--shadow-strength)))]'
 
 /** Selected card lift (px). Driven by framer `y`, not CSS translate. */
 const CARD_LIFT_SELECTED = -4
@@ -273,7 +273,7 @@ function MergeUndoButton({ count, onUndo }: { count: number; onUndo: () => void 
         icon={GitMergeIcon}
         size={11}
         strokeWidth={1.8}
-        className="size-[11px] shrink-0 text-[#8745FF]"
+        className="size-[11px] shrink-0 text-violet-ink"
         aria-hidden
       />
       <span className="tabular-nums text-muted-foreground">{count}</span>
@@ -692,7 +692,7 @@ function LinkedAccountCard({
           icon={CheckmarkCircle02Icon}
           size={16}
           strokeWidth={1.7}
-          className="mt-1 shrink-0 text-[#504B04]"
+          className="mt-1 shrink-0 text-yellow-ink"
           aria-hidden
         />
       </div>
@@ -1308,8 +1308,8 @@ export function CsvImportAccountsConfirm({
           {drafts.length === 0 ? (
             <p
               className={cn(
-                'mt-6 rounded-xl bg-zinc-50/60 px-4 py-3 text-pretty text-xs leading-5 text-zinc-600',
-                'shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_1px_2px_-1px_rgba(0,0,0,0.06)]'
+                'mt-6 rounded-xl bg-surface-soft/60 px-4 py-3 text-pretty text-xs leading-5 text-secondary-text',
+                'shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.06),0_1px_2px_-1px_rgba(0,0,0,calc(0.06*var(--shadow-strength)))]'
               )}
             >
               No accounts were detected in this file. Transactions will use the account you pick

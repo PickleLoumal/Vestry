@@ -6,8 +6,8 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import type { ComponentPropsWithoutRef, ReactNode } from 'react'
 
 const PILL_SHELL =
-  'absolute bottom-6 right-6 z-40 flex items-center gap-1 rounded-full bg-white/95 p-1.5 pl-1.5 ' +
-  'shadow-[0_1px_2px_rgba(0,0,0,0.06),0_10px_30px_-12px_rgba(0,0,0,0.22)] backdrop-blur-xl'
+  'absolute bottom-6 right-6 z-40 flex items-center gap-1 rounded-full bg-background/95 p-1.5 pl-1.5 ' +
+  'shadow-[0_1px_2px_rgba(0,0,0,calc(0.06*var(--shadow-strength))),0_10px_30px_-12px_rgba(0,0,0,calc(0.22*var(--shadow-strength)))] backdrop-blur-xl'
 
 export function CsvImportConfirmPillShell({
   children,

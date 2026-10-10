@@ -56,7 +56,7 @@ export function RowStatusRing({
           r={RING_RADIUS}
           fill="none"
           strokeWidth={RING_STROKE}
-          className="stroke-zinc-200"
+          className="stroke-progress-track"
         />
         <circle
           cx={RING_SIZE / 2}

@@ -203,7 +203,7 @@ export function CsvImportReviewBulkBar({
 
   return (
     <div
-      className="absolute bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full bg-white/95 p-1.5 pl-4 shadow-[0_1px_2px_rgba(0,0,0,0.06),0_10px_30px_-12px_rgba(0,0,0,0.22)] backdrop-blur-xl"
+      className="absolute bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full bg-background/95 p-1.5 pl-4 shadow-[0_1px_2px_rgba(0,0,0,calc(0.06*var(--shadow-strength))),0_10px_30px_-12px_rgba(0,0,0,calc(0.22*var(--shadow-strength)))] backdrop-blur-xl"
       data-csv-selection-toolbar
     >
       <span className="mr-1 whitespace-nowrap text-[12px] font-medium text-strong">
@@ -216,7 +216,7 @@ export function CsvImportReviewBulkBar({
         size="sm"
         disabled={busy || resolverStatus === 'queued' || resolverStatus === 'working'}
         onClick={resolverStatus === 'ready' ? onApplyAiFixes : onResolveWithAi}
-        className="h-7 rounded-full border-transparent bg-white px-2.5 text-[12px] text-zinc-700 shadow-[0px_0px_0px_1px_rgba(0,0,0,0.06),0px_1px_2px_-1px_rgba(0,0,0,0.06),0px_2px_4px_0px_rgba(0,0,0,0.04)] hover:shadow-[0px_0px_0px_1px_rgba(0,0,0,0.08),0px_1px_2px_-1px_rgba(0,0,0,0.08),0px_2px_4px_0px_rgba(0,0,0,0.06)]"
+        className="h-7 rounded-full border-transparent bg-background px-2.5 text-[12px] text-strong shadow-[0px_0px_0px_1px_rgb(var(--surface-edge-rgb)/0.06),0px_1px_2px_-1px_rgba(0,0,0,calc(0.06*var(--shadow-strength))),0px_2px_4px_0px_rgba(0,0,0,calc(0.04*var(--shadow-strength)))] hover:shadow-[0px_0px_0px_1px_rgb(var(--surface-edge-rgb)/0.08),0px_1px_2px_-1px_rgba(0,0,0,calc(0.08*var(--shadow-strength))),0px_2px_4px_0px_rgba(0,0,0,calc(0.06*var(--shadow-strength)))]"
       >
         {busy || resolverStatus === 'queued' || resolverStatus === 'working' ? (
           <LoaderCircle className="size-3 animate-spin" aria-hidden />

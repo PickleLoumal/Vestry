@@ -106,7 +106,6 @@ export type CsvOnboardingAccountSummary = {
   cardLast4?: string | null
   cardNetwork?: CreateAccountMorphingSubmitData['cardNetwork']
   cardArtId?: CreateAccountMorphingSubmitData['cardArtId']
-  cardColor?: CreateAccountMorphingSubmitData['cardColor']
 }
 
 export type CsvOnboardingValues = {
@@ -844,8 +843,8 @@ export function CsvOnboardingFlow({
     accountEditor.accountIndex !== undefined || Boolean(accountEditor.draft) || accountForm?.dirty
 
   return (
-    <main className="onboarding-typography relative flex min-h-screen flex-col overflow-x-hidden bg-[#FBFBFC] pt-20 text-zinc-950">
-      <header className="electron-drag-region fixed inset-x-0 top-0 z-30 grid h-20 grid-cols-[1fr_minmax(0,24rem)_1fr] items-center gap-6 bg-[#FBFBFC] px-6 sm:px-10">
+    <main className="onboarding-typography relative flex min-h-screen flex-col overflow-x-hidden bg-surface-soft pt-20 text-foreground">
+      <header className="electron-drag-region fixed inset-x-0 top-0 z-30 grid h-20 grid-cols-[1fr_minmax(0,24rem)_1fr] items-center gap-6 bg-surface-soft px-6 sm:px-10">
         <VestryLogo className="electron-no-drag size-8 shrink-0" shape="rounded" />
         {step !== 'complete' ? (
           <nav aria-label="Setup progress" className="electron-no-drag flex w-full max-w-sm min-w-0 gap-1.5">
@@ -958,7 +957,6 @@ export function CsvOnboardingFlow({
                                   }}
                                   width={72}
                                   artId={account.cardArtId ?? null}
-                                  color={account.cardColor ?? 'blue'}
                                 />
                                 <span className="w-full truncate">{account.name}</span>
                               </motion.div>
@@ -990,7 +988,7 @@ export function CsvOnboardingFlow({
                               <dd
                                 className={cn(
                                   'whitespace-nowrap font-medium tabular-nums',
-                                  percent ? 'text-[#315990]' : 'text-[#357953]'
+                                  percent ? 'text-blue-ink' : 'text-green-ink'
                                 )}
                               >
                                 {cashFlowEntered && value !== null
@@ -1141,7 +1139,6 @@ export function CsvOnboardingFlow({
                               }}
                               width={112}
                               artId={account.cardArtId ?? null}
-                              color={account.cardColor ?? 'blue'}
                             />
                             <AnimatePresence initial={false}>
                               {entry.draft || active ? (
@@ -1213,7 +1210,6 @@ export function CsvOnboardingFlow({
                             }}
                             width={112}
                             artId={null}
-                            color="blue"
                           />
                           <span
                             aria-hidden
@@ -1311,7 +1307,7 @@ export function CsvOnboardingFlow({
                     aria-label="Add a profile photo"
                     onClick={() => profilePhotoInputRef.current?.click()}
                     className={cn(
-                      'relative flex size-24 items-center justify-center overflow-hidden rounded-full border border-zinc-200/80 bg-white shadow-[0_2px_8px_rgba(0,0,0,0.04)] outline-none focus-visible:ring-2 focus-visible:ring-zinc-300',
+                      'relative flex size-24 items-center justify-center overflow-hidden rounded-full border border-border/80 bg-background shadow-[0_2px_8px_rgba(0,0,0,calc(0.04*var(--shadow-strength)))] outline-none focus-visible:ring-2 focus-visible:ring-border-strong',
                       !avatarPreviewUrl && 'onboarding-avatar-placeholder'
                     )}
                   >
@@ -1751,7 +1747,7 @@ export function CsvOnboardingFlow({
                 <div
                   data-testid="financial-profile-card"
                   ref={reviewCardRef}
-                  className="overflow-hidden rounded-[28px] border border-zinc-200 bg-white shadow-[0_20px_60px_rgba(24,24,27,0.10)]"
+                  className="overflow-hidden rounded-[28px] border border-border bg-background shadow-[0_20px_60px_rgba(24,24,27,calc(0.10*var(--shadow-strength)))]"
                 >
                   <FinancialProfileCard
                     values={values}
@@ -1899,7 +1895,6 @@ function resolveReviewAccounts(
       cardLast4: account.cardLast4,
       cardNetwork: account.cardNetwork,
       cardArtId: account.cardArtId,
-      cardColor: account.cardColor,
     }))
   }
   if (csvAccountSummaries?.length) return csvAccountSummaries
@@ -2087,7 +2082,6 @@ export function FinancialProfileCard({
                     card_network: account.cardNetwork ?? 'generic',
                   }}
                   artId={account.cardArtId ?? null}
-                  color={account.cardColor ?? 'blue'}
                 />
                 <AccountLabelWithLast4
                   last4={account.cardLast4}

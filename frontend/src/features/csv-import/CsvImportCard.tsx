@@ -165,7 +165,7 @@ function ImportReceipt({ session }: { session: CsvImportSession }) {
             icon={ReceiptTextIcon}
             size={15}
             strokeWidth={1.7}
-            className="mt-0.5 shrink-0 text-[#504B04]"
+            className="mt-0.5 shrink-0 text-yellow-ink"
             aria-hidden
           />
           <div className="min-w-0">
@@ -266,7 +266,7 @@ export function CsvImportCard({
   return (
     <article
       className={cn(
-        'overflow-hidden rounded-[18px] border border-zinc-200 bg-white shadow-[0_8px_30px_rgba(24,24,27,0.045)]',
+        'overflow-hidden rounded-[18px] border border-border bg-background shadow-[0_8px_30px_rgba(24,24,27,calc(0.045*var(--shadow-strength)))]',
         className
       )}
       aria-label={`CSV import for ${session.filename}`}

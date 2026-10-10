@@ -47,6 +47,8 @@ AI_USAGE_SCENARIOS = frozenset(
         "skill_discovery",
         "transaction_suggestions",
         "transaction_parse",
+        "transaction_batch_classification",
+        "transaction_batch_fallback",
         "session_title",
         "context_compaction",
         "attribution_evaluator",

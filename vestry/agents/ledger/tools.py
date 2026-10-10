@@ -4,12 +4,15 @@ Proposal-based ledger write tools for the unified Responses agent.
 
 from __future__ import annotations
 
+import asyncio
+import json
 import re
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from difflib import SequenceMatcher
@@ -26,6 +29,7 @@ from pydantic import (
 )
 from pydantic_core import to_jsonable_python
 
+from vestry.analysis_runtime import AnalysisWorkspaceExecutor, analysis_session_scope_id
 from vestry.application.services.bookkeeping_defaults import BookkeepingDefaultsService
 from vestry.application.services.category_tools import (
     CategoryProposalArguments,
@@ -83,6 +87,13 @@ from vestry.application.services.subscription_icons import resolve_subscription_
 from vestry.application.services.subscription_tool_contract import (
     SubscriptionProposalArguments,
 )
+from vestry.application.services.transaction_artifact import (
+    apply_classification,
+    read_transaction_items,
+)
+from vestry.application.services.transaction_import_source import (
+    TransactionImportSource,
+)
 from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.attribution.scope import scope_payload_with_fingerprint
 from vestry.config import settings
@@ -118,6 +129,7 @@ from vestry.ledger.tag_query import (
 )
 from vestry.market.tools import MarketDataProvider
 from vestry.orchestrator.tool_contract import ToolInputContractError
+from vestry.orchestrator.tool_result_store import FileToolResultStore
 from vestry.presentation.schemas.accounts import (
     AccountCreateRequest,
     AccountUpdateRequest,
@@ -143,7 +155,10 @@ from vestry.presentation.schemas.subscriptions import (
     SubscriptionMetadataPatch,
     SubscriptionUpdateRequest,
 )
-from vestry.presentation.schemas.transactions import TransactionUpdateRequest
+from vestry.presentation.schemas.transactions import (
+    TransactionCreateRequest,
+    TransactionUpdateRequest,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -316,7 +331,6 @@ def _account_change_request(action: str, fields: dict[str, Any]) -> BaseModel:
                 ):
                     raise ValueError(f"{key}.{child} must be an exact decimal string")
     # JSON validation accepts canonical enum/date strings even for strict models.
-    import json
 
     return model.model_validate_json(json.dumps(fields))
 
@@ -2055,11 +2069,21 @@ async def _normalize_transaction_payload(
     payload: dict[str, Any],
     *,
     market_data_provider: MarketDataProvider,
+    batch: _TransactionBatchReferences | None = None,
 ) -> dict[str, Any]:
+    if batch is None:
+        cache = proposal_validation_cache()
+        batch = (
+            cache.setdefault("transaction_references", _TransactionBatchReferences())
+            if cache is not None
+            else _TransactionBatchReferences()
+        )
     resolved_arguments, accounts, _categories = await _resolve_transaction_references(
         payload,
         market_data_provider=market_data_provider,
+        references=batch.catalog,
     )
+    batch.catalog = accounts, _categories
     resolved_arguments = await _normalize_cross_currency_transfer_settlement(
         resolved_arguments,
         market_data_provider=market_data_provider,
@@ -2070,20 +2094,23 @@ async def _normalize_transaction_payload(
     account_id = str(resolved_arguments.get("source_account_id") or "")
     if not account_id:
         raise ValueError("source_account_id is required")
-    await _assert_account_exists(
-        account_id,
-        market_data_provider=market_data_provider,
-    )
+    if account_id not in batch.accounts_checked:
+        await _assert_account_exists(
+            account_id, market_data_provider=market_data_provider
+        )
+        batch.accounts_checked.add(account_id)
     if not str(resolved_arguments.get("currency") or "").strip():
         resolved_arguments["currency"] = await _account_currency(
             account_id,
             market_data_provider=market_data_provider,
         )
     if resolved_arguments.get("destination_account_id"):
-        await _assert_account_exists(
-            str(resolved_arguments["destination_account_id"]),
-            market_data_provider=market_data_provider,
-        )
+        destination = str(resolved_arguments["destination_account_id"])
+        if destination not in batch.accounts_checked:
+            await _assert_account_exists(
+                destination, market_data_provider=market_data_provider
+            )
+            batch.accounts_checked.add(destination)
     if resolved_arguments.get("category_id"):
         await _assert_category_exists(
             str(resolved_arguments["category_id"]),
@@ -2094,6 +2121,13 @@ async def _normalize_transaction_payload(
                 else "expense"
             ),
         )
+        if (category_id, expected_type) not in batch.categories_checked:
+            await _assert_category_exists(
+                category_id,
+                market_data_provider=market_data_provider,
+                expected_type=expected_type,
+            )
+            batch.categories_checked.add((category_id, expected_type))
     date.fromisoformat(
         str(
             resolved_arguments.get("date") or resolved_arguments.get("transaction_date")
@@ -3499,6 +3533,15 @@ def _proposal_group_memo_from_arguments(arguments: dict[str, Any]) -> str:
     return text
 
 
+@dataclass
+class _TransactionBatchReferences:
+    """One proposal construction's references; never shared across requests."""
+
+    catalog: tuple[list[dict[str, Any]], list[dict[str, Any]]] | None = None
+    accounts_checked: set[str] = dataclass_field(default_factory=set)
+    categories_checked: set[tuple[str, str]] = dataclass_field(default_factory=set)
+
+
 def create_ledger_proposal_tools(
     proposal_service: ProposalService,
     *,
@@ -3512,14 +3555,16 @@ def create_ledger_proposal_tools(
         ),
         _function_tool(
             name="propose_category_change",
-            description="Prepare a category creation, rename, reparent, income/expense type change, or deletion for approval. Read ledger_categories_read for current IDs first. Structural changes clear affected category budget allocations from this month forward, preserving totals, tags, other categories and past months. Existing transactions retain their booking-time ancestry. Referenced categories are archived; active subscriptions/installments and child categories block deletion. Never change the type of a category with financial history.",
+            description="Prepare related category changes together in one approval card. Supply changes as an array, including for a single change. For import setup, collect every missing category from the selected rows before calling once. Supports creation, rename, reparent, income/expense type change, or deletion. Read ledger_categories_read for current IDs first; parents must already exist. Structural changes clear affected category budget allocations from this month forward, preserving totals, tags, other categories and past months. Existing transactions retain their booking-time ancestry. Referenced categories are archived; active subscriptions/installments and child categories block deletion. Never change the type of a category with financial history.",
             parameters=CategoryProposalArguments.model_json_schema(),
         ),
         _function_tool(
             name="bookkeeping_suggest_defaults",
             description=(
                 "Read-only: infer likely source account, category, and tags from the last ~200 "
-                "ledger rows that resemble the user's bookkeeping text. Call this before "
+                "ledger rows that resemble the user's manually described bookkeeping text. "
+                "For statement/CSV imports use bookkeeping_classify_batch instead; never "
+                "call this per imported row or after establishing the ledger is empty. Call this before "
                 "`propose_transaction` when the user did not name a payment account or category. "
                 "Do not use this to answer historical ledger questions such as 'what did I "
                 "spend this week' or 'list my recent expenses'; use `ledger_transactions_query` "
@@ -3790,6 +3835,21 @@ def create_ledger_proposal_tools(
                             ],
                             "additionalProperties": False,
                         },
+                    },
+                    "classification_ref": {
+                        "type": "string",
+                        "description": "Result reference from bookkeeping_classify_batch for this exact artifact. Runtime applies its suggestions; do not rewrite the rows in chat.",
+                    },
+                    "items_artifact": {
+                        "type": "object",
+                        "description": "Registered JSON artifact from analysis_exec in this chat; use instead of items.",
+                        "properties": {
+                            "workspace_id": {"type": "string"},
+                            "execution_id": {"type": "string"},
+                            "artifact_id": {"type": "string"},
+                        },
+                        "required": ["workspace_id", "execution_id", "artifact_id"],
+                        "additionalProperties": False,
                     },
                 },
                 "required": ["items"],
@@ -4268,6 +4328,8 @@ def create_ledger_proposal_tools(
 
     async def _validate_and_build_transaction_entry(
         txn_arguments: dict[str, Any],
+        *,
+        batch: _TransactionBatchReferences | None = None,
     ) -> dict[str, Any]:
         forbidden = sorted(_FORBIDDEN_USER_TRANSACTION_FIELDS & txn_arguments.keys())
         if forbidden:
@@ -4275,54 +4337,24 @@ def create_ledger_proposal_tools(
                 "Transaction proposals cannot set internal ledger fields: "
                 + ", ".join(forbidden)
             )
-        (
-            resolved_arguments,
-            accounts,
-            categories,
-        ) = await _resolve_transaction_references(
+        batch = batch or _TransactionBatchReferences()
+        resolved_arguments = await _normalize_transaction_payload(
             txn_arguments,
             market_data_provider=market_data_provider,
+            batch=batch,
         )
-        resolved_arguments = await _normalize_cross_currency_transfer_settlement(
-            resolved_arguments,
-            market_data_provider=market_data_provider,
-            accounts=accounts,
-        )
-        if float(resolved_arguments.get("amount", 0)) <= 0:
-            raise ValueError("amount must be positive")
-        account_id = str(resolved_arguments.get("source_account_id") or "")
-        if not account_id:
-            raise ValueError("source_account_id is required")
-        await _assert_account_exists(
-            account_id,
-            market_data_provider=market_data_provider,
-        )
-        if resolved_arguments.get("destination_account_id"):
-            await _assert_account_exists(
-                str(resolved_arguments["destination_account_id"]),
-                market_data_provider=market_data_provider,
-            )
-        if resolved_arguments.get("category_id"):
-            await _assert_category_exists(
-                str(resolved_arguments["category_id"]),
-                market_data_provider=market_data_provider,
-                expected_type=(
-                    "income"
-                    if str(resolved_arguments.get("type") or "").lower() == "income"
-                    else "expense"
-                ),
-            )
-        date.fromisoformat(
-            str(
-                resolved_arguments.get("date")
-                or resolved_arguments.get("transaction_date")
-            )
-        )
+        accounts, categories = batch.catalog
+        account_id = str(resolved_arguments["source_account_id"])
         # The model cannot supply internal write identity. Freeze one key in the
         # proposal so an approval retry reaches the Ledger transaction Module as an
         # idempotent replay instead of creating a second journal entry.
+        import_source = resolved_arguments.get("import_source")
         resolved_arguments["idempotency_key"] = (
-            f"proposal:transaction:{uuid.uuid4().hex}"
+            TransactionImportSource.model_validate(import_source).idempotency_key(
+                account_id
+            )
+            if import_source
+            else f"proposal:transaction:{uuid.uuid4().hex}"
         )
         display_details = _build_transaction_display_details(
             resolved_arguments,
@@ -4582,13 +4614,65 @@ def create_ledger_proposal_tools(
             actor=actor or _current_runtime_context().actor,
         )
         raw_items = arguments.get("items")
+        artifact_ref = arguments.get("items_artifact")
+        if ("items" in arguments) == ("items_artifact" in arguments):
+            raise ValueError("Supply exactly one of items or items_artifact")
+        if artifact_ref is not None:
+            if analysis_workspace_service is None:
+                raise ValueError("Analysis workspace is unavailable")
+            if not isinstance(artifact_ref, dict) or set(artifact_ref) != {
+                "workspace_id",
+                "execution_id",
+                "artifact_id",
+            }:
+                raise ValueError(
+                    "items_artifact requires workspace_id, execution_id and artifact_id"
+                )
+
+            raw_items = await asyncio.to_thread(
+                read_transaction_items,
+                analysis_workspace_service,
+                artifact_ref,
+                analysis_session_scope_id(
+                    owner_id=context.actor, session_id=context.session_id
+                ),
+            )
+        classification_ref = arguments.get("classification_ref")
+        if classification_ref:
+            if artifact_ref is None:
+                raise ValueError("classification_ref requires items_artifact")
+            classified = FileToolResultStore().fetch(
+                session_id=context.session_id,
+                reference_id=classification_ref,
+                view="full",
+            )["value"]
+            # The artifact scope and hash are checked before suggestions are used;
+            # existing manual-entry validation still owns every ledger field.
+            raw_items = apply_classification(raw_items, classified)
         if not isinstance(raw_items, list) or not raw_items:
             raise ValueError("items must be a non-empty array")
+        if len(raw_items) > 10000:
+            raise ValueError("A transaction batch supports at most 10000 rows")
         entries: list[dict[str, Any]] = []
-        for it in raw_items:
+        batch = _TransactionBatchReferences()
+        for row_number, it in enumerate(raw_items, 1):
             if not isinstance(it, dict):
-                raise ValueError("each item must be an object")
-            entries.append(await _validate_and_build_transaction_entry(it))
+                raise ValueError(f"Row {row_number}: each item must be an object")
+            try:
+                if artifact_ref is not None:
+                    source = it["import_source"]
+                    transaction_fields = {
+                        k: v for k, v in it.items() if k != "import_source"
+                    }
+                    it = TransactionCreateRequest.model_validate(
+                        transaction_fields
+                    ).model_dump(mode="json", by_alias=True, exclude_unset=True)
+                    it["import_source"] = source
+                entries.append(
+                    await _validate_and_build_transaction_entry(it, batch=batch)
+                )
+            except ValueError as exc:
+                raise ValueError(f"Row {row_number}: {exc}") from exc
         n = len(entries)
         title = f"{n} transactions ready" if n > 1 else "1 transaction ready"
         doc = await proposal_service.create_group_transaction_batch(

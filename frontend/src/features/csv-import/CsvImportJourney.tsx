@@ -21,7 +21,7 @@ const JOURNEY_STAGES = [
 ] as const
 const ENTER_EASE = [0.23, 1, 0.32, 1] as const
 const EXIT_EASE = [0.4, 0, 1, 1] as const
-const ACCENT = '#504B04'
+const ACCENT = 'var(--selection-accent)'
 
 type JourneyStage = (typeof JOURNEY_STAGES)[number]
 type JourneyStageState = 'completed' | 'current' | 'upcoming'
@@ -164,10 +164,10 @@ function isAnalyzing(status: CsvImportStatus): boolean {
 }
 
 const TONE_CLASS: Record<StatusCopy['tone'], string> = {
-  neutral: 'text-zinc-500',
-  attention: 'text-amber-700',
-  danger: 'text-red-600',
-  success: 'text-[#504B04]',
+  neutral: 'text-muted-foreground',
+  attention: 'text-amber-ink',
+  danger: 'text-red-ink',
+  success: 'text-yellow-ink',
 }
 
 /** Fake CSV row widths — reads as a statement being scanned, not a spinner. */
@@ -190,7 +190,7 @@ function LedgerScan({ status, reduceMotion }: LedgerScanProps) {
 
   return (
     <div
-      className="relative overflow-hidden rounded-[14px] border border-zinc-200/90 bg-[linear-gradient(180deg,#fafafa_0%,#ffffff_48%,#f7f7f8_100%)] px-4 py-3.5"
+      className="relative overflow-hidden rounded-[14px] border border-border/90 bg-[linear-gradient(180deg,var(--surface-soft)_0%,var(--background)_48%,var(--import-scan-end)_100%)] px-4 py-3.5"
       data-csv-ledger-scan
       data-scan-phase={status}
     >
@@ -199,47 +199,46 @@ function LedgerScan({ status, reduceMotion }: LedgerScanProps) {
         className="pointer-events-none absolute inset-0 opacity-[0.35]"
         style={{
           backgroundImage:
-            'radial-gradient(circle at 1px 1px, rgba(24,24,27,0.08) 1px, transparent 0)',
+            'radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--foreground) 8%, transparent) 1px, transparent 0)',
           backgroundSize: '12px 12px',
         }}
       />
 
       <div className="relative flex items-center gap-3">
-        <div className="relative flex size-10 shrink-0 items-center justify-center rounded-full bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_8px_20px_-12px_rgba(80,75,4,0.45)]">
+        <div className="relative flex size-10 shrink-0 items-center justify-center rounded-full bg-background shadow-[0_0_0_1px_rgb(var(--surface-edge-rgb)/0.06),0_8px_20px_-12px_rgba(80,75,4,0.45)]">
           <VestryThinkingLogo
             className="size-5 max-w-none text-subtle"
             ariaLabel="Analyzing CSV import"
           />
           {!reduceMotion ? (
             <motion.span
-              className="absolute inset-0 rounded-full border border-[#504B04]/[0.35]"
+              className="absolute inset-0 rounded-full border border-selection-accent/[0.35]"
               animate={{ scale: [1, 1.18, 1], opacity: [0.55, 0, 0.55] }}
               transition={{ duration: 1.8, ease: ENTER_EASE, repeat: Infinity }}
             />
           ) : null}
         </div>
 
-        <div className="relative min-h-[52px] min-w-0 flex-1 overflow-hidden rounded-[10px] bg-white/80 shadow-[inset_0_0_0_1px_rgba(0,0,0,0.04)]">
+        <div className="relative min-h-[52px] min-w-0 flex-1 overflow-hidden rounded-[10px] bg-background/80 shadow-[inset_0_0_0_1px_rgb(var(--surface-edge-rgb)/0.04)]">
           <div className="flex flex-col gap-1.5 px-3 py-2.5">
             {SCAN_ROWS.map((segments, rowIndex) => (
               <div key={rowIndex} className="flex items-center gap-1.5">
                 {segments.map((width, segmentIndex) => (
                   <motion.span
                     key={`${rowIndex}-${segmentIndex}`}
-                    className="h-1.5 rounded-full bg-zinc-200/90"
-                    style={{ width: `${width}%` }}
+                    className="vestry-import-scan-segment h-1.5 rounded-full bg-surface-pressed/90"
+                    data-accent={phase >= 1 && segmentIndex === 0}
+                    style={{
+                      width: `${width}%`,
+                      animation: reduceMotion
+                        ? 'none'
+                        : `vestry-import-scan-color 1.6s cubic-bezier(${ENTER_EASE.join(',')}) ${rowIndex * 0.12 + segmentIndex * 0.05}s infinite`,
+                    }}
                     animate={
                       reduceMotion
                         ? undefined
                         : {
                             opacity: [0.35, 0.9, 0.35],
-                            backgroundColor: [
-                              'rgb(228 228 231 / 0.9)',
-                              phase >= 1 && segmentIndex === 0
-                                ? 'rgb(80 75 4 / 0.28)'
-                                : 'rgb(212 212 216 / 0.95)',
-                              'rgb(228 228 231 / 0.9)',
-                            ],
                           }
                     }
                     transition={{
@@ -260,7 +259,7 @@ function LedgerScan({ status, reduceMotion }: LedgerScanProps) {
               className="pointer-events-none absolute inset-y-0 w-10"
               style={{
                 background:
-                  'linear-gradient(90deg, transparent 0%, rgb(80 75 4 / 0.08) 35%, rgb(80 75 4 / 0.22) 50%, rgb(80 75 4 / 0.08) 65%, transparent 100%)',
+                  'linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--selection-accent) 8%, transparent) 35%, color-mix(in srgb, var(--selection-accent) 22%, transparent) 50%, color-mix(in srgb, var(--selection-accent) 8%, transparent) 65%, transparent 100%)',
               }}
               initial={{ left: '-15%' }}
               animate={{ left: ['-15%', '105%'] }}
@@ -274,7 +273,7 @@ function LedgerScan({ status, reduceMotion }: LedgerScanProps) {
           ) : (
             <div
               aria-hidden
-              className="pointer-events-none absolute inset-y-0 left-1/3 w-10 bg-[linear-gradient(90deg,transparent,rgb(80_75_4/0.12),transparent)]"
+              className="pointer-events-none absolute inset-y-0 left-1/3 w-10 bg-[linear-gradient(90deg,transparent,color-mix(in_srgb,var(--selection-accent)_12%,transparent),transparent)]"
             />
           )}
         </div>
@@ -299,7 +298,7 @@ function JourneyMarker({ state, status, reduceMotion, analyzing }: JourneyMarker
     <span className="relative flex size-4 items-center justify-center" aria-hidden>
       {currentInProgress && analyzing && !reduceMotion ? (
         <motion.span
-          className="absolute inset-[-3px] rounded-full border border-[#504B04]/[0.35]"
+          className="absolute inset-[-3px] rounded-full border border-selection-accent/[0.35]"
           animate={{ scale: [1, 1.35], opacity: [0.5, 0] }}
           transition={{ duration: 1.4, ease: ENTER_EASE, repeat: Infinity }}
         />
@@ -307,16 +306,16 @@ function JourneyMarker({ state, status, reduceMotion, analyzing }: JourneyMarker
       <span
         className={cn(
           'relative flex size-2.5 items-center justify-center rounded-full border transition-colors duration-200',
-          state === 'completed' && 'border-[#504B04] bg-[#504B04]',
-          currentInProgress && 'border-[#504B04] bg-white shadow-[0_0_0_3px_rgba(80,75,4,0.08)]',
-          state === 'upcoming' && 'border-zinc-300 bg-white',
-          terminalSuccess && 'border-[#504B04] bg-[#504B04]',
+          state === 'completed' && 'border-selection-accent bg-selection-accent',
+          currentInProgress && 'border-selection-accent bg-background shadow-[0_0_0_3px_color-mix(in_srgb,var(--selection-accent)_8%,transparent)]',
+          state === 'upcoming' && 'border-border-strong bg-background',
+          terminalSuccess && 'border-selection-accent bg-selection-accent',
           terminalFailure && 'border-red-500 bg-red-500'
         )}
       >
         {currentInProgress ? (
           <motion.span
-            className="size-1 rounded-full bg-[#504B04]"
+            className="size-1 rounded-full bg-selection-accent"
             animate={reduceMotion ? undefined : { scale: [0.85, 1.15, 0.85] }}
             transition={{ duration: 1.2, ease: ENTER_EASE, repeat: Infinity }}
           />

@@ -6,7 +6,6 @@ https://docs.typesafe.ai/cookbooks/pre_parsed_value_extraction_cookbook
 
 from __future__ import annotations
 
-import asyncio
 import json
 from collections.abc import Mapping, Sequence
 from typing import Any
@@ -17,11 +16,37 @@ from vestry.imports.review_resolution_agent import (
     CSV_RESOLUTION_AGENT_PROMPT_VERSION,
     Submission,
 )
+from vestry.infrastructure.choice_batch import (
+    fits,
+    pack_choices,
+)
 from vestry.infrastructure.clients.typesafe import (
     ChoiceQuestion,
     TypeSafeClient,
     TypeSafeError,
 )
+
+_STATE_FIELDS = frozenset(
+    {
+        "untrusted_source_row",
+        "mapped_source_evidence",
+        "date",
+        "description",
+        "amount",
+        "currency",
+        "recurring_candidate",
+        "read_only_dependencies",
+        "exact_settlement_candidates",
+    }
+)
+
+
+def _state_rows(unit):
+    return {
+        alias: {key: value for key, value in row.items() if key in _STATE_FIELDS}
+        for alias, row in unit.items()
+    }
+
 
 # Instructions contain each question's complete meaning: IDs are not model input.
 RULES = (
@@ -174,9 +199,9 @@ def _row_questions(
         ):
             questions.add(
                 f"{alias}:category:{kind}",
-                f"Assuming {path} is {kind}, which supplied leaf category best "
+                f"Assuming {path} is {kind}, which supplied category best "
                 f"matches its purpose? "
-                "Compare full parent paths, not just leaf names. Do not force an "
+                "Compare full category paths, not just names. Do not force an "
                 "unrelated category.",
                 [item for item in categories if item.get("transaction_type") == kind],
             )
@@ -286,6 +311,7 @@ async def resolve_with_jev(
     trajectory: list[dict[str, Any]] = []
     gate = get_settings().csv_review_resolution_min_confidence
     completed: set[str] = set()
+    row_answers: dict[str, tuple[Any, float]] = {}
 
     async def send(
         family: Family, proposals: Sequence[dict[str, Any]]
@@ -321,33 +347,18 @@ async def resolve_with_jev(
     async def evaluate(unit: Mapping[str, Mapping[str, Any]], questions: _Questions):
         if not questions.questions:
             return {}
+        state = {
+            "confirmed_source_names": {
+                _criterion(account): account.get("source_values", [])
+                for account in catalogs.get("accounts", ())
+            },
+            "rows": _state_rows(unit),
+        }
+        if not fits(state, questions.questions):
+            return {}
         result = await client.evaluate(
             model=model,
-            state={
-                "confirmed_source_names": {
-                    _criterion(account): account.get("source_values", [])
-                    for account in catalogs.get("accounts", ())
-                },
-                "rows": {
-                    alias: {
-                        key: value
-                        for key, value in row.items()
-                        if key
-                        in {
-                            "untrusted_source_row",
-                            "mapped_source_evidence",
-                            "date",
-                            "description",
-                            "amount",
-                            "currency",
-                            "recurring_candidate",
-                            "read_only_dependencies",
-                            "exact_settlement_candidates",
-                        }
-                    }
-                    for alias, row in unit.items()
-                },
-            },
+            state=state,
             questions=questions.questions,
             scenario="csv_import",
         )
@@ -439,7 +450,9 @@ async def resolve_with_jev(
         questions = _Questions()
         for alias, row in unit.items():
             _row_questions(alias, row, catalogs, questions)
-        answers = await evaluate(unit, questions)
+        answers = {
+            key: row_answers[key] for key in questions.questions if key in row_answers
+        }
         transactions: list[dict[str, Any]] = []
         deferred: list[tuple[Family, dict[str, Any]]] = []
         missing = False
@@ -718,28 +731,30 @@ async def resolve_with_jev(
         for alias in rows
         if alias not in grouped and alias not in completed
     )
-    semaphore = asyncio.Semaphore(4)
-
-    stopped = False
-
-    async def bounded(aliases: tuple[str, ...], group: str | None) -> None:
-        nonlocal stopped
-        async with semaphore:
-            if stopped:
-                return
-            try:
-                await resolve_unit(aliases, group)
-            except BaseException:
-                stopped = True
-                raise
-
-    # Cancel and await every sibling before propagating the original safe error.
-    tasks = [asyncio.create_task(bounded(aliases, group)) for aliases, group in units]
-    try:
-        await asyncio.gather(*tasks)
-    except BaseException:
-        for task in tasks:
-            task.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        raise
+    # Pack independent units into shared-state requests. Keep transfer groups
+    # atomic when consuming answers; one unknown row does not block its neighbours.
+    prepared = []
+    values = {}
+    for aliases, _group in units:
+        unit = {alias: rows[alias] for alias in aliases if alias not in completed}
+        questions = _Questions()
+        for alias, row in unit.items():
+            _row_questions(alias, row, catalogs, questions)
+        values.update(questions.values)
+        prepared.append((_state_rows(unit), questions.questions))
+    for state, question_map in pack_choices(
+        prepared,
+        shared={
+            "confirmed_source_names": {
+                _criterion(account): account.get("source_values", [])
+                for account in catalogs.get("accounts", ())
+            }
+        },
+    ):
+        questions = _Questions()
+        questions.questions.update(question_map)
+        questions.values.update({key: values[key] for key in question_map})
+        row_answers.update(await evaluate(state["rows"], questions))
+    for aliases, group in units:
+        await resolve_unit(aliases, group)
     return usage, trajectory

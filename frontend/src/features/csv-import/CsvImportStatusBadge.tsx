@@ -13,9 +13,9 @@ const STATUS_META: Record<CsvImportStatus, StatusMeta> = {
   analyzing: { label: 'Analyzing', dotClassName: 'bg-zinc-400 animate-pulse' },
   // biome-ignore lint/style/useNamingConvention: status keys mirror the backend contract.
   needs_input: { label: 'Needs input', dotClassName: 'bg-amber-500' },
-  ready: { label: 'Ready', dotClassName: 'bg-[#504B04]' },
+  ready: { label: 'Ready', dotClassName: 'bg-selection-accent' },
   committing: { label: 'Importing', dotClassName: 'bg-zinc-400 animate-pulse' },
-  committed: { label: 'Imported', dotClassName: 'bg-[#504B04]' },
+  committed: { label: 'Imported', dotClassName: 'bg-selection-accent' },
   failed: { label: 'Failed', dotClassName: 'bg-red-500' },
 }
 

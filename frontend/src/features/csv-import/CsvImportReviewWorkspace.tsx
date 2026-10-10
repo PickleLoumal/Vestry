@@ -3072,7 +3072,7 @@ function FileSetup({
                     >
                       Required answers
                     </h3>
-                    <div className="mt-3 divide-y divide-zinc-100 border-y border-zinc-100">
+                    <div className="mt-3 divide-y divide-border-soft border-y border-border-soft">
                       {answerableQuestions.map((question) => (
                         <label
                           key={question.id}
@@ -3104,7 +3104,7 @@ function FileSetup({
                     <h3 id="csv-setup-review-title" className="text-xs font-medium text-foreground">
                       Mapping review required
                     </h3>
-                    <div className="mt-3 divide-y divide-zinc-100 border-y border-zinc-100">
+                    <div className="mt-3 divide-y divide-border-soft border-y border-border-soft">
                       {reviewOnlyQuestions.map((question) => (
                         <p key={question.id} className="py-4 text-xs leading-5 text-strong">
                           {question.prompt}
@@ -3119,7 +3119,7 @@ function FileSetup({
                     <h3 id="csv-fx-mapping-title" className="text-xs font-medium text-foreground">
                       FX settlement
                     </h3>
-                    <div className="mt-3 divide-y divide-zinc-100 border-y border-zinc-100">
+                    <div className="mt-3 divide-y divide-border-soft border-y border-border-soft">
                       {optionalFxFields.map((field) => (
                         <label
                           key={field}
@@ -3566,7 +3566,7 @@ function CommittingSurface({
           aria-valuetext={valueText}
         >
           <motion.div
-            className="h-full rounded-full bg-[#504B04]"
+            className="h-full rounded-full bg-selection-accent"
             initial={false}
             animate={{ width: `${percent}%` }}
             transition={{ duration: reduceMotion ? 0 : 0.28, ease: [0.2, 0, 0, 1] }}

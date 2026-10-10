@@ -430,7 +430,7 @@ function RowsTable({
 
   return (
     <Table className="min-w-[850px] table-fixed">
-      <TableHeader className="sticky top-0 z-10 bg-[#fbfaf8]">
+      <TableHeader className="sticky top-0 z-10 bg-surface-soft">
         <TableRow className="hover:bg-transparent">
           <TableHead className="h-9 w-14 px-3 text-[9px] font-medium text-warm-500">Row</TableHead>
           <TableHead className="h-9 w-28 px-3 text-[9px] font-medium text-warm-500">
@@ -925,7 +925,7 @@ export function CsvImportWorkspace({
             >
               <header className="flex shrink-0 items-start justify-between gap-4 border-b border-warm-200/80 px-5 py-4 sm:px-6">
                 <div className="flex min-w-0 items-start gap-3">
-                  <span className="flex size-9 shrink-0 items-center justify-center rounded-[11px] bg-[#f2efe9] text-stone-700">
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-[11px] bg-warm-icon text-warm-700">
                     <HugeiconsIcon icon={File02Icon} size={16} strokeWidth={1.6} aria-hidden />
                   </span>
                   <div className="min-w-0">
@@ -956,7 +956,7 @@ export function CsvImportWorkspace({
               </header>
 
               <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[280px_minmax(0,1fr)]">
-                <aside className="min-h-0 overflow-y-auto border-b border-stone-200/80 bg-[#f7f5f1] md:border-b-0 md:border-r">
+                <aside className="min-h-0 overflow-y-auto border-b border-warm-200/80 bg-warm-surface md:border-b-0 md:border-r">
                   <ClarificationPanel
                     questions={session.questions ?? []}
                     rawHeaders={rawHeaders}
@@ -1073,7 +1073,7 @@ export function CsvImportWorkspace({
                   <div className="min-h-0 flex-1 overflow-auto">
                     {proposalGroups.length > 0 ? (
                       <section
-                        className="space-y-3 border-b border-stone-100 bg-[#fbfaf8] px-4 py-4"
+                        className="space-y-3 border-b border-warm-100 bg-surface-soft px-4 py-4"
                         aria-labelledby="csv-recurring-proposals-title"
                       >
                         <div>
@@ -1161,8 +1161,8 @@ export function CsvImportWorkspace({
                 </main>
               </div>
 
-              <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-stone-200/80 bg-[#fbfaf8] px-5 py-3 sm:px-6">
-                <p className="text-[9px] leading-4 text-stone-500">
+              <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-warm-200/80 bg-surface-soft px-5 py-3 sm:px-6">
+                <p className="text-[9px] leading-4 text-warm-500">
                   No ledger entries are posted until this import is approved.
                 </p>
                 <div className="flex items-center gap-1.5">
@@ -1207,7 +1207,7 @@ export function CsvImportWorkspace({
             >
               <header className="flex shrink-0 items-start justify-between gap-4 border-b border-warm-200/80 px-5 py-4 sm:px-6">
                 <div className="flex min-w-0 items-start gap-3">
-                  <span className="flex size-9 shrink-0 items-center justify-center rounded-[11px] bg-[#f2efe9] text-stone-700">
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-[11px] bg-warm-icon text-warm-700">
                     <HugeiconsIcon icon={File02Icon} size={16} strokeWidth={1.6} aria-hidden />
                   </span>
                   <div className="min-w-0">
@@ -1316,7 +1316,7 @@ export function CsvImportWorkspace({
                         {matchedAccountNames.map((accountName) => (
                           <li
                             key={accountName}
-                            className="rounded-full border border-stone-200/80 bg-[#f7f5f1] px-3 py-1.5 text-[10px] font-medium text-zinc-800"
+                            className="rounded-full border border-warm-200/80 bg-warm-surface px-3 py-1.5 text-[10px] font-medium text-strong"
                           >
                             {accountName}
                           </li>
@@ -1347,8 +1347,8 @@ export function CsvImportWorkspace({
                 </div>
               </main>
 
-              <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-stone-200/80 bg-[#fbfaf8] px-5 py-3 sm:px-6">
-                <p className="text-[9px] leading-4 text-stone-500">
+              <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-warm-200/80 bg-surface-soft px-5 py-3 sm:px-6">
+                <p className="text-[9px] leading-4 text-warm-500">
                   This is the final approval step.
                 </p>
                 <div className="flex items-center gap-1.5">
@@ -1390,8 +1390,8 @@ export function CsvImportWorkspace({
               exit="exit"
               className="flex max-h-[inherit] min-h-[620px] flex-col overflow-hidden"
             >
-              <header className="flex shrink-0 items-start gap-3 border-b border-stone-200/80 px-5 py-4 sm:px-6">
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-[11px] bg-[#f2efe9] text-stone-700">
+              <header className="flex shrink-0 items-start gap-3 border-b border-warm-200/80 px-5 py-4 sm:px-6">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-[11px] bg-warm-icon text-warm-700">
                   <HugeiconsIcon icon={Database01Icon} size={16} strokeWidth={1.6} aria-hidden />
                 </span>
                 <div className="min-w-0">
@@ -1412,7 +1412,7 @@ export function CsvImportWorkspace({
                 aria-atomic="true"
               >
                 <div className="mx-auto max-w-[480px] text-center">
-                  <div className="mx-auto flex size-16 items-center justify-center rounded-[20px] border border-stone-200/80 bg-[#f7f5f1] text-stone-700 shadow-[0_8px_24px_rgba(28,25,23,0.06)]">
+                  <div className="mx-auto flex size-16 items-center justify-center rounded-[20px] border border-warm-200/80 bg-warm-surface text-warm-700 shadow-[0_8px_24px_rgba(28,25,23,calc(0.06*var(--shadow-strength)))]">
                     <HugeiconsIcon icon={Database01Icon} size={26} strokeWidth={1.5} aria-hidden />
                   </div>
                   <h3 className="mt-6 text-[22px] font-semibold tracking-[-0.03em] text-foreground">
@@ -1422,9 +1422,9 @@ export function CsvImportWorkspace({
                     Vestry is committing this approved batch to the ledger as one durable operation.
                     The receipt will appear when the ledger returns a final result.
                   </p>
-                  <div className="mx-auto mt-6 max-w-[360px] rounded-[14px] border border-stone-200/80 bg-[#fbfaf8] px-4 py-3 text-left">
-                    <p className="text-[9px] font-medium text-stone-500">Current operation</p>
-                    <p className="mt-1 break-words text-[11px] font-medium text-zinc-900">
+                  <div className="mx-auto mt-6 max-w-[360px] rounded-[14px] border border-warm-200/80 bg-surface-soft px-4 py-3 text-left">
+                    <p className="text-[9px] font-medium text-warm-500">Current operation</p>
+                    <p className="mt-1 break-words text-[11px] font-medium text-foreground">
                       {session.filename}
                     </p>
                     <p className="mt-2 text-[9px] leading-4 text-warm-500">
@@ -1443,8 +1443,8 @@ export function CsvImportWorkspace({
               exit="exit"
               className="flex max-h-[inherit] min-h-[620px] flex-col overflow-hidden"
             >
-              <header className="flex shrink-0 items-start gap-3 border-b border-stone-200/80 px-5 py-4 sm:px-6">
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-[11px] bg-[#edf5ee] text-emerald-700">
+              <header className="flex shrink-0 items-start gap-3 border-b border-warm-200/80 px-5 py-4 sm:px-6">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-[11px] bg-import-success-surface text-emerald-ink">
                   <HugeiconsIcon
                     icon={CheckmarkCircle02Icon}
                     size={16}
@@ -1477,7 +1477,7 @@ export function CsvImportWorkspace({
                       duration: shouldReduceMotion ? 0.12 : 0.24,
                       ease: [0.2, 0, 0, 1],
                     }}
-                    className="mx-auto flex size-16 items-center justify-center rounded-full bg-[#edf5ee] text-emerald-700"
+                    className="mx-auto flex size-16 items-center justify-center rounded-full bg-import-success-surface text-emerald-ink"
                   >
                     <HugeiconsIcon
                       icon={CheckmarkCircle02Icon}
@@ -1528,15 +1528,15 @@ export function CsvImportWorkspace({
                       }}
                       className="mx-auto mt-6 grid max-w-[420px] grid-cols-2 gap-2 text-left"
                     >
-                      <div className="rounded-[14px] border border-stone-200/80 bg-[#fbfaf8] px-4 py-3">
-                        <dt className="text-[9px] font-medium text-stone-500">Excluded</dt>
-                        <dd className="mt-1 text-[18px] font-semibold tabular-nums tracking-[-0.02em] text-zinc-950">
+                      <div className="rounded-[14px] border border-warm-200/80 bg-surface-soft px-4 py-3">
+                        <dt className="text-[9px] font-medium text-warm-500">Excluded</dt>
+                        <dd className="mt-1 text-[18px] font-semibold tabular-nums tracking-[-0.02em] text-foreground">
                           {session.counts.excluded.toLocaleString()}
                         </dd>
                       </div>
-                      <div className="rounded-[14px] border border-stone-200/80 bg-[#fbfaf8] px-4 py-3">
-                        <dt className="text-[9px] font-medium text-stone-500">Duplicates</dt>
-                        <dd className="mt-1 text-[18px] font-semibold tabular-nums tracking-[-0.02em] text-zinc-950">
+                      <div className="rounded-[14px] border border-warm-200/80 bg-surface-soft px-4 py-3">
+                        <dt className="text-[9px] font-medium text-warm-500">Duplicates</dt>
+                        <dd className="mt-1 text-[18px] font-semibold tabular-nums tracking-[-0.02em] text-foreground">
                           {session.counts.duplicates.toLocaleString()}
                         </dd>
                       </div>
@@ -1588,7 +1588,7 @@ export function CsvImportWorkspace({
                             transition: { duration: shouldReduceMotion ? 0.12 : 0.18 },
                           },
                         }}
-                        className="mx-auto mt-4 max-w-[520px] rounded-[14px] border border-stone-200/80 bg-[#fbfaf8] px-4 py-3 text-left"
+                        className="mx-auto mt-4 max-w-[520px] rounded-[14px] border border-warm-200/80 bg-surface-soft px-4 py-3 text-left"
                         aria-labelledby="import-reconciliation-title"
                       >
                         <h4
@@ -1612,7 +1612,7 @@ export function CsvImportWorkspace({
                 </div>
               </output>
 
-              <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-stone-200/80 bg-[#fbfaf8] px-5 py-3 sm:px-6">
+              <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-warm-200/80 bg-surface-soft px-5 py-3 sm:px-6">
                 <Button
                   type="button"
                   variant="outline"
