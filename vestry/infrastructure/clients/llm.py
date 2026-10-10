@@ -479,7 +479,7 @@ class AsyncLLMClient:
     async def chat(
         self,
         messages: list[dict[str, str]],
-        max_tokens: int = 512,
+        max_tokens: int | None = 512,
         temperature: float = 0.2,
         json_mode: bool = False,
         enable_web_search: bool = False,
@@ -555,7 +555,7 @@ class AsyncLLMClient:
         self,
         messages: list[dict[str, str]],
         model: str,
-        max_tokens: int,
+        max_tokens: int | None,
         temperature: float,
         *,
         json_mode: bool = False,
@@ -568,13 +568,16 @@ class AsyncLLMClient:
         )
 
         started_at = time.perf_counter()
-        response = await client.chat.completions.create(
-            model=model,
-            messages=messages,  # type: ignore[arg-type]
-            max_tokens=max_tokens,
-            temperature=temperature,
-            **({"response_format": {"type": "json_object"}} if json_mode else {}),
-        )
+        try:
+            response = await client.chat.completions.create(
+                model=model,
+                messages=messages,  # type: ignore[arg-type]
+                **({"max_tokens": max_tokens} if max_tokens is not None else {}),
+                temperature=temperature,
+                **({"response_format": {"type": "json_object"}} if json_mode else {}),
+            )
+        finally:
+            await client.close()
 
         final_content = response.choices[0].message.content or ""
         raw_usage = getattr(response, "usage", None)

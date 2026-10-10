@@ -2680,6 +2680,16 @@ class ModelToolLoop:
                                         else None
                                     ),
                                 )
+                            # Function calls are staged until a completed receipt.
+                            # A terminal truncation can safely retry after the consumer
+                            # discards that attempt; never replay an ambiguous transport
+                            # failure after observing a tool call.
+                            staged_incomplete = (
+                                isinstance(exc, ProviderGenerationError)
+                                and completed_receipt is not None
+                                and _response_terminal_disposition(completed_receipt)
+                                == "incomplete"
+                            )
                             delay = (
                                 None
                                 if provider_tool_observed and not staged_incomplete

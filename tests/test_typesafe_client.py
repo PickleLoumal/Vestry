@@ -64,7 +64,8 @@ async def test_native_request_usage_and_actor_isolation(usage):
     receipt = usage.call_args.kwargs
     assert receipt["provider"] == "typesafe"
     assert receipt["usage"] == RESPONSE["usage"]
-    assert receipt["metadata"] == {"scenario": "transaction_suggestions"}
+    assert receipt["metadata"] == {"usage_scenario": "transaction_suggestions"}
+    assert receipt["provider_request_id"].startswith("typesafe-attempt:")
     assert receipt["duration_ms"] >= 0
 
 

@@ -1755,7 +1755,17 @@ def _transcript_compaction_plan(
             "Compaction cannot fit the fixed provider context inside the current "
             "model context window"
         )
-    fixed_provider_input = [*summarization_prefix, provider_input[-1]]
+    verification_reader = getattr(
+        transcript_store, "verification_context_for_replay", None
+    )
+    verification_context = (
+        verification_reader() if callable(verification_reader) else []
+    )
+    fixed_provider_input = [
+        *summarization_prefix,
+        *verification_context,
+        provider_input[-1],
+    ]
     fixed_prefill_tokens = estimate_provider_input_budget(
         fixed_provider_input
     ).estimated_tokens
@@ -1768,7 +1778,10 @@ def _transcript_compaction_plan(
         policy=policy,
         summarization_prefix=summarization_prefix,
         provider_input=provider_input,
-        compactable_history=provider_input[history_start:-1],
+        compactable_history=provider_input[
+            history_start : -1 - len(verification_context)
+        ],
+        verification_context=verification_context,
         fixed_prefill_tokens=fixed_prefill_tokens,
     )
 
@@ -3250,6 +3263,11 @@ class AgentTurnExecutor:
             tool_runtime_state.bind_financial_mission(mission_planning_gate.binding)
         loop = ModelToolLoop(
             client=context.provider.client,
+            progress_policy=(
+                LoopProgressPolicy(max_provider_turns=12)
+                if turn_context.surface == "chat_suggestions"
+                else None
+            ),
             memory_usage_recorder=(
                 lambda citation: self._memories.record_usage(
                     turn_context.user_id, citation

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import time
 from typing import Annotated, Any, Literal
+from uuid import uuid4
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
@@ -107,6 +108,7 @@ class TypeSafeClient:
             or state_size + sum(sizes) > MAX_REQUEST_CONTEXT_BYTES
         ):
             raise TypeSafeError("TypeSafe candidates exceed the model context limit.")
+        attempt_id = "typesafe-attempt:" + uuid4().hex
         started = time.perf_counter()
         client = self._http or httpx.AsyncClient(
             timeout=httpx.Timeout(self._timeout, connect=min(5.0, self._timeout)),
@@ -172,7 +174,10 @@ class TypeSafeClient:
                 provider="typesafe",
                 model=response_model,
                 usage=usage.model_dump(),
-                metadata={"scenario": scenario},
+                metadata={"usage_scenario": scenario},
+                provider_request_id=response.headers.get("x-request-id")
+                or raw.get("request_id")
+                or attempt_id,
                 duration_ms=round((time.perf_counter() - started) * 1000),
             )
             result = Evaluation.model_validate(raw)

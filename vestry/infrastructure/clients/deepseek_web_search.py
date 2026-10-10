@@ -61,7 +61,7 @@ def parse_deepseek_web_search_response(
 
     result_blocks: list[Mapping[str, Any]] = []
     snippets_by_url: dict[str, list[str]] = {}
-    answer_parts: list[str] = []
+    saw_empty_result = False
     for block in content:
         if not isinstance(block, Mapping):
             continue
@@ -69,6 +69,7 @@ def parse_deepseek_web_search_response(
         if block_type == "web_search_tool_result":
             results = block.get("content")
             if isinstance(results, Sequence) and not isinstance(results, str | bytes):
+                saw_empty_result = saw_empty_result or len(results) == 0
                 result_blocks.extend(
                     item
                     for item in results
@@ -76,8 +77,6 @@ def parse_deepseek_web_search_response(
                     and item.get("type") == "web_search_result"
                 )
         elif block_type == "text":
-            if text := _text(block.get("text")):
-                answer_parts.append(text)
             citations = block.get("citations")
             if isinstance(citations, Sequence) and not isinstance(
                 citations, str | bytes
@@ -92,7 +91,7 @@ def parse_deepseek_web_search_response(
                         if cited_text not in snippets:
                             snippets.append(cited_text)
 
-    if not result_blocks:
+    if not result_blocks and not saw_empty_result:
         raise DeepSeekWebSearchError(
             "DeepSeek web search returned no web_search_tool_result records"
         )
@@ -115,13 +114,12 @@ def parse_deepseek_web_search_response(
             }
         )
 
-    if not sources:
+    if result_blocks and not sources:
         raise DeepSeekWebSearchError(
             "DeepSeek web search result records contained no usable sources"
         )
 
     return {
-        "content": "\n\n".join(answer_parts) or None,
         "sources": sources[:max_results],
         "truncated": len(sources) > max_results,
     }
