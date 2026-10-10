@@ -6057,47 +6057,169 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
   release(
     '0.3.0',
     'October 10, 2026',
-    ['Appearance', 'Chat', 'Memory', 'Ledger'],
-    'Appearance, faster conversations, and ledger improvements',
-    'New appearance options, batch transaction tools, and credit-card controls, with faster conversation history and more reliable updates.',
+    ['Appearance', 'Chat', 'Memory', 'Accounts', 'Ledger', 'Desktop'],
+    'Appearance, batch bookkeeping, and conversation navigation',
+    'Vestry now offers light, dark, and system appearance across the desktop workspace, with new account artwork and clearer account references in Chat. You can prepare categories and budget tags for batches of transactions, change categories in bulk, and review credit-card statement controls before applying them. Saved conversations load more efficiently, and a conversation rail helps you revisit earlier questions and answers. Memory pages support richer formatting, while organization preserves original sources and reports the current stage. This release also improves CSV import recovery, budget comparisons, reporting currencies, historical exchange rates, and credit-card balances and payments. Feedback can recover from offline delivery, and desktop updates recover interrupted business-package downloads while keeping your selected application update channel.',
     [
+      group('Highlights', [
+        item(
+          'Light, dark, and system appearance',
+          'Choose the appearance of your desktop workspace or let it follow the system. Settings, financial pages, Chat, menus, and dialogs use the selected appearance, while account artwork retains its original colors.'
+        ),
+        item(
+          'Review transaction batches together',
+          'Chat can suggest categories and budget tags for multiple transactions, using the same transaction details as CSV imports. Review and edit the proposed values before approving the batch, and retain completed classification when an import resumes.'
+        ),
+        item(
+          'Manage statement state from Chat',
+          'Prepare proposals to close or reopen a credit-card statement, or pause and resume its carry-forward plan. Each proposal shows the affected account, statement, and current state before you approve the change.'
+        ),
+        item(
+          'Find your place in long conversations',
+          'Saved conversations restore with less repeated work. The conversation rail lets you preview earlier questions and published answers, then jump to the turn you want to revisit without searching through the entire transcript.'
+        ),
+        item(
+          'Richer Memory pages and clearer organization',
+          'Memory pages display tables, code, and mathematical formulas alongside ordinary text. Organization distinguishes waiting from active work, protects original source records, and keeps reviewed topics available as the remaining work continues.'
+        ),
+      ]),
       group('Added', [
-        item('Appearance', 'Choose light, dark, or system appearance.'),
-        item('Account artwork', 'New Cotton, Umber, and Facets cards, plus WeChat Pay, Alipay, and Huabei artwork.'),
-        item('Batch transaction classification', 'Prepare categories and budget tags for multiple transactions in Chat.'),
-        item('Category changes', 'Change categories in batches and record transactions under parent categories.'),
-        item('Credit-card statement controls', 'Review and approve statement closing, reopening, and carry-forward changes in Chat.'),
-        item('Public web pages', 'Read page content alongside web search results.'),
-        item('Conversation navigation', 'Jump between turns and preview replies from the conversation rail.'),
+        item(
+          'Desktop appearance settings',
+          'Desktop settings include light, dark, and system appearance. Your choice is saved and applied across the workspace, including native menus and dialogs.'
+        ),
+        item(
+          'New account card designs',
+          'Choose Cotton, Umber, or Facets artwork for a Vestry account, or use the new WeChat Pay, Alipay, and Huabei designs. The same artwork appears when creating, editing, selecting, and opening an account.'
+        ),
+        item(
+          'Categories and budget tags for transaction batches',
+          'Ask Chat to prepare categories and budget tags for a group of transactions. Suggestions remain attached to their original rows and can be edited before the transactions are approved.'
+        ),
+        item(
+          'Bulk category changes and parent-category entries',
+          'Change categories for multiple transactions in one proposal and record a transaction directly under a parent category. Category identity follows the selected hierarchy, including leaf categories with matching names under different parents.'
+        ),
+        item(
+          'Credit-card closing and carry-forward proposals',
+          'Chat can prepare statement closing, reopening, and carry-forward controls for review. The proposal displays the current statement state and requires approval before applying the requested change.'
+        ),
+        item(
+          'Read public web-page content',
+          'Chat can read the body of a public web page alongside search results. The page title and URL remain attached to the content so the answer can cite the original source.'
+        ),
+        item(
+          'Turn navigation and answer previews',
+          'Use the conversation rail to preview questions and completed answers, click a turn to revisit it, or drag through a longer conversation. The rail adapts to the available window width.'
+        ),
       ]),
       group('Changed', [
-        item('Accounts', 'Refined card artwork, account selection, and repayment proposals.'),
-        item('CSV imports', 'Reuse completed classification and improve large-table scrolling and editing.'),
-        item('Chat transaction tags', 'Budget tags are optional for transaction proposals in Chat.'),
-        item('Chat attachments', 'Refined drag and drop, with removal controls shown on hover.'),
-        item('Chat answers', 'Improved tables, task lists, formulas, account mentions, and source display.'),
-        item('Memory', 'Improved Markdown display and organization progress.'),
-        item('Conversation history', 'Faster loading and smoother streaming in long conversations.'),
-        item('Financial reports', 'Improved budget comparisons, historical FX, and credit-card calculations.'),
-        item('Chat suggestions', 'More relevant suggestions with fewer repeated background requests.'),
-        item('Feedback', 'Unified feedback delivery and diagnostic attribution.'),
+        item(
+          'Account identity across financial actions',
+          'Goals, subscriptions, repayments, and bookkeeping use consistent account choices and identity. Chat account references use smaller card thumbnails, account labels, and the same last-four-digit presentation as transaction views.'
+        ),
+        item(
+          'Large CSV proposals retain editing context',
+          'Large transaction tables scroll and edit more smoothly. Saving preserves the selected cells, editing context, and undo history, while completed classification can be reused when an import continues.'
+        ),
+        item(
+          'Optional budget tags in Chat proposals',
+          'Transaction proposals in Chat can be reviewed and approved without a budget tag. When a tag is supplied, it remains part of the proposed transaction and its budget scope.'
+        ),
+        item(
+          'Attachment controls and file dropping',
+          'Attachment removal controls appear on hover or keyboard focus. The file-drop overlay gives the file illustration, action label, and supporting text more balanced spacing while retaining the current conversation draft.'
+        ),
+        item(
+          'Formatted answers and inspectable sources',
+          'Chat answers support aligned tables, task lists, and mathematical formulas. Account references take less space, and figures remain connected to the facts and sources available for inspection.'
+        ),
+        item(
+          'Memory reading and task progress',
+          'Memory pages preserve Markdown tables, code blocks, and mathematical formulas. Organization reports waiting and active stages separately, and the sidebar no longer repeats the page update date.'
+        ),
+        item(
+          'More efficient conversation restoration',
+          'Saved conversations restore earlier messages, tool results, and approvals with less repeated work. Streaming updates and restored snapshots preserve message order and the current conversation.'
+        ),
+        item(
+          'Budget comparisons and currency reporting',
+          'Budget comparisons use an explicit reporting currency, and historical totals use the relevant exchange rates. Switching reporting currency refreshes the displayed values across the affected financial views.'
+        ),
+        item(
+          'Suggestions based on current financial context',
+          'Suggested questions use transaction, installment, and goal-planning facts from your workspace. Daily generation limits persist across restarts, reducing repeated background requests while cached suggestions remain available.'
+        ),
+        item(
+          'Feedback with account-scoped delivery',
+          'User feedback follows one delivery path and can retry after a connection interruption. Queued feedback stays with its account, and conversation diagnostics are included only when the corresponding consent is enabled.'
+        ),
       ]),
       group('Fixed', [
-        item('Transaction approvals', 'Fixed sibling category interference and FX failures blocking bookkeeping.'),
-        item('Import recovery', 'Fixed repeated processing of completed imports and lost selections after CSV saves.'),
-        item('Pending proposals', 'Removed automatic expiry while awaiting approval and corrected historical proposal cards.'),
-        item('Reports and balances', 'Fixed stale currency values and missing backdated transactions after zero-balance snapshots.'),
-        item('Credit-card statements', 'Corrected carry-forward amounts, cycle changes, historical payment attribution, and closed-statement candidates.'),
-        item('Cash repayments', 'Refunds and adjustments no longer count as cash repayments.'),
-        item('Memory organization', 'Fixed workspace resolution and source-protection errors, and removed the duplicate sidebar date.'),
-        item('History loading', 'Failed subscriptions now end the loading state and offer a retry.'),
-        item('Answer validation', 'Fixed internal validation text in replies and false positives for dates and filenames.'),
-        item('Model responses', 'Improved recovery from truncated output and incomplete automation instructions.'),
-        item('Empty suggestions', 'Cleared outdated suggestions when no current suggestions are available.'),
-        item('Updates', 'Fixed business-update download recovery and incorrect full-update channel fallback.'),
-        item('Dark-mode labels', 'Restored visible transaction type and category pill borders.'),
-        item('Subscription calendar', 'Fixed jumping icon animations.'),
-        item('Queued feedback', 'Retained offline feedback across upgrades.'),
+        item(
+          'Independent category approvals',
+          'Approving a category change no longer alters sibling category proposals. Transaction approvals can record confirmed original-currency amounts when a reporting exchange rate is temporarily unavailable.'
+        ),
+        item(
+          'Completed imports stay completed',
+          'Chat reuses the result of an import that has already completed instead of processing it again. CSV saves retain their selection and proposal identity when the conversation resumes.'
+        ),
+        item(
+          'Pending approvals survive waiting and reconnects',
+          'A proposal no longer expires simply because it is awaiting your decision. Restored proposal cards read the current approval state, while version conflicts and non-actionable proposals still require a fresh review.'
+        ),
+        item(
+          'Backdated transactions after zero-balance snapshots',
+          'Transactions entered later with an earlier business date remain included in account balances, including periods following a zero-balance snapshot. Reports no longer retain stale amounts after a reporting-currency change.'
+        ),
+        item(
+          'Statement balances and historical payments',
+          'Credit-card statements account for refunds, overpayments, signed balances, and changes to the statement cycle. Historical payments retain their statement attribution, and closed statements no longer appear as repayment candidates.'
+        ),
+        item(
+          'Cash repayments exclude refunds and adjustments',
+          'Refunds and balance adjustments no longer count as cash paid toward a credit card. Repayment amounts reflect the actual cash movement recorded in the ledger.'
+        ),
+        item(
+          'Memory organization uses the intended workspace',
+          'Organization resolves its working directory correctly and avoids false source-protection errors. Original source and control files remain read-only, while reviewed knowledge and temporary output use their permitted locations.'
+        ),
+        item(
+          'History failures have an actionable outcome',
+          'If a saved conversation cannot connect, loading ends with a retry action. Reconnection preserves its delay until the conversation is available, preventing permanent errors from keeping the page in a loading loop.'
+        ),
+        item(
+          'Verification messages stay out of answers',
+          'Internal validation text no longer appears in the user-facing response. Dates and filenames are not mistaken for unsupported financial figures, while numeric claims retain their source checks.'
+        ),
+        item(
+          'Interrupted model output preserves tool state',
+          'Provider responses recover from truncated output without publishing an incomplete answer or blindly repeating a tool action that may already have run. Pending tool calls retain their identity until the response is complete.'
+        ),
+        item(
+          'Automation instructions finish before saving',
+          'Instruction generation detects truncated output and retains the complete rewritten result. A failed generation keeps the existing instructions instead of saving an unfinished replacement.'
+        ),
+        item(
+          'Empty suggestion results clear old prompts',
+          'When no current suggestions are available, outdated prompts are removed. Restarting, consuming a suggestion, or re-enabling suggestions does not bypass the daily generation limit.'
+        ),
+        item(
+          'Update downloads recover on the selected channel',
+          'Business-package downloads can retry a temporary interruption while reading the response body. Full application updates keep the selected beta or stable channel when a request fails, preserving the original error and the current working version.'
+        ),
+        item(
+          'Visible transaction labels in dark appearance',
+          'Transaction-type and category pills retain visible outlines in dark appearance. Their account references use the same compact identity presentation as the rest of the transaction view.'
+        ),
+        item(
+          'Stable subscription calendar icons',
+          'Subscription icons keep their position during calendar animation instead of jumping as the surrounding view updates.'
+        ),
+        item(
+          'Offline feedback survives application upgrades',
+          'Feedback queued by an earlier installation remains available for delivery after an upgrade. Its original account and diagnostic consent continue to govern what is sent.'
+        ),
       ]),
     ],
   ),
