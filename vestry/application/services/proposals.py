@@ -5,10 +5,10 @@ Proposal lifecycle service for approval-gated ledger mutations.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -71,6 +71,24 @@ _proposal_execution_context: ContextVar[ProposalExecutionContext | None] = Conte
     default=None,
 )
 
+_validation_cache: ContextVar[dict[str, Any] | None] = ContextVar(
+    "proposal_validation_cache", default=None
+)
+
+
+def proposal_validation_cache() -> dict[str, Any] | None:
+    return _validation_cache.get()
+
+
+@asynccontextmanager
+async def _batch_validation_scope():
+    """Reuse reference reads within one approval, never across actors/requests."""
+    token = _validation_cache.set({})
+    try:
+        yield
+    finally:
+        _validation_cache.reset(token)
+
 
 def require_proposal_execution_context() -> ProposalExecutionContext:
     """Return the approval UoW visible to a transaction-aware executor."""
@@ -117,7 +135,6 @@ class ProposalService:
         payload_patch_normalizers: dict[str, ProposalPayloadPatchNormalizer]
         | None = None,
         editable_fields: dict[str, tuple[str, ...]] | None = None,
-        ttl: timedelta = timedelta(minutes=15),
     ) -> None:
         self._store = store
         self._executors = executors
@@ -128,7 +145,6 @@ class ProposalService:
         if editable_fields:
             merged_editable_fields.update(editable_fields)
         self._editable_fields = merged_editable_fields
-        self._ttl = ttl
 
     async def get_pending_session_ids(
         self,
@@ -139,8 +155,17 @@ class ProposalService:
         """Return sessions with a currently actionable proposal group."""
         return await self._store.get_pending_session_ids(session_ids, actor=actor)
 
-    def _expiry_boundary(self, *, now: datetime | None) -> datetime:
-        return now or datetime.now(timezone.utc)
+    async def get_session_summary(
+        self, session_id: str, *, actor: str
+    ) -> list[dict[str, object]]:
+        """Bounded live approval state for a follow-up, without row payloads."""
+        rows = await self._store.get_session_summary(session_id, actor=actor)
+        for row in rows:
+            row.pop("created_at", None)
+        return rows
+
+    def _timestamp(self, *, now: datetime | None) -> datetime:
+        return now or datetime.now(UTC)
 
     async def create_group(
         self,
@@ -153,8 +178,7 @@ class ProposalService:
         entries: list[dict[str, Any]],
         now: datetime | None = None,
     ) -> ProposalGroupDocument:
-        ts = self._expiry_boundary(now=now)
-        expires = ts + self._ttl
+        ts = self._timestamp(now=now)
         doc = build_proposal_group_document(
             session_id=session_id,
             actor=actor,
@@ -162,7 +186,6 @@ class ProposalService:
             title=title,
             summary=summary,
             created_at=ts,
-            expires_at=expires,
             entries=entries,
         )
         doc = self._bind_transaction_idempotency(doc)
@@ -241,7 +264,7 @@ class ProposalService:
             impact_snapshot=dict(content.impact_snapshot),
             payload=payload,
             status="pending",
-            created_at=self._expiry_boundary(now=now),
+            created_at=self._timestamp(now=now),
             supersedes_revision_id=revision.revision_id,
         )
         doc.revisions[revision.revision_id] = revision.model_copy(
@@ -377,20 +400,13 @@ class ProposalService:
         group_id: str,
         *,
         actor: str,
-        now: datetime | None = None,
     ) -> ProposalGroupDocument | None:
         row = await self._store.get_group(group_id, actor=actor)
         if row is None:
             return None
-        doc = ProposalGroupDocument.model_validate(row)
-        expired = self._expire_group_if_needed(doc, now=now)
-        if expired is not doc:
-            try:
-                await self._persist_group(expired, expected_version=doc.version)
-            except ProposalVersionConflictError as exc:
-                return exc.document
-        return expired
+        return ProposalGroupDocument.model_validate(row)
 
+    @_batch_validation_scope()
     async def approve_all(
         self,
         group_id: str,
@@ -399,8 +415,6 @@ class ProposalService:
         expected_version: int | None = None,
         now: datetime | None = None,
     ) -> ProposalGroupDocument:
-        result_document: ProposalGroupDocument | None = None
-        terminal_error: ValueError | None = None
         try:
             async with self._store.approval_unit_of_work(
                 group_id,
@@ -425,82 +439,66 @@ class ProposalService:
                         )
                     return doc
 
-                expired = self._expire_group_if_needed(doc, now=now)
-                if expired is not doc:
-                    await unit_of_work.save_group(
-                        expired.model_dump(mode="python"),
-                        expected_version=doc.version,
+                if doc.status in ("rejected", "expired", "failed"):
+                    raise ValueError(
+                        f"Proposal group {group_id} is not actionable ({doc.status})"
                     )
-                    result_document = expired
-                    terminal_error = ValueError(
-                        f"Proposal group {group_id} is not actionable (expired)"
+                if expected_version is not None and doc.version != expected_version:
+                    raise self._version_conflict(
+                        doc=doc,
+                        expected_version=expected_version,
                     )
-                else:
-                    if doc.status in ("rejected", "expired", "failed"):
+
+                pending_items = [item for item in doc.items if item.status == "pending"]
+                if not pending_items:
+                    raise ValueError(f"No pending items in proposal group {group_id}")
+                for item in pending_items:
+                    if self._executors.get(item.action_type) is None:
                         raise ValueError(
-                            "Proposal group "
-                            f"{group_id} is not actionable ({doc.status})"
+                            "This proposal uses an unsupported action. "
+                            "Prepare a new proposal."
                         )
-                    if expected_version is not None and doc.version != expected_version:
-                        raise self._version_conflict(
-                            doc=doc,
-                            expected_version=expected_version,
-                        )
+                    await self._prepare_executable_revision(
+                        doc=doc,
+                        item_index=doc.items.index(item),
+                        item=item,
+                        patch=None,
+                        now=now,
+                    )
 
-                    pending_items = [
-                        item for item in doc.items if item.status == "pending"
-                    ]
-                    if not pending_items:
-                        raise ValueError(
-                            f"No pending items in proposal group {group_id}"
-                        )
-                    for item in pending_items:
-                        if self._executors.get(item.action_type) is None:
-                            raise ValueError(
-                                "This proposal uses an unsupported action. "
-                                "Prepare a new proposal."
-                            )
-                        await self._prepare_executable_revision(
-                            doc=doc,
-                            item_index=doc.items.index(item),
-                            item=item,
-                            patch=None,
-                            now=now,
-                        )
-
-                    approved_at = self._expiry_boundary(now=now)
-                    for item in pending_items:
-                        (
-                            revision,
-                            execution_result,
-                        ) = await self._execute_current_revision(
-                            doc=doc,
-                            item=item,
-                            session=unit_of_work.session,
-                        )
-                        doc.revisions[revision.revision_id] = revision.model_copy(
-                            update={"status": "approved"}
-                        )
-                        item_index = doc.items.index(item)
-                        doc.items[item_index] = item.model_copy(
-                            update={
-                                "status": "approved",
-                                "execution_result": execution_result,
-                            }
-                        )
-
-                    result_document = doc.model_copy(
+                approved_at = self._timestamp(now=now)
+                for item in pending_items:
+                    (
+                        revision,
+                        execution_result,
+                    ) = await self._execute_current_revision(
+                        doc=doc,
+                        item=item,
+                        session=unit_of_work.session,
+                    )
+                    doc.revisions[revision.revision_id] = revision.model_copy(
+                        update={"status": "approved"}
+                    )
+                    item_index = doc.items.index(item)
+                    doc.items[item_index] = item.model_copy(
                         update={
                             "status": "approved",
-                            "approved_at": approved_at,
-                            "executed_at": approved_at,
-                            "version": doc.version + 1,
+                            "execution_result": execution_result,
                         }
                     )
-                    await unit_of_work.save_group(
-                        result_document.model_dump(mode="python"),
-                        expected_version=doc.version,
-                    )
+
+                result_document = doc.model_copy(
+                    update={
+                        "status": "approved",
+                        "approved_at": approved_at,
+                        "executed_at": approved_at,
+                        "version": doc.version + 1,
+                    }
+                )
+                await unit_of_work.save_group(
+                    result_document.model_dump(mode="python"),
+                    expected_version=doc.version,
+                )
         except ProposalStoreVersionConflictError as exc:
             current = ProposalGroupDocument.model_validate(exc.current)
             raise self._version_conflict(
@@ -508,10 +506,6 @@ class ProposalService:
                 expected_version=expected_version,
             ) from exc
 
-        if terminal_error is not None:
-            raise terminal_error
-        if result_document is None:
-            raise RuntimeError("proposal approval completed without a document")
         return result_document
 
     def _version_conflict(
@@ -539,8 +533,6 @@ class ProposalService:
         supersede_pending_siblings: bool = False,
         now: datetime | None = None,
     ) -> ProposalGroupDocument:
-        result_document: ProposalGroupDocument | None = None
-        terminal_error: ValueError | None = None
         try:
             async with self._store.approval_unit_of_work(
                 group_id,
@@ -567,88 +559,74 @@ class ProposalService:
                         )
                     return doc
 
-                expired = self._expire_group_if_needed(doc, now=now)
-                if expired is not doc:
-                    await unit_of_work.save_group(
-                        expired.model_dump(mode="python"),
-                        expected_version=doc.version,
+                if doc.status in ("rejected", "expired", "failed"):
+                    raise ValueError(
+                        f"Proposal group {group_id} is not actionable ({doc.status})"
                     )
-                    result_document = expired
-                    terminal_error = ValueError(
-                        f"Proposal group {group_id} is not actionable (expired)"
-                    )
-                else:
-                    if doc.status in ("rejected", "expired", "failed"):
-                        raise ValueError(
-                            "Proposal group "
-                            f"{group_id} is not actionable ({doc.status})"
-                        )
-                    if expected_version is not None and doc.version != expected_version:
-                        raise self._version_conflict(
-                            doc=doc,
-                            expected_version=expected_version,
-                        )
-                    if item.status != "pending":
-                        raise ValueError(f"Item {item_id} is not pending")
-
-                    if self._executors.get(item.action_type) is None:
-                        raise ValueError(
-                            "This proposal uses an unsupported action. "
-                            "Prepare a new proposal."
-                        )
-
-                    item, revision = await self._prepare_executable_revision(
+                if expected_version is not None and doc.version != expected_version:
+                    raise self._version_conflict(
                         doc=doc,
-                        item_index=item_idx,
-                        item=item,
-                        patch=patch,
-                        now=now,
+                        expected_version=expected_version,
                     )
-                    revision, execution_result = await self._execute_current_revision(
-                        doc=doc,
-                        item=item,
-                        session=unit_of_work.session,
+                if item.status != "pending":
+                    raise ValueError(f"Item {item_id} is not pending")
+
+                if self._executors.get(item.action_type) is None:
+                    raise ValueError(
+                        "This proposal uses an unsupported action. "
+                        "Prepare a new proposal."
                     )
 
-                    doc.revisions[revision.revision_id] = revision.model_copy(
-                        update={"status": "approved"}
-                    )
-                    doc.items[item_idx] = item.model_copy(
-                        update={
-                            "status": "approved",
-                            "execution_result": execution_result,
-                        }
-                    )
+                item, revision = await self._prepare_executable_revision(
+                    doc=doc,
+                    item_index=item_idx,
+                    item=item,
+                    patch=patch,
+                    now=now,
+                )
+                revision, execution_result = await self._execute_current_revision(
+                    doc=doc,
+                    item=item,
+                    session=unit_of_work.session,
+                )
 
-                    if supersede_pending_siblings:
-                        for sibling_idx, sibling in enumerate(doc.items):
-                            if (
-                                sibling.item_id == item.item_id
-                                or sibling.status != "pending"
-                            ):
-                                continue
-                            sibling_revision = doc.require_current_revision(sibling)
-                            doc.revisions[sibling_revision.revision_id] = (
-                                sibling_revision.model_copy(
-                                    update={"status": "superseded"}
-                                )
-                            )
-                            doc.items[sibling_idx] = sibling.model_copy(
-                                update={"status": "superseded"}
-                            )
+                doc.revisions[revision.revision_id] = revision.model_copy(
+                    update={"status": "approved"}
+                )
+                doc.items[item_idx] = item.model_copy(
+                    update={
+                        "status": "approved",
+                        "execution_result": execution_result,
+                    }
+                )
 
-                    approved_at = self._expiry_boundary(now=now)
-                    result_document = self._recompute_group_status(doc).model_copy(
-                        update={
-                            "approved_at": approved_at,
-                            "executed_at": approved_at,
-                            "version": doc.version + 1,
-                        }
-                    )
-                    await unit_of_work.save_group(
-                        result_document.model_dump(mode="python"),
-                        expected_version=doc.version,
-                    )
+                if supersede_pending_siblings:
+                    for sibling_idx, sibling in enumerate(doc.items):
+                        if (
+                            sibling.item_id == item.item_id
+                            or sibling.status != "pending"
+                        ):
+                            continue
+                        sibling_revision = doc.require_current_revision(sibling)
+                        doc.revisions[sibling_revision.revision_id] = (
+                            sibling_revision.model_copy(update={"status": "superseded"})
+                        )
+                        doc.items[sibling_idx] = sibling.model_copy(
+                            update={"status": "superseded"}
+                        )
+
+                approved_at = self._timestamp(now=now)
+                result_document = self._recompute_group_status(doc).model_copy(
+                    update={
+                        "approved_at": approved_at,
+                        "executed_at": approved_at,
+                        "version": doc.version + 1,
+                    }
+                )
+                await unit_of_work.save_group(
+                    result_document.model_dump(mode="python"),
+                    expected_version=doc.version,
+                )
         except ProposalStoreVersionConflictError as exc:
             current = ProposalGroupDocument.model_validate(exc.current)
             raise self._version_conflict(
@@ -656,10 +634,6 @@ class ProposalService:
                 expected_version=expected_version,
             ) from exc
 
-        if terminal_error is not None:
-            raise terminal_error
-        if result_document is None:
-            raise RuntimeError("proposal item approval completed without a document")
         return result_document
 
     def _require_group_item(
@@ -681,9 +655,8 @@ class ProposalService:
         *,
         actor: str,
         expected_version: int | None = None,
-        now: datetime | None = None,
     ) -> ProposalGroupDocument:
-        doc = await self._require_group_pending(group_id, actor=actor, now=now)
+        doc = await self._require_group_pending(group_id, actor=actor)
         if expected_version is not None and doc.version != expected_version:
             raise ProposalVersionConflictError(
                 (
@@ -694,15 +667,9 @@ class ProposalService:
             )
         stored_version = doc.version
 
-        item_idx: int | None = None
-        item: ProposalItem | None = None
-        for idx, candidate in enumerate(doc.items):
-            if candidate.item_id == item_id:
-                item_idx = idx
-                item = candidate
-                break
-        if item is None or item_idx is None:
-            raise KeyError(f"Item {item_id} not found in group {group_id}")
+        item_idx, item = self._require_group_item(
+            doc, group_id=group_id, item_id=item_id
+        )
         if item.status != "pending":
             raise ValueError(f"Item {item_id} is not pending")
 
@@ -783,7 +750,7 @@ class ProposalService:
         expected_version: int | None = None,
         now: datetime | None = None,
     ) -> ProposalGroupDocument:
-        doc = await self._require_group_pending(group_id, actor=actor, now=now)
+        doc = await self._require_group_pending(group_id, actor=actor)
         if expected_version is not None and doc.version != expected_version:
             raise ProposalVersionConflictError(
                 (
@@ -793,15 +760,9 @@ class ProposalService:
                 document=doc,
             )
         stored_version = doc.version
-        item_idx: int | None = None
-        item: ProposalItem | None = None
-        for i, it in enumerate(doc.items):
-            if it.item_id == item_id:
-                item_idx = i
-                item = it
-                break
-        if item is None or item_idx is None:
-            raise KeyError(f"Item {item_id} not found in group {group_id}")
+        item_idx, item = self._require_group_item(
+            doc, group_id=group_id, item_id=item_id
+        )
         if item.status != "pending":
             raise ValueError(f"Item {item_id} is not pending")
 
@@ -822,9 +783,8 @@ class ProposalService:
         *,
         actor: str,
         expected_version: int | None = None,
-        now: datetime | None = None,
     ) -> ProposalGroupDocument:
-        doc = await self._require_group_pending(group_id, actor=actor, now=now)
+        doc = await self._require_group_pending(group_id, actor=actor)
         if expected_version is not None and doc.version != expected_version:
             raise ProposalVersionConflictError(
                 (
@@ -864,9 +824,8 @@ class ProposalService:
         group_id: str,
         *,
         actor: str,
-        now: datetime | None = None,
     ) -> ProposalGroupDocument:
-        doc = await self.get_group_document(group_id, actor=actor, now=now)
+        doc = await self.get_group_document(group_id, actor=actor)
         if doc is None:
             raise KeyError(f"Proposal group {group_id} not found")
         if doc.status in ("expired", "approved", "rejected", "failed"):
@@ -874,39 +833,6 @@ class ProposalService:
                 f"Proposal group {group_id} is not actionable ({doc.status})"
             )
         return doc
-
-    def _expire_group_if_needed(
-        self,
-        doc: ProposalGroupDocument,
-        *,
-        now: datetime | None = None,
-    ) -> ProposalGroupDocument:
-        if doc.status != "pending":
-            return doc
-        if doc.expires_at is None:
-            return doc
-        current = self._expiry_boundary(now=now)
-        if current < doc.expires_at:
-            return doc
-        items: list[ProposalItem] = []
-        revisions = dict(doc.revisions)
-        for item in doc.items:
-            if item.status != "pending":
-                items.append(item)
-                continue
-            revision = doc.require_current_revision(item)
-            revisions[revision.revision_id] = revision.model_copy(
-                update={"status": "superseded"}
-            )
-            items.append(item.model_copy(update={"status": "superseded"}))
-        return doc.model_copy(
-            update={
-                "status": "expired",
-                "items": items,
-                "revisions": revisions,
-                "version": doc.version + 1,
-            }
-        )
 
     async def _persist_group(
         self,

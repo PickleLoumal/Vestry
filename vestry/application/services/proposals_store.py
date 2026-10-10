@@ -7,7 +7,6 @@ from __future__ import annotations
 import asyncio
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from copy import deepcopy
-from datetime import datetime, timezone
 from typing import Any, Protocol
 
 from vestry.application.services.proposal_models import (
@@ -48,6 +47,10 @@ class ProposalApprovalUnitOfWork(Protocol):
 
 
 class ProposalStore(Protocol):
+    async def get_session_summary(
+        self, session_id: str, *, actor: str
+    ) -> list[dict[str, object]]: ...
+
     async def save_group(
         self,
         document: dict[str, object],
@@ -111,6 +114,40 @@ class InMemoryProposalStore:
     def __init__(self) -> None:
         self._groups: dict[str, dict[str, object]] = {}
         self._lock = asyncio.Lock()
+
+    async def get_session_summary(
+        self, session_id: str, *, actor: str
+    ) -> list[dict[str, object]]:
+        async with self._lock:
+            groups = sorted(
+                (
+                    g
+                    for g in self._groups.values()
+                    if g.get("session_id") == session_id and g.get("actor") == actor
+                ),
+                key=lambda g: (str(g["created_at"]), str(g["group_id"])),
+                reverse=True,
+            )[:20]
+            return [
+                {
+                    **{
+                        key: g.get(key)
+                        for key in (
+                            "group_id",
+                            "kind",
+                            "title",
+                            "status",
+                            "version",
+                        )
+                    },
+                    "items": len(g.get("items", [])),
+                    "approved": sum(
+                        i["status"] == "approved" for i in g.get("items", [])
+                    ),
+                    "failed": sum(i["status"] == "failed" for i in g.get("items", [])),
+                }
+                for g in groups
+            ]
 
     def _replace_group_unlocked(self, document: dict[str, object]) -> None:
         canonical = _canonical_document(document)
@@ -180,7 +217,6 @@ class InMemoryProposalStore:
         wanted = set(session_ids)
         if not wanted:
             return set()
-        now = datetime.now(timezone.utc)
         async with self._lock:
             pending: set[str] = set()
             for group in self._groups.values():
@@ -188,9 +224,6 @@ class InMemoryProposalStore:
                 if session_id not in wanted or group.get("actor") != actor:
                     continue
                 if group.get("status") != "pending":
-                    continue
-                expires_at = group.get("expires_at")
-                if isinstance(expires_at, datetime) and expires_at <= now:
                     continue
                 pending.add(str(session_id))
             return pending
