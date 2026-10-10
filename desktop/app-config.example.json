@@ -8,12 +8,6 @@
     "sidecarDsn": "https://PUBLIC_KEY@oYOUR_ORG.ingest.de.sentry.io/SIDECAR_PROJECT",
     "environment": "beta"
   },
-  "feedback": {
-    "enabled": true,
-    "apiUrl": "https://YOUR_VESTRY_API.example",
-    "maxQueuedItems": 20,
-    "queueTtlDays": 7
-  },
   "privacy": {
     "supabaseRegion": "United States (AWS us-west-2)",
     "supabaseRetention": "Account lifetime plus the published deletion window",

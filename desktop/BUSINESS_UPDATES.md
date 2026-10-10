@@ -19,6 +19,24 @@ increasing versions. The root is bundled into the signed desktop application.
 JSON/gzip source snapshots avoid archive extraction and symlink/path traversal.
 Downloads and expanded packages have explicit size limits.
 
+Transient network failures retry the complete verified download once, including
+response-body timeouts after HTTP headers have arrived. Each fetch has a
+30-second deadline, checks share one in-flight promise, and runtime admission
+stays open until download and validation finish. Signature, hash, expiry,
+rollback and compatibility failures do not use this network retry. A failed
+check leaves the active code in place and a subsequent poll can try again.
+
+The desktop updater uses a single GitHub metadata provider through the supported
+custom-provider interface. It selects app release tags and requests only the
+configured beta/stable manifest, without a fallback channel. Each complete
+metadata request, including its response body, retries once for a transient
+transport or server error. Permanent HTTP errors and invalid metadata fail
+immediately, preserving the original failure. Both update paths share the same
+transport-error classification. Release-note and asset parsing, blockmap URLs,
+rollout, signatures, differential downloads and installation continue to use
+`electron-updater`. This replaces the earlier default-channel override, which
+still retried permanent failures through the upstream catch-all fallback.
+
 ## Publication
 
 The full release workflow creates the initial business feed before publishing
@@ -35,9 +53,19 @@ non-SemVer tags are skipped by the pinned Electron updater's explicit beta
 channel selection; they are prereleases and never marked latest. All versioned
 metadata and hashed payloads are immutable. `timestamp.json` is uploaded last.
 
+Both workflows use `desktop/scripts/publish-business-release.mjs`. A failed
+GitHub query or missing `gh` stops publication; only a successful inventory can
+establish that an asset is absent. Existing immutable assets must match their
+local SHA-256, and uploads are read back before publishing the timestamp. An
+identical retry is a no-op; older timestamps or changed bytes at the same
+timestamp version are rejected. Publication does not require `rg`.
+
 The six-hour schedule refreshes snapshot/timestamp metadata for all existing
 business feeds without reauthorizing or resigning their code. Root/targets
 expire after one year, snapshot after seven days, timestamp after two days.
+Refresh runs use Node only and skip `setup-uv` entirely, including its post-job
+cache save. Manual dispatch with `refresh_only: true` exercises the same path;
+ordinary code publication retains Python setup, dependency caching and tests.
 Renew the trust root offline before expiry; do not replace a released root asset.
 `node desktop/scripts/business-updates.mjs renew-root <current-public-root> <offline-key-directory> <new-public-root>`
 increments its version, retains the same authorized keys and verifies both the
@@ -68,6 +96,13 @@ Sentry events retain the desktop release and add `business_bundle` and
 signature/download rejection, and failure recovery.
 
 ## Verification
+
+`node --test desktop/test/business-publisher.test.cjs` runs the real publisher
+and signer against an isolated GitHub CLI fixture, including first/repeated
+publication, API/tool failures, immutable collisions and freshness renewal.
+It runs in both scheduled and manual business-update jobs before signing.
+`pytest -q tests/test_business_update_workflow.py` checks the CI conditions and
+executes the workflow shell boundaries with failed dependency/query fixtures.
 
 `node --test desktop/test/business-updates.test.cjs` uses an actual HTTPS
 repository and official signing/verifying libraries. It covers immutable

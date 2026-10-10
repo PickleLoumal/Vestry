@@ -42,11 +42,18 @@ async function fixture() {
   const oldCAs = tls.getCACertificates('default')
   tls.setDefaultCACertificates([...oldCAs, fs.readFileSync(cert, 'utf8')])
   const requests = []
+  let interruptBody = 0
   const server = https.createServer({ cert: fs.readFileSync(cert), key: fs.readFileSync(key) }, (req, res) => {
     const name = path.basename(req.url)
     requests.push(name)
     const file = path.join(repository, name)
     if (!fs.existsSync(file)) { res.writeHead(404); res.end(); return }
+    if (interruptBody && name.endsWith('.business.json.gz')) {
+      interruptBody--
+      res.writeHead(200)
+      res.write(fs.readFileSync(file).subarray(0, 1))
+      return
+    }
     res.end(fs.readFileSync(file))
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -68,6 +75,7 @@ async function fixture() {
   }
   return { root, baseline, home, repository, keys, rootFile, url, contract, requests, restarts, events, runtime, publish, manager,
     set busy(value) { busy = value }, set failure(value) { failure = value }, get completes() { return completes },
+    set interruptBody(value) { interruptBody = Number(value) },
     async cleanup() { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); tls.setDefaultCACertificates(oldCAs); fs.rmSync(root, { recursive: true, force: true }) } }
 }
 
@@ -91,6 +99,49 @@ test('actual HTTPS TUF download verifies and swaps a complete snapshot while pre
     const offline = f.manager().boot()
     assert.equal(offline.bundleId, id, 'offline boot uses verified archive without any fetch')
   } finally { await f.cleanup() }
+})
+
+test('a timeout after target headers retries the verified download before any activation', async () => {
+  const f = await fixture()
+  const timeout = AbortSignal.timeout
+  AbortSignal.timeout = () => timeout(200)
+  try {
+    const id = f.publish()
+    f.interruptBody = true
+    const updater = f.manager()
+    await updater.check()
+    assert.equal(updater.boot().bundleId, id)
+    assert.equal(f.requests.filter(name => name === `${id}.business.json.gz`).length, 2)
+    assert.equal(f.restarts.length, 1)
+    assert.equal(f.completes, 1)
+    assert.equal(fs.readFileSync(path.join(f.root, 'user-ledger'), 'utf8'), 'preserve this exact data')
+  } finally {
+    AbortSignal.timeout = timeout
+    await f.cleanup()
+  }
+})
+
+test('repeated body timeouts are bounded and the next poll can still activate', async () => {
+  const f = await fixture()
+  const timeout = AbortSignal.timeout
+  AbortSignal.timeout = () => timeout(200)
+  try {
+    const id = f.publish()
+    f.interruptBody = 2
+    const updater = f.manager()
+    await assert.rejects(updater.check(), /timeout|aborted/i)
+    assert.equal(f.requests.filter(name => name === `${id}.business.json.gz`).length, 2)
+    assert.equal(updater.boot().backendRoot, f.baseline)
+    assert.equal(f.restarts.length, 0)
+    assert.equal(f.completes, 0)
+    assert.equal(f.events.filter(e => e.event === 'download_retry').length, 1)
+    await updater.check()
+    assert.equal(updater.boot().bundleId, id)
+    assert.equal(f.restarts.length, 1)
+  } finally {
+    AbortSignal.timeout = timeout
+    await f.cleanup()
+  }
 })
 
 test('busy runtime defers activation and reuses hash-verified cached download', async () => {
@@ -128,6 +179,8 @@ test('TUF rejects a modified payload before runtime preparation', async () => {
     fs.appendFileSync(path.join(f.repository, `${id}.business.json.gz`), 'tampered')
     await assert.rejects(f.manager().check(), /length|length mismatch|Max length|hash/i)
     assert.equal(f.restarts.length, 0)
+    assert.equal(f.requests.filter(name => name === `${id}.business.json.gz`).length, 1)
+    assert.equal(f.events.filter(event => event.event === 'download_retry').length, 0)
   } finally { await f.cleanup() }
 })
 
@@ -141,11 +194,13 @@ test('TUF rejects unsigned metadata edits and replay of older repository version
     await updater.check()
     fs.writeFileSync(path.join(f.repository, 'timestamp.json'), timestamp)
     await assert.rejects(updater.check(), /version|rollback/i)
+    assert.equal(f.events.filter(event => event.event === 'download_retry').length, 0)
     f.publish(3)
     const edited = JSON.parse(fs.readFileSync(path.join(f.repository, 'timestamp.json')))
     edited.signed.expires = '2099-01-01T00:00:00Z'
     fs.writeFileSync(path.join(f.repository, 'timestamp.json'), JSON.stringify(edited))
     await assert.rejects(updater.check(), /signature|signed by|verify|threshold/i)
+    assert.equal(f.events.filter(event => event.event === 'download_retry').length, 0)
   } finally { await f.cleanup() }
 })
 

@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { DiagnosticUser } from '../../packages/telemetry/sentry'
 import type { MenuBarSnapshot } from './menu-bar-content'
 import { DESKTOP_NAVIGATION_CHANNELS, type DesktopNavigationState } from './navigation'
 import type { DesktopUpdateStatus } from './update-status'
@@ -52,12 +53,6 @@ const api = {
     platform: string
     architecture: string
     packaged: boolean
-    feedback: {
-      enabled: boolean
-      apiUrl: string | null
-      maxQueuedItems: number
-      queueTtlDays: number
-    }
     privacy: {
       supabaseRegion: string
       supabaseRetention: string
@@ -70,7 +65,7 @@ const api = {
   getPerformanceSnapshot: (): Promise<DesktopPerformanceSnapshot> =>
     ipcRenderer.invoke('performance:snapshot'),
 
-  setTelemetryUser: (user: { id: string; username: string } | null): Promise<void> =>
+  setTelemetryUser: (user: DiagnosticUser | null): Promise<void> =>
     ipcRenderer.invoke('telemetry:user:set', user),
 
   getTelemetryPreferences: (): Promise<{

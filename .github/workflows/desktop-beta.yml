@@ -296,7 +296,6 @@ jobs:
           APPLE_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
           SUPABASE_URL_VALUE: ${{ secrets.VITE_SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY_VALUE: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
-          FEEDBACK_API_URL_VALUE: ${{ secrets.VITE_FEEDBACK_API_URL }}
           RENDERER_DSN: ${{ secrets.VITE_SENTRY_DSN }}
           RELEASES_TOKEN: ${{ secrets.RELEASES_GITHUB_TOKEN }}
         run: |
@@ -311,7 +310,6 @@ jobs:
             "$SENTRY_DESKTOP_DSN_VALUE" "$SENTRY_SIDECAR_DSN_VALUE" \
             "$CERTIFICATE_PASSWORD" "$APPLE_KEY" "$APPLE_KEY_ID" "$APPLE_ISSUER" \
             "$SUPABASE_URL_VALUE" "$SUPABASE_PUBLISHABLE_KEY_VALUE" \
-            "$FEEDBACK_API_URL_VALUE" \
             "$RENDERER_DSN" "$RELEASES_TOKEN"; do
             test -n "$value" || { echo "A required desktop release secret is missing" >&2; exit 1; }
           done
@@ -347,7 +345,6 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
-          VITE_FEEDBACK_API_URL: ${{ secrets.VITE_FEEDBACK_API_URL }}
           VITE_SENTRY_DSN: ${{ secrets.VITE_SENTRY_DSN }}
           SENTRY_DESKTOP_DSN: ${{ secrets.SENTRY_DESKTOP_DSN }}
           SENTRY_SIDECAR_DSN: ${{ secrets.SENTRY_SIDECAR_DSN }}
@@ -683,8 +680,8 @@ jobs:
             exit 0
           fi
           tag="business-${RELEASE_CHANNEL}-${RELEASE_VERSION}"
-          existing_assets="$(gh release view "$tag" --repo "$RELEASE_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null || true)"
-          if rg -Fxq 'timestamp.json' <<< "$existing_assets"; then
+          feed_exists="$(node desktop/scripts/publish-business-release.mjs exists "$RELEASE_REPOSITORY" "$tag" timestamp.json)"
+          if [[ "$feed_exists" == 'true' ]]; then
             echo 'Business feed already exists; preserving its approved code and freshness state.'
             exit 0
           fi
@@ -699,19 +696,7 @@ jobs:
           sequence="$((GITHUB_RUN_ID * 100 + GITHUB_RUN_ATTEMPT))"
           node desktop/scripts/business-updates.mjs publish . "$RELEASE_SOURCE_SHA" "$RELEASE_SOURCE_SHA" "$RELEASE_VERSION" \
             "$output" "$(dirname "$contract")/business-update-root.json" "$keys" "$sequence"
-          if ! gh release view "$tag" --repo "$RELEASE_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$tag" --repo "$RELEASE_REPOSITORY" --prerelease --latest=false \
-              --title "Business updates ${RELEASE_CHANNEL} ${RELEASE_VERSION}" \
-              --notes 'Signed business feed for this desktop runtime. These tags are not application versions.'
-          fi
-          for file in "$output"/*; do
-            name="$(basename "$file")"
-            [[ "$name" != 'timestamp.json' ]] || continue
-            if ! rg -Fxq "$name" <<< "$existing_assets"; then
-              gh release upload "$tag" "$file" --repo "$RELEASE_REPOSITORY"
-            fi
-          done
-          gh release upload "$tag" "$output/timestamp.json" --repo "$RELEASE_REPOSITORY" --clobber
+          node desktop/scripts/publish-business-release.mjs publish "$RELEASE_REPOSITORY" "$tag" "$output"
 
       - name: Publish GitHub release and updater feed
         env:

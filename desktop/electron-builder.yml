@@ -59,6 +59,10 @@ mac:
   icon: build/icon.png
   category: public.app-category.finance
   minimumSystemVersion: "12.0"
+  extendInfo:
+    NSLocalNetworkUsageDescription: "与已绑定的手机在同一 Wi-Fi 下同步账户、分类和流水。"
+    NSBonjourServices:
+      - _vestry-ledger._tcp
   hardenedRuntime: true
   sign: ./scripts/sign-macos.cjs
   entitlements: build/entitlements.mac.plist
