@@ -417,8 +417,9 @@ def _assert_pipeline_outcome(
     assert "availability" in event_output, event_output
     assert event_output["availability"] == "available"
     assert event_output["query_scope"]["as_of"] == FIXTURE_AS_OF
+    assert "evidence" not in event_output
     assert {
-        entry["handle"]["display_value"] for entry in event_output["evidence"]
+        entry.handle.display_value for frontier in frontiers for entry in frontier.added
     } == DISPLAY_VALUES
 
     continuation = client.create_calls[1]["input"]

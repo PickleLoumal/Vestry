@@ -1399,3 +1399,121 @@ def test_merchant_spending_projection_uses_canonical_aggregates_and_value_refs()
             cell["ref"], source_values[cell["ref"]]
         )
         assert "display_value" not in cell
+
+
+def test_payment_proposal_amounts_are_revision_scoped_and_model_visible():
+    from vestry.orchestrator.tool_result_store import project_model_output
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+
+    payload = {
+        "proposal_group": {
+            "group_id": "pg-1",
+            "items": [
+                {
+                    "item_id": "item-1",
+                    "action_type": "pay_credit_card_statement",
+                    "status": "pending",
+                    "current_revision": {
+                        "revision_id": "rev-2",
+                        "impact_snapshot": {
+                            "payment_amount": "100.00",
+                            "payment_currency": "CNY",
+                            "funding_amount": "117.00",
+                            "funding_currency": "HKD",
+                        },
+                        "details": {
+                            "statement_id": "statement-1",
+                            "card_account_id": "card-1",
+                            "card_account": "Pluse CNY",
+                            "closing_date": "2026-10-06",
+                            "payment_date": "2026-10-10",
+                            "payment_kind": "statement_payment",
+                        },
+                        "payload": {"funding_amount": None},
+                    },
+                }
+            ],
+        },
+        "answer_token": "[proposal:pg-1]",
+    }
+    attached = _attach_evidence("propose_credit_card_payment", payload)
+    output = _materialize_model_evidence(
+        tool_name="propose_credit_card_payment", output=attached
+    )
+    items = [entry["item"] for entry in output["evidence"]]
+    assert len(items) == 2
+    assert {item["quantity"]["currency"] for item in items} == {"CNY", "HKD"}
+    assert {item["quantity"]["decimal_value"] for item in items} == {"100.00", "117.00"}
+    for item in items:
+        assert item["quantity"]["entity_scope"] == "proposal:pg-1:item-1:rev-2"
+        assert item["metadata"]["proposal_status"] == "pending"
+        assert item["locator"].startswith(
+            "proposal_group.items.0.current_revision.impact_snapshot."
+        )
+        assert item["quantity"]["measure"].startswith("proposed_")
+    projected = project_model_output(output, "interaction_ref")
+    assert "proposal_group" not in projected
+    assert projected["answer_token"] == "[proposal:pg-1]"
+    assert len(projected["evidence"]) == 2
+    assert {entry["ref"] for entry in projected["evidence"]} == {"v1", "v2"}
+    for cell in projected["evidence"]:
+        assert cell["statement_id"] == "statement-1"
+        assert cell["closing_date"] == "2026-10-06"
+        assert cell["proposal_revision_id"] == "rev-2"
+        assert cell["proposal_status"] == "pending"
+        assert "2026-10-06" in cell["label"]
+
+
+def test_account_definition_survives_tool_projection_and_history_rehydration():
+    from vestry.attribution.contracts import EvidenceItem
+    from vestry.orchestrator.tool_result_store import project_model_output
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+    from vestry.orchestrator.tools.model_projection import (
+        project_accounts_read_for_model,
+    )
+
+    output = _materialize_model_evidence(
+        tool_name="ledger_accounts_read",
+        output=_attach_evidence(
+            "ledger_accounts_read",
+            {
+                "count": 1,
+                "accounts": [
+                    {
+                        "id": "card-1",
+                        "name": "Pluse CNY",
+                        "type": "credit_card",
+                        "currency_code": "CNY",
+                        "current_balance": "-1981.30",
+                    }
+                ],
+            },
+        ),
+    )
+    entry = next(
+        e
+        for e in output["evidence"]
+        if e["item"]["locator"].endswith(".current_balance")
+    )
+    cell = project_accounts_read_for_model(output)["accounts"][0][
+        "signed_balance_including_unposted_installments"
+    ]
+    assert cell["definition"] == entry["item"]["metadata"]["calculation_method"]
+    assert "positive is overpayment, negative is debt" in cell["definition"]
+    assert cell["label"] == entry["item"]["label"]
+    # Older retained authoring cells are refreshed from the canonical snapshot,
+    # rather than keeping a stale interpretation alongside the new value.
+    retained = {
+        "ref": cell["ref"],
+        "value_marker": "[stale](value:v1)",
+        "definition": "stale",
+    }
+    restored = project_model_output(
+        retained,
+        "full",
+        canonical_evidence={
+            cell["ref"]: EvidenceItem.model_validate_json(json.dumps(entry["item"])),
+        },
+    )
+    assert restored == cell
+    assert project_model_output(restored, "full") == restored

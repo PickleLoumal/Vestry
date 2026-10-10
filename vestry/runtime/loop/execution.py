@@ -16,7 +16,11 @@ from pydantic import BaseModel
 
 from vestry.application.services.proposals import ProposalService
 from vestry.attribution.authoring import EvidenceAuthoringResolver
-from vestry.attribution.compiler import AnswerAttributor, AttributionContractError
+from vestry.attribution.compiler import (
+    AnswerAttributor,
+    AttributionContractError,
+    value_label_matches,
+)
 from vestry.attribution.contracts import (
     AttributedAnswer,
     AttributionIssue,
@@ -32,7 +36,10 @@ from vestry.attribution.quantity_parser import (
     parse_visible_quantities,
     source_entity_names,
 )
-from vestry.attribution.references import ModelEvidenceReferenceIndex
+from vestry.attribution.references import (
+    ModelEvidenceReferenceIndex,
+    model_evidence_cell,
+)
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_snapshot import (
     TOOL_RESULT_PROOF_ATTEMPT_TIMEOUT_SECONDS,
@@ -1286,7 +1293,14 @@ class _RuntimeEventCollector:
             status=result_status,
             outcome=event.outcome.audit_record(),
             summary=event.summary,
-            output=event.output,
+            # The adjacent EvidenceFrontierUpdatedEvent owns materialized
+            # evidence for live UI and replay. Keep business output/proposals
+            # here; the internal tool result remains intact for verification.
+            output=(
+                {key: value for key, value in event.output.items() if key != "evidence"}
+                if isinstance(event.output, Mapping)
+                else event.output
+            ),
             artifacts=artifacts,
             duration_ms=event.duration_ms,
             display=build_tool_result_display(
@@ -4151,6 +4165,23 @@ class AnswerEvidenceBindings:
                 numeric = True
             if span.claim_id in uncited and not numeric:
                 targets[span.claim_id] = {"claim": claims[span.claim_id].claim_text}
+        refs = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
+        for node_id, quantities in spans.items():
+            targets[node_id]["candidates"] = [
+                [
+                    model_evidence_cell(ref, item.model_dump(mode="json"))
+                    for ref, item in refs.evidence_by_reference.items()
+                    if value_label_matches(quantity.surface, item)
+                    and (
+                        normalize_visible_unit(quantity.unit) != "count"
+                        or (
+                            item.quantity is not None
+                            and item.quantity.dimension == "count"
+                        )
+                    )
+                ]
+                for quantity in quantities
+            ]
         return answer, targets, spans
 
     def request(self, draft: str) -> str | None:
@@ -4172,16 +4203,28 @@ class AnswerEvidenceBindings:
                 [cell["ref"] for cell in group] for group in choices
             ]
         return (
-            "Bind missing evidence in the existing answer. Return only a JSON object "
+            "Bind missing evidence in the fixed answer using existing evidence. "
+            "This is reference selection, not answer writing or new research. "
+            "When binding is complete, return a JSON object "
             "mapping node IDs to arrays of vN references. "
             'Example: {"node-id": ["v12", null, "v9"]}. No nested objects. '
             "For quantities, give one reference per quantity in order; use null "
             "if no existing evidence supports that quantity and its meaning. "
+            "Candidates already match the authored quantity identity; select only "
+            "those whose metric, entity, period and scenario also support the claim. "
+            "A related source with a different number is not a valid binding. "
+            "Return null for an incorrect or unsupported quantity; do not query "
+            "again, change its scope, or calculate merely to justify the draft. "
+            "Only for genuinely missing calculations (totals, signed magnitudes or "
+            "comparisons), use the advertised analysis_exec with source-bound inputs "
+            "before "
+            "returning the reference mapping. Do not register an unsupported "
+            "claim as an assumption or copy it as a constant. "
             "For other claims, give supporting references, "
             "or an empty list if unsupported. "
             "Select by metric, entity, time window and scenario. "
             "Do not generate or rewrite answer text.\n"
-            + json.dumps(targets, ensure_ascii=False)
+            + json.dumps({"targets": targets, "evidence": catalog}, ensure_ascii=False)
         )
 
     @staticmethod

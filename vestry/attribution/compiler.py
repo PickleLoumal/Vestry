@@ -13,6 +13,8 @@ from typing import Literal
 from markdown_it import MarkdownIt
 from markdown_it.rules_inline import StateInline
 from markdown_it.token import Token
+from mdit_py_plugins.dollarmath import dollarmath_plugin
+from mdit_py_plugins.tasklists import tasklists_plugin
 
 from vestry.attribution.anchors import AUTHORING_TOKEN_RE
 from vestry.attribution.anchors import MARKER_RE as _MARKER_RE
@@ -234,7 +236,16 @@ class _MarkdownAttributionCompiler:
     ) -> None:
         self.state = _CompilationState(snapshot=snapshot)
         self._markdown = (
-            MarkdownIt("commonmark").enable("table").enable("strikethrough")
+            MarkdownIt("commonmark")
+            .enable("table")
+            .enable("strikethrough")
+            .use(
+                dollarmath_plugin,
+                allow_labels=False,
+                allow_space=False,
+                allow_digits=False,
+            )
+            .use(tasklists_plugin)
         )
         self._markdown.inline.ruler.before(
             "link", "attribution_marker", _attribution_marker
@@ -359,6 +370,12 @@ class _MarkdownAttributionCompiler:
                 while index < len(tokens) and tokens[index].type != close_type:
                     if tokens[index].type != "list_item_open":
                         raise AttributionContractError("Malformed Markdown list")
+                    checked = None
+                    if "task-list-item" in (tokens[index].attrGet("class") or ""):
+                        inline = tokens[index + 2]
+                        if inline.children and inline.children[0].type == "html_inline":
+                            checkbox = inline.children.pop(0)
+                            checked = 'checked="checked"' in checkbox.content
                     item_blocks, index = self._parse_sequence(
                         tokens, index + 1, closing="list_item_close"
                     )
@@ -367,6 +384,7 @@ class _MarkdownAttributionCompiler:
                             ListItem(
                                 item_id=f"{block_id}:item:{len(list_items) + 1}",
                                 blocks=tuple(item_blocks),
+                                checked=checked,
                             )
                         )
                 if index >= len(tokens):
@@ -466,6 +484,11 @@ class _MarkdownAttributionCompiler:
                 current_row.append(
                     TableCell(
                         cell_id=cell_id,
+                        alignment={
+                            "text-align:left": "left",
+                            "text-align:center": "center",
+                            "text-align:right": "right",
+                        }.get(token.attrGet("style") or ""),
                         inlines=(
                             self._materialize_structural(raw)
                             if (
@@ -568,7 +591,7 @@ class _MarkdownAttributionCompiler:
                         "UNKNOWN_EVIDENCE_ALIAS"
                         if evidence is None
                         else "VALUE_LABEL_MISMATCH"
-                        if not _value_label_matches(label, evidence)
+                        if not value_label_matches(label, evidence)
                         else None
                     )
                     result.append(
@@ -1229,7 +1252,7 @@ class _MarkdownAttributionCompiler:
         return nodes, tuple(evidence_ids), dict(value_mentions)
 
 
-def _value_label_matches(label: str, evidence: EvidenceItem) -> bool:
+def value_label_matches(label: str, evidence: EvidenceItem) -> bool:
     """Resolve an explicit reference by its quantity, not typography."""
     if label == evidence.display_value:
         return True

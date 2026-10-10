@@ -1562,3 +1562,20 @@ def test_date_column_does_not_hide_invalid_dates_or_unattributed_amounts() -> No
     assert (
         "Visible quantity '7.05' is not owned by an evidence_value node." in quantities
     )
+
+
+def test_markdown_library_preserves_alignment_tasks_and_math():
+    answer = AnswerAttributor.compile(
+        raw_markdown="##### Detail\n\n- [x] Checked\n- [ ] Pending\n\n| Left | Right |\n| :--- | ---: |\n| a | b |\n\n$$\nx+y\n$$",
+        evidence=AttributionRun.open(
+            run_id="markdown-library", session_id="markdown-library"
+        ).freeze(),
+    )
+    heading, checklist, table, math = answer.document.blocks
+    assert heading.level == 5
+    assert [item.checked for item in checklist.items] == [True, False]
+    assert [cell.alignment for cell in table.header] == ["left", "right"]
+    assert [cell.alignment for cell in table.rows[0]] == ["left", "right"]
+    assert math.type == "math_block"
+    assert math.value.strip() == "x+y"
+    assert "<input" not in answer.document.plain_text

@@ -1,3 +1,5 @@
+import { answerMarkdownParser } from './answerMarkdown'
+import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import { GenUiArtifact, latestGenUiArtifacts } from '@/components/genui/GenUiArtifact'
 import {
   CalculatorIcon,
@@ -24,11 +26,12 @@ import { motion, useReducedMotion } from 'framer-motion'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
 import { Fragment, type ReactNode, memo, useEffect, useMemo, useRef, useState } from 'react'
-import remarkGfm from 'remark-gfm'
-import remarkParse from 'remark-parse'
-import { unified } from 'unified'
+import { toHast } from 'mdast-util-to-hast'
+import { toJsxRuntime } from 'hast-util-to-jsx-runtime'
+import { jsx } from 'react/jsx-runtime'
+import type { Root as MdastRoot } from 'mdast'
 
-import { VestryAccountPill } from '@/components/accounts/VestryAccountPill'
+import { AccountMentionPill } from '@/pages/ChatPage/mentions/AccountMentionPill'
 import { ConfidenceMeter, type MatchConfidence } from '@/components/common'
 import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
 import { MoneyDisplayParts } from '@/components/common/MoneyParts'
@@ -206,12 +209,16 @@ const accountIdentityFromEvidence = (item: EvidenceItem, fallbackName?: string |
 type EvidenceAccountIdentity = NonNullable<ReturnType<typeof accountIdentityFromEvidence>>
 
 const EvidenceAccountPill = ({ account }: { account: EvidenceAccountIdentity }) => (
-  <VestryAccountPill
-    accountName={account.name}
-    cardLast4={account.card_last4}
-    network={account.card_network}
-    variant="account"
-    size="sm"
+  <AccountMentionPill
+    compact
+    mention={{
+      type: 'account',
+      id: account.id,
+      label_snapshot: account.name,
+      card_last4: account.card_last4,
+      card_network: account.card_network,
+    }}
+    disabled={!account.id}
   />
 )
 
@@ -1225,6 +1232,22 @@ const ExternalEvidenceDetails = ({
   const source = sourceForEvidence(item, context)
   const url = metadataString(item, 'url') ?? source?.uri ?? null
   const capturedAt = item.captured_at ?? source?.captured_at ?? null
+  if (item.source === 'web') {
+    return url && /^https?:\/\//i.test(url) ? (
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="block break-all text-[13px] font-normal leading-[18px] text-secondary-text hover:underline"
+      >
+        {url}
+      </a>
+    ) : (
+      <span className="text-[13px] font-normal leading-[18px] text-secondary-text">
+        Source URL unavailable
+      </span>
+    )
+  }
   return (
     <div>
       <dl>
@@ -1553,8 +1576,16 @@ const EvidenceInspector = ({
                   />
                 )
               }
-              label={<EvidenceOptionLabel item={item} />}
-              value={<EvidenceOptionValue item={item} />}
+              label={
+                item.source === 'web' ? (
+                  metadataString(item, 'url') ??
+                  sourceForEvidence(item, context)?.uri ??
+                  'Source URL unavailable'
+                ) : (
+                  <EvidenceOptionLabel item={item} />
+                )
+              }
+              value={item.source === 'web' ? undefined : <EvidenceOptionValue item={item} />}
               selected={false}
               active={selectedDetailEvidence?.evidence_id === item.evidence_id}
               showCheck={false}
@@ -1721,7 +1752,7 @@ export const LiveEvidenceInline = memo(function LiveEvidenceInline({
       title="Evidence for this statement"
       allowInitialOpen={false}
     >
-      <sup className="ml-0 mr-[3px] inline-flex h-4 shrink-0 cursor-pointer items-center justify-center p-0 text-[10px] font-bold leading-none tabular-nums text-[#0047AB]">
+      <sup className="ml-0 mr-[3px] inline-flex h-4 shrink-0 cursor-pointer items-center justify-center p-0 text-[10px] font-bold leading-none tabular-nums text-link">
         {evidence.length}
       </sup>
     </EvidencePopover>
@@ -1738,66 +1769,15 @@ type MarkdownNode = {
   url?: string
   title?: string | null
   alt?: string | null
+  data?: { hProperties?: Record<string, unknown> }
+  spread?: boolean
   children?: MarkdownNode[]
+  align?: Array<'left' | 'center' | 'right' | null>
+  checked?: boolean | null
 }
 
-type PreviewBlock =
-  | { type: 'paragraph'; inlines: MarkdownNode[] }
-  | { type: 'heading'; level: 1 | 2 | 3 | 4; inlines: MarkdownNode[] }
-  | { type: 'code_block'; language: string | null; value: string }
-  | { type: 'thematic_break' }
-  | { type: 'blockquote'; blocks: PreviewBlock[] }
-  | {
-      type: 'list'
-      ordered: boolean
-      start: number | null
-      items: Array<{ blocks: PreviewBlock[] }>
-    }
-  | { type: 'table'; header: MarkdownNode[][]; rows: MarkdownNode[][][] }
+type PreviewBlock = { type: 'markdown'; node: MarkdownNode; definitions: MarkdownNode[] }
 
-const markdownParser = unified().use(remarkParse).use(remarkGfm)
-
-const previewBlocksFromNodes = (nodes: MarkdownNode[]): PreviewBlock[] =>
-  nodes.flatMap((node): PreviewBlock[] => {
-    if (node.type === 'paragraph') {
-      return [{ type: 'paragraph', inlines: node.children ?? [] }]
-    }
-    if (node.type === 'heading') {
-      return [
-        {
-          type: 'heading',
-          level: Math.min(4, Math.max(1, node.depth ?? 1)) as 1 | 2 | 3 | 4,
-          inlines: node.children ?? [],
-        },
-      ]
-    }
-    if (node.type === 'code') {
-      return [{ type: 'code_block', language: node.lang ?? null, value: node.value ?? '' }]
-    }
-    if (node.type === 'thematicBreak') return [{ type: 'thematic_break' }]
-    if (node.type === 'blockquote') {
-      return [{ type: 'blockquote', blocks: previewBlocksFromNodes(node.children ?? []) }]
-    }
-    if (node.type === 'list') {
-      return [
-        {
-          type: 'list',
-          ordered: Boolean(node.ordered),
-          start: node.start ?? null,
-          items: (node.children ?? []).map((item) => ({
-            blocks: previewBlocksFromNodes(item.children ?? []),
-          })),
-        },
-      ]
-    }
-    if (node.type === 'table') {
-      const [header, ...rows] = (node.children ?? []).map((row) =>
-        (row.children ?? []).map((cell) => cell.children ?? [])
-      )
-      return [{ type: 'table', header: header ?? [], rows }]
-    }
-    return []
-  })
 
 /** Preview Markdown is a display AST, never a provisional AnswerDocument. */
 export const prepareEvidencePreview = (markdown: string): string =>
@@ -1806,8 +1786,10 @@ export const prepareEvidencePreview = (markdown: string): string =>
     .replace(/\[(?:value|cite):[^\]\n]*$/i, '')
 
 const previewBlocksFromMarkdown = (markdown: string): PreviewBlock[] => {
-  const root = markdownParser.parse(prepareEvidencePreview(markdown)) as unknown as MarkdownNode
-  return previewBlocksFromNodes(root.children ?? [])
+  const root = answerMarkdownParser.parse(prepareEvidencePreview(markdown)) as unknown as MarkdownNode
+  const definitions = (root.children ?? []).filter((node) => node.type === 'definition' || node.type === 'footnoteDefinition')
+  return (root.children ?? []).filter((node) => node.type !== 'definition' && node.type !== 'footnoteDefinition')
+    .map((node) => ({ type: 'markdown', node, definitions }))
 }
 
 const LIVE_EVIDENCE_MARKER = /\[(value|cite):([^\]\n]+)\]/gi
@@ -1858,60 +1840,77 @@ const renderPreviewText = (
   return content
 }
 
-const renderPreviewInline = (
-  node: MarkdownNode,
+// CommonMark/GFM inline conversion belongs to the maintained mdast/hast
+// libraries. Only Vestry's evidence and math nodes have custom handlers.
+const renderPreviewInlines = (
+  nodes: MarkdownNode[],
   evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>,
-  path: string
+  path: string,
+  blocks?: PreviewBlock[]
 ): ReactNode => {
-  if (node.type === 'text') return renderPreviewText(node.value ?? '', evidenceByReference, path)
-  if (node.type === 'inlineCode') {
-    return (
-      <code key={path} className={answerPresentation.inlineCode}>
-        {node.value}
-      </code>
-    )
+  const annotate = (node: MarkdownNode, structuralPath: string): MarkdownNode => ({
+    ...node,
+    ...(node.type === 'list' || node.type === 'listItem' ? { spread: true } : {}),
+    data: { hProperties: { 'data-answer-structural-path': structuralPath } },
+    children: node.children?.map((child, index) => annotate(child,
+      node.type === 'list' ? `${structuralPath}.item.${index}` : `${structuralPath}.block.${index}`)),
+  })
+  const hast = toHast({ type: 'root', children: blocks ? [...blocks.map((block, index) => annotate(block.node, `${path}.block.${index}`)), ...(blocks[0]?.definitions ?? [])] : [{ type: 'paragraph', children: nodes }] } as MdastRoot, {
+    handlers: {
+      link: (state, node) => node.url.toLowerCase().startsWith('value:')
+        ? { type: 'element', tagName: 'vestry-value', properties: { reference: node.url.slice(6), value: valueAnnotationText(node) }, children: [] }
+        : { type: 'element', tagName: 'a', properties: { href: node.url, title: node.title }, children: state.all(node) },
+      text: (_state, node) => ({ type: 'element', tagName: 'vestry-text', properties: { value: node.value }, children: [] }),
+      math: (_state, node) => ({ type: 'element', tagName: 'vestry-display-math', properties: { value: node.value }, children: [] }),
+      inlineMath: (_state, node) => ({ type: 'element', tagName: 'vestry-math', properties: { value: node.value }, children: [] }),
+    },
+  })
+  if (!blocks && hast.type === 'root' && hast.children[0]?.type === 'element') {
+    hast.children = hast.children[0].children
   }
-  if (node.type === 'break') return <br key={path} />
-  if (node.type === 'image') return <Fragment key={path}>{node.alt ?? ''}</Fragment>
-
-  const children = (node.children ?? []).map((child, index) =>
-    renderPreviewInline(child, evidenceByReference, `${path}.inline.${index}`)
-  )
-  if (node.type === 'link' && node.url?.toLowerCase().startsWith('value:')) {
-    const reference = evidenceByReference.get(node.url.slice(6))
-    const text = valueAnnotationText(node)
-    return (
-      <LiveEvidenceInline
-        key={path}
-        kind="value"
-        text={text}
-        references={reference ? [reference] : []}
-      />
-    )
+  const classes: Record<string, string> = {
+    p: answerPresentation.paragraph, h1: answerPresentation.heading1, h2: answerPresentation.heading2,
+    h3: answerPresentation.heading3, h4: answerPresentation.heading4, h5: answerPresentation.heading4, h6: answerPresentation.heading4,
+    pre: answerPresentation.codeBlock, blockquote: answerPresentation.blockquote, hr: answerPresentation.thematicBreak,
+    ul: `${answerPresentation.list} list-disc`, ol: `${answerPresentation.list} list-decimal`, li: answerPresentation.listItem,
+    th: answerPresentation.tableHeadCell, td: answerPresentation.tableBodyCell,
   }
-  if (node.type === 'strong')
-    return (
-      <strong key={path} className="font-semibold text-zinc-950">
-        {children}
-      </strong>
-    )
-  if (node.type === 'emphasis') return <em key={path}>{children}</em>
-  if (node.type === 'delete') return <del key={path}>{children}</del>
-  if (node.type === 'link' && node.url && isSafeHref(node.url)) {
-    return (
-      <a
-        key={path}
-        href={node.url}
-        title={node.title ?? undefined}
-        target={node.url.startsWith('http') ? '_blank' : undefined}
-        rel={node.url.startsWith('http') ? 'noreferrer' : undefined}
-        className={answerPresentation.link}
-      >
-        {children}
-      </a>
-    )
+  const decorate = (node: typeof hast, top = false) => {
+    if (node.type === 'element') {
+      if (classes[node.tagName]) node.properties.className = classes[node.tagName]
+      if (top && !blocks) node.properties['data-answer-structural-path'] = path
+    }
+    if ('children' in node) {
+      if (node.type === 'root' || (node.type === 'element' && ['ul', 'ol', 'li', 'blockquote', 'table', 'thead', 'tbody', 'tr'].includes(node.tagName))) {
+        node.children = node.children.filter((child) => child.type !== 'text' || child.value.trim() !== '')
+      }
+      for (const child of node.children) decorate(child as typeof hast, node.type === 'root')
+    }
   }
-  return <Fragment key={path}>{children}</Fragment>
+  decorate(hast)
+  const renderElement: typeof jsx = (type, rawProps, key) => {
+    let props = rawProps as { value: string; reference: string; children: ReactNode; alt: string; href?: string; target?: string; rel?: string; className?: string; 'data-answer-structural-path'?: string }
+    const tag = typeof type === 'string' ? String(type) : null
+    const stableKey = props['data-answer-structural-path'] ?? key
+    if (tag === 'vestry-value') {
+      const entry = evidenceByReference.get(props.reference)
+      return <LiveEvidenceInline key={stableKey} kind="value" text={props.value} references={entry ? [entry] : []} />
+    }
+    if (tag === 'vestry-text') return <Fragment key={stableKey}>{renderPreviewText(props.value, evidenceByReference, path)}</Fragment>
+    if (tag === 'vestry-math' || tag === 'vestry-display-math') return <MathMarkup key={stableKey} value={props.value} displayMode={tag === 'vestry-display-math'} />
+    if (tag === 'table') return <div key={stableKey} className={answerPresentation.tableViewport}><VestryDataTable stickyChatHeader className={answerPresentation.table}>{props.children}</VestryDataTable></div>
+    if (tag === 'img') return <Fragment key={stableKey}>{props.alt}</Fragment>
+    if (tag === 'a') {
+      if (!props.href || !isSafeHref(props.href)) return <Fragment key={stableKey}>{props.children}</Fragment>
+      props = { ...props, className: answerPresentation.link, target: props.href.startsWith('http') ? '_blank' : undefined, rel: props.href.startsWith('http') ? 'noreferrer' : undefined }
+    }
+    if (tag === 'strong') props = { ...props, className: 'font-semibold text-foreground' }
+    if (tag === 'code' && !props.className) props = { ...props, className: answerPresentation.inlineCode }
+    return jsx(type, props, stableKey)
+  }
+  return toJsxRuntime(hast, {
+    Fragment, jsx: renderElement, jsxs: renderElement,
+  })
 }
 
 const PreviewInlineSequence = ({
@@ -1929,9 +1928,7 @@ const PreviewInlineSequence = ({
   )
   return (
     <>
-      {inlines.map((inline, index) =>
-        renderPreviewInline(inline, evidenceByReference, `${path}.inline.${index}`)
-      )}
+      {renderPreviewInlines(inlines, evidenceByReference, path)}
     </>
   )
 }
@@ -1945,7 +1942,7 @@ export const EvidenceMarkdownInline = ({
   liveEvidence?: MaterializedToolEvidence[]
 }) => {
   const inlines = useMemo(() => {
-    const root = markdownParser.parse(prepareEvidencePreview(markdown)) as unknown as MarkdownNode
+    const root = answerMarkdownParser.parse(prepareEvidencePreview(markdown)) as unknown as MarkdownNode
     return (root.children ?? []).flatMap((node) =>
       node.type === 'paragraph' ? node.children ?? [] : [node]
     )
@@ -1999,7 +1996,7 @@ const previewInlineVisibleText = (
   if (node.type === 'text') {
     return previewTextVisibleValue(node.value ?? '', evidenceByReference)
   }
-  if (node.type === 'inlineCode') return node.value ?? ''
+  if (node.type === 'inlineCode' || node.type === 'inlineMath' || node.type === 'code' || node.type === 'math') return node.value ?? ''
   if (node.type === 'image') return node.alt ?? ''
   if (node.type === 'break') return ''
   return (node.children ?? [])
@@ -2010,30 +2007,7 @@ const previewInlineVisibleText = (
 const previewBlockVisibleText = (
   block: PreviewBlock,
   evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>
-): string => {
-  if (block.type === 'paragraph' || block.type === 'heading') {
-    return block.inlines
-      .map((inline) => previewInlineVisibleText(inline, evidenceByReference))
-      .join('')
-  }
-  if (block.type === 'code_block') return block.value
-  if (block.type === 'blockquote') {
-    return block.blocks.map((child) => previewBlockVisibleText(child, evidenceByReference)).join('')
-  }
-  if (block.type === 'list') {
-    return block.items
-      .flatMap((item) => item.blocks)
-      .map((child) => previewBlockVisibleText(child, evidenceByReference))
-      .join('')
-  }
-  if (block.type === 'table') {
-    return [...block.header, ...block.rows.flat()]
-      .flat()
-      .map((inline) => previewInlineVisibleText(inline, evidenceByReference))
-      .join('')
-  }
-  return ''
-}
+): string => previewInlineVisibleText(block.node, evidenceByReference)
 
 const previewVisibleText = (
   blocks: PreviewBlock[],
@@ -2183,7 +2157,7 @@ const clipPreviewInline = (
     const value = clipPreviewText(node.value ?? '', evidenceByReference, budget)
     return value ? { ...node, value } : null
   }
-  if (node.type === 'inlineCode') {
+  if (node.type === 'inlineCode' || node.type === 'inlineMath' || node.type === 'code' || node.type === 'math') {
     const value = takeVisible(node.value ?? '', budget)
     return value ? { ...node, value } : null
   }
@@ -2199,49 +2173,13 @@ const clipPreviewInline = (
   return children.length > 0 ? { ...node, children } : null
 }
 
-const clipPreviewInlines = (
-  inlines: MarkdownNode[],
-  evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>,
-  budget: RevealBudget
-): MarkdownNode[] =>
-  inlines.flatMap((inline) => {
-    const clipped = clipPreviewInline(inline, evidenceByReference, budget)
-    return clipped ? [clipped] : []
-  })
-
 const clipPreviewBlock = (
   block: PreviewBlock,
   evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>,
   budget: RevealBudget
 ): PreviewBlock | null => {
-  if (block.type === 'paragraph' || block.type === 'heading') {
-    const inlines = clipPreviewInlines(block.inlines, evidenceByReference, budget)
-    return inlines.length > 0 ? { ...block, inlines } : null
-  }
-  if (block.type === 'code_block') {
-    const value = takeVisible(block.value, budget)
-    return value ? { ...block, value } : null
-  }
-  if (block.type === 'thematic_break') return null
-  if (block.type === 'blockquote') {
-    const blocks = clipPreviewBlocksWithBudget(block.blocks, evidenceByReference, budget)
-    return blocks.length > 0 ? { ...block, blocks } : null
-  }
-  if (block.type === 'list') {
-    const items = block.items.flatMap((item) => {
-      const blocks = clipPreviewBlocksWithBudget(item.blocks, evidenceByReference, budget)
-      return blocks.length > 0 ? [{ blocks }] : []
-    })
-    return items.length > 0 ? { ...block, items } : null
-  }
-  const header = block.header.map((cell) => clipPreviewInlines(cell, evidenceByReference, budget))
-  const rows = block.rows.map((row) =>
-    row.map((cell) => clipPreviewInlines(cell, evidenceByReference, budget))
-  )
-  return header.some((cell) => cell.length > 0) ||
-    rows.some((row) => row.some((cell) => cell.length > 0))
-    ? { ...block, header, rows }
-    : null
+  const node = clipPreviewInline(block.node, evidenceByReference, budget)
+  return node ? { ...block, node } : null
 }
 
 function clipPreviewBlocksWithBudget(
@@ -2323,11 +2261,7 @@ const clipCanonicalBlock = (
     const inlines = clipCanonicalInlines(block.inlines, evidenceById, citationSizeById, budget)
     return inlines.length > 0 ? { ...block, inlines } : null
   }
-  if (block.type === 'code_block') {
-    const value = takeVisible(block.value, budget)
-    return value ? { ...block, value } : null
-  }
-  if (block.type === 'math_block') {
+  if (block.type === 'code_block' || block.type === 'math_block') {
     const value = takeVisible(block.value, budget)
     return value ? { ...block, value } : null
   }
@@ -2611,7 +2545,7 @@ const renderInline = (inline: InlineNode, context: RenderContext, path: string):
       title="Evidence for this sentence"
       allowInitialOpen={false}
     >
-      <sup className="ml-0 mr-[3px] inline-flex h-4 shrink-0 cursor-pointer items-center justify-center p-0 text-[10px] font-bold leading-none tabular-nums text-[#0047AB]">
+      <sup className="ml-0 mr-[3px] inline-flex h-4 shrink-0 cursor-pointer items-center justify-center p-0 text-[10px] font-bold leading-none tabular-nums text-link">
         {evidence.length === 1 ? '1' : evidence.length}
       </sup>
     </EvidencePopover>
@@ -2881,10 +2815,6 @@ const Artifact = ({ artifact }: { artifact: ArtifactPayload }) => {
   return <InlineArtifact artifact={artifact} />
 }
 
-type RenderBlockSource =
-  | { kind: 'preview'; block: PreviewBlock }
-  | { kind: 'canonical'; block: AnswerBlock }
-
 type RenderBlockEnvironment = {
   context: RenderContext | null
   liveEvidence: MaterializedToolEvidence[]
@@ -2896,48 +2826,31 @@ const canonicalContext = (environment: RenderBlockEnvironment): RenderContext =>
 }
 
 const renderBlock = (
-  source: RenderBlockSource,
+  block: AnswerBlock,
   environment: RenderBlockEnvironment,
   path: string
 ): ReactNode => {
-  const block = source.block
-  if (source.block.type === 'paragraph') {
+  if (block.type === 'paragraph') {
     const contents =
-      source.kind === 'preview' ? (
-        <PreviewInlineSequence
-          inlines={source.block.inlines}
-          liveEvidence={environment.liveEvidence}
-          path={path}
-        />
-      ) : (
-        <InlineSequence
-          inlines={source.block.inlines}
+      <InlineSequence
+          inlines={block.inlines}
           context={canonicalContext(environment)}
           path={path}
         />
-      )
     return (
       <p key={path} data-answer-structural-path={path} className={answerPresentation.paragraph}>
         {contents}
       </p>
     )
   }
-  if (source.block.type === 'heading') {
-    const headingLevel = source.block.level
+  if (block.type === 'heading') {
+    const headingLevel = block.level
     const contents =
-      source.kind === 'preview' ? (
-        <PreviewInlineSequence
-          inlines={source.block.inlines}
-          liveEvidence={environment.liveEvidence}
-          path={path}
-        />
-      ) : (
-        <InlineSequence
-          inlines={source.block.inlines}
+      <InlineSequence
+          inlines={block.inlines}
           context={canonicalContext(environment)}
           path={path}
         />
-      )
     if (headingLevel === 1)
       return (
         <h1 key={path} data-answer-structural-path={path} className={answerPresentation.heading1}>
@@ -2956,10 +2869,11 @@ const renderBlock = (
           {contents}
         </h3>
       )
+    const Heading = `h${Math.min(6, Math.max(4, headingLevel))}` as 'h4' | 'h5' | 'h6'
     return (
-      <h4 key={path} data-answer-structural-path={path} className={answerPresentation.heading4}>
+      <Heading key={path} data-answer-structural-path={path} className={answerPresentation.heading4}>
         {contents}
-      </h4>
+      </Heading>
     )
   }
   if (block.type === 'code_block')
@@ -2968,8 +2882,8 @@ const renderBlock = (
         <code data-language={block.language ?? undefined}>{block.value}</code>
       </pre>
     )
-  if (source.kind === 'canonical' && source.block.type === 'math_block')
-    return <MathMarkup key={path} value={source.block.value} displayMode />
+  if (block.type === 'math_block')
+    return <MathMarkup key={path} value={block.value} displayMode />
   if (block.type === 'thematic_break')
     return (
       <hr
@@ -2978,22 +2892,22 @@ const renderBlock = (
         className={answerPresentation.thematicBreak}
       />
     )
-  if (source.kind === 'canonical' && source.block.type === 'notice')
+  if (block.type === 'notice')
     return (
       <aside
         key={path}
         data-answer-structural-path={path}
         className={cn(
           'my-5 rounded-r-lg border-l-2 px-4 py-3 text-[13px] leading-6',
-          source.block.tone === 'error'
-            ? 'border-red-500 bg-red-50 text-red-900'
-            : source.block.tone === 'warning'
-              ? 'border-amber-500 bg-amber-50 text-amber-950'
-              : 'border-zinc-400 bg-zinc-50 text-zinc-800'
+          block.tone === 'error'
+            ? 'border-red-500 bg-red-soft text-red-ink'
+            : block.tone === 'warning'
+              ? 'border-amber-500 bg-amber-soft text-amber-ink'
+              : 'border-subtle bg-surface-soft text-strong'
         )}
       >
         <InlineSequence
-          inlines={source.block.inlines}
+          inlines={block.inlines}
           context={canonicalContext(environment)}
           path={path}
         />
@@ -3008,9 +2922,7 @@ const renderBlock = (
       >
         {block.blocks.map((child, index) =>
           renderBlock(
-            source.kind === 'preview'
-              ? { kind: 'preview', block: child as PreviewBlock }
-              : { kind: 'canonical', block: child as AnswerBlock },
+            child,
             environment,
             `${path}.block.${index}`
           )
@@ -3028,12 +2940,11 @@ const renderBlock = (
       >
         {block.items.map((item, itemIndex) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: The structural ordinal is the stable preview-to-canonical identity.
-          <li key={`${path}.item.${itemIndex}`} className={answerPresentation.listItem}>
+          <li key={`${path}.item.${itemIndex}`} className={cn(answerPresentation.listItem, item.checked != null && 'list-none')}>
+            {item.checked != null && <input type="checkbox" checked={item.checked} disabled className="mr-2" />}
             {item.blocks.map((child, blockIndex) =>
               renderBlock(
-                source.kind === 'preview'
-                  ? { kind: 'preview', block: child as PreviewBlock }
-                  : { kind: 'canonical', block: child as AnswerBlock },
+                child,
                 environment,
                 `${path}.item.${itemIndex}.block.${blockIndex}`
               )
@@ -3050,27 +2961,20 @@ const renderBlock = (
         data-answer-structural-path={path}
         className={answerPresentation.tableViewport}
       >
-        <table className={answerPresentation.table}>
+        <VestryDataTable stickyChatHeader className={answerPresentation.table}>
           <thead>
-            <tr className={answerPresentation.tableHeadRow}>
+            <tr>
               {block.header.map((cell, cellIndex) => (
                 <th
                   key={`${path}.header.${cellIndex}`}
                   className={answerPresentation.tableHeadCell}
+                  style={{ textAlign: block.header[cellIndex].alignment ?? undefined }}
                 >
-                  {source.kind === 'preview' ? (
-                    <PreviewInlineSequence
-                      inlines={cell as MarkdownNode[]}
-                      liveEvidence={environment.liveEvidence}
-                      path={`${path}.header.${cellIndex}`}
-                    />
-                  ) : (
-                    <InlineSequence
+                  {<InlineSequence
                       inlines={(cell as { inlines: InlineNode[] }).inlines}
                       context={canonicalContext(environment)}
                       path={`${path}.header.${cellIndex}`}
-                    />
-                  )}
+                    />}
                 </th>
               ))}
             </tr>
@@ -3078,37 +2982,30 @@ const renderBlock = (
           <tbody>
             {block.rows.map((row, rowIndex) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: The structural ordinal is the stable preview-to-canonical identity.
-              <tr key={`${path}.row.${rowIndex}`} className={answerPresentation.tableBodyRow}>
+              <tr key={`${path}.row.${rowIndex}`}>
                 {row.map((cell, cellIndex) => (
                   <td
                     key={`${path}.row.${rowIndex}.cell.${cellIndex}`}
                     className={answerPresentation.tableBodyCell}
+                    style={{ textAlign: block.rows[rowIndex][cellIndex].alignment ?? undefined }}
                   >
-                    {source.kind === 'preview' ? (
-                      <PreviewInlineSequence
-                        inlines={cell as MarkdownNode[]}
-                        liveEvidence={environment.liveEvidence}
-                        path={`${path}.row.${rowIndex}.cell.${cellIndex}`}
-                      />
-                    ) : (
-                      <InlineSequence
+                    {<InlineSequence
                         inlines={(cell as { inlines: InlineNode[] }).inlines}
                         context={canonicalContext(environment)}
                         path={`${path}.row.${rowIndex}.cell.${cellIndex}`}
-                      />
-                    )}
+                      />}
                   </td>
                 ))}
               </tr>
             ))}
           </tbody>
-        </table>
+        </VestryDataTable>
       </div>
     )
-  if (source.kind === 'canonical' && source.block.type === 'artifact_ref') {
+  if (block.type === 'artifact_ref') {
     const context = canonicalContext(environment)
-    const artifact = context.artifactsById.get(source.block.artifact_id)
-    if (!artifact) throw new ProtocolViolation(`Unknown artifact "${source.block.artifact_id}"`)
+    const artifact = context.artifactsById.get(block.artifact_id)
+    if (!artifact) throw new ProtocolViolation(`Unknown artifact "${block.artifact_id}"`)
     if (artifact.mime === GENUI_MIME) {
       return (
         <GenUiArtifact
@@ -3133,22 +3030,19 @@ const renderBlock = (
       )
     }
     return (
-      <section key={path} data-answer-artifact={source.block.artifact_id}>
+      <section key={path} data-answer-artifact={block.artifact_id}>
         {context.renderArtifactRef?.(artifact) ?? <Artifact artifact={artifact} />}
       </section>
     )
   }
-  if (source.kind !== 'canonical' || source.block.type !== 'proposal_ref') {
-    throw new ProtocolViolation(`Unsupported answer block "${block.type}"`)
-  }
   const context = canonicalContext(environment)
-  const proposal = context.renderProposalRef?.(source.block.group_id)
+  const proposal = context.renderProposalRef?.(block.group_id)
   // A known proposal may already be included in an earlier shared card.
   if (proposal === false) return null
   if (proposal === undefined || proposal === null)
-    throw new ProtocolViolation(`Unknown proposal group "${source.block.group_id}"`)
+    throw new ProtocolViolation(`Unknown proposal group "${block.group_id}"`)
   return (
-    <section key={path} data-answer-proposal={source.block.group_id}>
+    <section key={path} data-answer-proposal={block.group_id}>
       {proposal}
     </section>
   )
@@ -3293,16 +3187,13 @@ export const AttributedAnswerRenderer = memo(function AttributedAnswerRenderer({
           )
         : resolved.parsed.document.blocks
       : []
-  const blockSources: RenderBlockSource[] = renderCanonical
-    ? visibleCanonicalBlocks.map((block) => ({ kind: 'canonical', block }))
-    : visiblePreviewBlocks.map((block) => ({ kind: 'preview', block }))
   const environment: RenderBlockEnvironment = {
     context,
     liveEvidence: resolved.source.kind === 'preview' ? resolved.source.liveEvidence : [],
   }
-  const content = blockSources.map((block, index) =>
-    renderBlock(block, environment, `${resolved.source.itemId}.block.${index}`)
-  )
+  const content = renderCanonical
+    ? visibleCanonicalBlocks.map((block, index) => renderBlock(block, environment, `${resolved.source.itemId}.block.${index}`))
+    : renderPreviewInlines([], previewEvidenceIndex(environment.liveEvidence), resolved.source.itemId, visiblePreviewBlocks)
 
   return (
     <article

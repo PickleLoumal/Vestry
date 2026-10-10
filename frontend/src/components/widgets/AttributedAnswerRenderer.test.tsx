@@ -1,4 +1,7 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router'
+import type { ReactElement } from 'react'
+import { act, fireEvent, render as rtlRender, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { PostHocVerificationResult } from '@/shared/api/posthocVerification'
@@ -30,6 +33,14 @@ vi.mock('@/shared/api/fetcher', () => ({
 Object.defineProperties(URL, {
   createObjectURL: { configurable: true, value: createObjectURLMock },
   revokeObjectURL: { configurable: true, value: revokeObjectURLMock },
+})
+
+const render = (ui: ReactElement) => rtlRender(ui, {
+  wrapper: ({ children }) => (
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter>{children}</MemoryRouter>
+    </QueryClientProvider>
+  ),
 })
 
 const HASH = 'a'.repeat(64)
@@ -528,6 +539,21 @@ describe('AttributedAnswerRenderer', () => {
     expect(article).toHaveTextContent('Cash runway')
   })
 
+  it('preserves library Markdown semantics, alignment and the existing table shell', async () => {
+    vi.useFakeTimers()
+    render(<AttributedAnswerRenderer source={{
+      kind: 'preview', itemId: 'markdown-library-preview', revealOrigin: 'live', liveEvidence: [],
+      markdown: '##### Detail\n\n- [x] Done\n- [ ] Pending\n\n| Left | Right |\n| :--- | ---: |\n| a | b |\n\n[Reference][guide]\n\n[guide]: https://example.com/guide',
+    }} />)
+    await finishPreviewReveal()
+    expect(screen.getByRole('heading', { level: 5, name: 'Detail' })).toBeVisible()
+    expect(screen.getAllByRole('checkbox').map((input) => (input as HTMLInputElement).checked)).toEqual([true, false])
+    expect(screen.getByRole('columnheader', { name: 'Right' })).toHaveStyle({ textAlign: 'right' })
+    expect(screen.getByRole('cell', { name: 'b' })).toHaveStyle({ textAlign: 'right' })
+    expect(screen.getByRole('table').parentElement).toHaveClass('vestry-data-table-shell', 'vestry-chat-table-shell')
+    expect(screen.getByRole('link', { name: 'Reference' })).toHaveAttribute('href', 'https://example.com/guide')
+  })
+
   it('continues the same reveal cursor when canonical text extends a partial preview', async () => {
     vi.useFakeTimers()
     const canonical = answer as unknown as AttributedAnswer
@@ -1017,9 +1043,9 @@ describe('AttributedAnswerRenderer', () => {
     expect(details).toHaveTextContent('Dining')
     expect(within(details).queryByRole('heading', { name: 'Category' })).toBeNull()
     expect(screen.getByTestId('citation-transaction-category').closest('dl')).not.toBeNull()
-    const accountPill = details.querySelector('[data-slot="vestry-account-pill"]')
-    expect(accountPill).not.toBeNull()
-    expect(accountPill).toHaveStyle({ fontSize: '12px' })
+    const accountPill = within(details).getByRole('button', { name: 'Account HSBC One' })
+    expect(accountPill).toHaveAttribute('data-account-mention-id', 'acct-1')
+    expect(accountPill.querySelector('[data-card-thumbnail]')).not.toBeNull()
     for (const pill of [
       screen.getByTestId('citation-transaction-type'),
       screen.getByTestId('citation-transaction-category'),
@@ -1053,7 +1079,8 @@ describe('AttributedAnswerRenderer', () => {
     expect(details).toHaveClass('pt-1', 'pb-1')
     expect(details).toHaveTextContent('Balance')
     expect(details).toHaveTextContent('AccountHSBC Signature•••• 1234')
-    expect(details.querySelector('[data-card-network="visa"]')).not.toBeNull()
+    expect(within(details).getByRole('button', { name: 'Account HSBC Signature' })).toHaveAttribute('data-account-mention-id', 'acct-hsbc')
+    expect(details.querySelector('[data-card-thumbnail]')).not.toBeNull()
     expect(details).toHaveTextContent('TypeCredit card')
     expect(details).toHaveTextContent('Last activityJul 20, 2026')
     expect(details).toHaveTextContent('CurrencyHKD')

@@ -24,6 +24,7 @@ MODEL_EVIDENCE_MARKER_RE = re.compile(
 _REFERENCE_FIELDS = frozenset(
     {"ref", "refs", "model_ref", "formula_ref", "evidence_ref"}
 )
+_REFERENCE_MARKER_FIELDS = frozenset({"value_marker", "citation_marker"})
 
 
 def model_references_in(value: Any, *, field: str = "") -> frozenset[str]:
@@ -56,7 +57,21 @@ def _map_model_references(
     *,
     field: str = "",
     local_names: Mapping[str, str] | None = None,
+    structured_only: bool = False,
 ) -> Any:
+    if field == "tool_output":
+        # Tool envelopes own typed evidence cells. Retrieved text inside them
+        # belongs to the source document, which can contain another run's vN.
+        if isinstance(value, str):
+            try:
+                decoded = json.loads(value)
+            except json.JSONDecodeError:
+                return value
+            return json.dumps(
+                _map_model_references(decoded, replace, structured_only=True),
+                ensure_ascii=False,
+            )
+        return _map_model_references(value, replace, structured_only=True)
     if isinstance(value, Mapping):
         recipe = value.get("results", value)
         if isinstance(value.get("cmd"), str):
@@ -123,22 +138,33 @@ def _map_model_references(
                 item,
                 replace,
                 field=(
-                    "operand"
+                    "tool_output"
+                    if key == "output" and value.get("type") == "function_call_output"
+                    else "operand"
                     if key == "name" and field == "inputs"
                     else "definition"
                     if key == "key" and field == "values"
                     else key
                 ),
                 local_names=local_names,
+                structured_only=structured_only,
             )
             for key, item in value.items()
         }
     if isinstance(value, (list, tuple)):
         return [
-            _map_model_references(item, replace, field=field, local_names=local_names)
+            _map_model_references(
+                item,
+                replace,
+                field=field,
+                local_names=local_names,
+                structured_only=structured_only,
+            )
             for item in value
         ]
     if not isinstance(value, str):
+        return value
+    if structured_only and field not in _REFERENCE_FIELDS | _REFERENCE_MARKER_FIELDS:
         return value
     if field == "cmd":
         return value
@@ -196,6 +222,33 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, st
         "value": str(item.get("display_value") or ""),
         "citation_marker": f"[cite:{reference}]",
     }
+    if item.get("label"):
+        cell["label"] = str(item["label"])
+    metadata = item.get("metadata")
+    if isinstance(metadata, Mapping):
+        if metadata.get("calculation_method"):
+            cell["definition"] = str(metadata["calculation_method"])
+        for field in (
+            "statement_id",
+            "closing_date",
+            "cycle_start_date",
+            "due_date",
+            "payment_date",
+            "proposal_revision_id",
+            "proposal_status",
+            "cycle_state",
+            "obligation_state",
+            "reminder_state",
+            "payment_kind",
+            "cycle_state_before",
+            "obligation_state_before",
+            "reminder_state_before",
+            "reminder_state_after",
+            "control",
+            "enabled",
+        ):
+            if metadata.get(field) is not None:
+                cell[field] = str(metadata[field])
     quantity = item.get("quantity")
     if isinstance(quantity, Mapping):
         # The model selects identity; the renderer owns numeric typography.

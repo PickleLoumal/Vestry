@@ -78,6 +78,8 @@ _CJK_CALENDAR_TOKEN_RE = re.compile(
     r"|每月\s*(?:0?[1-9]|[12]\d|3[01])"
     r"(?:\s*(?:至|到|、|和|及|[-\u2013\u2014])\s*"
     r"(?:0?[1-9]|[12]\d|3[01]))*\s*[日号號](?!元|圓)"
+    r"|(?:1[0-2]|0?[1-9])\s*月\s*(?:0?[1-9]|[12]\d|3[01])"
+    r"(?:\s*/\s*(?:0?[1-9]|[12]\d|3[01]))+\s*[日号號](?!元|圓)"
     r"|(?:(?:19|20)\d{2}\s*年\s*)?(?:1[0-2]|0?[1-9])\s*"
     r"(?:月?\s*(?:至|到|、|和|及|[-\u2013\u2014])\s*(?:1[0-2]|0?[1-9])\s*)*月(?!个|個)"
     r"(?:\s*(?:0?[1-9]|[12]\d|3[01])\s*"
@@ -90,6 +92,12 @@ _CJK_CALENDAR_TOKEN_RE = re.compile(
     re.IGNORECASE,
 )
 _CLOCK = r"(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?"
+_COMPACT_DATE = r"(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])"
+# Export titles use parenthesized compact calendar ranges. A lone eight-digit
+# number remains a quantity; don't exempt arbitrary quoted text or amounts.
+_EXPORT_DATE_RANGE_RE = re.compile(
+    rf"[\uFF08(]{_COMPACT_DATE}[-_]{_COMPACT_DATE}[\uFF09)]"
+)
 _UUID_TOKEN_RE = re.compile(
     r"(?<![\w-])[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(?![\w-])"
 )
@@ -274,6 +282,7 @@ def parse_visible_quantities(
             _CARD_LAST4_TOKEN_RE,
             _ORDINAL_TOKEN_RE,
             _UUID_TOKEN_RE,
+            _EXPORT_DATE_RANGE_RE,
         )
         for match in pattern.finditer(text)
     )
@@ -294,6 +303,14 @@ def parse_visible_quantities(
         start = match.start() + len(match.group(0)) - len(match.group(0).lstrip())
         end = match.end() - len(match.group(0)) + len(match.group(0).rstrip())
         if any(left <= start and end <= right for left, right in entity_spans):
+            continue
+        # The left boundary already excludes ASCII identifier fragments. Apply
+        # the same rule at the numeric core's right boundary, while retaining
+        # recognized units/magnitudes such as 7USD, 7months and 7k.
+        if not any(
+            match.group(key)
+            for key in ("currency", "currency_after", "suffix", "magnitude")
+        ) and re.match(r"[A-Za-z0-9_]", text[match.end("number") :]):
             continue
         number_text = match.group("number").replace(",", "")
         try:

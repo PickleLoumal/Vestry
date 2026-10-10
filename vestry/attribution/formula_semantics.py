@@ -209,8 +209,9 @@ def quantity_signatures_compatible(
     if left[:4] == right[:4] and (left[4] is None or right[4] is None):
         return True
     return (
-        left[0] in DIMENSIONLESS_QUANTITY_DIMENSIONS
-        and right[0] in DIMENSIONLESS_QUANTITY_DIMENSIONS
+        left[0] in {"scalar", "ratio", "rate"}
+        and right[0] in {"scalar", "ratio", "rate"}
+        and left[3] == right[3]
     )
 
 
