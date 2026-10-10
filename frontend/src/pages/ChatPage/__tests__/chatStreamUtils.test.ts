@@ -422,8 +422,8 @@ describe('runtime timeline projection', () => {
 
   it.each([
     [0, 'No numeric or citation references checked'],
-    [2, 'Checked 2 citation groups'],
-  ])('reports evidence scope with zero numeric references (%s)', (citations, action) => {
+    [2, 'No numeric or citation references checked'],
+  ])('ignores retired citation-group counters with zero evidence references (%s)', (citations, action) => {
     const verification = parseRuntimeStreamEvent({
       event: 'verification',
       run_id: 'run-empty',

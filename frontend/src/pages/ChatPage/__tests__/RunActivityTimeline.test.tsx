@@ -251,7 +251,7 @@ describe('RunActivityTimeline tool groups', () => {
           {
             kind: 'commentary',
             itemId: 'commentary-with-evidence',
-            text: '8 月至今收入已经到 [value:v58]。',
+            text: '8 月至今收入已经到 [39,822.40 HKD](value:v58)。',
             completedAtMs: 1,
           },
         ]}
