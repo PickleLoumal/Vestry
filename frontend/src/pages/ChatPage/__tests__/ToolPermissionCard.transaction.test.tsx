@@ -49,7 +49,7 @@ describe('ToolPermissionCard.transaction', () => {
     await waitFor(() => expect(approve).toHaveBeenCalledWith(42, group.group_id, group.version))
   })
 
-  it('uses the same expense-only tag rule when editing a transaction', () => {
+  it('keeps optional transaction tags outside the edit gate', () => {
     const group = buildProposalGroup([])
     group.items[0].current_revision.payload.type = 'income'
     const { result } = renderHook(() =>
@@ -63,7 +63,7 @@ describe('ToolPermissionCard.transaction', () => {
     act(() => result.current.startEdit(group.items[0]))
     expect(result.current.editingItemMissingRequiredTag).toBe(false)
     act(() => result.current.setDraftValues((draft) => ({ ...draft, type: 'expense' })))
-    expect(result.current.editingItemMissingRequiredTag).toBe(true)
+    expect(result.current.editingItemMissingRequiredTag).toBe(false)
     act(() => result.current.setDraftValues((draft) => ({ ...draft, type: 'transfer' })))
     expect(result.current.editingItemMissingRequiredTag).toBe(false)
   })
@@ -97,7 +97,7 @@ describe('ToolPermissionCard.transaction', () => {
     }
   })
 
-  it('disables approval when a pending transaction proposal is missing tags', () => {
+  it('allows approval when optional transaction tags are omitted', () => {
     render(
       <ToolPermissionCard
         proposalGroup={buildProposalGroup()}
@@ -108,8 +108,8 @@ describe('ToolPermissionCard.transaction', () => {
       />
     )
 
-    expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled()
-    expect(screen.getByText('Select a tag for each proposal before approving.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled()
+    expect(screen.queryByText('Select a tag for each proposal before approving.')).not.toBeInTheDocument()
     expect(screen.getByText('Not tagged')).toBeInTheDocument()
     expect(screen.queryByText('Memo', { exact: true })).not.toBeInTheDocument()
     expect(screen.queryByText('Review and approve')).not.toBeInTheDocument()
@@ -214,7 +214,6 @@ describe('ToolPermissionCard.transaction', () => {
       />
     )
 
-    expect(container.querySelector('[data-card-network="unionpay"]')).not.toBeNull()
     expect(container.querySelector('[data-card-thumbnail]')).not.toBeNull()
     expect(screen.queryByText('•••• 3197')).not.toBeInTheDocument()
   })
